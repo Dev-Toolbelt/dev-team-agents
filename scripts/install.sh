@@ -1104,6 +1104,25 @@ except UnicodeDecodeError:
     fi
     echo unchecked
 }
+# Appends stdin to $1 in that file's line ending (CRLF when most of its lines end so, else LF),
+# leaving every byte already there as it is. The last line appended is always terminated.
+_dta_append_block() {
+    local _line="" _crlf=0 _total=0 _eol=$'\n' _open=""
+    if [ -f "$1" ]; then
+        while IFS= read -r _line; do
+            _total=$((_total + 1))
+            case "$_line" in *$'\r') _crlf=$((_crlf + 1)) ;; esac
+        done < "$1"
+        if [ -n "$_line" ]; then _open=1; fi
+    fi
+    if [ $((_crlf * 2)) -gt "$_total" ]; then _eol=$'\r\n'; fi
+    {
+        if [ -n "$_open" ]; then printf '%s' "$_eol"; fi
+        while IFS= read -r _line; do
+            printf '%s%s' "$_line" "$_eol"
+        done
+    } >> "$1"
+}
 _DTA_CLAUDE_MD_STATE="$(_dta_utf8_state "$_TARGET_CLAUDE_MD")"
 
 if [ "$_DTA_CLAUDE_MD_STATE" = "not-utf8" ]; then
@@ -1111,7 +1130,7 @@ if [ "$_DTA_CLAUDE_MD_STATE" = "not-utf8" ]; then
 elif [ "$_DTA_CLAUDE_MD_STATE" = "unchecked" ]; then
     echo "→ Commit rule not added: CLAUDE.md could not be checked for UTF-8; it was left as it is." >&2
 elif ! grep -qF "$_DTA_COMMIT_MARKER" "$_TARGET_CLAUDE_MD" 2>/dev/null; then
-    cat >> "$_TARGET_CLAUDE_MD" <<'CLAUDEEOF'
+    _dta_append_block "$_TARGET_CLAUDE_MD" <<'CLAUDEEOF'
 
 <!-- dev-team-agents: commit-rule -->
 ## Commit Rule (dev-team-agents)

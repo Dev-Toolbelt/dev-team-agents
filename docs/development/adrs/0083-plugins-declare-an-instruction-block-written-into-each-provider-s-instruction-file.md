@@ -36,6 +36,9 @@ guidance.
    stays inside the project (`CLAUDE.md -> AGENTS.md` keeps the link); a link out of it is left alone. A missing file is created
    holding only the block. Line endings are kept, the write is atomic and goes through
    `bind.require_inside`.
+   Note (2026-12-15): the rule for every block devteam writes into these files is that existing bytes
+   are preserved, a new block uses the file's majority line ending (LF on a tie) and ends with it, a
+   created file is LF, and a UTF-8 BOM is kept and ignored when matching markers and headings.
 4. **Enabling a retired plugin's replacement finishes the retirement.** For each `plugins.RETIRED` entry
    whose replacement is enabled, the retired plugin's `KEY: enabled|disabled` line is dropped from the
    `## dev-team-agents` section, the section devteam itself writes, and its settings file is moved to

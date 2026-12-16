@@ -214,16 +214,6 @@ def _has_marker(lines, marker):
     return any(not code and pi.line_text(line) == marker for line, code in zip(lines, pi.code_flags(lines)))
 
 
-def _append(lines, chunk, newline):
-    """``lines`` with ``chunk`` after exactly one blank line (none in an empty file)."""
-    lines = list(lines)
-    while lines and not pi.line_text(lines[-1]).strip():
-        lines.pop()
-    if lines and lines[-1] == pi.line_text(lines[-1]):
-        lines[-1] += newline
-    return lines + ([newline] if lines else []) + [part + newline for part in chunk.split("\n")]
-
-
 def sync_compact_rule(project_root, path, template_path):
     """Install the canonical compact rule, replacing only the shipped legacy block."""
     path = Path(path)
@@ -233,12 +223,13 @@ def sync_compact_rule(project_root, path, template_path):
         return "rejected"
     before = pi.file_stamp(path)
     try:
-        text = path.read_text(encoding="utf-8") if before is not None else ""
+        # Bytes, not read_text: universal-newline reading would turn a CRLF file into LF.
+        raw = path.read_bytes().decode("utf-8") if before is not None else ""
     except UnicodeDecodeError:
         return "not-utf8"
+    bom, text = pi.split_bom(raw)
     if marker not in text:
-        prefix = text.rstrip("\n")
-        updated, result = (prefix + "\n\n" if prefix else "") + template + "\n", "inserted"
+        updated, result = pi.append_block(text, template, pi.line_ending(text)), "inserted"
     else:
         start = text.find(marker)
         heading = text.find(LEGACY_COMPACT_HEADING, start)
@@ -246,16 +237,16 @@ def sync_compact_rule(project_root, path, template_path):
         if heading < 0 or end < 0:
             return "preserved"
         end += len(LEGACY_COMPACT_END)
-        while end < len(text) and text[end] == "\n":
-            end += 1
-        updated, result = text[:start] + template + "\n" + text[end:], "migrated"
+        newline = pi.ending_of(text[start:text.find("\n", start) + 1]) or pi.line_ending(text)
+        rest = text[end:] or newline
+        updated, result = text[:start] + newline.join(template.split("\n")) + rest, "migrated"
     from .bind import require_inside
 
     require_inside(path, project_root, what="instruction file")
     if pi.file_stamp(path) != before:
         return "changed"
     mode = jsonio.PROJECT_FILE_MODE if before is None else stat.S_IMODE(path.stat().st_mode)
-    jsonio.write_bytes_atomic(path, updated.encode("utf-8"), mode=mode, dir_mode=None)
+    jsonio.write_bytes_atomic(path, (bom + updated).encode("utf-8"), mode=mode, dir_mode=None)
     return result
 
 
@@ -295,8 +286,9 @@ def _configure_file(project_root, path, rel, wanted_rules, section, blocks):
         return [], {"path": rel, "error": pi.NOT_UTF8}
     except OSError as exc:
         return [], {"path": rel, "error": "cannot be read as text; left as it is ({})".format(exc)}
-    newline = pi.line_ending(raw)
-    lines = raw.splitlines(keepends=True) if raw else []
+    bom, body = pi.split_bom(raw)
+    newline = pi.line_ending(body)
+    lines = body.splitlines(keepends=True)
     chunks = []
     if pi.section_span(lines) is None:
         chunks.append((ROUTING, section))
@@ -309,14 +301,14 @@ def _configure_file(project_root, path, rel, wanted_rules, section, blocks):
     if pi.code_fences(lines)[1]:
         return [], {"path": rel, "error": "ends inside an unclosed ``` code block; left as it is"}
     for _name, text in chunks:
-        lines = _append(lines, text, newline)
+        body = pi.append_block(body, text, newline)
     from .bind import require_inside
 
     require_inside(path, project_root, what="instruction file")
     if pi.file_stamp(path) != before:
         return [], {"path": rel, "error": "changed while devteam was updating it; left as it is"}
     mode = jsonio.PROJECT_FILE_MODE if before is None else stat.S_IMODE(path.stat().st_mode)
-    jsonio.write_bytes_atomic(path, "".join(lines).encode("utf-8"), mode=mode, dir_mode=None)
+    jsonio.write_bytes_atomic(path, (bom + body).encode("utf-8"), mode=mode, dir_mode=None)
     return [name for name, _text in chunks], None
 
 

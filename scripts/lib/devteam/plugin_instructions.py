@@ -9,7 +9,8 @@ turn — ``CLAUDE.md`` for Claude, ``AGENTS.md`` for opencode and Codex — betw
     <!-- /devteam:plugin <name> -->
 
 Only the text between a plugin's own markers is ours. Everything else in the file is the
-project's and is never rewritten, with one narrow exception: when a plugin that replaced a retired
+project's and is never rewritten, line endings and a BOM included; a new block takes the file's line
+ending, and terminates a file that had no final newline. There is one narrow exception: when a plugin that replaced a retired
 one (``plugins.RETIRED``) is enabled, the retired plugin's config line (``GRAPHIFY: enabled`` or
 ``GRAPHIFY: disabled``) is dropped from the ``## dev-team-agents`` section, the only section devteam
 writes, and the retired plugin's settings file is moved to quarantine. Nothing is deleted.
@@ -109,6 +110,54 @@ def line_text(line):
     return line.rstrip("\r\n")
 
 
+def ending_of(line):
+    """The line ending ``line`` carries, ``""`` for a last line without one."""
+    if line.endswith("\r\n"):
+        return "\r\n"
+    return "\n" if line.endswith("\n") else ""
+
+
+def _unterminate(line):
+    ending = ending_of(line)
+    return line[:len(line) - len(ending)]
+
+
+BOM = "\ufeff"
+
+
+def split_bom(raw):
+    """``(bom, text)``: a marker or heading on the first line is found only without the BOM."""
+    return (BOM, raw[1:]) if raw.startswith(BOM) else ("", raw)
+
+
+def append_block(text, block, newline):
+    """``text``, byte for byte, then a blank line and ``block`` in ``newline``.
+
+    ``block`` is LF-separated with no final newline. Its last line is always terminated, so text a
+    person appends later (``echo note >> CLAUDE.md``) cannot join an end marker; a file that had no
+    final newline therefore keeps one after the block is removed.
+    """
+    body = newline.join(block.split("\n")) + newline
+    if not text:
+        return body
+    return text + (newline if text.endswith("\n") else newline + newline) + body
+
+
+def append_to_file(path, block):
+    """Append ``block`` to the file at ``path`` as ``append_block`` does, without rewriting it.
+
+    For the shell installers. A missing file is created.
+    """
+    try:
+        with open(path, "rb") as handle:
+            text = split_bom(handle.read().decode("utf-8"))[1]
+    except FileNotFoundError:
+        text = ""
+    added = append_block(text, block.strip("\n"), line_ending(text))[len(text):]
+    with open(path, "ab") as handle:
+        handle.write(added.encode("utf-8"))
+
+
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
@@ -169,7 +218,8 @@ def _block_lines(name, text, newline):
 
 def _drop_block(lines, span):
     start, end = span
-    # Take the blank line the append put before the block with it.
+    # Take the blank line the append put before the block with it. The line before that keeps its
+    # ending: taking it too would eat a bare `\r` of the project's that had joined our newline.
     if start > 0 and not line_text(lines[start - 1]).strip():
         start -= 1
     return lines[:start] + lines[end + 1:]
@@ -209,6 +259,8 @@ def _drop_retired_keys(lines, keys):
             dropped.append(match.group(1))
         else:
             kept.append(line)
+    if dropped and kept and not lines[-1].endswith(("\n", "\r")):
+        kept[-1] = _unterminate(kept[-1])
     return kept, dropped
 
 
@@ -270,8 +322,9 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
         return [], [{"file": rel, "error": str(exc)}]
     if raw is None and not texts:
         return [], []
-    newline = line_ending(raw)
-    lines = raw.splitlines(keepends=True) if raw else []
+    bom, text = split_bom(raw or "")
+    newline = line_ending(text)
+    lines = text.splitlines(keepends=True)
     changes, problems = [], []
     for name in sorted(managed):
         try:
@@ -280,7 +333,6 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
             problems.append({"file": rel, "error": _block_error(exc, name)})
             return [], problems
         if name in texts:
-            block = _block_lines(name, texts[name], newline)
             if span is None and code_fences(lines)[1]:
                 # Appended after an unclosed fence, the block would be invisible to the next run,
                 # which would append another one.
@@ -288,13 +340,14 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
                                  "is — close the code block, then run `devteam sync`"})
                 return [], problems
             if span is None:
-                while lines and not line_text(lines[-1]).strip():
-                    lines.pop()
-                if lines and lines[-1] == line_text(lines[-1]):
-                    lines[-1] += newline
-                lines = lines + ([newline] if lines else []) + block
+                block = "\n".join([start_marker(name), texts[name], end_marker(name)])
+                lines = append_block("".join(lines), block, newline).splitlines(keepends=True)
                 changes.append({"file": rel, "plugin": name, "action": "added"})
-            elif [line_text(x) for x in lines[span[0]:span[1] + 1]] != [line_text(x) for x in block]:
+            elif [line_text(x) for x in lines[span[0]:span[1] + 1]] != [
+                    line_text(x) for x in _block_lines(name, texts[name], "\n")]:
+                ending = ending_of(lines[span[0]]) or newline
+                block = _block_lines(name, texts[name], ending)
+                block[-1] = line_text(block[-1]) + (ending_of(lines[span[1]]) or ending)
                 lines = lines[:span[0]] + block + lines[span[1] + 1:]
                 changes.append({"file": rel, "plugin": name, "action": "updated"})
         elif span is not None:
@@ -312,7 +365,7 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
         return [], problems + [{"file": rel, "error": "changed while devteam was updating it; left as it is — "
                                 "run `devteam sync` again"}]
     mode = jsonio.PROJECT_FILE_MODE if before is None else stat.S_IMODE(path.stat().st_mode)
-    jsonio.write_bytes_atomic(path, "".join(lines).encode("utf-8"), mode=mode, dir_mode=None)
+    jsonio.write_bytes_atomic(path, (bom + "".join(lines)).encode("utf-8"), mode=mode, dir_mode=None)
     return changes, problems
 
 
@@ -442,7 +495,7 @@ def missing(project_root, selected, plugins):
             continue
         except OSError:
             raw = ""
-        lines = raw.splitlines(keepends=True)
+        lines = split_bom(raw)[1].splitlines(keepends=True)
         for name in sorted(texts):
             try:
                 span = _find_block(lines, name)

@@ -264,6 +264,8 @@ done
 
 ## Auto-fix for a stale planning-routing section in CLAUDE.md or AGENTS.md
 
+For this and the two routing fixes after it: a line is compared without its line ending or a leading BOM, so a CRLF file is not an edited one, and the replacement is written in the file's line ending with every byte outside the section left as it is.
+
 The section runs from the `### Auto-Routing: Planning` heading up to the next `---` line. Rewrite it only when it is **unedited**: it still contains the v1 three-agent table — the three rows `product-analyst`, `software-architect`, `database-specialist` with their `.claude/agents/dev-team/` paths — and no line outside the v1 template (the MANDATORY sentence, the five trigger bullets, the table, the `Execution begins only after the plan is approved` line). Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-planning-routing.md` (§ Quarantine in `../SKILL.md`) and report the path.
@@ -302,7 +304,7 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 ```bash
 _DTA_MARKER="<!-- dev-team-agents: pre-compact-auto-summary -->"
 _DTA_SRC=".dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md"
-grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
+grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && tr -d '\r' < "$_DTA_SRC" | grep -qxF "$_DTA_MARKER" && { _r=""; if [ -f CLAUDE.md ]; then _r="$(awk -v t="$(($(wc -l < CLAUDE.md)))" '/\r$/ && NR <= t { c++ } END { if (c * 2 > t) printf "\r" }' CLAUDE.md)"; fi; { echo; cat "$_DTA_SRC"; } | awk -v r="$_r" '{ sub(/\r$/, ""); print $0 r }' >> CLAUDE.md; }; }
 ```
 
 The template file `.dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
@@ -314,7 +316,7 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 ```bash
 _DTA_COMMIT_MARKER="<!-- dev-team-agents: commit-rule -->"
 _DTA_SRC=".dev-team-agents/templates/instruction-blocks/commit-rule.md"
-grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_COMMIT_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
+grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && tr -d '\r' < "$_DTA_SRC" | grep -qxF "$_DTA_COMMIT_MARKER" && { _r=""; if [ -f CLAUDE.md ]; then _r="$(awk -v t="$(($(wc -l < CLAUDE.md)))" '/\r$/ && NR <= t { c++ } END { if (c * 2 > t) printf "\r" }' CLAUDE.md)"; fi; { echo; cat "$_DTA_SRC"; } | awk -v r="$_r" '{ sub(/\r$/, ""); print $0 r }' >> CLAUDE.md; }; }
 ```
 
 The template file `.dev-team-agents/templates/instruction-blocks/commit-rule.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
@@ -330,7 +332,7 @@ NEW='1. Load the `conventional-commits` skill before writing the commit message'
 _tmp=""
 mkdir -p "$QUARANTINE" && cp CLAUDE.md "$QUARANTINE/CLAUDE.md-commit-rule-path.md" \
   && _tmp="$(mktemp "${TMPDIR:-/tmp}/devteam-claude-md.XXXXXX")" \
-  && awk -v old="$OLD" -v new="$NEW" '$0 == old { print new; next } { print }' CLAUDE.md > "$_tmp" \
+  && awk -v old="$OLD" -v new="$NEW" -v nl="$([ -n "$(tail -c1 CLAUDE.md)" ] || echo 1)" '{ l = $0; e = sub(/\r$/, "", l) ? "\r" : ""; if (l == old) $0 = new e; printf "%s%s", sep, $0; sep = "\n" } END { if (NR && nl) printf "\n" }' CLAUDE.md > "$_tmp" \
   && cat "$_tmp" > CLAUDE.md && echo "QUARANTINED: $QUARANTINE/CLAUDE.md-commit-rule-path.md"
 [ -n "$_tmp" ] && rm -f "$_tmp"
 ```
@@ -344,7 +346,11 @@ Append the managed rule block to `AGENTS.md` (idempotent — marker prevents dup
 ```bash
 _DTA_CODEX_BANNER_MARKER="<!-- dev-team-agents: codex-session-banner -->"
 if ! grep -qF "$_DTA_CODEX_BANNER_MARKER" AGENTS.md 2>/dev/null; then
-    cat >> AGENTS.md <<'AGENTSEOF'
+    _r=""
+    if [ -f AGENTS.md ]; then
+        _r="$(awk -v t="$(($(wc -l < AGENTS.md)))" '/\r$/ && NR <= t { c++ } END { if (c * 2 > t) printf "\r" }' AGENTS.md)"
+    fi
+    awk -v r="$_r" '{ sub(/\r$/, ""); print $0 r }' >> AGENTS.md <<'AGENTSEOF'
 
 <!-- dev-team-agents: codex-session-banner -->
 ## Codex Session Banner

@@ -482,7 +482,7 @@ finding. A missing one is:
 [ -d .claude ] && { grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/null && echo "OK: pre-compact-rule" || echo "MISSING: pre-compact-rule"; }
 [ -d .claude ] && { grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"; }
 # an earlier Commit Rule block names a vendored-only path; link and copy binds have no .dev-team-agents/skills
-[ -d .claude ] && [ ! -d .dev-team-agents/skills ] && grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' CLAUDE.md 2>/dev/null && echo "STALE: commit-rule path"
+[ -d .claude ] && [ ! -d .dev-team-agents/skills ] && tr -d '\r' 2>/dev/null < CLAUDE.md | grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' && echo "STALE: commit-rule path"
 grep -lF "spawn these three agents **in parallel" CLAUDE.md AGENTS.md 2>/dev/null | sed "s/^/STALE: planning-routing in /"
 for f in CLAUDE.md AGENTS.md; do grep -qF '#### `backend-developer`' "$f" 2>/dev/null && ! grep -qE 'devteam:routing v[0-9]+' "$f" && echo "STALE: verbose routing in $f"; done
 # routing block older than the installed template → STALE: routing v<N> (any older marker, one check).
@@ -492,7 +492,7 @@ CUR=; for t in $(SKILL_CANDIDATES shared auto-routing); do [ -n "$CUR" ] || CUR=
 [ -n "$CUR" ] || echo "UNKNOWN: routing template version"
 for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$f" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); [ -n "$v" ] && [ -n "$CUR" ] && [ "$v" -lt "$CUR" ] && echo "STALE: routing v$v in $f"; done
 # codex/opencode in this project (same signals as providers.detect_in_project) → AGENTS.md needs the section too
-{ [ -d .codex ] || [ -d .opencode ] || [ -f opencode.json ] || [ -f opencode.jsonc ]; } && ! grep -qE "^## dev-team-agents$" AGENTS.md 2>/dev/null && echo "MISSING SECTION: AGENTS.md"
+{ [ -d .codex ] || [ -d .opencode ] || [ -f opencode.json ] || [ -f opencode.jsonc ]; } && ! grep -qE "^## dev-team-agents[[:space:]]*$" AGENTS.md 2>/dev/null && echo "MISSING SECTION: AGENTS.md"
 ```
 
 | Check | Auto-fix |

@@ -267,7 +267,9 @@ except UnicodeDecodeError:
   elif [[ $dta_agents_state == unchecked ]]; then
     echo "  + skipped AGENTS.md: it could not be read and checked for UTF-8; left as it is. Check its permissions and run the install again" >&2
   elif ! grep -qF "$DTA_CODEX_BANNER_MARKER" "$TARGET_AGENTS_MD" 2>/dev/null; then
-    cat >> "$TARGET_AGENTS_MD" <<'AGENTSEOF'
+    PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import sys
+from devteam.plugin_instructions import append_to_file
+append_to_file(sys.argv[1], sys.stdin.buffer.read().decode("utf-8"))' "$(po_native_path "$TARGET_AGENTS_MD")" <<'AGENTSEOF'
 
 <!-- dev-team-agents: codex-session-banner -->
 ## Codex Session Banner
@@ -286,13 +288,14 @@ AGENTSEOF
     python3 - "$(po_native_path "$TARGET_AGENTS_MD")" <<'PYEOF'
 import sys
 path = sys.argv[1]
-with open(path, encoding="utf-8") as fh:
+# newline="": universal newlines would rewrite a CRLF file as LF.
+with open(path, encoding="utf-8", newline="") as fh:
     text = fh.read()
 text = text.replace(
     "reproduce the next three lines **verbatim, unmodified**",
     "reproduce the lines that follow it, up to the first blank line, **verbatim, unmodified**",
 )
-with open(path, "w", encoding="utf-8") as fh:
+with open(path, "w", encoding="utf-8", newline="") as fh:
     fh.write(text)
 PYEOF
     echo "  + updated Codex session-banner echo rule in AGENTS.md"

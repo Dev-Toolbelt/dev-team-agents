@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **devteam no longer rewrites the line endings of `CLAUDE.md` or `AGENTS.md`.** Adding the
+  pre-compact checkpoint rule to a file with CRLF line endings turned the whole file into LF. The
+  writers of these files now leave the bytes outside their own block as they are (mixed line endings,
+  a UTF-8 BOM) and write the block in the file's line ending: the rule blocks, plugin instruction
+  blocks and their removal, the installers and the health check's fixes. A file without a final
+  newline gets one when a block is added, and keeps it if the block is later removed. A file that
+  was already converted is not converted back.
+
 - **A `CLAUDE.md` or `AGENTS.md` that is not valid UTF-8 no longer aborts `devteam bind` or
   `devteam sync`.** The file is left byte for byte as it is and reported by name, and the other files
   and steps continue. `plugin enable`/`disable` and `unbind` report it the same way, and so does
