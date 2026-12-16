@@ -493,7 +493,7 @@ class DoctorMachineTest(unittest.TestCase):
         document = doctor.run_machine(
             platform="linux", which=lambda n: None, version_of=lambda n: None, python_version=(3, 12, 0)
         )
-        self.assertEqual(set(document), {"status", "findings", "actions", "credentials_local"})
+        self.assertEqual(set(document), {"status", "findings", "actions", "credentials_local", "memory"})
         self.assertEqual(document["status"], "fail")
 
 

@@ -419,7 +419,7 @@ class MachineLocalTest(unittest.TestCase):
         self.assertTrue(paths.is_machine_local_record("repair-ledger.json"))
         self.assertTrue(paths.is_machine_local_record("/some/dir/Repair-Ledger.json"))
         self.assertIn("repair-ledger.json", paths.MACHINE_LOCAL_RECORDS)
-        for doc in ("CLAUDE.md", "CLAUDE-md/cli.md", "CLAUDE-md/user-data.md"):
+        for doc in ("CLAUDE-md/machine-local-records.md", "CLAUDE-md/cli.md", "CLAUDE-md/user-data.md"):
             text = (REPO_ROOT / doc).read_text(encoding="utf-8")
             self.assertIn("repair-ledger.json", text, doc)
 
