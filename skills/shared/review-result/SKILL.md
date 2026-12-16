@@ -21,7 +21,7 @@ The last line of the final report of any review or QA pass is exactly:
 |-------|-------|
 | `N` | Number of findings the user must act on: every blocking or non-blocking defect, gap or failed check you reported. `0` means the work passed |
 
-- Emit it once, after the **Ran on:** table, as the final line.
+- Emit it once, as the last line of the report.
 - Count what you reported, not what you considered: a finding you dropped as speculative is not counted.
 - A pass that could not run (missing environment, nothing to review) emits no marker — say why instead.
 - Parallel reviewers each emit their own marker; the board sums the markers of distinct reports. A report counts once, by its last marker, so never repeat a marker earlier in the same report.
@@ -46,7 +46,7 @@ is `open` or `unknown`; historical `resolved`, `deferred`, and `not_done` rows d
 ## Findings Table
 
 The closing index of a review or QA report: one row per finding the report raised, placed before
-the **Ran on:** table. It does not replace the agent's own report sections — it indexes them, so
+the marker. It does not replace the agent's own report sections — it indexes them, so
 the marker can count them and the [Review Loop](#review-loop) can compare rounds. `N` in the marker
 is the number of current actionable rows. Historical lifecycle outcomes (`resolved`, `deferred`,
 `not_done`) appear only in the optional Canvas detail signal and retain their stable ids.
@@ -150,7 +150,7 @@ The `#` headings override the Readability Rule's "headers only when the content 
 
 `findings=0` claims the work passed, so it must rest on something executed in this pass, not on
 reading the code and finding it plausible. A report with zero findings carries one line above the
-**Ran on:** table:
+marker:
 
 ```
 **Verified:** <command or check that ran in this pass> → <result>

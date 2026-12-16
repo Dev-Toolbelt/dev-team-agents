@@ -123,7 +123,7 @@ heartbeat they can see without asking.
 
 **Never claim progress the orchestrator cannot ground in something it just observed.** A status
 line like "6 tests still failing" or "committed and moving to the next step" must be backed by
-the subagent's returned banner/report or a command the orchestrator itself ran (`git log`, `git
+the subagent's returned report or a command the orchestrator itself ran (`git log`, `git
 status`, test output) — not inferred from what the plan says *should* have happened by now. If
 asked for status mid-sprint and nothing has changed since the last checkpoint line, say exactly
 that — do not narrate invented progress to fill the gap. This includes the specific case of a
@@ -142,8 +142,8 @@ prompted this rule.
 ## Agent Roster
 
 Each agent's model is resolved from its tier plus the active provider at runtime
-(`.dev-team-agents/scripts/lib/tiers.json`). The subagent auto-announces its model via the
-model-identity skill — the orchestrator never names a model.
+(`.dev-team-agents/scripts/lib/tiers.json`). The model a subagent ran on is recorded in its trace
+span (ADR-0041) and never shown in chat — the orchestrator never names a model.
 
 | Agent | Tier | Role |
 |---|---|---|
@@ -201,22 +201,22 @@ agents. If the role you need has no roster row, delegate to the closest row or a
 guess. An unknown type makes the spawn fail, and a failed spawn narrated as a success is
 indistinguishable from check 1's failure.
 
-### 3. Evidence — every claimed spawn carries its returned run banner
+### 3. Evidence — every claimed spawn has a returned spawn result
 
-Each subagent emits a model-identity run banner in its **final** message
-(`.dev-team-agents/skills/shared/model-identity/SKILL.md`), and that final message is the only thing that reaches
-you. The banner is therefore proof of execution: **no banner returned means that agent did not
+The proof that an agent ran is the spawn tool's own result in your conversation: the harness writes
+it and you cannot. The trace span the hooks record (ADR-0041) is the second witness, read by the
+app, `devteam trace` and the bench. **No result, or an error result, means that agent did not
 run.**
 
-Fill the summary from what came back. A subagent that returned no banner is reported `NOT RUN`.
-Never compose a banner yourself to fill the row — writing evidence you did not receive defeats the
+Fill the summary from what came back. A subagent with no returned result is reported `NOT RUN`.
+Never compose a result yourself to fill the row — writing evidence you did not receive defeats the
 only check that can catch a phantom spawn.
 
-A returned banner is also checked against the spawn prompt: paths the agent touched outside the
+A returned report is also checked against the spawn prompt: paths the agent touched outside the
 scope you gave it are a finding to report, not extra work to accept. On Claude Code and Codex a
-SubagentStop hook already sends an agent back once when its banner or review marker is missing
-(ADR-0062); a result that still lacks it is reported `FAILED` with what is missing, never retried a
-third time, and the user decides how to continue.
+SubagentStop hook already sends an agent back once when its final message is empty or, for a
+reviewer or QA agent, lacks its review marker (ADR-0062); a result that still lacks it is reported
+`FAILED` with what is missing, never retried a third time, and the user decides how to continue.
 
 ### 4. Liveness — "still running" is a claim, not a default
 
@@ -248,7 +248,7 @@ no poll/heartbeat primitive, a subagent that stalls or a round the user stopped 
 silent until someone manually asks for status — in practice, the user re-prompting the orchestrator
 every time. That burden belongs to the orchestrator, not the user.
 
-**Whenever a delegation round leaves any subagent without a returned banner and the orchestrator's
+**Whenever a delegation round leaves any subagent without a returned result and the orchestrator's
 own turn is about to end**, schedule a follow-up instead of ending silently:
 
 - **One owner per round.** When check 6's work-feedback gate is active, its loop owns all
@@ -320,25 +320,21 @@ above) — every other line it produced along the way is invisible to you but st
 to generate. That final message must be a **report**, not a transcript: what was done, key
 decisions (with the `Assumptions` and `Answered from` lists of
 `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Documented Answer First when any exist), files
-touched, and the run banner. Nothing else.
+touched. Nothing else.
 
 Every spawn prompt MUST include this instruction **verbatim, as the literal closing line of the
 prompt text** — not a paraphrase, not a reference to a skill the subagent is trusted to recall:
 
-> Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in
-> your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise
-> report only: files changed (paths, no diffs), key decisions and why, and anything the user must
-> know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps.
+> Close with a concise report only: files changed (paths, no diffs), key decisions and why, and
+> anything the user must know. Do not paste full file contents, command logs, or a play-by-play of
+> intermediate steps.
 
-Inlining it here, at spawn time, is not redundant with the same instruction already living in the
-subagent's own `## Before You Finish` section (per CLAUDE.md's Run Banner Rule). It is the fix for
-a specific, observed failure: `.dev-team-agents/skills/shared/model-identity/SKILL.md` documents the closing banner
-being dropped in 6 out of 6 multi-message runs when the only copy of the instruction is the one the
-subagent read once, at the start of a long task, inside its own static definition. An instruction
-placed fresh in the spawn prompt — right next to the report-shape instruction the subagent is about
-to follow anyway — sits at the point of generation instead of buried behind everything the task did
-in between. Every `commands/*.md` file that spawns an agent carries this exact line inline in its
-`**MANDATORY:**` spawn instruction; do not add a new command that spawns via Task without it.
+The line is inlined at spawn time, not left to the subagent's own definition, because an
+instruction read once at the start of a long task is easily lost by the time the report is written;
+placed last in the spawn prompt, it sits at the point of generation. Every `commands/*.md` file that
+spawns an agent carries this exact line inline in its `**MANDATORY:**` spawn instruction; do not
+add a new command that spawns via Task without it. The report carries no run banner: the spawn
+result and the trace span already record which agent ran and on which model.
 
 This is not optional politeness — a verbose subagent report multiplies across every parallel spawn
 in a round, and the orchestrator's own consolidated summary compounds on top of it. Applying
@@ -392,8 +388,8 @@ Read the docs above first. Write only inside WORKTREE_PATH.
 <the Subagent Report Economy closing line, verbatim>
 ```
 
-The tail asks for no model-identity load: the agent's own `<!-- run-banner -->` block announces the
-model, and the closing line requires the banner in the final report.
+The tail asks for no run banner and no model-identity load: the model is read from the trace span,
+and the tier from the agent's `tier:` frontmatter through `tiers.json`.
 
 ---
 
@@ -459,10 +455,10 @@ usual cause.
    ## Implementation Complete
 
    ### Agents spawned
-   | Agent | Model (from its returned banner) | Result |
-   |---|---|---|
-   | `backend-developer` | `sonnet` | what it reported doing |
-   | `frontend-test-specialist` | — | NOT RUN — no banner returned |
+   | Agent | Result |
+   |---|---|
+   | `backend-developer` | what it reported doing |
+   | `frontend-test-specialist` | NOT RUN — no spawn result returned |
 
    ### Documents produced / modified
    [list]

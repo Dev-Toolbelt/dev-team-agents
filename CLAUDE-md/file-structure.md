@@ -35,10 +35,10 @@ dev-team-agents/
 │   └── reports/         ← audit reports and fingerprint index
 ├── helpers/         ← DEV-ONLY authoring tools, never shipped (see "Two helpers directories" below)
 │   ├── agent-lint.sh              ← agent frontmatter (name/description/tier/model) +
-│   │                                model↔tiers.json↔run-banner drift + skill
+│   │                                model↔tiers.json drift + no run banner + skill
 │   │                                identity (name == dir, unique) + quiz-first +
 │   │                                orchestration roster ↔ agents/ (name + tier, both ways)
-│   ├── size-limits.sh             ← agents 211 (200 content + run-banner + Before You Finish) · commands 200 · skills 500
+│   ├── size-limits.sh             ← agents 200 · commands 200 · skills 500
 │   ├── orphan-skill-scan.sh       ← repairs broken skill paths; never deletes
 │   ├── orphan-template-scan.sh    ← template references must RESOLVE, not just be mentioned
 │   ├── plugin-lint.sh             ← validates plugin manifests against schema; runs in CI
