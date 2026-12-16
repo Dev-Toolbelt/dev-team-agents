@@ -1,6 +1,7 @@
 ---
 name: gcp
 description: GCP — Cloud Run, GKE, Artifact Registry, Cloud SQL, Storage, IAM.
+disable-model-invocation: true
 ---
 
 # Google Cloud Platform Deployment

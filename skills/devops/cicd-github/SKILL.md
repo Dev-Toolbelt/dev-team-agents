@@ -1,6 +1,7 @@
 ---
 name: cicd-github
 description: GitHub Actions — build, test, lint, deploy, and release workflows.
+disable-model-invocation: true
 ---
 
 # GitHub Actions

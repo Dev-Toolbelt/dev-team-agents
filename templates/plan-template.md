@@ -6,7 +6,7 @@ This file is the single source of truth for the plan structure, the Par.-column
 semantics, and the approval closer. Do not restate them anywhere else.
 
 Two forms live here: the FULL FORM directly below, and the COMPACT FORM at the end
-of this file. skills/shared/plan-mode/SKILL.md § Plan Size picks one. Present only
+of this file. .dev-team-agents/skills/shared/plan-mode/SKILL.md § Plan Size picks one. Present only
 the form it picked — never both, and never these comments.
 -->
 ## Plan — [Task Name]

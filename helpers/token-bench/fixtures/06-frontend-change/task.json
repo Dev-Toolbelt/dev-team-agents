@@ -1,0 +1,21 @@
+{
+  "command": "frontend",
+  "kind": "build",
+  "est_usd": 4.0,
+  "args": "small change, plan is pre-approved: add and export formatMoney(cents) in src/format.mjs. It takes an integer number of cents and returns a US dollar string with thousands separators and two decimals: 123456 -> '$1,234.56', 5 -> '$0.05', negatives as '-$12.30'. A value that is not an integer throws TypeError. No dependencies.",
+  "required_skills": [
+    "project-context",
+    "frontend-done-checklist"
+  ],
+  "hidden_checks": [
+    {
+      "name": "format-money",
+      "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import {formatMoney as f, formatPercent as p} from './src/format.mjs'; const eq=(a,b)=>{if(a!==b)throw new Error(a+' != '+b)}; eq(f(123456),'$1,234.56'); eq(f(5),'$0.05'); eq(f(-1230),'-$12.30'); eq(f(0),'$0.00'); eq(p(0.5),'50.0%'); let t=false; try{f(1.5)}catch(e){t=e instanceof TypeError} if(!t) throw new Error('no TypeError');"
+      ]
+    }
+  ]
+}

@@ -102,7 +102,8 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    ROUTING_MARKER = "<!-- devteam:routing v6 -->"
+    ROUTING_MARKER = "<!-- devteam:routing v7 -->"
+    PLAIN_LANGUAGE = "Replies use plain words:"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
     ROUTED = {
@@ -210,7 +211,28 @@ class CompactRoutingTest(unittest.TestCase):
         4: lambda line: line.startswith("The final reply reporting"),
         5: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START),
         6: lambda line: "spawn the agent whose scope matches" in line,
+        7: lambda line: CompactRoutingTest.PLAIN_LANGUAGE in line,
     }
+
+    def test_block_carries_the_plain_language_core(self):
+        line = next((l for l in _template_block().splitlines() if self.PLAIN_LANGUAGE in l), "")
+        for needle in ("answer or result first", "one idea per sentence", "no closing recap",
+                       "required formats stay exact"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, line)
+        core = _section((REPO_ROOT / "skills/shared/project-context/SKILL.md").read_text(encoding="utf-8"),
+                        "### Prose a Person Reads")
+        self.assertIn(".dev-team-agents/skills/shared/plain-language/SKILL.md", core)
+        self.assertTrue((REPO_ROOT / "skills/shared/plain-language/SKILL.md").is_file())
+
+    def test_every_spawn_tail_asks_for_a_plain_report(self):
+        # The orchestration skill's closing line is copied verbatim into each spawning command.
+        for path in sorted((REPO_ROOT / "commands").glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(command=path.name):
+                self.assertNotIn("Close with a concise report only", text)
+        orchestration = (REPO_ROOT / "skills/architecture/orchestration/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("> Close with a plain, concise report only:", orchestration)
 
     def _template_version(self):
         return int(re.search(r"^<!-- devteam:routing v(\d+) -->$", _template_block(), re.M).group(1))
@@ -418,7 +440,7 @@ class TestGateTest(unittest.TestCase):
             self.assertEqual(set(rendered), set(providers.ALL_PROVIDERS))
             for provider, text in rendered.items():
                 with self.subTest(command=name, provider=provider):
-                    self.assertIn("`skills/shared/auto-routing/SKILL.md` § Test Gate", text)
+                    self.assertIn("`.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate", text)
                     self.assertNotIn("`CLAUDE.md` → `## dev-team-agents`", text)
 
     def test_no_command_or_agent_reads_the_gate_from_claude_md_alone(self):

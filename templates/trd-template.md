@@ -3,7 +3,7 @@ CANONICAL TRD FORMAT. Installed at .dev-team-agents/templates/trd-template.md �
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by software-architect at the `trd` doc (docs/trd.md in the gated layout), stage 2a of
-skills/shared/doc-flow/SKILL.md. An INDEX OF LINKS ONLY — no rule, decision, or schema detail
+.dev-team-agents/skills/shared/doc-flow/SKILL.md. An INDEX OF LINKS ONLY — no rule, decision, or schema detail
 lives here; each fact stays in its owner document.
 -->
 # Technical Reference — [Product Name]

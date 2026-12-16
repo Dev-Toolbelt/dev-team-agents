@@ -1,6 +1,7 @@
 ---
 name: sprint-orchestration
 description: Codex root orchestration of sprint DAGs through native forked threads.
+disable-model-invocation: true
 ---
 
 # Native Sprint Orchestration

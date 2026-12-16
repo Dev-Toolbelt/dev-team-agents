@@ -1,6 +1,7 @@
 ---
 name: pwa
 description: PWA — manifest, service worker caching strategies, update lifecycle.
+disable-model-invocation: true
 ---
 
 ## Manifest (`manifest.json` / `manifest.webmanifest`)

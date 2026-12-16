@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit sub-script: restates the conversation language on EVERY prompt. The session
 # banner names the language once, at session start, and only the agents load the language policy
-# (skills/shared/project-context/SKILL.md § Language Policy); the main conversation drifted to
+# (.dev-team-agents/skills/shared/project-context/SKILL.md § Language Policy); the main conversation drifted to
 # English in long sessions, mostly right after writing an English commit or session summary.
 # Claude Code and Codex add this stdout to the model context; the opencode plugin captures it from
 # `chat.message` and adds it to the system prompt.

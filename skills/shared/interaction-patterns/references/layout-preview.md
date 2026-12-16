@@ -77,7 +77,7 @@ The first description for the other rungs (the screenshot sentence is left out w
 
 ## The Capture Question
 
-Asked when no running local app can be captured, in the user's language. Asked only after `Preview first` was chosen. The first option quotes the one direct command the local-environment discovery found, in full, which is what `skills/devops/local-environment/SKILL.md` § Start → Caller's confirmation requires. For any other start (a wrapper, compose, a risky shape, a pre-existing `launch.json` entry, several commands) replace the first sentence of that description with: "I start the app on this machine, reusing it if it is already up. I show you the start commands and ask before running them; /devteam:down stops it."
+Asked when no running local app can be captured, in the user's language. Asked only after `Preview first` was chosen. The first option quotes the one direct command the local-environment discovery found, in full, which is what `.dev-team-agents/skills/devops/local-environment/SKILL.md` § Start → Caller's confirmation requires. For any other start (a wrapper, compose, a risky shape, a pre-existing `launch.json` entry, several commands) replace the first sentence of that description with: "I start the app on this machine, reusing it if it is already up. I show you the start commands and ask before running them; /devteam:down stops it."
 
 ```json
 {

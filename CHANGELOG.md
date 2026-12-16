@@ -14,12 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam doctor` warns about an enabled plugin whose required tool is missing.** The warning names
   the plugin and the missing binary and points to the install command or to disabling the plugin. It is
   one extra finding in the existing `findings` list, the same for every bound provider; no new JSON key.
+- **A "Copy path" button on the desktop app's plugin PATH notice.** When a plugin's tools folder still
+  has to be added to `PATH`, the notice names the folder and the button copies its full path. If the
+  clipboard is refused, the path is shown so it can be copied by hand.
 - **`devteam memory` writes and searches the session summary.** `add` takes JSON on stdin (or flags),
   `search` ranks past entries and the optional read-only archive, `show --latest`, `transcript <id>`
   returns a bounded, redacted slice of the session that wrote an entry, and `status` reports health.
   Each has `--json`. `doctor` gains a `memory` key. No new preference keys.
 - **Session start points at the last session on this branch.** One `[DEVTEAM:HINT]` line names the
   last session's next step and its `devteam memory show` command. It is not queued after a compaction.
+- **Plain-language replies and reports.** Replies and sub-agent reports lead with the answer, use common
+  words and one idea per sentence, and drop restated requests, step narration and closing recaps.
+  Identifiers and mandatory formats stay exact. The routing block in each provider's instruction file moves
+  from `devteam:routing` v6 to v7.
+- **Smallest-complete-change rule, off by default.** A skill sets the order for a change: every caller, test
+  and fixture first, then reuse, the standard library, an installed dependency, a one-line expression and the
+  least new code. A project turns it on per provider by adding one line to its own `CLAUDE.md` or `AGENTS.md`.
+  No devteam command writes that line.
 
 ### Changed
 
@@ -30,10 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   overflow.** Matching now uses paths, basenames, backticked identifiers and ADR numbers, not only
   keywords. When more entries match than fit, the last line says how many were left out and the
   grep to run.
-
-- **A "Copy path" button on the desktop app's plugin PATH notice.** When a plugin's tools folder still
-  has to be added to `PATH`, the notice names the folder and the button copies its full path. If the
-  clipboard is refused, the path is shown so it can be copied by hand.
+- **The model sees a shorter skill listing.** Only the allowlisted skills appear in the model-visible listing.
+  Every other framework skill still loads by path. The change lowers the initial context. A benchmark did not
+  establish a statistically significant cost reduction, so this release claims no savings. On opencode the
+  listing behavior is not yet confirmed at runtime.
+- **Agents and commands no longer print a run banner.** Lint and a test over every provider render reject the
+  banner. A sub-agent that ends with an empty final message is held once; reviewer and QA agents still need
+  the review-result marker.
 
 ### Fixed
 
@@ -44,13 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocks and their removal, the installers and the health check's fixes. A file without a final
   newline gets one when a block is added, and keeps it if the block is later removed. A file that
   was already converted is not converted back.
-
 - **A `CLAUDE.md` or `AGENTS.md` that is not valid UTF-8 no longer aborts `devteam bind` or
   `devteam sync`.** The file is left byte for byte as it is and reported by name, and the other files
   and steps continue. `plugin enable`/`disable` and `unbind` report it the same way, and so does
   `doctor` when a plugin with an instruction block is enabled. The installers do not append to or
   rewrite such a file.
-
+- **Skill paths resolve in bound projects.** Agents and commands name skills as
+  `.dev-team-agents/skills/<category>/<name>/SKILL.md`. A link or copy bind now provides that tree. A project
+  bound before this change needs one `devteam sync` to get it. `devteam doctor` reports any skill path that
+  still does not resolve.
+- **Claude Code can read linked skills.** A `link` bind adds `core/versions` to Claude Code's read access, with
+  an `Edit` deny rule on the same directory. The deny rule is not a sandbox: an allowed interpreter command can
+  still write there. `devteam unbind` removes what the bind added.
 - **The run-records guard catches more spellings of a record path.** A path that names the run records
   is refused before any project lookup runs, so a lookup that fails cannot let it through. A record
   directory spelled with another letter case, with the long s (`ſ`), with an `st` ligature or with an

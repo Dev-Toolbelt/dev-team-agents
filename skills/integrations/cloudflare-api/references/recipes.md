@@ -63,7 +63,7 @@ cf POST /accounts/{account_id}/pages/projects/<project>/deployments/<deployment_
 | `details.http_status` / error code | Meaning | Do |
 |---|---|---|
 | 400, `errors[].code` 1004 / 9xxx | Invalid body or value | Fix the body from `errors[].message`, then re-confirm |
-| 401, or `10000` "Authentication error" | Token missing a permission or expired | Name the permission from `skills/devops/cloudflare/SKILL.md` § Credentials Protocol and ask the user to edit the token |
+| 401, or `10000` "Authentication error" | Token missing a permission or expired | Name the permission from `.dev-team-agents/skills/devops/cloudflare/SKILL.md` § Credentials Protocol and ask the user to edit the token |
 | 403 | Token not scoped to this zone or account | Same as above, naming the resource |
 | 404 | Wrong path or id, or the phase has no ruleset yet | Re-check `references/endpoints.md`. Re-read the id |
 | 409 / `81057` "record already exists" | Duplicate | GET the existing record and PATCH it instead |

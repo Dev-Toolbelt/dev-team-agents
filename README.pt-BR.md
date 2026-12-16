@@ -226,6 +226,10 @@ Rodando de um clone no Windows, chame o CLI como `py -3 scripts\cli\devteam …`
 
 `devteam bind` usa `--mode=auto` por padrão, que resolve para **`link`** (symlinks para o store, ou junctions NTFS no Windows sem o Modo de Desenvolvedor) em qualquer sistema de arquivos que suporte um dos dois — o modo recomendado, já que um `devteam update` posterior chega a todo projeto vinculado assim sem nenhum passo extra. `copy` (o fallback para um sistema de arquivos sem symlinks e sem junctions) e o modo opcional `vendored` precisam de um `devteam sync` explícito por projeto após cada atualização para captar a mudança. Se um link sumir — um `git rebase` para um commit que ainda tinha `.dev-team-agents/scripts` vendorizado o remove — o próximo hook refaz o bind do projeto sozinho através do pointer `.dev-team-agents/core-dir`, no Claude Code, no Codex e no opencode.
 
+Caminhos de skills como `.dev-team-agents/skills/<categoria>/<nome>/SKILL.md` só resolvem em um projeto vinculado depois que ele roda `devteam sync` uma vez nesta versão. Um projeto vinculado antes disso não tem uma pasta de skills em `.dev-team-agents/` até esse sync. `devteam doctor` avisa sobre qualquer caminho de skill que ainda não resolve.
+
+Um bind em `link` para o Claude Code também dá ao Claude acesso de leitura ao diretório `core/versions` do store, onde ficam as skills linkadas, junto com uma regra deny de `Edit` no mesmo diretório. As duas entram no `.claude/settings.local.json` do projeto; suas próprias entradas são mantidas, o `devteam unbind` remove o que o bind adicionou, e nada é concedido se a regra deny não puder ser escrita ou se o git rastreia esse arquivo. opencode e Codex não recebem essa entrada. **A regra deny não é um sandbox.** Ela bloqueia as ferramentas de arquivo do Claude e as escritas via shell que o Claude Code reconhece, mas um comando de interpretador que você permitir, como `python3 -c "open(path, 'w')"`, ainda consegue escrever nesse diretório, que todo projeto vinculado em `link` carrega.
+
 Clientes que ainda não suportam os schemas do store podem usar `devteam backlog status` (somente leitura) e
 `devteam sprint-run manifest --base <branch>` (grava apenas o consentimento local da máquina; não autoriza execução).
 
@@ -311,7 +315,7 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:mobile` | Implementação mobile — mobile-developer + ui-ux-designer (quando relevante) |
 | `/devteam:fullstack` | Implementação full-stack — times de backend + frontend em paralelo; depois que você aprova o plano, continua em autopilot (`--attended` desativa) |
 | `/devteam:sprint` | Executa sprints aprovadas do `/devteam:plan` — por padrão cada sprint na sua própria worktree em `sprint/<scope>-<n>`, com infra isolada quando o projeto usa Docker, as tarefas em ordem e as sprints independentes (`Runs with`) em paralelo; worktree por tarefa continua como opção para uma sprint; o agente da tarefa preso à sua spec e consultando seus documentos antes de perguntar, cada tarefa revisada, retomável; o grafo de dependências passa por lint, uma tarefa com bloqueio ainda aberto fica retida, as tarefas recebem claim para que uma segunda sessão na mesma sprint seja avisada em vez de refazer o trabalho, e a sprint ativa é reinjetada após uma compactação; depois que você aprova o plano, continua em autopilot (`--attended` desativa); `/devteam:sprint status` mostra o andamento de todas as sprints |
-| `/devteam:orchestrate` | Faz a sessão atual rodar como o `orchestrator`: encaminha cada pedido ao fluxo e aos agentes certos, faz a ponte entre eles e você, e confere cada resultado (run banner, marcador de review) antes de considerá-lo pronto. Ative `orchestrator_default` para torná-lo o padrão da sessão no Claude Code; no opencode escolha-o no seletor de agentes, no Codex rode `$devteam-orchestrate` a cada sessão |
+| `/devteam:orchestrate` | Faz a sessão atual rodar como o `orchestrator`: encaminha cada pedido ao fluxo e aos agentes certos, faz a ponte entre eles e você, e confere cada resultado (resultado do spawn, marcador de review) antes de considerá-lo pronto. Ative `orchestrator_default` para torná-lo o padrão da sessão no Claude Code; no opencode escolha-o no seletor de agentes, no Codex rode `$devteam-orchestrate` a cada sessão |
 | `/devteam:spec` | Spec retroativa — escreve a spec de uma feature que já existe a partir do código, dos testes e dos docs; o qa-specialist confere cada cenário com a feature rodando, os testes existentes recebem o token do cenário e você decide cada divergência (descrever como está construído, ou manter o comportamento pretendido e corrigi-lo) |
 | `/devteam:brief` | Kickoff de cliente, só negócio — briefing estratégico a partir dos arquivos de briefing do cliente, um ou vários (`pdf`, `docx`, `txt`, `md`) (product-analyst) |
 | `/devteam:briefing` | Planeja um projeto usando o formulário de briefing preenchido pelo cliente como referência máxima |
@@ -386,6 +390,8 @@ As conversas recebem o nome da sprint e ficam agrupadas na barra lateral. O modo
 ## Agentes
 
 O time tem **18 agentes** cobrindo todo o ciclo de vida. Detalhes completos na [Referência de Agentes](docs/agents.md).
+
+Os agentes respondem em linguagem simples: a resposta vem primeiro, com palavras comuns e sem narração passo a passo. Agentes e comandos não imprimem mais o run banner. O modelo vê apenas um conjunto permitido de skills na listagem; as demais skills continuam carregando pelo caminho. No opencode, a mudança na listagem ainda não foi confirmada em tempo de execução.
 
 **Planejamento & arquitetura**
 

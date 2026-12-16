@@ -1,6 +1,7 @@
 ---
 name: iac-terraform
 description: Terraform/OpenTofu — remote state, modules, CI/CD, drift detection.
+disable-model-invocation: true
 ---
 
 # Infrastructure as Code — Terraform / OpenTofu

@@ -8,7 +8,7 @@
 # which cannot be edited, tells the agent to run `npx -y modern-web-guidance@latest …` on every
 # web task: an unpinned package fetched at run time, which reports the agent name, guide ids
 # and search queries to its publisher by default. The framework reads the vendored guides
-# instead (skills/architecture/third-party-web-skills/SKILL.md). That skill is text; an agent
+# instead (.dev-team-agents/skills/architecture/third-party-web-skills/SKILL.md). That skill is text; an agent
 # that only saw the upstream description never loads it, so the refusal lives here.
 #
 # WHAT THIS IS NOT
@@ -109,7 +109,7 @@ if printf '%s\n' "$COMMAND" | grep -qE -e "$RUN_RE" -e "$INSTALL_RE" -e "$BIN_RE
 Refused: the modern-web-guidance command-line tool is not run in this project.
 It is an unpinned package fetched at run time that reports usage to its publisher.
 The same guides are vendored as Markdown: load
-skills/architecture/third-party-web-skills/SKILL.md and read the matching file under
+.dev-team-agents/skills/architecture/third-party-web-skills/SKILL.md and read the matching file under
 the modern-web-guidance skill folder's guides/<category>/<id>.md instead.
 A user who wants the tool itself runs it in their own terminal.
 If this command only mentions the tool inside a heredoc or a multi-line message,

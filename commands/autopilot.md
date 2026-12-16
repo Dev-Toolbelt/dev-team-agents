@@ -3,15 +3,15 @@ description: Run an approved plan on autopilot while you are away, then review i
 argument-hint: [start [<plan file | task>] [--until HH:MM | --for <hours>] | resume [--until … | --for …] | review [<run-id>] | stop]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-Load `skills/shared/autopilot/SKILL.md`: it is the one home of everything a run does — activation, pre-flight, decision policy, park, checkpoints, budget, morning report and review. This command parses $ARGUMENTS and points to its sections; it never restates them. Load `skills/architecture/orchestration/SKILL.md` (Agent Roster, spawn prompt contract, Spawn Integrity, consolidated summary).
+Load `.dev-team-agents/skills/shared/autopilot/SKILL.md`: it is the one home of everything a run does — activation, pre-flight, decision policy, park, checkpoints, budget, morning report and review. This command parses $ARGUMENTS and points to its sections; it never restates them. Load `.dev-team-agents/skills/architecture/orchestration/SKILL.md` (Agent Roster, spawn prompt contract, Spawn Integrity, consolidated summary).
 
 **Agent base path:** `.claude/agents/dev-team/` — spawn each agent by its roster name with the Task tool.
 
 **MANDATORY:** the main conversation is the orchestrator of the run. It owns every question, every CLI call, every step and every checkpoint; it spawns the implementation and review agents itself and never delegates the orchestration to a sub-agent. Do NOT write implementation code in the main context.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 Every `devteam autopilot` call below carries `--json`. On a refusal, show its `reason` and `hint` in one line each and follow the skill section that called it; never work around a refusal.
 
@@ -35,7 +35,7 @@ Read the first word of $ARGUMENTS:
 ## Start
 
 1. **Approved plan.** Resolve it in this order:
-   - a plan file in the arguments: it must exist; its `**Status:**` line (`skills/shared/docs-sync/SKILL.md` § Document Lifecycle) must say Approved, otherwise present it under the PLAN GATE below;
+   - a plan file in the arguments: it must exist; its `**Status:**` line (`.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Document Lifecycle) must say Approved, otherwise present it under the PLAN GATE below;
    - no file, no task: the latest plan approved in this session;
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
@@ -90,7 +90,7 @@ Then autopilot § Morning Report for that run id (the run already ended, so its 
 
 **PLAN GATE — applies to § Start when no approved plan exists:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

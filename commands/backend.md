@@ -3,21 +3,21 @@ description: Implement backend changes
 argument-hint: <task description>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-Load `skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
+Load `.dev-team-agents/skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
 
-If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TASK-NNN`), load `skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution before anything else — a `draft` spec stops here per § Spec Status; a resolved task is marked `[~] In progress` when its agents are spawned. Every spawned agent below treats the resolved scenarios as the implementation boundary and asks rather than assumes when something isn't covered.
+If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TASK-NNN`), load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution before anything else — a `draft` spec stops here per § Spec Status; a resolved task is marked `[~] In progress` when its agents are spawned. Every spawned agent below treats the resolved scenarios as the implementation boundary and asks rather than assumes when something isn't covered.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT write code directly in the main context — always delegate. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
-**Run mode.** Once `backend-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command backend`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
+**Run mode.** Once `backend-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command backend`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
 
-**Test gate:** resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate.
+**Test gate:** resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate.
 
 **If `TESTS_REQUIRED=no`:** Phase 1 — spawn in parallel:
 - `backend-developer` — implement the backend changes
@@ -86,14 +86,14 @@ Based on the user's choice:
 After the phases above complete — including any resolution agents. When a sprint task was resolved, first set it `[x] Done` if no BLOCKER is open, per `spec-gate` § Task Resolution:
 
 1. **Session summary** — append this session's contribution to today's entry in `.dev-team-agents/user-data/session-summary.md`: one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading. Skip only if no file was created or modified.
-2. **Lessons learned (automatic)** — load `skills/shared/feature-learn/SKILL.md` and run its scoped promotion pass; skip silently if it finds nothing to promote.
+2. **Lessons learned (automatic)** — load `.dev-team-agents/skills/shared/feature-learn/SKILL.md` and run its scoped promotion pass; skip silently if it finds nothing to promote.
 3. **Hand off** — the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to group and commit the changes, then `/devteam:pr` when the branch is ready for review.
 
 ---
 
 **PLAN GATE — mandatory for every spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

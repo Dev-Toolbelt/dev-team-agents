@@ -3,7 +3,7 @@ description: Faithful logo reconstruction and brand kit from the client's logo r
 argument-hint: <logo reference path …> [--zip] [--local]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 This command rebuilds an existing logo and writes its kit. It designs no new logo, and it runs neither `/devteam:brand` nor `/devteam:design-system`, which come after and read the kit's master as their brand image.
 
@@ -21,7 +21,7 @@ The command needs at least one **logo reference** path in $ARGUMENTS: an image, 
 
 ## Step 1 — Resolve
 
-Load `skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore and untrusted-content rules it points at apply to every reference.
+Load `.dev-team-agents/skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore and untrusted-content rules it points at apply to every reference.
 
 1. Kit directory: `kit-logomarca/` in the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`.
 2. Run the git-ignore check on each reference (its `AskUserQuestion` on exit 1). Never stage or commit a reference.
@@ -31,7 +31,7 @@ Load `skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore a
 
 This command works in the main conversation and spawns no agent: the session's own model does the drawing. Before starting, output exactly one line, in the user's language, saying that this command gives its best results with the session on the most capable model at high effort, then continue; never change the model or effort yourself.
 
-Follow the `logo-kit` skill exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then archive an existing kit directory as `kit-logomarca-v<N>/` (**versions, never a question** — `skills/shared/docs-sync/SKILL.md` § Archived Versions) and move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
+Follow the skill `.dev-team-agents/skills/design/logo-kit/SKILL.md` exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then archive an existing kit directory as `kit-logomarca-v<N>/` (**versions, never a question** — `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions) and move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
 
 A reference with text that cannot be read → ask for its transcription in plain text and wait, before finishing.
 
@@ -67,7 +67,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 
 **PLAN GATE:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

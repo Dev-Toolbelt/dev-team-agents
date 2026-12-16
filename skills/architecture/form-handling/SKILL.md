@@ -1,6 +1,7 @@
 ---
 name: form-handling
 description: Form design — state, validation, error feedback. Framework-agnostic.
+disable-model-invocation: true
 ---
 
 # Form Handling

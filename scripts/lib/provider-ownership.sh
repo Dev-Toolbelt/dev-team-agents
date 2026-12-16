@@ -186,14 +186,15 @@ po_record_ledger() {
 # po_link_skills <project_root> <source_dir> <link_path>
 # Links the framework skills at <link_path>. The target is the project's own
 # vendored copy (<project>/.dev-team-agents/skills) when one exists — a v2
-# install or a vendored bind — and the source's skills/ otherwise, which is the
-# store version under a v3 link or copy bind, where the project has no copy.
+# install, a vendored bind or a copy bind — and the source's skills/ otherwise. A
+# link bind's `.dev-team-agents/skills` is itself a link into the store: going through
+# it would make a relative link to a link, which the junction fallback cannot take.
 # A target inside the project is linked RELATIVELY, so a committed tree resolves
 # on every clone; an absolute link into one machine's store is only ever written
 # where bind keeps it out of git.
 po_link_skills() {
   local root="$1" source="$2" link="$3" target
-  if [[ -d "$root/.dev-team-agents/skills" ]]; then
+  if [[ -d "$root/.dev-team-agents/skills" && ! -L "$root/.dev-team-agents/skills" ]]; then
     target="$root/.dev-team-agents/skills"
   else
     target="$source/skills"

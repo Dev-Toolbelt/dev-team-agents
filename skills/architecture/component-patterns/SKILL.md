@@ -1,6 +1,7 @@
 ---
 name: component-patterns
 description: Component patterns — container/presentational for React/Vue/Angular.
+disable-model-invocation: true
 ---
 
 # Component Patterns

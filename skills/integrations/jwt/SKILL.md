@@ -1,6 +1,7 @@
 ---
 name: jwt
 description: JWT — structure, signing algorithms, refresh, security pitfalls.
+disable-model-invocation: true
 ---
 
 # JWT (JSON Web Token)

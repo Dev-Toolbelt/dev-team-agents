@@ -1,6 +1,7 @@
 ---
 name: data-fetching-integrity
 description: Detect and prevent duplicate/redundant API calls in SPA/SSG frontends — tool-agnostic.
+disable-model-invocation: true
 ---
 
 # Data-Fetching Integrity
@@ -37,7 +38,7 @@ Treat each of these as a concrete, checkable defect — not a stylistic preferen
 - Missing or incorrect effect dependency arrays (fires more often than the data actually changes)
 - No request-key based de-duplication (in-flight requests for the same key aren't shared)
 - No cache layer at all, or a cache layer present but bypassed by hand-rolled component-local state
-  that shadows it (see `skills/architecture/frontend-patterns/SKILL.md` and the Server State &
+  that shadows it (see `.dev-team-agents/skills/architecture/frontend-patterns/SKILL.md` and the Server State &
   Data Fetching rules already required of `frontend-developer`)
 - Data-fetching triggered from multiple layers for the same event (e.g. a parent effect and a
   child effect both fetching in response to the same route change)

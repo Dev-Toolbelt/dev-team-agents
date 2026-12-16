@@ -1,6 +1,7 @@
 ---
 name: design-patterns
 description: Design patterns — KISS, YAGNI, DRY, SOLID, GoF, DDD reference.
+disable-model-invocation: true
 ---
 
 # Design Patterns

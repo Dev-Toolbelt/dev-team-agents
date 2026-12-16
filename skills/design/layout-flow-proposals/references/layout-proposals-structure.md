@@ -1,6 +1,6 @@
 # Layout Proposals — Structure
 
-Translate the doc headings into the `language` in `.dev-team-agents/resolved/preferences.json`; keep the order. The pages themselves follow `skills/design/site-prototype/SKILL.md`.
+Translate the doc headings into the `language` in `.dev-team-agents/resolved/preferences.json`; keep the order. The pages themselves follow `.dev-team-agents/skills/design/site-prototype/SKILL.md`.
 
 ## The `layout-proposals` doc
 
@@ -8,7 +8,7 @@ Committed, short, the durable record. It holds no markup or CSS: the pages live 
 
 | # | Section | Content |
 |---|---|---|
-| 1 | Header | Project, date, the reference folder (name only), site type, class prefix, the font notice of `skills/design/site-prototype/SKILL.md` § Fonts |
+| 1 | Header | Project, date, the reference folder (name only), site type, class prefix, the font notice of `.dev-team-agents/skills/design/site-prototype/SKILL.md` § Fonts |
 | 2 | Source map | One row per file in the folder and per project doc used: name, role, how it was used |
 | 3 | Directions | One row per direction: id, label, thesis, theme, navigation pattern, what sets it apart, folder |
 | 4 | Assumptions | What the client must confirm, each as a checkbox; derived tokens, derived section ids and unverified font packages included |

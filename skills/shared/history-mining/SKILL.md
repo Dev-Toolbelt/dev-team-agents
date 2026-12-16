@@ -1,6 +1,7 @@
 ---
 name: history-mining
 description: Propose rules, wiki entries and preferences from past corrections and PR review threads.
+disable-model-invocation: true
 ---
 
 # History Mining
@@ -20,7 +21,7 @@ Turns knowledge already sitting in the user's history into project knowledge. Tw
 
 ## Offer
 
-Ask first, once, with `AskUserQuestion` (`skills/shared/interaction-patterns/SKILL.md`): review the N candidates now, or skip. Declining leaves the setup unchanged.
+Ask first, once, with `AskUserQuestion` (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`): review the N candidates now, or skip. Declining leaves the setup unchanged.
 
 ## Propose
 
@@ -28,9 +29,9 @@ One candidate at a time, one `AskUserQuestion` each, built from the candidate's 
 
 | Option | Recorded through |
 |---|---|
-| Reuse rule | The `/devteam:rule` flow (`commands/rule.md`, `skills/shared/reuse-guidelines/SKILL.md`) |
-| Wiki entry | `skills/shared/docs-sync/references/wiki-format.md`, entry and index row together |
-| Preference | The Correction Pattern Rule in `CLAUDE.md` and `skills/shared/user-preferences/SKILL.md`; only a field that already exists |
+| Reuse rule | The `/devteam:rule` flow (`commands/rule.md`, `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md`) |
+| Wiki entry | `.dev-team-agents/skills/shared/docs-sync/references/wiki-format.md`, entry and index row together |
+| Preference | The Correction Pattern Rule in `CLAUDE.md` and `.dev-team-agents/skills/shared/user-preferences/SKILL.md`; only a field that already exists |
 | Skip | Nothing |
 
 - A review thread tied to a path suits a path-scoped reuse rule; a repeated session correction usually suits a preference or a rule.

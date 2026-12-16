@@ -26,7 +26,7 @@ Restrict all analysis and actions to files and changes within the detected conte
 
 If `.dev-team-agents/.worktree-session` exists, read it before proceeding:
 - `worktree=no` — operating on main working tree; no worktree isolation active
-- `worktree=yes branch=<b>` — operating inside a worktree on branch `<b>`; load `skills/shared/worktree/SKILL.md` and follow its isolation protocol
+- `worktree=yes branch=<b>` — operating inside a worktree on branch `<b>`; load `.dev-team-agents/skills/shared/worktree/SKILL.md` and follow its isolation protocol
 
 If the file does not exist, assume the main working tree and proceed normally.
 

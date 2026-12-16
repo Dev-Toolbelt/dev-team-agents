@@ -1,6 +1,7 @@
 ---
 name: seo-optimization
 description: Technical/on-page SEO, Core Web Vitals, structured data, AI search (AEO/GEO), gate signals.
+disable-model-invocation: true
 ---
 
 # SEO Optimization
@@ -102,7 +103,7 @@ Which reference each step loads is decided by § Conditional References alone.
 - `<title>` unique per page, about 50–60 characters (*heuristic* — truncation is by pixel width), primary keyword near the front
 - Meta description unique per page, about 140–160 characters (*heuristic* — truncation is by pixel width, not character count), includes a reason to click, does not repeat the title, and is not one site-wide template with only the product name swapped
 - Image `alt` text descriptive (not keyword-stuffed), decorative images use `alt=""`
-- **Image SEO** — discoverability (`<img>`, not CSS backgrounds), formats, file names, stable URLs and image sitemaps: `references/media.md`. Compression: `skills/architecture/performance-budgets/SKILL.md`
+- **Image SEO** — discoverability (`<img>`, not CSS backgrounds), formats, file names, stable URLs and image sitemaps: `references/media.md`. Compression: `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`
 - Internal linking uses descriptive anchor text, not "click here"
 - Content answers the query early, before elaborating — for the reader, not as an AI technique (see § AI Search)
 - Editorial pages show who wrote them, how, and why (E-E-A-T), and match the page type the query's results already favour — checks in `references/content-quality.md`
@@ -119,7 +120,7 @@ Which reference each step loads is decided by § Conditional References alone.
 
 ## Core Web Vitals
 
-Thresholds (Good / Needs improvement / Poor bands), the FID→INP change and the generic image and resource fixes live in `skills/architecture/performance-budgets/SKILL.md` — load it for the numbers. What is specific to the SEO verdict:
+Thresholds (Good / Needs improvement / Poor bands), the FID→INP change and the generic image and resource fixes live in `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md` — load it for the numbers. What is specific to the SEO verdict:
 
 - A page passes when the **75th percentile of field data** (real users, CrUX or RUM) is in the Good band. Lab numbers (Lighthouse) are diagnostics, not the verdict — say which one a finding is based on
 - Field-data caveats (SPAs, soft navigations, lab TBT, the metric set): `references/monitoring.md` § Core Web Vitals data

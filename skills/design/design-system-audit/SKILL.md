@@ -1,6 +1,7 @@
 ---
 name: design-system-audit
 description: Design system audit — visual patterns, consistency; Design/Consultive.
+disable-model-invocation: true
 ---
 
 # Design System Audit
@@ -101,7 +102,7 @@ PROBLEMATIC: [accessibility issues, low contrast, missing focus states]
 
 ## Step 4 — Produce Design Context Document
 
-This document is capped at 80 lines — see `skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale`); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
+This document is capped at 80 lines — see `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale`); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
 
 When in **Design Mode** (pre-build), generate `docs/design/design-system.md`:
 
@@ -156,7 +157,7 @@ Suggest improvements when any of these are violated — but always check `projec
 
 When building a design system from scratch, produce `docs/design/design-system.md` — same 80-line schema as Step 4 above (gated layout: values to `docs/design/tokens.json`, usage rules in `design-system.md`). Use the detail below to derive the values, but write only the condensed tables into the doc:
 
-When the starting point is a brand reference image, load `skills/design/brand-design-system/SKILL.md` — it derives these values from the image and writes the `brand-guide` doc alongside, under the split owned by `skills/shared/docs-sync/SKILL.md` § `design-system`.
+When the starting point is a brand reference image, load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` — it derives these values from the image and writes the `brand-guide` doc alongside, under the split owned by `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system`.
 
 ### Color System
 ```

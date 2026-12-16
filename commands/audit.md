@@ -3,7 +3,7 @@ description: Deep-dive a module or area — bugs, test gaps, security, infra, an
 argument-hint: <module or area>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -43,7 +43,7 @@ Read `.dev-team-agents/.worktree-session`:
 - If absent, ask once with `AskUserQuestion` (single-select, in the user's language): **Isolated worktree** — dedicated worktree plus an isolated infrastructure stack — or **New branch** — a new branch in the current checkout.
 
 If **worktree** is selected:
-1. Load `skills/shared/worktree/SKILL.md` and follow the full protocol.
+1. Load `.dev-team-agents/skills/shared/worktree/SKILL.md` and follow the full protocol.
 2. Context name: `audit/<module>`.
 3. After worktree creation, spin up an isolated Docker stack following the worktree's docker-isolation references.
 
@@ -80,7 +80,7 @@ Wait for the exploration result before proceeding.
 
 **MANDATORY:** Use the Task tool to spawn the agents below in parallel. Do NOT analyze inline — always delegate. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ### Phase 4a — Module analysis (spawn all in parallel)
 
@@ -128,7 +128,7 @@ Each agent receives the exploration results from Step 3 as context.
 ### Phase 4b — Test coverage (conditional)
 
 After Phase 4a completes, check the test gate:
-Resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate. Spawn the test-specialist(s) below **only if `TESTS_REQUIRED=yes`** (or the key is absent — default to running tests). If `TESTS_REQUIRED=no`, **skip this phase entirely**.
+Resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate. Spawn the test-specialist(s) below **only if `TESTS_REQUIRED=yes`** (or the key is absent — default to running tests). If `TESTS_REQUIRED=no`, **skip this phase entirely**.
 
 - **`backend-test-specialist`** — analyze test gaps and propose tests for the critical backend routines identified in Phase 4a. Do NOT write tests — only identify what should be tested and suggest test scenarios (including edge cases).
 - **`frontend-test-specialist`** — same for frontend code.
@@ -182,7 +182,7 @@ Then:
 ---
 
 **PLAN GATE:** Steps 3 and 4 are read-only exploration/analysis — the agents there report findings, they do not touch files, so no plan-and-wait cycle applies to them. The gate applies only when the user picks **Implement the plan now** or **Implement selected items** in Step 5:
-1. Present a structured plan (in the user's language) following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+1. Present a structured plan (in the user's language) following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 2. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 ---

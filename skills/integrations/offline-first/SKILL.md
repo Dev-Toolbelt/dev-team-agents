@@ -1,6 +1,7 @@
 ---
 name: offline-first
 description: Offline-first — local storage schema, sync queue, conflict resolution.
+disable-model-invocation: true
 ---
 
 ## Storage Structure

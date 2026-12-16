@@ -185,7 +185,7 @@ def soften_plan_gate(body, provider, plan_gate_setting):
     # plan_gate_setting == "conditional" — soften
     soft_note = (
         "\n\n**Plan mode.** This session and every agent it spawns follow "
-        "`skills/shared/plan-mode/SKILL.md`: unless its § When a Plan Is Required "
+        "`.dev-team-agents/skills/shared/plan-mode/SKILL.md`: unless its § When a Plan Is Required "
         "exempts the request, present a plan before changing anything and wait "
         "for user approval, sized per § Plan Size — the compact plan only when "
         "every Small-change condition holds, the full plan otherwise or when "
@@ -457,8 +457,8 @@ def apply_codex_command_specialization(name, body):
                 "3. Run `git status --short`, `git diff --cached --stat`, and `git diff --stat` to identify staged vs. unstaged files. Do NOT auto-stage everything on Codex — when the inline commit routine runs, use the same session-scoped staging policy as `devteam:commit`, unless `$ARGUMENTS` contains `all` or `--all` (then run `git add -A` first).",
             ),
             (
-                "Load `skills/shared/github-actions/SKILL.md` and follow it in full: it checks its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then — only if both hold — asks the quiz in its Flow § 0 (watch CI vs. push-only vs. other). If the preconditions fail, push normally without a quiz.",
-                "Load `skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. If the preconditions fail, push normally without a quiz.",
+                "Load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full: it checks its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then — only if both hold — asks the quiz in its Flow § 0 (watch CI vs. push-only vs. other). If the preconditions fail, push normally without a quiz.",
+                "Load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. If the preconditions fail, push normally without a quiz.",
             ),
             (
                 "6. Before executing each commit, run lint/type-check/tests if no pre-commit hook is already configured. If a gate fails, ask with `AskUserQuestion` (single-select): **Fix and re-stage** (recommended), **Commit anyway**, or **Abort**.",
@@ -496,8 +496,8 @@ def apply_codex_command_specialization(name, body):
                 "3. Run `git status --short`, `git diff --cached --stat`, and `git diff --stat` to identify staged vs. unstaged files. Do NOT auto-stage everything on Codex — when the inline commit routine runs, use the same session-scoped staging policy as `devteam:commit`, unless `$ARGUMENTS` contains `all` or `--all` (then run `git add -A` first).",
             ),
             (
-                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `skills/shared/github-actions/SKILL.md` and follow it in full: check its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then its quiz step — ask the user whether to watch CI or just push, per that skill's Flow § 0. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
-                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
+                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full: check its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then its quiz step — ask the user whether to watch CI or just push, per that skill's Flow § 0. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
+                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
             ),
             (
                 "6. Before executing each commit, run lint/type-check/tests if no pre-commit hook is already configured (same gates as in `devteam:commit` Step 4.5). If a gate fails, ask with `AskUserQuestion` (single-select): **Fix and re-stage** (recommended), **Commit anyway**, or **Abort**.",
@@ -819,45 +819,6 @@ def tool_conventions_note(provider, tool_map):
     return "\n".join(note_lines)
 
 
-# ─── run banner ────────────────────────────────────────────────────────
-# The `<!-- run-banner -->` block in an agent body carries the model identity
-# table the agent emits before doing anything else (see
-# skills/shared/model-identity/SKILL.md). The source copy holds Claude's values
-# because Claude is the identity case; every other provider gets its Model and
-# Effort cells rewritten here, so the agent never has to resolve them at runtime.
-_RUN_BANNER_RE = re.compile(
-    r"(<!-- run-banner -->\n"          # anchor comment
-    r"\|[^\n]*\|\n"                    # header row
-    r"\|[^\n]*\|\n)"                   # separator row
-    r"\|([^|\n]*)\|([^|\n]*)\|[^|\n]*\|[^|\n]*\|",  # data row: agent | tier | model | effort
-)
-
-
-def render_run_banner(body, model_id, effort, provider):
-    """Rewrite the run-banner data row's Model and Effort cells for `provider`.
-
-    Agent and Tier cells are provider-agnostic and pass through untouched.
-    Returns the body unchanged when the agent carries no banner block — a
-    missing banner is handled by the agent (per the model-identity skill), not
-    by failing the render.
-    """
-    if provider == "claude":
-        return body  # identity case — the source already holds Claude's values
-
-    model_cell = model_id
-    if provider == "codex" and model_id.startswith("openai/"):
-        # Match what the rendered TOML frontmatter actually declares.
-        model_cell = model_id.split("/", 1)[1]
-
-    def _sub(m):
-        return (
-            f"{m.group(1)}"
-            f"|{m.group(2)}|{m.group(3)}| `{model_cell}` | `{effort or 'session-default'}` |"
-        )
-
-    return _RUN_BANNER_RE.sub(_sub, body, count=1)
-
-
 # ─── agent rendering per provider ─────────────────────────────────────
 def render_agent_claude(name, fm, body, src_path):
     # Claude is the identity case — return source verbatim.
@@ -887,8 +848,6 @@ def render_agent_opencode(name, fm, body, model_id, effort, tool_map):
     # Apply only opencode-specific path rewrites to the agent body.
     body = apply_path_rewrites(body, "opencode", tool_map)
     body = apply_tool_rewrites(body, "opencode", tool_map)
-    # Last, so the banner's resolved values are authoritative over any rewrite.
-    body = render_run_banner(body, model_id, effort, "opencode")
     note = tool_conventions_note("opencode", tool_map)
     content = fm_text + "\n" + note + body
     return {"path": f".opencode/agents/{name}.md", "content": content}
@@ -917,8 +876,6 @@ def render_agent_codex(name, fm, body, model_id, effort, tool_map):
     body = apply_path_rewrites(body, "codex", tool_map)
     body = apply_codex_body_rewrites(body, "optional", tool_map)
     body = apply_tool_rewrites(body, "codex", tool_map)
-    # Last, so the banner's resolved values are authoritative over any rewrite.
-    body = render_run_banner(body, model_id, effort, "codex")
     note = tool_conventions_note("codex", tool_map)
     instructions = note + body
     # TOML literal block string (triple-quoted).

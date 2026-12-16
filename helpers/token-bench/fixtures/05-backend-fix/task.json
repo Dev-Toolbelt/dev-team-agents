@@ -1,0 +1,32 @@
+{
+  "command": "backend",
+  "kind": "build",
+  "est_usd": 4.0,
+  "args": "fix a bug, plan is pre-approved: jobs.timeouts.parse_duration('1h30m') returns 3600 instead of 5400. Combined durations must add up, and text with trailing garbage such as '10mxyz' must raise ValueError. Keep the existing tests passing.",
+  "required_skills": [
+    "project-context",
+    "scoped-test-execution"
+  ],
+  "hidden_checks": [
+    {
+      "name": "combined-and-garbage",
+      "argv": [
+        "{python}",
+        "{hidden}/check.py"
+      ]
+    },
+    {
+      "name": "existing-tests",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-t",
+        "."
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ CANONICAL EVALS FORMAT. Installed at .dev-team-agents/templates/evals-template.m
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by software-architect at the `evals` doc (docs/ai/evals.md in the gated layout), stage 4 of
-skills/shared/doc-flow/SKILL.md — only when the product uses LLMs. One `## <feature>` section per
+.dev-team-agents/skills/shared/doc-flow/SKILL.md — only when the product uses LLMs. One `## <feature>` section per
 AI feature; an AI task is ready only when its section has cases and thresholds.
 -->
 # LLM Evals — [Product Name]
@@ -30,4 +30,4 @@ AI feature; an AI task is ready only when its section has cases and thresholds.
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

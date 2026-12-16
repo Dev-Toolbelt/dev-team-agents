@@ -1,6 +1,7 @@
 ---
 name: state-management
 description: Frontend state — where it lives, library selection, architecture.
+disable-model-invocation: true
 ---
 
 # State Management

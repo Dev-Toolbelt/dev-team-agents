@@ -22,7 +22,7 @@ Explain these before any tool prompts for them. Never treat an Apple ID as a Tea
 | Option | Use when | Notes |
 |---|---|---|
 | App Store Connect API key (first option) | Builds and submissions from EAS, fastlane, `xcodebuild`, `altool`, `notarytool` where supported | No password, no 2FA prompt; works when the trusted device is unavailable |
-| Apple ID + password + 2FA (fallback) | The tool cannot take an API key | Run only as an interactive step in the user's own terminal; see `skills/shared/interaction-patterns/SKILL.md` § Command Run Plan |
+| Apple ID + password + 2FA (fallback) | The tool cannot take an API key | Run only as an interactive step in the user's own terminal; see `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Command Run Plan |
 
 The user creates the key in the browser: App Store Connect → Users and Access → Integrations → Team Keys → Generate API Key.
 
@@ -43,8 +43,8 @@ One group in `.dev-team-agents/credentials.local.json`, placeholders only:
 | `issuer_id` | `DEVTEAM_ISSUER_ID` | `<ISSUER_ID>` | Stays in this group |
 | `key_path` | `DEVTEAM_KEY_PATH` | `<P8_PATH>` | Absolute path outside the repository, e.g. `/Users/<user>/.appstoreconnect/private_keys/<file>.p8`, mode 600; `cred local exec` injects the string unchanged, so `~` is not expanded |
 
-- Use the group only through `devteam cred local exec <group-pointer> -- <cmd>` (`skills/shared/credentials/SKILL.md` § 3b).
-- Each tool maps the injected `DEVTEAM_*` variables to its own env var names; the EAS mapping is in `skills/mobile/react-native/references/eas-first-build.md`.
+- Use the group only through `devteam cred local exec <group-pointer> -- <cmd>` (`.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b).
+- Each tool maps the injected `DEVTEAM_*` variables to its own env var names; the EAS mapping is in `.dev-team-agents/skills/mobile/react-native/references/eas-first-build.md`.
 - Key ID and Issuer ID never go into committed config (`eas.json`, fastlane files). The commit-time secret guard (ADR-0059) may not catch them because they are not secret-shaped.
 
 ## 4. Device Registration

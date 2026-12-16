@@ -1,6 +1,7 @@
 ---
 name: jquery
 description: jQuery — legacy, server-rendered, WordPress, pre-framework codebases.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

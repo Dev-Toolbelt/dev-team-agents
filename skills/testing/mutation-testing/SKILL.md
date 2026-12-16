@@ -1,6 +1,7 @@
 ---
 name: mutation-testing
 description: Mutation testing — code mutations to measure test suite quality.
+disable-model-invocation: true
 ---
 
 ## What It Measures

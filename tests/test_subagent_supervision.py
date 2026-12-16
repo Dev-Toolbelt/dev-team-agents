@@ -16,8 +16,19 @@ HOOKS = REPO_ROOT / "scripts" / "hooks"
 CLAUDE_GATE = HOOKS / "subagent-supervise.sh"
 CODEX_DISPATCHER = HOOKS / "subagent-stop.sh"
 
-#: Where each provider runs the gate. opencode has no SubagentStop event: nothing to wire.
-GATE_EVENT = {"claude": "SubagentStop", "codex": "SubagentStop", "opencode": None}
+#: Where each provider runs the gate: (event, entry script). opencode has no SubagentStop event:
+#: an explicit no-gate case.
+GATES = {
+    "claude": ("SubagentStop", CLAUDE_GATE),
+    "codex": ("SubagentStop", CODEX_DISPATCHER),
+    "opencode": None,
+}
+
+
+def gated():
+    for provider in providers.ALL_PROVIDERS:
+        if GATES[provider] is not None:
+            yield provider, GATES[provider][1]
 
 
 def banner(agent):
@@ -47,41 +58,53 @@ class GateTest(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         return decision["reason"]
 
-    def test_missing_banner_is_held_and_told_what_to_append(self):
-        reason = self.held(payload("backend-developer", "all done"))
-        self.assertIn("Ran on", reason)
-        self.assertIn("| `backend-developer` |", reason)
+    def test_an_empty_final_message_is_held(self):
+        for provider, script in gated():
+            for message in ("", "  \n\t"):
+                with self.subTest(provider=provider, message=message):
+                    reason = self.held(payload("backend-developer", message), script=script)
+                    self.assertIn("final message is empty", reason)
+                    self.assertNotIn("Ran on", reason)
 
-    def test_banner_present_is_not_held(self):
-        self.assertIsNone(self.held(payload("backend-developer", banner("backend-developer"))))
+    def test_an_empty_final_message_is_held_only_once(self):
+        for provider, script in gated():
+            with self.subTest(provider=provider):
+                self.assertIsNone(self.held(payload("backend-developer", "", stop_hook_active=True), script=script))
+
+    def test_a_non_reviewer_is_not_held_with_or_without_a_banner(self):
+        for provider, script in gated():
+            for message in ("all done", banner("backend-developer"), banner("frontend-developer")):
+                with self.subTest(provider=provider, message=message):
+                    self.assertIsNone(self.held(payload("backend-developer", message), script=script))
 
     def test_a_namespaced_agent_is_not_ours(self):
         for agent in ("other-plugin:code-reviewer", "dev-team-agents:backend-developer"):
             with self.subTest(agent=agent):
-                self.assertIsNone(self.held(payload(agent, "x")))
+                self.assertIsNone(self.held(payload(agent, "")))
 
-    def test_a_banner_of_another_agent_does_not_count(self):
-        self.assertIsNotNone(self.held(payload("backend-developer", banner("frontend-developer"))))
-
-    def test_reviewer_needs_the_review_result_marker(self):
+    def test_reviewer_needs_the_review_result_marker_and_no_banner(self):
         lint = (REPO_ROOT / "helpers" / "agent-lint.sh").read_text(encoding="utf-8")
-        for agent in re.search(r'^REVIEW_RESULT_AGENTS="([^"]*)"', lint, re.M).group(1).split():
-            with self.subTest(agent=agent):
-                reason = self.held(payload(agent, banner(agent)))
-                self.assertIn("review-result: findings=", reason)
-                done = banner(agent) + "\n<!-- review-result: findings=0 -->"
-                self.assertIsNone(self.held(payload(agent, done)))
+        agents = re.search(r'^REVIEW_RESULT_AGENTS="([^"]*)"', lint, re.M).group(1).split()
+        for provider, script in gated():
+            for agent in agents:
+                with self.subTest(provider=provider, agent=agent):
+                    for message in ("", "all clean", banner(agent)):
+                        reason = self.held(payload(agent, message), script=script)
+                        self.assertIn("review-result: findings=", reason)
+                        self.assertNotIn("Ran on", reason)
+                    done = "all clean\n<!-- review-result: findings=0 -->"
+                    self.assertIsNone(self.held(payload(agent, done), script=script))
 
     def test_built_in_and_unknown_agents_are_never_held(self):
         for agent in ("Explore", "general-purpose", "Plan", "nonexistent-agent"):
             with self.subTest(agent=agent):
-                self.assertIsNone(self.held(payload(agent, "no banner")))
+                self.assertIsNone(self.held(payload(agent, "")))
 
     def test_only_an_explicit_false_stop_hook_active_is_held(self):
         for value in (True, "true", "false", 1, 0, None):
             with self.subTest(value=value):
-                self.assertIsNone(self.held(payload("backend-developer", "x", stop_hook_active=value)))
-        data = payload("backend-developer", "x")
+                self.assertIsNone(self.held(payload("backend-developer", "", stop_hook_active=value)))
+        data = payload("backend-developer", "")
         del data["stop_hook_active"]
         self.assertIsNone(self.held(data))
 
@@ -107,10 +130,10 @@ class GateTest(unittest.TestCase):
                 self.assertIsNone(self.held(data))
 
     def test_codex_dispatcher_relays_the_block_and_exits_zero(self):
-        reason = self.held(payload("backend-developer", "x"), script=CODEX_DISPATCHER)
-        self.assertIn("Ran on", reason)
-        self.assertIsNone(self.held(payload("backend-developer", banner("backend-developer")), script=CODEX_DISPATCHER))
-        self.assertIsNone(self.held(payload("Explore", "x"), script=CODEX_DISPATCHER))
+        reason = self.held(payload("backend-developer", ""), script=CODEX_DISPATCHER)
+        self.assertIn("final message is empty", reason)
+        self.assertIsNone(self.held(payload("backend-developer", "done"), script=CODEX_DISPATCHER))
+        self.assertIsNone(self.held(payload("Explore", ""), script=CODEX_DISPATCHER))
         self.assertIsNone(self.held("garbage", script=CODEX_DISPATCHER))
 
     def test_a_held_stop_skips_the_later_sub_scripts_and_swallows_their_text(self):
@@ -130,27 +153,27 @@ class GateTest(unittest.TestCase):
             (hooks_dir / "subagent-stop" / "01-probe.sh").write_text(
                 'cat >/dev/null\necho "not a decision"\ntouch "{}"\n'.format(mark), encoding="utf-8")
             script = hooks_dir / "subagent-stop.sh"
-            self.assertIsNotNone(self.held(payload("backend-developer", "x"), script=script))
+            self.assertIsNotNone(self.held(payload("backend-developer", ""), script=script))
             self.assertFalse(mark.exists())
-            self.assertIsNone(self.held(payload("backend-developer", banner("backend-developer")), script=script))
+            self.assertIsNone(self.held(payload("backend-developer", "done"), script=script))
             self.assertTrue(mark.exists())
 
 
 class RegistrationTest(unittest.TestCase):
     def test_every_provider_has_its_case(self):
-        self.assertEqual(set(GATE_EVENT), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(GATES), set(providers.ALL_PROVIDERS))
 
     def test_the_gate_is_wired_where_decided(self):
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
                 if provider == "claude":
-                    self.assertIn((GATE_EVENT[provider], "subagent-supervise.sh"), hooks.EVENTS)
+                    self.assertIn((GATES[provider][0], "subagent-supervise.sh"), hooks.EVENTS)
                     self.assertNotIn(("SubagentStop", "subagent-stop.sh"), hooks.EVENTS)
                 elif provider == "codex":
-                    self.assertIn(GATE_EVENT[provider], providers.CODEX_MANAGED_EVENTS)
+                    self.assertIn(GATES[provider][0], providers.CODEX_MANAGED_EVENTS)
                     self.assertTrue((HOOKS / "subagent-stop" / "00-supervision.sh").is_file())
                 else:
-                    self.assertIsNone(GATE_EVENT[provider])
+                    self.assertIsNone(GATES[provider])
 
     def test_the_legacy_installer_wires_the_same_script(self):
         text = (REPO_ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")

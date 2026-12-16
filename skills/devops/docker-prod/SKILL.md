@@ -1,6 +1,7 @@
 ---
 name: docker-prod
 description: Docker prod — image optimization, multi-stage builds, best practices.
+disable-model-invocation: true
 ---
 
 # Docker for Production

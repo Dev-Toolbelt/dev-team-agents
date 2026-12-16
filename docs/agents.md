@@ -39,7 +39,7 @@ Every agent presents a plan for approval before executing anything. You review, 
 
 For the Claude provider the mapping is `reasoning` → `opus`, `backend-exec` / `frontend` → `sonnet`, `repetitive` → `haiku`. Those are aliases, so they track the current model of each family (as of 2026-07-31: Claude Opus 5, Claude Sonnet 5, Claude Haiku 4.5). Other providers (opencode, Codex) map the same tiers to their own model ids in that same file.
 
-**Every agent opens with a run banner** — an agent/tier/model/effort table printed before any other output, on all three providers. See `skills/shared/model-identity/SKILL.md`.
+**Agents print no run banner** (ADR-0113). The model each spawned agent ran on is in its trace span; read it in the app or with `devteam trace`.
 
 ---
 

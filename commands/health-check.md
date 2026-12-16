@@ -3,7 +3,7 @@ description: Validate and repair the dev-team-agents installation
 model: haiku
 ---
 
-You are running the **`/devteam:health-check`** command. Load `skills/shared/setup-health-check/SKILL.md` — it contains the 15 check categories, fix patterns, and output format. Load `skills/shared/output-format/SKILL.md` for the platform-agnostic output standard (pure markdown, no box-drawing Unicode, no decorative symbols). Apply it to ALL output produced by this command.
+You are running the **`/devteam:health-check`** command. Load `.dev-team-agents/skills/shared/setup-health-check/SKILL.md` — it contains the 15 check categories, fix patterns, and output format. Load `.dev-team-agents/skills/shared/output-format/SKILL.md` for the platform-agnostic output standard (pure markdown, no box-drawing Unicode, no decorative symbols). Apply it to ALL output produced by this command.
 
 ---
 

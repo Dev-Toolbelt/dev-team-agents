@@ -1,6 +1,7 @@
 ---
 name: i18n
 description: i18n/l10n — locale detection, translations, pluralization, RTL.
+disable-model-invocation: true
 ---
 
 ## Locale Detection Order

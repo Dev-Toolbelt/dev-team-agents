@@ -1,6 +1,7 @@
 ---
 name: iso27001-sgsi
 description: ISO 27001/SGSI — CIA triad, controls, risk assessment.
+disable-model-invocation: true
 ---
 
 # ISO 27001 / SGSI / CIA Triad

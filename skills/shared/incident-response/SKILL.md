@@ -1,6 +1,7 @@
 ---
 name: incident-response
 description: Incident response — severity, communication, mitigation, post-mortem.
+disable-model-invocation: true
 ---
 
 ## Severity Levels

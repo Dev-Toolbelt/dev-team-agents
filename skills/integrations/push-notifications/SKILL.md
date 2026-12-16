@@ -1,6 +1,7 @@
 ---
 name: push-notifications
 description: Web Push — service worker, VAPID, permission UX, subscriptions, browser support, security.
+disable-model-invocation: true
 ---
 
 ## Decision Table — What to Load

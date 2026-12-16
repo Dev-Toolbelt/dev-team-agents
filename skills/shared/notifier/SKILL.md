@@ -1,6 +1,7 @@
 ---
 name: notifier
 description: Dev Team Agents notifications — hooks queue them, the desktop app shows them.
+disable-model-invocation: true
 ---
 
 # Dev Team Agents Notifier

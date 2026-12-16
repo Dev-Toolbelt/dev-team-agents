@@ -1,6 +1,7 @@
 ---
 name: multipart-upload
 description: Chunked file upload — pre-signed URLs, chunk management, retry.
+disable-model-invocation: true
 ---
 
 # Multipart Upload

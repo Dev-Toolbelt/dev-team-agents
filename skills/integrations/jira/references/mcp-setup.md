@@ -4,7 +4,7 @@ Guide the user through project-level setup when the Atlassian MCP is unavailable
 
 > The commands below use the **Claude Code** CLI (`claude mcp add`). On opencode, add the same server to the `mcp` block of the project's `opencode.json`; on Codex CLI, add it to that CLI's MCP config. For those, the user builds the header value in their own terminal with the first and last lines of Step 2 and `printf '%s:%s' "$E" "$T" | base64 | tr -d '\n'`, and writes it into that config themselves.
 
-**Authentication method: email + API token only.** OAuth is never used. The token never enters the conversation (`skills/shared/credentials/SKILL.md` § 3b): the user creates it and registers the server **in their own terminal**, with the command below.
+**Authentication method: email + API token only.** OAuth is never used. The token never enters the conversation (`.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b): the user creates it and registers the server **in their own terminal**, with the command below.
 
 ## Step 1 — Generate an API token
 

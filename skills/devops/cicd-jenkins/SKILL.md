@@ -1,6 +1,7 @@
 ---
 name: cicd-jenkins
 description: Jenkins — declarative Jenkinsfile for build, test, and deploy.
+disable-model-invocation: true
 ---
 
 # Jenkins Pipelines

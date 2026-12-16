@@ -1,5 +1,5 @@
 <!--
-Reuse Guidelines registry — see skills/shared/reuse-guidelines/SKILL.md for the
+Reuse Guidelines registry — see .dev-team-agents/skills/shared/reuse-guidelines/SKILL.md for the
 full format spec and the enforcement behaviors (code-pattern, path-convention,
 design-rule, review-rule). Copy this file to docs/development/reuse-guidelines.md
 and replace the example row(s) below. scope, severity and added are optional;

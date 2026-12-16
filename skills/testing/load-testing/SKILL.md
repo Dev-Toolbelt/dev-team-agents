@@ -1,6 +1,7 @@
 ---
 name: load-testing
 description: Load testing — smoke/load/stress/soak/spike profiles, SLO thresholds, tooling.
+disable-model-invocation: true
 ---
 
 # Load Testing
@@ -11,7 +12,7 @@ Server-side performance validation: how much traffic the system takes before it 
 
 Load for backend, API, or infrastructure work where capacity, concurrency or throughput matter — before a launch, before a traffic event, after an architecture change, or when investigating production saturation.
 
-**Boundary with `skills/architecture/performance-budgets/SKILL.md`:**
+**Boundary with `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`:**
 
 | Concern | Skill |
 |---|---|
@@ -45,7 +46,7 @@ Rules:
 
 ## Deriving Thresholds from SLOs
 
-Thresholds are not invented for the test — they come from the service's SLOs (`skills/architecture/observability-slo/SKILL.md`). If no SLO exists, defining one is the first deliverable, not the load test.
+Thresholds are not invented for the test — they come from the service's SLOs (`.dev-team-agents/skills/architecture/observability-slo/SKILL.md`). If no SLO exists, defining one is the first deliverable, not the load test.
 
 1. Take the user-facing SLO (e.g. *99% of checkout requests complete under 800 ms*).
 2. Convert to a **percentile threshold with a load level**: `p99 < 800ms at 500 concurrent users`.

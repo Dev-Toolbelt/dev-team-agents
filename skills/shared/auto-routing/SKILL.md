@@ -11,7 +11,7 @@ The block is loaded on **every turn** of every session, so it carries only what 
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v6 -->
+<!-- devteam:routing v7 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -55,18 +55,18 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 | `technical-writer` | documentation is requested, or after a significant change ships |
 | `seo-specialist` | a public, indexable page (site, landing, blog, store) was built or changed |
 
-All generated documents are in English unless a document says otherwise.
+All generated documents are in English unless a document says otherwise. Replies use plain words: the answer or result first, one idea per sentence, no restated request, no narration of visible steps, no closing recap; code, paths, commands, errors and required formats stay exact.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
 A request to work autonomously, overnight or without being asked starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex) — `autopilot` skill § When It Applies.
 ```
 
 ## Gated Layout
 
-A new system in the `gated` docs layout follows `skills/shared/doc-flow/SKILL.md` § Stages through the devteam `plan` command — the planning trigger above already routes it there; nothing is added to the routing block.
+A new system in the `gated` docs layout follows `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Stages through the devteam `plan` command — the planning trigger above already routes it there; nothing is added to the routing block.
 
 ## Autonomous Requests
 
-The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `skills/shared/autopilot/SKILL.md` § When It Applies.
+The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `.dev-team-agents/skills/shared/autopilot/SKILL.md` § When It Applies.
 
 ## Test Gate
 
@@ -76,7 +76,7 @@ The routing block above carries the autonomous-request line; what the suggested 
 |-----------|-------|
 | The key is set in exactly one of `CLAUDE.md` / `AGENTS.md` (`## dev-team-agents` section) | That value. Never read `CLAUDE.md` alone: a Codex- or opencode-only project carries the section in `AGENTS.md` only |
 | Both files set it to the same value | That value |
-| Both files set it, to different values | A conflict between project sources — flag it through the Contradiction Guard (`skills/shared/project-context/SKILL.md` § Between project sources) and ask |
+| Both files set it, to different values | A conflict between project sources — flag it through the Contradiction Guard (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Between project sources) and ask |
 | No section, or no key | `yes` — commands default to running tests |
 
 An agent spawned by a command uses the value the command resolved; it does not re-derive it.

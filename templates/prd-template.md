@@ -7,7 +7,7 @@ CANONICAL PRD FORMAT. Installed at .dev-team-agents/templates/prd-template.md �
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by product-analyst at the `prd` doc (docs/prd.md in the gated layout), stage 1 of
-skills/shared/doc-flow/SKILL.md. Business rules only — no stack, schema, or API shape.
+.dev-team-agents/skills/shared/doc-flow/SKILL.md. Business rules only — no stack, schema, or API shape.
 Every rule cites its source (doc-flow § Stages → Stages 0 and 1); source files are never edited.
 Written as `status: draft`, every unconfirmed default tagged [A<n>] and listed in ## Assumptions.
 -->
@@ -54,4 +54,4 @@ answers that question, then `confirmed` — the rules tagged with it then state 
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

@@ -1,6 +1,7 @@
 ---
 name: docs-templates
 description: Templates for docs/ and the layout setup creates — development files or gated skeleton.
+disable-model-invocation: true
 ---
 
 ## Source Synthesis Rule
@@ -22,14 +23,14 @@ Rules: only list files that provided content; use paths relative to project root
 
 ## Docs Layout on Setup
 
-The layout is chosen once, on FIRST_RUN, from `PROJECT_TYPE` (`skills/shared/doc-flow/SKILL.md` § Doc Layout). Paths come from the map: resolve each key with `bash .dev-team-agents/scripts/doc-path.sh <key>` **after** the layout is recorded — never type a path the map owns.
+The layout is chosen once, on FIRST_RUN, from `PROJECT_TYPE` (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout). Paths come from the map: resolve each key with `bash .dev-team-agents/scripts/doc-path.sh <key>` **after** the layout is recorded — never type a path the map owns.
 
 | `PROJECT_TYPE` | Layout | Docs created |
 |----------------|--------|--------------|
 | `new` | `gated` — record it (below), then create § Gated Skeleton | § Gated Skeleton |
 | `inherited`, `maintenance` | `development` — write no key; absent means `development` | § Development Docs, unchanged |
 
-REFRESH never changes the layout. An existing project moves to `gated` only through the opt-in migration (`skills/shared/doc-flow/references/migration.md`).
+REFRESH never changes the layout. An existing project moves to `gated` only through the opt-in migration (`.dev-team-agents/skills/shared/doc-flow/references/migration.md`).
 
 ### Recording the layout
 
@@ -46,7 +47,7 @@ bash .dev-team-agents/scripts/doc-path.sh --layout                      # must p
 
 Today's file list, kept exactly:
 
-- Always: `docs/project.md` · `docs/development/tech-stack.md`, `architecture.md`, `code-standards.md` · `docs/backlog/README.md` · `docs/wiki/README.md` — the retrieval index, created with its `## Index` table header and no rows; agents append one row per entry (`skills/shared/docs-sync/references/wiki-format.md`). **Never overwrite an existing one**
+- Always: `docs/project.md` · `docs/development/tech-stack.md`, `architecture.md`, `code-standards.md` · `docs/backlog/README.md` · `docs/wiki/README.md` — the retrieval index, created with its `## Index` table header and no rows; agents append one row per entry (`.dev-team-agents/skills/shared/docs-sync/references/wiki-format.md`). **Never overwrite an existing one**
 - UI projects: `docs/design/design-system.md`
 - **DevOps** (`Dockerfile`, `docker-compose*.yml`, CI/CD configs, IaC files, `vercel.json`/`netlify.toml`/etc.) → `docs/devops/infrastructure.md`
 - **Tests** (`jest.config.*`, `vitest.config.*`, `playwright.config.*`, `pytest.ini`, `phpunit.xml`, test dirs) → `docs/tests/testing-strategy.md`
@@ -70,11 +71,11 @@ One row per map key setup creates. `When`: `always`; `ui` when `HAS_UI: yes`; `l
 | `data-model` | `.dev-team-agents/templates/data-model-template.md` | always |
 | `api-contracts` | § `api-contracts` doc (gated) | always |
 | `threat-model` | `.dev-team-agents/templates/threat-model-template.md` | always |
-| `adr` | `README.md` with the ADR index header of `skills/shared/adr/SKILL.md` § ADR Index, no rows | always |
+| `adr` | `README.md` with the ADR index header of `.dev-team-agents/skills/shared/adr/SKILL.md` § ADR Index, no rows | always |
 | `specs` | empty `.gitkeep` | always |
 | `testing` | § `testing` doc (gated) | always |
 | `backlog-index` | § `backlog.md` (gated) | always |
-| `wiki` | `README.md` retrieval index, `## Index` header and no rows (`skills/shared/docs-sync/references/wiki-format.md`) | always |
+| `wiki` | `README.md` retrieval index, `## Index` header and no rows (`.dev-team-agents/skills/shared/docs-sync/references/wiki-format.md`) | always |
 | `design-tokens` | § `tokens.json` (gated) | ui |
 | `design-system` | § `design-system` doc | ui |
 | `design-prototypes` | `README.md` from § Read-only Folder README | ui |
@@ -289,7 +290,7 @@ Tests cite the scenario they cover as `[spec:<feature>#S<n>]`.
 
 ## `backlog.md` (gated)
 
-The single backlog index (global Definition of Done, Definition of Ready, one row per sprint). Its one template is `skills/shared/backlog-template/SKILL.md` § Gated Layout (`docs/backlog.md`): write that skeleton with its bracketed placeholders replaced: `## Definition of Done` becomes `<!-- TODO: product-analyst to complete -->` (the health check reads a remaining marker as unfilled), `### Project additions` becomes `- none`, and the `## Sprints` table keeps its header with one `| — | No sprints created yet | — | — | — |` row. Sprint files stay under `docs/backlog/sprints/`.
+The single backlog index (global Definition of Done, Definition of Ready, one row per sprint). Its one template is `.dev-team-agents/skills/shared/backlog-template/SKILL.md` § Gated Layout (`docs/backlog.md`): write that skeleton with its bracketed placeholders replaced: `## Definition of Done` becomes `<!-- TODO: product-analyst to complete -->` (the health check reads a remaining marker as unfilled), `### Project additions` becomes `- none`, and the `## Sprints` table keeps its header with one `| — | No sprints created yet | — | — | — |` row. Sprint files stay under `docs/backlog/sprints/`.
 
 ---
 

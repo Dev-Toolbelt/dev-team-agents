@@ -1,6 +1,7 @@
 ---
 name: cloudflare
 description: Cloudflare — DNS, Workers, Pages, Tunnels, WAF, R2, KV.
+disable-model-invocation: true
 ---
 
 # Cloudflare
@@ -24,7 +25,7 @@ Always request **scoped API Tokens** — never the Global API Key. Set TTL and I
 
 | Who calls the API | Where the token lives |
 |---|---|
-| **An agent, in this session** | The `cloudflare` integration: the user runs `devteam integration connect cloudflare` in their own terminal, and the agent calls through `devteam integration call`. Load `skills/integrations/cloudflare-api/SKILL.md` — never ask for the token in chat or have it exported |
+| **An agent, in this session** | The `cloudflare` integration: the user runs `devteam integration connect cloudflare` in their own terminal, and the agent calls through `devteam integration call`. Load `.dev-team-agents/skills/integrations/cloudflare-api/SKILL.md` — never ask for the token in chat or have it exported |
 | CI, Wrangler, application code | A CI/platform secret exposed as `$CLOUDFLARE_API_TOKEN` (+ `$CLOUDFLARE_ACCOUNT_ID`, `$CLOUDFLARE_ZONE_ID`) |
 
 ---

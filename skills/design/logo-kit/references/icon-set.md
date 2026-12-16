@@ -1,6 +1,6 @@
 # Icon Kit
 
-Loaded by `skills/design/logo-kit/SKILL.md` before building `icones/`. The kit holds images plus two integration files (`site.webmanifest`, `trecho-head.html`); no written guide. Which icon to use where is written into `brand-guide` (`/devteam:brand`) or `design-system-full` (`/devteam:design-system`), never into the capped `design-system` (`skills/design/brand-design-system/SKILL.md` § Inputs).
+Loaded by `.dev-team-agents/skills/design/logo-kit/SKILL.md` before building `icones/`. The kit holds images plus two integration files (`site.webmanifest`, `trecho-head.html`); no written guide. Which icon to use where is written into `brand-guide` (`/devteam:brand`) or `design-system-full` (`/devteam:design-system`), never into the capped `design-system` (`.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs).
 
 File names are fixed identifiers, Portuguese words, never translated. `cor` is the brand's main color (the color table's main base color).
 

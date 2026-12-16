@@ -1,3 +1,3 @@
 # RTK
 
-RTK runs only through this project's plugin hook. It may shorten Bash command output before the agent sees it. Use the plugin status to confirm availability and disable the plugin to stop rewriting immediately. This integration does not run RTK's global setup, proxy, pipelines, or Pro features.
+This project's RTK hook may shorten Bash output before you see it; it runs no global setup, proxy, pipelines or Pro features. Plugin status shows availability, and disabling the plugin stops rewriting immediately.

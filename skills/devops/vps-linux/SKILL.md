@@ -1,6 +1,7 @@
 ---
 name: vps-linux
 description: VPS Linux — Docker, reverse proxy, SSL, security hardening.
+disable-model-invocation: true
 ---
 
 # VPS Linux Setup — Docker-Based

@@ -1,6 +1,7 @@
 ---
 name: cicd-bitbucket
 description: Bitbucket Pipelines — build, test, and deploy workflows.
+disable-model-invocation: true
 ---
 
 # Bitbucket Pipelines

@@ -1,5 +1,5 @@
 ## CodeGraph
 
-This project has a CodeGraph index of its code in `.codegraph/`. To find where a symbol is defined, who calls it, or what a change would touch, ask the index before searching raw files: the `codegraph_explore` MCP tool, or, where that tool is not available (as in some subagents), `CODEGRAPH_TELEMETRY=0 codegraph explore "<question>"` from the shell. Fall back to search tools only when the index does not answer.
+To find a definition, its callers or what a change would touch, ask this project's code index before searching raw files: the `codegraph_explore` MCP tool or, without it (as in some subagents), `CODEGRAPH_TELEMETRY=0 codegraph explore "<question>"`. Search only when the index does not answer.
 
-`.codegraph/` is git-ignored and never committed. Rebuild it with `devteam plugin run codegraph index`; never run `codegraph install`.
+`.codegraph/` is git-ignored; never commit it. Rebuild with `devteam plugin run codegraph index`; never run `codegraph install`.

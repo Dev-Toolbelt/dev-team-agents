@@ -1,6 +1,7 @@
 ---
 name: user-preferences
 description: User preferences — language and settings from preferences.json.
+disable-model-invocation: true
 ---
 
 # User Preferences
@@ -34,7 +35,7 @@ shipped defaults  ->  global user  ->  this project      (later layers win)
 
 `devteam prefs list` shows every key with the layer it came from; `devteam prefs unset <key>` drops
 it from a layer so the one below applies again. All three layers are **personal** and none is
-committed — see `project.json` § `context_paths` in `skills/shared/project-context/SKILL.md` for the
+committed — see `project.json` § `context_paths` in `.dev-team-agents/skills/shared/project-context/SKILL.md` for the
 topology that *is* committed, and why it is not a preference.
 
 **Consent keys — `telemetry` and `auto_update` — resolve to `false` when no layer sets them.** The

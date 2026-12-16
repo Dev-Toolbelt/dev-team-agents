@@ -1,6 +1,7 @@
 ---
 name: mobile-design
 description: Mobile-first responsive UI specs — breakpoints, navigation, spacing, touch targets.
+disable-model-invocation: true
 ---
 
 # Mobile Design — Always Include

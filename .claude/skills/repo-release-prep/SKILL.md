@@ -69,7 +69,7 @@ bash helpers/orphan-skill-scan.sh
 
 ## Step 3 — Agent Compliance Check
 
-Run the linter — it enforces the frontmatter contract (`name`, `description`, `tier`, `model`), the skill identity rules, the quiz-first rule, and the model↔`tiers.json`↔run-banner drift guard:
+Run the linter — it enforces the frontmatter contract (`name`, `description`, `tier`, `model`), the skill identity rules, the quiz-first rule, and the tier↔model↔`tiers.json` drift guard:
 
 ```bash
 bash helpers/agent-lint.sh
@@ -78,7 +78,6 @@ bash helpers/agent-lint.sh
 Then verify by hand what the linter does not cover:
 
 - [ ] Has `## Foundational Rule` section
-- [ ] Has `## Model Identity` section carrying the `<!-- run-banner -->` block
 - [ ] Has `## Immutability Warning` section
 - [ ] Coding agents have `## Worktree Isolation` section
 - [ ] File is within the ceiling enforced by `helpers/size-limits.sh`
@@ -87,7 +86,7 @@ Then verify by hand what the linter does not cover:
 bash helpers/size-limits.sh
 ```
 
-The agent ceiling is 205: 200 lines of content plus the fixed 5-line run-banner block. Anything approaching it should move reference material into a skill — do not raise the ceiling to make an agent fit.
+The agent ceiling is `AGENT_LIMIT` in that script; no run banner or `## Before You Finish` section is required. Anything approaching it should move reference material into a skill — do not raise the ceiling to make an agent fit.
 
 ---
 

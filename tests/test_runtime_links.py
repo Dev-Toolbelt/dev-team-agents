@@ -155,9 +155,10 @@ class ProviderInstallerGuardTest(StoreTestCase):
             stdout=subprocess.DEVNULL,
         )
         install_dir = root / project.PROJECT_DIR
-        for name in ("agents", "commands", "skills"):
+        for name in ("agents", "commands"):
             self.assertFalse((install_dir / name).exists(), name)
-        self.assertTrue((install_dir / "scripts").is_symlink())
+        for name in ("scripts", "skills"):
+            self.assertTrue((install_dir / name).is_symlink(), name)
         self.assertEqual(sorted(p.name for p in store_scripts.iterdir()), before)
 
 

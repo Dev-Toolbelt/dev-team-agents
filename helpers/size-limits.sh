@@ -29,19 +29,10 @@ AGENTS_DIR="$REPO_ROOT/agents"
 SKILLS_DIR="$REPO_ROOT/skills"
 COMMANDS_DIR="$REPO_ROOT/commands"
 
-# 200 lines of agent CONTENT, plus 11 lines of fixed-size model-identity
-# boilerplate every agent carries: the `model:`/`effort:` frontmatter keys, the
-# `<!-- run-banner -->` table, and the `## Before You Finish` closing section
-# (see skills/shared/model-identity/SKILL.md). None of it is authored content —
-# it is identical in shape across all 17 agents and the renderer rewrites parts
-# of it per provider — so it is excluded from the budget by raising the ceiling
-# rather than by charging the longest agents for it.
-#
-# The content budget is still 200. Raise this ONLY when a new mandatory block
-# is added to every agent, and then by exactly that block's size. Never raise
-# it to make one long agent fit — move that agent's reference material into a
-# skill instead.
-AGENT_LIMIT=211
+# Raise this ONLY when a new mandatory block is added to every agent, and then
+# by exactly that block's size. Never raise it to make one long agent fit — move
+# that agent's reference material into a skill instead.
+AGENT_LIMIT=200
 SKILL_LIMIT=500
 # Commands are thin orchestration wrappers that spawn agents — they should never
 # be longer than the richest content type in the repo. 200 is the ceiling already
@@ -85,12 +76,13 @@ fi
 
 # ── CLAUDE.md size check ──────────────────────────────────────────────────────
 CLAUDE_MD_LINES=$(wc -l < "$REPO_ROOT/CLAUDE.md" 2>/dev/null || echo 0)
-# Calibrated after the Authoring Standards extraction (2026-12-14): 497 lines /
-# 41,425 bytes. Lines are the enforced unit because the file is read in full;
-# bytes are the cost that matters (~bytes/4 tokens). Keep only ~60 lines of
-# headroom so a second 20 KB block cannot accumulate silently.
-CLAUDE_MD_WARN=520
-CLAUDE_MD_FAIL=560
+# Calibrated after the cut-2 split (2026-12-15): 307 lines / 22,669 bytes, down
+# from 485 lines / 40,877 bytes. Contributor detail moved to CLAUDE-md/ companions.
+# Lines are the enforced unit because the file is read in full; bytes are the
+# cost that matters (~bytes/4 tokens). Keep ~25 lines of headroom so a second
+# block cannot accumulate silently; lower the ratchet again with each cut.
+CLAUDE_MD_WARN=330
+CLAUDE_MD_FAIL=350
 
 # A warning is not a violation. Both used to land in VIOLATIONS, so crossing the
 # 600-line advisory threshold exited 1 — and 01-lint.sh wraps this check as

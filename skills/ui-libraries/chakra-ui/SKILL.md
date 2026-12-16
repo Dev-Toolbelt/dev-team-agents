@@ -1,6 +1,7 @@
 ---
 name: chakra-ui
 description: Chakra UI — accessible React components. v2/v3 APIs incompatible.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

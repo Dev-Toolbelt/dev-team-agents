@@ -1,6 +1,7 @@
 ---
 name: tool-installers
 description: Manual cross-OS install paths for the pinned helper tools, when devteam tools can't.
+disable-model-invocation: true
 ---
 
 # Tool Installers
@@ -161,7 +162,7 @@ command -v apt-get >/dev/null 2>&1 && echo "Linux: apt" || { command -v dnf >/de
 - **Detect:** `command -v codegraph >/dev/null 2>&1 && codegraph --version || echo NOT_FOUND`
 - **Install:** `devteam tools install codegraph` installs the pinned, sha256-verified release bundle (a self-contained runtime, ~60 MB) under the tools home with no `sudo`. When that reports `skipped` or `failed`, download the release bundle for the OS from <https://github.com/colbymchenry/codegraph/releases>, check its sha256 against the digest in `scripts/lib/devteam/tool-pins.json`, extract it into a directory you own and link `bin/codegraph` onto the `PATH`. Never run `codegraph install`: it edits `CLAUDE.md` / `AGENTS.md` and permissions, which bind owns.
 - **Verify:** re-run detect.
-- **After the binary is confirmed working:** hand off to `skills/devops/codegraph-setup/SKILL.md` starting at its Step 2 (Enable) — that skill owns enabling the plugin, the first index and the MCP server wiring. This skill's job stops at "the binary works".
+- **After the binary is confirmed working:** hand off to `.dev-team-agents/skills/devops/codegraph-setup/SKILL.md` starting at its Step 2 (Enable) — that skill owns enabling the plugin, the first index and the MCP server wiring. This skill's job stops at "the binary works".
 
 ## gitleaks
 
@@ -193,4 +194,4 @@ command -v apt-get >/dev/null 2>&1 && echo "Linux: apt" || { command -v dnf >/de
 
 ## Elevated Privileges
 
-Any `sudo` or elevated command in the tables above is listed and run per `skills/shared/interaction-patterns/SKILL.md` § Command Run Plan (List and Elevation rows); re-verify with the tool's **Detect** command once the user confirms an interactive step.
+Any `sudo` or elevated command in the tables above is listed and run per `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Command Run Plan (List and Elevation rows); re-verify with the tool's **Detect** command once the user confirms an interactive step.

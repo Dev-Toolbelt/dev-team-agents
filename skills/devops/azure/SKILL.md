@@ -1,6 +1,7 @@
 ---
 name: azure
 description: Azure — Container Apps, AKS, ACR, Azure SQL, Cosmos DB, managed identity.
+disable-model-invocation: true
 ---
 
 # Azure Deployment

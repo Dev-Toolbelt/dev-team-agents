@@ -39,7 +39,7 @@ Cada agente apresenta um plano para aprovação antes de executar qualquer coisa
 
 Para o provedor Claude, o mapeamento é `reasoning` → `opus`, `backend-exec` / `frontend` → `sonnet`, `repetitive` → `haiku`. São aliases, portanto acompanham o modelo atual de cada família (em 2026-07-31: Claude Opus 5, Claude Sonnet 5, Claude Haiku 4.5). Outros provedores (opencode, Codex) mapeiam os mesmos tiers para seus próprios model ids nesse mesmo arquivo.
 
-**Todo agente abre com um run banner** — uma tabela agente/tier/modelo/effort impressa antes de qualquer outra saída, nos três provedores. Veja `skills/shared/model-identity/SKILL.md`.
+**Os agentes não imprimem run banner** (ADR-0113). O modelo em que cada agente rodou fica no seu span de trace; veja no app ou com `devteam trace`.
 
 ---
 

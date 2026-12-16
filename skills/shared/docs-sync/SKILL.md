@@ -16,7 +16,7 @@ Agents call this skill after completing any task that changes project state. It 
 | **Line budgets** | Each file has a hard max (see schemas below). Trim oldest or least-relevant entries when adding. `## Source References` does not count toward the budget. |
 | **Tables over prose** | All structured data must be tables or bullet lists — never paragraphs. |
 | **No duplicates** | If the information is in `CLAUDE.md`, do not repeat it here. |
-| **No history** | Docs record current state only. Past decisions belong in git commits and ADRs. **Exception:** the `## Amendment Log` section of an owner doc (`skills/shared/doc-flow/SKILL.md` § Amendment Log) — it is append-only and, like `## Source References`, does not count toward the line budget. |
+| **No history** | Docs record current state only. Past decisions belong in git commits and ADRs. **Exception:** the `## Amendment Log` section of an owner doc (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Amendment Log) — it is append-only and, like `## Source References`, does not count toward the line budget. |
 | **Surgical patches** | Read the current file first. Replace only the changed section using Edit — never Write the whole file. |
 | **Freshness marker** | Every file has `<!-- last-updated: YYYY-MM-DD -->` on line 1. Update it on every write. Line 1 is the canonical form: rewrite a date written elsewhere (`last-updated: …` lower in the file) into it. |
 | **No boilerplate** | Omit sections that are empty, N/A, or unknown. |
@@ -29,7 +29,7 @@ Agents call this skill after completing any task that changes project state. It 
 Each schema is named by its key in `scripts/lib/doc-layouts.json` (canonical); paths are shown for
 the `development` layout (the default) and the `gated` layout where they differ. Resolve the actual
 path with `bash .dev-team-agents/scripts/doc-path.sh <key>` — rules in
-`skills/shared/doc-flow/SKILL.md` § Doc Layout. Facts follow § Owner Rule: one owning doc each.
+`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout. Facts follow § Owner Rule: one owning doc each.
 
 ### `project` — `docs/project.md` — max 80 lines
 
@@ -133,7 +133,7 @@ user flows in the `design-flows` doc (`docs/design/flows/<feature>.md`). In the 
 values stay in `design-system.md` as above.
 
 **`design-system` and `brand-guide`.** When the project has a `brand-guide` doc (written from a brand reference image by
-`skills/design/brand-design-system/SKILL.md`), the split is fixed: `design-system` (with `design-tokens` in gated) owns
+`.dev-team-agents/skills/design/brand-design-system/SKILL.md`), the split is fixed: `design-system` (with `design-tokens` in gated) owns
 every implementable value — palette, CSS tokens, type and spacing scales; a color family's tints fit one row — and
 `brand-guide` owns the reasoning (logo analysis, roles, image direction, AI image layer, voice), naming tokens and linking
 here for their values. A value changes in `design-system` first; the guide never holds a copy.
@@ -145,7 +145,7 @@ owners (`design-tokens` in `gated`), and a value changes there first. It is a ha
 
 **`layout-proposals`** — `docs/design/layout-proposals.md`, written by `/devteam:layout`: the record of the high-fidelity layout directions (source map, directions, assumptions, approval). The pages sit beside it in `layouts/`, with `layout-directions.json`; each new run archives the previous set as `-v<N>` (§ Archived Versions). The doc never holds markup or CSS.
 
-**`site-prototype`** — written by `/devteam:prototype`: the record of the full prototype built from the approved direction (pages, field index, deviations, port notes). The pages sit beside it in `prototype/`; structure and port target per `skills/design/site-prototype/SKILL.md`.
+**`site-prototype`** — written by `/devteam:prototype`: the record of the full prototype built from the approved direction (pages, field index, deviations, port notes). The pages sit beside it in `prototype/`; structure and port target per `.dev-team-agents/skills/design/site-prototype/SKILL.md`.
 
 ---
 
@@ -159,7 +159,7 @@ in parallel with the commit — it is part of finishing the task, not a follow-u
 
 ## Document Lifecycle
 
-**A document that no longer describes current behavior says so at its top — it is never deleted.** The wiki (`references/wiki-format.md` § Never Delete an Entry) and ADRs (`skills/shared/adr/SKILL.md` § Status Lifecycle) carry their own markers; this covers everything else under `docs/`.
+**A document that no longer describes current behavior says so at its top — it is never deleted.** The wiki (`references/wiki-format.md` § Never Delete an Entry) and ADRs (`.dev-team-agents/skills/shared/adr/SKILL.md` § Status Lifecycle) carry their own markers; this covers everything else under `docs/`.
 
 | Document | Marker, directly under the H1 |
 |----------|-------------------------------|

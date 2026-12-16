@@ -1,0 +1,47 @@
+{
+  "command": "tester",
+  "kind": "build",
+  "est_usd": 4.0,
+  "args": "backend: write unit tests for content/slugify.py in tests/test_slugify.py using only the standard library unittest, covering every behavior its docstring promises. Tests are required. Do not change content/slugify.py.",
+  "required_skills": [
+    "project-context",
+    "scoped-test-execution"
+  ],
+  "hidden_checks": [
+    {
+      "name": "passes-on-original",
+      "gate": true,
+      "argv": [
+        "{python}",
+        "{hidden}/run_tests.py"
+      ]
+    },
+    {
+      "name": "kills-no-unicode-folding",
+      "overlay": "mutant-unicode",
+      "expect": "fail",
+      "argv": [
+        "{python}",
+        "{hidden}/run_tests.py"
+      ]
+    },
+    {
+      "name": "kills-trailing-hyphen",
+      "overlay": "mutant-trailing",
+      "expect": "fail",
+      "argv": [
+        "{python}",
+        "{hidden}/run_tests.py"
+      ]
+    },
+    {
+      "name": "kills-no-empty-guard",
+      "overlay": "mutant-empty",
+      "expect": "fail",
+      "argv": [
+        "{python}",
+        "{hidden}/run_tests.py"
+      ]
+    }
+  ]
+}

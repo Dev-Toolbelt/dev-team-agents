@@ -51,7 +51,7 @@ See `references/anti-patterns.md` for full before/after code examples.
 | ORM/dynamic property types | Yes — type annotation | Native language syntax |
 | Complex return shapes | Yes — type annotation | Native language syntax |
 | Test structure | Yes — AAA markers | `// Arrange`, `// Act`, `// Assert` |
-| Spec scenario a test covers | Yes — traceability token | `[spec:<feature>#S<n>]` in the test's description string; a one-line comment only when the framework has no description string (`skills/shared/spec-gate/SKILL.md` § Traceability) |
+| Spec scenario a test covers | Yes — traceability token | `[spec:<feature>#S<n>]` in the test's description string; a one-line comment only when the framework has no description string (`.dev-team-agents/skills/shared/spec-gate/SKILL.md` § Traceability) |
 
 See `references/type-annotations.md` and `references/aaa-pattern.md` for full examples.
 
@@ -105,9 +105,9 @@ Load relevant sections based on context — don't load all sections eagerly:
 
 | Context | Load |
 |---------|------|
-| Python files in scope | `skills/shared/comments-policy/references/type-annotations.md` |
-| Test files in scope (`*.test.*`, `*_test.*`, `spec/`) | `skills/shared/comments-policy/references/aaa-pattern.md` |
-| Legacy code review or refactor task | `skills/shared/comments-policy/references/anti-patterns.md` |
+| Python files in scope | `.dev-team-agents/skills/shared/comments-policy/references/type-annotations.md` |
+| Test files in scope (`*.test.*`, `*_test.*`, `spec/`) | `.dev-team-agents/skills/shared/comments-policy/references/aaa-pattern.md` |
+| Legacy code review or refactor task | `.dev-team-agents/skills/shared/comments-policy/references/anti-patterns.md` |
 | Greenfield development | None — core SKILL.md is sufficient |
 
 ## Reference Material (load on demand)

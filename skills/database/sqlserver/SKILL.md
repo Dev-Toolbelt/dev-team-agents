@@ -1,6 +1,7 @@
 ---
 name: sqlserver
 description: SQL Server — T-SQL, indexes, Always On AG, CDC, columnstore.
+disable-model-invocation: true
 ---
 
 # SQL Server Reference

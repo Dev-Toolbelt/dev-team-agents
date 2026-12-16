@@ -36,9 +36,9 @@ Evaluate the task description or user message:
 | "design", "UX", "wireframe", "mockup", "user flow", "component library" | `ui-ux-designer` |
 | "design system", "token", "Figma" | `ui-ux-designer` + `frontend-developer` |
 | "SEO", "meta tag", "structured data", "sitemap", "Core Web Vitals", "llms.txt", "GEO", "AEO", "AI search", "AI Overviews", "otimização para IA/LLM" | `seo-specialist` |
-| Project is a public site, landing page, e-commerce/online store, or blog (see `skills/design/seo-optimization/SKILL.md` § Detection Signals) | `seo-specialist` alongside `frontend-developer`/`ui-ux-designer` |
+| Project is a public site, landing page, e-commerce/online store, or blog (see `.dev-team-agents/skills/design/seo-optimization/SKILL.md` § Detection Signals) | `seo-specialist` alongside `frontend-developer`/`ui-ux-designer` |
 | "database", "schema", "migration", "index", "query", "ORM" | `database-specialist` |
-| "App Store", "Play Store", "Google Play", "TestFlight", "App Store review", "Play review", "store rejection", "rejeição da loja", "submissão na loja" — only when the project has an iOS or Android target (`skills/mobile/store-submission-compliance/SKILL.md` § When It Runs) | `qa-specialist` + `mobile-developer` |
+| "App Store", "Play Store", "Google Play", "TestFlight", "App Store review", "Play review", "store rejection", "rejeição da loja", "submissão na loja" — only when the project has an iOS or Android target (`.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md` § When It Runs) | `qa-specialist` + `mobile-developer` |
 | "deploy", "CI/CD", "pipeline", "Docker", "Kubernetes", "infra" | `devops-specialist` |
 | "architecture", "ADR", "design decision", "trade-off", "system design" | `software-architect` |
 | "API", "REST", "GraphQL", "endpoint", "service" | `backend-developer` |
@@ -73,7 +73,7 @@ When a changed file matches multiple patterns:
 
 ## Default Rule
 
-When scope is unclear — no strong file-path or text match — **ask before spawning**, per the Quiz-first Rule (`skills/shared/interaction-patterns/SKILL.md`):
+When scope is unclear — no strong file-path or text match — **ask before spawning**, per the Quiz-first Rule (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`):
 
 1. Use `AskUserQuestion` (single-select) offering the likely domains: Backend, Frontend, Database, DevOps, Security, Architecture, and "Not sure — let an agent classify it."
 2. If the user picks a domain, spawn the matching agent directly — no classification agent needed.

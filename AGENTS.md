@@ -2,7 +2,7 @@
 
 ## Contributor Rules
 
-The contributor rules for this repository live in `CLAUDE.md`, the single source. It is not copied here: it is about 41 KB against Codex's 32 KiB project-doc cap, and two copies would drift.
+The contributor rules for this repository live in `CLAUDE.md`, the single source. It is not copied here: a second copy would drift.
 
 - **Before any task**, read `CLAUDE.md` in full — the always-loaded layer of invariants and triggers — plus the `CLAUDE-md/` companion sections it links when the task touches them; load `CLAUDE-md/authoring-standards.md` in full whenever the task edits `agents/`, `skills/`, `commands/`, `templates/` or `scripts/`. Follow what you load as if it were written in this file.
 - Where `CLAUDE.md` names a Claude Code tool (`AskUserQuestion`, `Task`), use your provider's equivalent from `scripts/lib/tool-map.json`.

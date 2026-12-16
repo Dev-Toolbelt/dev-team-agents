@@ -1,6 +1,7 @@
 ---
 name: ssh-remote-access
 description: SSH remote access — key gen, authorized_keys, config, test.
+disable-model-invocation: true
 ---
 
 When the user describes a problem or task happening on a **remote server** (keywords: "the server is doing", "in production", "on the VPS", "the remote machine", "my server", "server logs", "server crash"), proactively offer help:
@@ -29,7 +30,7 @@ cat ~/.ssh/id_ed25519_claude.pub
 
 Display it to the user and say: "Add this public key to `~/.ssh/authorized_keys` on the server."
 
-If `ssh-copy-id` is available, the user can run it **in their own terminal** — it prompts for the server password, which never goes into the chat (`skills/shared/credentials/SKILL.md` § 3b):
+If `ssh-copy-id` is available, the user can run it **in their own terminal** — it prompts for the server password, which never goes into the chat (`.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b):
 ```bash
 ssh-copy-id -i ~/.ssh/id_ed25519_claude.pub user@server-ip
 ```

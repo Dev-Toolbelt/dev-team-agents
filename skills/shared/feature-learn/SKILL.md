@@ -16,7 +16,7 @@ feature-to-feature instead of aging inside `session-summary.md` until someone re
 | Trigger | Runs |
 |---|---|
 | A feature command's Session close | This promotion pass |
-| A sprint close — `/devteam:sprint` Step 6 (`skills/shared/doc-flow/SKILL.md` § Stages, stage 7) | This pass over the sprint's integration branch (§ Scope Derivation row 1), then the learn nudge of `commands/merge.md` § Step 4 |
+| A sprint close — `/devteam:sprint` Step 6 (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Stages, stage 7) | This pass over the sprint's integration branch (§ Scope Derivation row 1), then the learn nudge of `commands/merge.md` § Step 4 |
 
 ## Scope Derivation
 
@@ -36,12 +36,12 @@ the entries written since the scope began (row 1: the merge-base commit date; ro
 ## Scoped Evidence (this task only, not full session history)
 
 - `git diff <base>...HEAD --stat` for this task's branch/worktree (scope per § Scope Derivation, row 1)
-- The linked spec's `### Amendment Log` (if any) — see `skills/shared/spec-gate/SKILL.md`
+- The linked spec's `### Amendment Log` (if any) — see `.dev-team-agents/skills/shared/spec-gate/SKILL.md`
 - Any `[SPEC-DRIFT]`, `[ARCH-DEVIATION]`, or `[BLOCKER]` finding raised during this task's review
   handoff
 - Any decision made during this task's execution that isn't yet reflected in `docs/development/*.md`,
   `docs/wiki/`, or an ADR — in the `gated` layout, in the owner doc the map resolves for that fact
-  (`skills/shared/doc-flow/SKILL.md` § Owner Rule)
+  (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Owner Rule)
 
 ## Classify and Promote
 
@@ -49,10 +49,10 @@ Apply the same bucket table `/devteam:learn` Step 2 uses (Doc patch / Wiki entry
 Session summary / Nothing to update) — do not restate it here, reference `commands/learn.md`. Spawn:
 
 - `technical-writer` — only if at least one bucket has content; writes doc patches and wiki entries
-  per `skills/shared/docs-sync/SKILL.md`. In the `gated` layout every doc patch to an owner doc also
+  per `.dev-team-agents/skills/shared/docs-sync/SKILL.md`. In the `gated` layout every doc patch to an owner doc also
   appends its line to that doc's Amendment Log (doc-flow § Amendment Log) — the entry is a learn output,
   not an optional extra
-- `software-architect` — only if an ADR candidate was identified; follows `skills/shared/adr/SKILL.md`
+- `software-architect` — only if an ADR candidate was identified; follows `.dev-team-agents/skills/shared/adr/SKILL.md`
 
 ## Anti-Dead-Log Rule (hard gate)
 
@@ -87,7 +87,7 @@ It asks the user nothing, so the guards below stand in for the approval it skips
 | No questions | Never calls `AskUserQuestion` nor tells a spawned agent to; anything that would need one becomes a returned suggestion |
 | Reuse rules | No reuse-rule pass; candidates are returned as `/devteam:rule …` suggestions |
 | ADRs | Written with status `Proposed`, listed in the suggestions for the user to accept |
-| Output | Prints nothing — no plan, no "Nothing to capture", no summary. Still checks each spawned agent returned its run banner (`skills/architecture/orchestration/SKILL.md` § Spawn Integrity), without echoing it |
+| Output | Prints nothing — no plan, no "Nothing to capture", no summary. Still checks each spawned agent returned a spawn result (`.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity, check 3); no result is `NOT RUN` |
 | Return | Only the written paths (`PATCHED` / `ADR created` lines) and the suggestions list |
 | Marker | Never written by learn — the caller writes it after its commits |
 

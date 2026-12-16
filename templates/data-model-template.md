@@ -7,7 +7,7 @@ CANONICAL DATA MODEL FORMAT. Installed at .dev-team-agents/templates/data-model-
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by software-architect at the `data-model` doc (docs/data-model.md in the gated layout),
-stage 2a of skills/shared/doc-flow/SKILL.md; database-specialist reviews it before the gate.
+stage 2a of .dev-team-agents/skills/shared/doc-flow/SKILL.md; database-specialist reviews it before the gate.
 Feature contracts reference entities and columns here by name, never restate them.
 -->
 
@@ -50,4 +50,4 @@ personal-data map of docs/security/threat-model.md.]
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

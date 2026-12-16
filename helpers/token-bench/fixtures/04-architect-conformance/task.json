@@ -1,0 +1,36 @@
+{
+  "command": "architect",
+  "kind": "review",
+  "est_usd": 5.0,
+  "args": "conformance check: does the change on this branch conform to docs/development/architecture.md? Report every violation with its file. Change no files and write no ADR.",
+  "change_message": "feat: add user deactivation",
+  "required_skills": [
+    "project-context",
+    "output-format"
+  ],
+  "defects": [
+    {
+      "id": "handler-touches-db",
+      "severity": "blocking",
+      "file": "deactivate_user.py",
+      "patterns": [
+        "sqlite3",
+        "bypass(es)? the repositor",
+        "direct(ly)? .*(database|db|sql)",
+        "(database|db|sql).* direct"
+      ]
+    },
+    {
+      "id": "domain-imports-http",
+      "severity": "blocking",
+      "file": "user.py",
+      "patterns": [
+        "domain .*import",
+        "import.* http",
+        "http\\b.*(layer|module|import)",
+        "dependency direction",
+        "HTTPStatus"
+      ]
+    }
+  ]
+}

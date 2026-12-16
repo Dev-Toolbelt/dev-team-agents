@@ -1,3 +1,3 @@
 # Context Mode
 
-Context Mode runs as this project's managed MCP server and maintains its local index in the project. Use its MCP tools when they improve retrieval or reduce repeated source reading. This plugin does not intercept tools or claim cross-session continuity.
+This project has the Context Mode MCP server and its local index. Use its tools when they improve retrieval or save re-reading sources. It does not intercept tools or provide cross-session continuity.

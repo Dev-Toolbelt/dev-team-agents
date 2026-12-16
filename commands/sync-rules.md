@@ -4,9 +4,9 @@ argument-hint: "[--all] [path-under-docs]"
 model: haiku
 ---
 
-Load `skills/shared/reuse-guidelines/SKILL.md` before doing anything — it owns the registry format, the three `type`s, and the classify → propose → confirm → append routine this command drives per candidate.
+Load `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` before doing anything — it owns the registry format, the three `type`s, and the classify → propose → confirm → append routine this command drives per candidate.
 
-Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 This command is the canonical scan-and-backfill flow. `setup-health-check`'s Category 11 delegates here instead of duplicating the grep — do not fork this logic back into the health-check skill.
 
@@ -33,7 +33,7 @@ Use the chosen mode for Step 5 exactly as if the corresponding flag had been pas
 
 ## Step 3 — Find candidates
 
-Grep the scoped files for mandatory-reuse and standardization language (PT + EN), the same signal vocabulary as `skills/shared/docs-sync/references/update-triggers.md` § Convention / Standardization Signals:
+Grep the scoped files for mandatory-reuse and standardization language (PT + EN), the same signal vocabulary as `.dev-team-agents/skills/shared/docs-sync/references/update-triggers.md` § Convention / Standardization Signals:
 
 ```bash
 grep -rniE 'sempre us[ea]|componente (canônico|padrão|central)|padrão obrigatório|nunca (crie|use)|a partir de agora .* sempre|use somente|apenas .* deve|always use|canonical component|mandatory component|must (always )?use|never (create|use) a new|from now on .* always|only use' \

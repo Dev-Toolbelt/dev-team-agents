@@ -1,0 +1,4 @@
+raw/
+*.lock
+*.tmp
+__pycache__/

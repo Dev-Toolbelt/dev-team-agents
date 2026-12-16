@@ -76,7 +76,7 @@ rm -f "${STATE_DIR}/.codegraph-hint-shown" 2>/dev/null || true
 # decision from an earlier session and must not be reused. resume/compact
 # continue the same session and keep it. A stale file is moved aside into the
 # machine-local state dir (never deleted) so the decision stays recoverable.
-# See skills/shared/worktree/references/session-protocol.md.
+# See .dev-team-agents/skills/shared/worktree/references/session-protocol.md.
 _SS_SOURCE=""
 if [ ! -t 0 ]; then
     _SS_PAYLOAD=""
@@ -249,14 +249,14 @@ if [ ! -f "$PREFS_FILE" ]; then
 fi
 
 # ── Scoped test execution reminder (always shown, every session) ──
-# skills/shared/scoped-test-execution/SKILL.md is normally loaded via
+# .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md is normally loaded via
 # project-context's mandatory load inside /devteam:* agent routing. A
 # session working outside that routing (plain main-loop work) never
 # triggers that load, so the rule below is injected unconditionally here
 # as the structural fix for that gap. pre-tool-use/02b-full-suite-guard.sh
 # is the complementary per-command safety net.
 echo ""
-echo "[DEVTEAM:TEST_SCOPE_RULE] Run only tests covering touched code; full suite only on explicit user request this session (see skills/shared/scoped-test-execution/SKILL.md)."
+echo "[DEVTEAM:TEST_SCOPE_RULE] Run only tests covering touched code; full suite only on explicit user request this session (see .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md)."
 echo ""
 
 # ── Session banner (always shown, once per session) ───────────────

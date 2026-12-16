@@ -1,6 +1,6 @@
 # Astro Target
 
-What an approved prototype (`skills/design/site-prototype/SKILL.md`) is ported to. The shape below was extracted from three production static sites; the "Foundation gaps to close" list is what all three still missed, and the foundation sprint closes it. This file is the only home of stack-specific detail for the static-site flow: agent bodies and commands point here and never restate it.
+What an approved prototype (`.dev-team-agents/skills/design/site-prototype/SKILL.md`) is ported to. The shape below was extracted from three production static sites; the "Foundation gaps to close" list is what all three still missed, and the foundation sprint closes it. This file is the only home of stack-specific detail for the static-site flow: agent bodies and commands point here and never restate it.
 
 ## Target Structure
 
