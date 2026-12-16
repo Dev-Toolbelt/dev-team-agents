@@ -88,11 +88,11 @@ class MemoryHooksTest(StoreTestCase):
         return subprocess.run(["bash", str(STOP_SUMMARY)], cwd=str(self.repo), env=env, capture_output=True,
                               text=True, timeout=60)
 
-    def add_pending(self, title, when):
+    def add_pending(self, title, when, branch=None):
         captured = {}
 
         def build(content, now):
-            text, captured["id"] = memory.add_entry(content, {"title": title, "next": "more"}, now)
+            text, captured["id"] = memory.add_entry(content, {"title": title, "next": "more"}, now, branch=branch)
             return text
 
         memory.commit(self.summary, build, store=self.repo, state=self.mem, base=self.repo, now=when)
@@ -154,6 +154,34 @@ class MemoryHooksTest(StoreTestCase):
         line = self.queue("claude").read_text(encoding="utf-8")
         self.assertIn("Next: do this now", line)
         self.assertNotRegex(line, "[​‮]")
+
+    def test_a_cli_entry_is_the_pointer_on_its_branch_and_not_on_another(self):
+        self.add_pending("Branch work", datetime.now(), branch="main")
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.queue(provider).unlink(missing_ok=True)
+                self.start(provider, "startup")
+                self.assertIn("Last session on this branch: Next: more", self.queue(provider).read_text(encoding="utf-8"))
+        subprocess.run(["git", "checkout", "-q", "-b", "other"], cwd=str(self.repo), check=True)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider, branch="other"):
+                self.queue(provider).unlink(missing_ok=True)
+                self.start(provider, "startup")
+                self.assertFalse(self.queue(provider).exists())
+
+    def test_stamping_on_stop_keeps_the_branch(self):
+        entry_id = self.add_pending("Keep branch", datetime.now(), branch="main")
+        self.assertEqual(self.stop("claude").returncode, 0)
+        found = next(e for e in memory.iter_entries(self.summary.read_text(encoding="utf-8")) if e.id == entry_id)
+        self.assertEqual((found.provider, found.branch), ("claude", memory.branch_token("main")))
+
+    def test_the_composed_pointer_is_cut_by_clean_line_and_redacts_secrets(self):
+        secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        self.add_pending("T" * 60 + " " + secret, datetime.now(), branch="main")
+        self.start("claude", "startup")
+        line = self.queue("claude").read_text(encoding="utf-8").strip()
+        self.assertNotIn(secret, line)
+        self.assertLessEqual(len(line), 200)
 
     def test_stop_stamps_the_anchor_on_the_pending_entry(self):
         for provider in providers.ALL_PROVIDERS:

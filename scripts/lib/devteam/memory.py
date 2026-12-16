@@ -38,7 +38,8 @@ _HEADING = re.compile(r"^## (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}:\d{2}))?(?: *\| 
 _CHECKPOINT = re.compile(
     r"<!--\s*" + CHECKPOINT_MARKER + r":\s+id=(\S+)\s+(complete|incomplete)\s+branch=(\S+)\s+-->"
 )
-_ANCHOR = re.compile(r"<!--\s*" + ANCHOR_MARKER + r":\s+provider=(\S+)\s+session=(\S+)\s*-->")
+_ANCHOR = re.compile(r"<!--\s*" + ANCHOR_MARKER + r":((?:\s+\w+=\S+)*)\s*-->")
+_BRANCH_TOKEN = re.compile(r"^b[0-9a-f]+$")
 _DECISION = re.compile(r"(?mi)^\*\*(?:Decisions|What changed)\*\*:\s*(.+)$")
 _FOOTER = re.compile(r"(?m)^---[ \t]*\r?\n*\Z")
 _SAFE_SESSION = re.compile(r"[^A-Za-z0-9._-]+")
@@ -76,22 +77,44 @@ def branch_token(name) -> str:
     return "b" + str(name).encode("utf-8", errors="replace").hex()
 
 
-def format_anchor(provider: str, session: str) -> str:
-    """The one anchor comment; no path, host or user name ever enters it."""
-    if provider not in providers.ALL_PROVIDERS:
-        raise MemoryWriteError("unknown provider: {!r}".format(provider))
-    token = _SAFE_SESSION.sub("-", str(session or "")).strip("-")[:MAX_SESSION]
-    if not token:
-        raise MemoryWriteError("empty session id")
-    return "<!-- {}: provider={} session={} -->".format(ANCHOR_MARKER, provider, token)
+def format_anchor(provider: str = "", session: str = "", branch: str = "") -> str:
+    """The one anchor comment; no path, host or user name ever enters it.
+
+    Every field is optional so ``memory add`` can record ``branch`` before the Stop hook knows the
+    provider and session. ``branch`` is a ``branch_token``; provider and session come together.
+    """
+    parts = []
+    if provider or session:
+        if provider not in providers.ALL_PROVIDERS:
+            raise MemoryWriteError("unknown provider: {!r}".format(provider))
+        token = _SAFE_SESSION.sub("-", str(session or "")).strip("-")[:MAX_SESSION]
+        if not token:
+            raise MemoryWriteError("empty session id")
+        parts += ["provider=" + provider, "session=" + token]
+    if branch:
+        if not _BRANCH_TOKEN.match(str(branch)):
+            raise MemoryWriteError("invalid branch token")
+        parts.append("branch=" + branch)
+    if not parts:
+        raise MemoryWriteError("an anchor needs a session or a branch")
+    return "<!-- {}: {} -->".format(ANCHOR_MARKER, " ".join(parts))
+
+
+def parse_anchor_fields(text: str) -> dict:
+    """``provider``, ``session`` and ``branch`` of the first anchor in ``text``; an absent or invalid field is ``""``."""
+    found = _ANCHOR.search(text or "")
+    fields = dict(re.findall(r"(\w+)=(\S+)", found.group(1))) if found else {}
+    provider, session = fields.get("provider", ""), fields.get("session", "")
+    if provider not in providers.ALL_PROVIDERS or not session:
+        provider = session = ""
+    branch = fields.get("branch", "")
+    return {"provider": provider, "session": session, "branch": branch if _BRANCH_TOKEN.match(branch) else ""}
 
 
 def parse_anchor(text: str):
     """``(provider, session)`` of the first anchor in ``text``, or ``None``."""
-    found = _ANCHOR.search(text or "")
-    if not found or found.group(1) not in providers.ALL_PROVIDERS:
-        return None
-    return found.group(1), found.group(2)
+    fields = parse_anchor_fields(text)
+    return (fields["provider"], fields["session"]) if fields["provider"] else None
 
 
 def entry_id(raw: str) -> str:
@@ -112,14 +135,14 @@ def parse_block(raw: str) -> Entry:
     except ValueError:
         return Entry(raw=raw, parsed=False)
     marker = _CHECKPOINT.search(raw)
-    anchor = parse_anchor(raw)
+    anchor = parse_anchor_fields(raw)
     return Entry(
         raw=raw, parsed=True, date=found.group(1), time=found.group(2) or "",
         title=(found.group(3) or "").strip(),
         kind="checkpoint" if marker else "entry",
         status=marker.group(2) if marker else "complete",
-        branch=marker.group(3) if marker else "",
-        provider=anchor[0] if anchor else "", session=anchor[1] if anchor else "",
+        branch=marker.group(3) if marker else anchor["branch"],
+        provider=anchor["provider"], session=anchor["session"],
         id=entry_id(raw),
     )
 
@@ -158,14 +181,15 @@ def read_archive(memory_dir) -> list[Entry]:
 def latest(entries, branch=None):
     """``(entry, branch_known)``: newest complete entry for ``branch``.
 
-    A branch that is unknown or detached returns the newest complete entry of any kind with
-    ``branch_known`` false (ADR-0109 section 4).
+    A named branch matches the branch of a checkpoint marker or of an entry anchor: never another
+    branch's entry and never a legacy entry with no branch. A branch that is unknown or detached
+    returns the newest complete entry of any kind with ``branch_known`` false (ADR-0109 section 4).
     """
     complete = [e for e in entries if e.parsed and e.status == "complete"]
     if not branch or branch in ("detached", "unknown"):
         return (max(complete, key=lambda e: e.key, default=None), False)
     token = branch_token(branch)
-    same = [e for e in complete if e.kind == "checkpoint" and e.branch == token]
+    same = [e for e in complete if e.branch == token]
     return (max(same, key=lambda e: e.key, default=None), True)
 
 
@@ -200,16 +224,20 @@ def _stamp(now) -> str:
     return now.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def new_entry_text(fields, now, provider=None, session=None) -> str:
+def new_entry_text(fields, now, provider=None, session=None, branch=None) -> str:
     title = tasks.clean_line(fields.get("title") or "", 200)
     if not title:
         raise MemoryWriteError("title is required")
     lines = ["## {} | {}".format(_stamp(now), title)]
-    if provider and session:
+    token = branch_token(branch) if branch else ""
+    for given in ((provider or "", session or "", token), ("", "", token)):
+        if bool(given[0]) != bool(given[1]) or not (given[0] or given[2]):
+            continue
         try:
-            lines.append(format_anchor(provider, session))
+            lines.append(format_anchor(*given))
+            break
         except MemoryWriteError:
-            pass
+            continue
     agent = _agent_name(fields)
     body = _fields_block(fields)
     if agent:
@@ -235,7 +263,7 @@ def insert_block(content: str, text: str) -> str:
     return "".join(blocks)
 
 
-def add_entry(content: str, fields, now, provider=None, session=None):
+def add_entry(content: str, fields, now, provider=None, session=None, branch=None):
     """``(content, entry_id)`` after adding ``fields`` as a new entry, or as an agent contribution."""
     title = tasks.clean_line(fields.get("title") or "", 200)
     if not title:
@@ -254,13 +282,13 @@ def add_entry(content: str, fields, now, provider=None, session=None):
                 else:
                     blocks[index] = block.rstrip("\n") + "\n\n" + sub + "\n\n"
                 return "".join(blocks), entry.id
-    text = new_entry_text(dict(fields, title=title), now, provider, session)
+    text = new_entry_text(dict(fields, title=title), now, provider, session, branch)
     return insert_block(content, text), entry_id(text)
 
 
 def stamp_anchor(content: str, target_id: str, provider: str, session: str) -> str:
-    """Add the anchor to the entry ``target_id`` when it has none; otherwise return ``content`` as is."""
-    anchor = format_anchor(provider, session)
+    """Add provider and session to the entry ``target_id``, keeping its branch; one that has both is left as is."""
+    format_anchor(provider, session)
     blocks = split_blocks(content)
     for index, block in enumerate(blocks):
         entry = parse_block(block)
@@ -269,8 +297,12 @@ def stamp_anchor(content: str, target_id: str, provider: str, session: str) -> s
         if parse_anchor(block):
             return content
         lines = block.split("\n")
-        at = 2 if len(lines) > 1 and _CHECKPOINT.search(lines[1]) else 1
-        lines.insert(at, anchor)
+        held = next((i for i, ln in enumerate(lines) if _ANCHOR.search(ln)), None)
+        if held is not None:
+            lines[held] = format_anchor(provider, session, parse_anchor_fields(lines[held])["branch"])
+        else:
+            at = 2 if len(lines) > 1 and _CHECKPOINT.search(lines[1]) else 1
+            lines.insert(at, format_anchor(provider, session))
         blocks[index] = "\n".join(lines)
         return "".join(blocks)
     return content
@@ -582,6 +614,8 @@ def claim_pending(state_dir, summary, checkout, provider, session, *, store, bas
 # -- reading: status, search, show -----------------------------------------------------------------
 
 SNIPPET = 200
+SHOW_FIELD_CHARS = 8000
+SHOW_TEXT_CHARS = 40000
 BM25_K1 = 1.2
 BM25_B = 0.75
 _COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
@@ -617,14 +651,14 @@ def _fields(raw):
 def entry_view(entry, source="summary", full=True) -> dict:
     anchor = parse_anchor(entry.raw)
     view = {
-        "id": entry.id, "date": entry.date, "time": entry.time, "title": entry.title,
+        "id": entry.id, "date": entry.date, "time": entry.time, "title": tasks.clean_line(entry.title, 200) or "",
         "kind": entry.kind, "status": entry.status, "source": source,
         "branch": _branch_name(entry.branch) if entry.branch else None,
         "anchor": {"provider": anchor[0], "session": anchor[1]} if anchor else None,
     }
     if full:
-        view["fields"] = _fields(entry.raw)
-        view["text"] = entry.raw.rstrip().removesuffix("---").rstrip()
+        view["fields"] = {k: tasks.clean_block(v, SHOW_FIELD_CHARS) or "" for k, v in _fields(entry.raw).items()}
+        view["text"] = tasks.clean_block(entry.raw.rstrip().removesuffix("---").rstrip(), SHOW_TEXT_CHARS) or ""
     return view
 
 
@@ -687,7 +721,7 @@ def search(memory_dir, query, limit=5) -> dict:
     for total, entry, source, body in rows[:max(1, limit)]:
         lines = [ln for ln in body.split("\n") if not ln.startswith("#")] or [entry.title]
         pick = next((ln for ln in lines if set(terms) & set(recall_stems(ln))), lines[0])
-        results.append({"id": entry.id, "date": entry.date, "title": entry.title,
+        results.append({"id": entry.id, "date": entry.date, "title": tasks.clean_line(entry.title, 200) or "",
                         "snippet": tasks.clean_line(pick, SNIPPET) or "", "source": source,
                         "score": round(total, 4)})
     return {"query": query, "total": len(docs), "results": results}

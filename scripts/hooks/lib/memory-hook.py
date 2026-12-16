@@ -76,7 +76,7 @@ def pointer(data):
     head = "Last session on this branch" if known else "Last session (branch unknown)"
     tail = " — {} (devteam memory show {})".format(title, view["id"])
     body = "{}: Next: {}{}".format(head, upcoming, tail) if upcoming else "{}: {}".format(head, tail[3:])
-    return body if len(body) <= HINT_LIMIT else body[: HINT_LIMIT - 1].rstrip() + "…"
+    return tasks.clean_line(body, HINT_LIMIT) or ""
 
 
 def claim(data):

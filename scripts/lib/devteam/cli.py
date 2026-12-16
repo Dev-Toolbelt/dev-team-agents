@@ -712,9 +712,11 @@ def cmd_memory_add(args, emitter):
     if not (store / project.PROJECT_DIR).is_dir():
         raise UsageError("{} has no .dev-team-agents directory".format(store), hint="Run `devteam bind` first.")
     captured = {}
+    current = _current_branch(root)
+    named = None if current in ("detached", "unknown") else current
 
     def build(content, now):
-        text, captured["id"] = memory_module.add_entry(content, fields, now)
+        text, captured["id"] = memory_module.add_entry(content, fields, now, branch=named)
         return text
 
     try:

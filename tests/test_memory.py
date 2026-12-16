@@ -5,7 +5,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from devteam_support import REPO_ROOT  # noqa: F401 — puts scripts/lib on sys.path
@@ -112,6 +112,32 @@ class MemoryTest(unittest.TestCase):
         found = next(memory.iter_entries(stamped))
         self.assertEqual((found.provider, found.session, found.id), ("claude", "abc", entry.id))
         self.assertNotIn(str(self.tmp), stamped)
+
+    def test_branch_survives_stamping_and_legacy_anchors_still_parse(self):
+        token = memory.branch_token("feature/x")
+        self.assertEqual(memory.format_anchor(branch=token), "<!-- devteam-session: branch={} -->".format(token))
+        self.write({"title": "on a branch"}, branch="feature/x")
+        text = self.summary.read_text()
+        entry = next(memory.iter_entries(text))
+        self.assertEqual((entry.branch, entry.provider), (token, ""))
+        stamped = memory.stamp_anchor(text, entry.id, "claude", "abc")
+        found = next(memory.iter_entries(stamped))
+        self.assertEqual((found.branch, found.provider, found.session, found.id), (token, "claude", "abc", entry.id))
+        self.assertEqual(memory.stamp_anchor(stamped, entry.id, "codex", "zzz"), stamped)
+        old = "## 2026-12-14 09:00:00 | old\n<!-- devteam-session: provider=claude session=s1 -->\n**Done**: x\n\n---\n\n"
+        parsed = memory.parse_block(old)
+        self.assertEqual((parsed.provider, parsed.session, parsed.branch), ("claude", "s1", ""))
+        self.assertEqual(memory.parse_anchor(old), ("claude", "s1"))
+
+    def test_latest_matches_cli_entries_by_branch_without_any_branch_fallback(self):
+        self.write({"title": "legacy"}, now=NOW - timedelta(days=1))
+        self.write({"title": "x work"}, branch="x")
+        entries = list(memory.iter_entries(self.summary.read_text()))
+        found, known = memory.latest(entries, "x")
+        self.assertEqual((found.title, known), ("x work", True))
+        self.assertEqual(memory.latest(entries, "y"), (None, True))
+        detached, known = memory.latest(entries, "detached")
+        self.assertEqual((detached.title, known), ("x work", False))
 
     def test_new_entry_with_session_carries_the_anchor(self):
         self.write({"title": "anchored"}, provider="opencode", session="s9")

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import time
 import unittest
 from datetime import datetime, timedelta
@@ -77,6 +78,42 @@ class AddTest(CliCase):
     def test_add_never_touches_the_checkpoint_lock(self):
         self.cli("memory", "add", "--title", "t")
         self.assertFalse((self.mem / ".compact-checkpoints.lock").exists())
+
+
+class BranchTest(CliCase):
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=str(self.root), check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_add_records_the_branch_and_show_latest_finds_it_only_there(self):
+        branch = self.git("branch", "--show-current")
+        code, added, _ = self.cli("memory", "add", "--title", "Branch work", "--done", "did it")
+        self.assertEqual(code, 0, added)
+        self.assertIn("branch=" + memory.branch_token(branch), self.summary.read_text(encoding="utf-8"))
+        _c, here, _ = self.cli("memory", "show", "--latest")
+        self.assertTrue(here["found"] and here["branch_known"])
+        self.assertEqual((here["branch"], here["entry"]["id"]), (branch, added["id"]))
+        self.git("checkout", "-q", "-b", "elsewhere")
+        _c, there, _ = self.cli("memory", "show", "--latest")
+        self.assertFalse(there["found"])
+        self.assertTrue(there["branch_known"])
+        _c, byid, _ = self.cli("memory", "show", added["id"])
+        self.assertEqual(byid["entry"]["branch"], branch)
+
+    def test_detached_head_records_no_branch_and_shows_the_newest_entry(self):
+        self.git("checkout", "-q", "--detach")
+        _c, added, _ = self.cli("memory", "add", "--title", "Detached work")
+        self.assertNotIn("branch=", self.summary.read_text(encoding="utf-8"))
+        _c, shown, _ = self.cli("memory", "show", "--latest")
+        self.assertEqual((shown["found"], shown["branch_known"], shown["entry"]["id"]), (True, False, added["id"]))
+
+    def test_a_secret_in_a_title_is_redacted_in_search_and_show(self):
+        secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        self.seed(entry_text("Token " + secret, "rotated the token"))
+        _c, found, _ = self.cli("memory", "search", "rotated token")
+        self.assertTrue(found["results"])
+        self.assertNotIn(secret, json.dumps(found))
+        _c, shown, _ = self.cli("memory", "show", found["results"][0]["id"])
+        self.assertNotIn(secret, json.dumps(shown))
 
 
 class SearchShowTest(CliCase):
