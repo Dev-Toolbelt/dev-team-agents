@@ -194,6 +194,7 @@ LOAD_DIRECTIVE_AWK='
   if (line ~ /^[[:space:]]*\|/) next            # table row
   if (line ~ /^[[:space:]][[:space:]]+/) next   # nested list item / continuation
   gsub(/"[^"]*"/, " ", line)                    # drop quoted sub-agent instructions
+  gsub(/\.dev-team-agents\//, "", line)         # the exemptions below look at what precedes `skills/`
   while (match(line, /skills\/[a-zA-Z0-9\/_-]+\/SKILL\.md/)) {
     before = substr(line, 1, RSTART - 1)
     path   = substr(line, RSTART, RLENGTH)
