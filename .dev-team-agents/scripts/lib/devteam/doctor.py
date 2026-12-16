@@ -167,6 +167,14 @@ def _plugin_findings(root, bound, version):
         ))
     for item in plugin_instructions.missing(root, bound, shipped):
         where = "{} ({})".format(item["file"], ", ".join(item["providers"]))
+        if item["state"] == "not-utf8":
+            findings.append(_finding(
+                WARN, "plugins",
+                "{} is not valid UTF-8, so the instruction block of plugin '{}' cannot be checked or written".format(
+                    where, item["plugin"]),
+                "Save the file as UTF-8, then run `devteam sync`; devteam does not re-encode it.",
+            ))
+            continue
         if item["state"] in ("unterminated", "duplicate", "unclosed-fence"):
             findings.append(_finding(
                 WARN, "plugins",

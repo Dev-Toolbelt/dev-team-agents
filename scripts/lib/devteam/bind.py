@@ -1376,6 +1376,9 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
         )
 
     compact_instructions = instruction_setup.ensure_compact_rules(project_root, selected, version_dir)
+    if emitter:
+        for item in compact_instructions["problems"]:
+            emitter.warn("{}: {}".format(item["path"], item["error"]))
 
     return {
         "credentials_local": (

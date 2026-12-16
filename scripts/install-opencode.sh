@@ -298,7 +298,11 @@ if [[ $DRY_RUN -eq 0 ]]; then
 import sys
 from devteam.instruction_setup import sync_compact_rule
 
-print(sync_compact_rule(*sys.argv[1:]))
+result = sync_compact_rule(*sys.argv[1:])
+if result == "not-utf8":
+    sys.stderr.write("  + skipped AGENTS.md: it is not valid UTF-8; left as it is. Save it as UTF-8 and run the install again\n")
+else:
+    print(result)
 PYEOF
 fi
 

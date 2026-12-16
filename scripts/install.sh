@@ -1064,6 +1064,7 @@ PYEOF
         inserted) echo "→ Injected pre-compact session checkpoint rule into CLAUDE.md" ;;
         migrated) echo "→ Migrated pre-compact session checkpoint rule in CLAUDE.md" ;;
         rejected|changed) echo "→ NOTE: pre-compact session checkpoint rule was not updated safely." >&2 ;;
+        not-utf8) echo "→ NOTE: CLAUDE.md is not valid UTF-8; it was left as it is. Save it as UTF-8 and run the install again." >&2 ;;
         *) echo "→ Pre-compact session checkpoint rule already present in CLAUDE.md (preserved)" ;;
     esac
 else
@@ -1079,7 +1080,37 @@ fi
 # injection mechanism exactly (same marker-guarded append, same file).
 _DTA_COMMIT_MARKER="<!-- dev-team-agents: commit-rule -->"
 
-if ! grep -qF "$_DTA_COMMIT_MARKER" "$_TARGET_CLAUDE_MD" 2>/dev/null; then
+# Prints valid, not-utf8 or unchecked. Asked of the file itself and not taken from Step 8, which does
+# not decode a symlink and does not run without the template or Python. `-f` follows a link, as the
+# append does.
+_dta_utf8_state() {
+    local _rc=0
+    if [ ! -f "$1" ]; then echo valid; return; fi
+    if [ ! -r "$1" ]; then echo unchecked; return; fi
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import sys
+try:
+    sys.stdin.buffer.read().decode("utf-8")
+except UnicodeDecodeError:
+    sys.exit(3)' < "$1" 2>/dev/null || _rc=$?
+        case "$_rc" in
+            0) echo valid; return ;;
+            3) echo not-utf8; return ;;
+        esac
+    fi
+    if command -v iconv >/dev/null 2>&1; then
+        if iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1; then echo valid; else echo not-utf8; fi
+        return
+    fi
+    echo unchecked
+}
+_DTA_CLAUDE_MD_STATE="$(_dta_utf8_state "$_TARGET_CLAUDE_MD")"
+
+if [ "$_DTA_CLAUDE_MD_STATE" = "not-utf8" ]; then
+    echo "→ Commit rule not added: CLAUDE.md is not valid UTF-8; it was left as it is." >&2
+elif [ "$_DTA_CLAUDE_MD_STATE" = "unchecked" ]; then
+    echo "→ Commit rule not added: CLAUDE.md could not be checked for UTF-8; it was left as it is." >&2
+elif ! grep -qF "$_DTA_COMMIT_MARKER" "$_TARGET_CLAUDE_MD" 2>/dev/null; then
     cat >> "$_TARGET_CLAUDE_MD" <<'CLAUDEEOF'
 
 <!-- dev-team-agents: commit-rule -->

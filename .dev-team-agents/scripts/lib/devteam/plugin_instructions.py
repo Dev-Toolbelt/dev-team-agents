@@ -39,6 +39,9 @@ FILES = {"claude": "CLAUDE.md", "opencode": "AGENTS.md", "codex": "AGENTS.md"}
 LOCK_NAME = "plugin-instructions"
 SECTION_HEADING = "## dev-team-agents"
 RETIRED_GROUP = "retired-plugins"
+#: An instruction file in another encoding is the project's to convert: it is never decoded with
+#: replacement characters or re-encoded, so it is reported and left as it is.
+NOT_UTF8 = "is not valid UTF-8; left as it is — save it as UTF-8, then run `devteam sync`"
 
 
 def start_marker(name):
@@ -261,7 +264,9 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
     try:
         # Bytes, not read_text: universal-newline reading would turn a CRLF file into LF.
         raw = path.read_bytes().decode("utf-8") if before is not None else None
-    except (OSError, UnicodeDecodeError) as exc:
+    except UnicodeDecodeError:
+        return [], [{"file": rel, "error": NOT_UTF8}]
+    except OSError as exc:
         return [], [{"file": rel, "error": str(exc)}]
     if raw is None and not texts:
         return [], []
@@ -413,8 +418,9 @@ def remove_all(project_root, selected, plugins):
 
 def missing(project_root, selected, plugins):
     """``[{file, providers, plugin, state}]`` for enabled plugins whose block a bound file does not hold
-    as written: ``state`` is ``absent``, ``stale`` (other text), ``unterminated``, ``duplicate`` or
-    ``unclosed-fence``. The first two are what ``devteam sync`` fixes; the rest need a hand edit.
+    as written: ``state`` is ``absent``, ``stale`` (other text), ``unterminated``, ``duplicate``,
+    ``unclosed-fence`` or ``not-utf8``. The first two are what ``devteam sync`` fixes; the rest need a
+    hand edit.
     """
     managed = declared(plugins)
     enabled = set(managed) & enabled_names(project_root, plugins)
@@ -430,7 +436,11 @@ def missing(project_root, selected, plugins):
             continue
         try:
             raw = path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        except UnicodeDecodeError:
+            found.extend({"file": rel, "providers": providers, "plugin": name, "state": "not-utf8"}
+                         for name in sorted(texts))
+            continue
+        except OSError:
             raw = ""
         lines = raw.splitlines(keepends=True)
         for name in sorted(texts):

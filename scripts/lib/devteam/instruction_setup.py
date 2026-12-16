@@ -232,7 +232,10 @@ def sync_compact_rule(project_root, path, template_path):
     if path.is_symlink():
         return "rejected"
     before = pi.file_stamp(path)
-    text = path.read_text(encoding="utf-8") if before is not None else ""
+    try:
+        text = path.read_text(encoding="utf-8") if before is not None else ""
+    except UnicodeDecodeError:
+        return "not-utf8"
     if marker not in text:
         prefix = text.rstrip("\n")
         updated, result = (prefix + "\n\n" if prefix else "") + template + "\n", "inserted"
@@ -273,6 +276,8 @@ def ensure_compact_rules(project_root, providers, core_root=None):
                 continue
             if action in ("inserted", "migrated"):
                 result["written"].append({"path": rel, "action": action})
+            elif action == "not-utf8":
+                result["problems"].append({"path": rel, "error": pi.NOT_UTF8})
             elif action in ("rejected", "changed"):
                 result["problems"].append({"path": rel, "error": action})
             else:
@@ -286,7 +291,9 @@ def _configure_file(project_root, path, rel, wanted_rules, section, blocks):
     try:
         # Bytes, not read_text: universal-newline reading would turn a CRLF file into LF.
         raw = path.read_bytes().decode("utf-8") if before is not None else ""
-    except (OSError, UnicodeDecodeError) as exc:
+    except UnicodeDecodeError:
+        return [], {"path": rel, "error": pi.NOT_UTF8}
+    except OSError as exc:
         return [], {"path": rel, "error": "cannot be read as text; left as it is ({})".format(exc)}
     newline = pi.line_ending(raw)
     lines = raw.splitlines(keepends=True) if raw else []
