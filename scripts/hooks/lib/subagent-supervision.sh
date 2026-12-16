@@ -4,9 +4,9 @@
 #
 #   devteam_subagent_supervise < payload.json
 #
-# Prints `{"decision":"block","reason":"..."}` when a finished agent from `agents/` ended without its
-# closing run banner (or, for a reviewer / QA agent, without the review-result marker); prints nothing
-# otherwise. Built-in and namespaced agents are never held, and only a stop whose `stop_hook_active` is
+# Prints `{"decision":"block","reason":"..."}` when a finished agent from `agents/` ended with an empty
+# final message (or, for a reviewer / QA agent, without the review-result marker); prints nothing
+# otherwise. A run banner is neither required nor looked for. Built-in and namespaced agents are never held, and only a stop whose `stop_hook_active` is
 # an explicit `false` is held: a continuation, or a payload without the field, is let go, so it never loops. Fails open: any
 # error, a missing python3, a malformed payload prints nothing and returns 0.
 #
@@ -49,38 +49,18 @@ try:
     definition = os.path.join(agents_dir, agent + ".md")
     if not os.path.isfile(definition):
         sys.exit(0)
-    row = re.compile(r"^\s*\|\s*`" + re.escape(agent) + r"`\s*\|", re.M)
-    missing = []
-    if not row.search(message):
-        missing.append("banner")
-    if agent in REVIEWERS and MARKER not in message:
-        missing.append("marker")
-    if not missing:
-        sys.exit(0)
     parts = []
-    if "banner" in missing:
-        table = ""
-        with open(definition, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-        for i, line in enumerate(lines):
-            if line.strip() == "<!-- run-banner -->":
-                block = []
-                for nxt in lines[i + 1:]:
-                    if not nxt.lstrip().startswith("|"):
-                        break
-                    block.append(nxt)
-                table = "\n".join(block)
-                break
-        parts.append(
-            "Your final message has no closing run banner. Append the table from the `## Model Identity` "
-            "block of your agent definition under the heading **Ran on:**, as the last thing in the message."
-            + ("\n\n" + table if table else "")
-        )
-    if "marker" in missing:
+    if agent in REVIEWERS:
+        if MARKER in message:
+            sys.exit(0)
         parts.append(
             "Your final message has no review-result marker. End it with `<!-- review-result: findings=N -->` "
             "(N = the number of findings in your Findings Table; 0 when clean), as defined in the review-result skill."
         )
+    elif message.strip():
+        sys.exit(0)
+    else:
+        parts.append("Your final message is empty. Report what you did, or why you could not do it.")
     reason = "Supervision gate: " + " ".join(parts) + "\n\nReply with your complete final report again, including what is missing."
     sys.stdout.write(json.dumps({"decision": "block", "reason": reason}))
 except SystemExit:

@@ -23,8 +23,8 @@ VALID_TIERS=("reasoning" "backend-exec" "frontend" "repetitive")
 # scripts/lib/tiers.json stays canonical for the tier → model mapping. Each
 # agent mirrors its tier's `claude` value in two places the renderer cannot
 # derive at install time: the `model:` frontmatter key (Claude Code reads it to
-# pick the subagent model) and the `<!-- run-banner -->` row (the model-identity
-# table the agent prints). Three copies drift silently, so the mapping is
+# pick the subagent model) and, where an agent still carries one, the optional
+# `<!-- run-banner -->` row. These copies drift silently, so the mapping is
 # re-derived here on every lint run and any mismatch is an error.
 TIERS_JSON="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/tiers.json"
 
@@ -214,23 +214,13 @@ check_agent() {
   # Claude's values; the renderer rewrites Model/Effort for other providers.
   local name_fm banner
   name_fm=$(echo "$frontmatter" | grep -E "^name:" | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
-  # The closing-banner section must sit at the END of the body: it exists
-  # purely for recency, so that the requirement is the last thing the agent
-  # reads before it composes the summary it hands back. Observed compliance
-  # with the top-of-file instruction alone was 0 of 6 multi-message runs.
-  if ! grep -q '^## Before You Finish$' "$file"; then
-    ERRORS+=("  · ${file}: missing '## Before You Finish' section (closing run banner — see skills/shared/model-identity/SKILL.md)")
-  elif [ "$(grep -c '^## ' "$file")" -gt 0 ] && [ "$(grep -n '^## ' "$file" | tail -1 | cut -d: -f2-)" != "## Before You Finish" ]; then
-    ERRORS+=("  · ${file}: '## Before You Finish' must be the last section — it works by recency")
-  fi
-
   # The task board reads a review's outcome only from this marker; a reviewer
-  # that stops emitting it leaves every card at "result not read". Same recency
-  # reason as above: the requirement lives in the closing section.
+  # that stops emitting it leaves every card at "result not read". The
+  # requirement may sit anywhere in the body.
   case " $REVIEW_RESULT_AGENTS " in
     *" $name_fm "*)
-      if ! sed -n '/^## Before You Finish$/,$p' "$file" | grep -q 'review-result: findings=N'; then
-        ERRORS+=("  · ${file}: review/QA agent must name the '<!-- review-result: findings=N -->' marker in '## Before You Finish' (skills/shared/review-result/SKILL.md)")
+      if ! grep -q 'review-result: findings=N' "$file"; then
+        ERRORS+=("  · ${file}: review/QA agent must name the '<!-- review-result: findings=N -->' marker (skills/shared/review-result/SKILL.md)")
       fi
       ;;
   esac
@@ -238,9 +228,8 @@ check_agent() {
   # Same `|| true` reason: without it, an agent missing the banner exits the
   # script instead of reporting the very thing this check looks for.
   banner=$(grep -A 3 '^<!-- run-banner -->$' "$file" | tail -1 || true)
-  if [ -z "$banner" ]; then
-    ERRORS+=("  · ${file}: missing <!-- run-banner --> block (see skills/shared/model-identity/SKILL.md)")
-  else
+  # The block is optional; when one is present it must still be accurate.
+  if [ -n "$banner" ]; then
     local b_agent b_tier b_model b_effort
     b_agent=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $2); print $2}')
     b_tier=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $3); print $3}')
