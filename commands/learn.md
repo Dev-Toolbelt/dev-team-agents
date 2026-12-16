@@ -97,7 +97,7 @@ If **nothing to update** was determined, output exactly `Nothing to capture — 
 
 **MANDATORY:** Use the Task tool to spawn agents. Do NOT write files in the main context.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ### Always spawn:
 

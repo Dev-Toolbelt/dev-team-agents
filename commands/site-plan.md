@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT write specs or sprints in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command turns a planned static site into work: one spec per page, a foundation sprint, then the sprints that build the pages. It writes no site code. The map it reads is `/devteam:content-map`, the prototype `/devteam:prototype`; the sprints run through `/devteam:sprint`. This command runs none of them.
 

@@ -80,7 +80,7 @@ Wait for the exploration result before proceeding.
 
 **MANDATORY:** Use the Task tool to spawn the agents below in parallel. Do NOT analyze inline — always delegate. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ### Phase 4a — Module analysis (spawn all in parallel)
 

@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the map in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-The Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command writes one `content-map` doc: the pages of a site, their sections and the field IDs every later step uses. It writes no copy and designs nothing. The briefing it reads is `/devteam:brief`, the search guidance `/devteam:seo-guide`; this command runs neither.
 

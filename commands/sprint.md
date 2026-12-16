@@ -17,7 +17,7 @@ Load `.dev-team-agents/skills/architecture/orchestration/SKILL.md` (Spawn Integr
 
 **MANDATORY:** the main conversation is the orchestrator of this command. It owns every question, every worktree, every merge, and every status update; it spawns the implementation and review agents itself and never delegates the orchestration to a sub-agent. Do NOT write implementation code in the main context. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 **Run mode.** `--attended` anywhere in $ARGUMENTS → remove it before Step 1 and run attended: no autopilot pre-flight, no run. Otherwise the sprints run on autopilot once Step 3 is approved (`.dev-team-agents/skills/shared/autopilot/SKILL.md`). Plan approval, the strategy and the pre-flight are always attended. While a run is active (`devteam autopilot status --json`), a question below goes through autopilot § Decision Policy and § Interruption Handling instead of `AskUserQuestion`.
 

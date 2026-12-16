@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/release-qa/SKILL.md` — it is the procedur
 
 **MANDATORY:** the main conversation is the orchestrator. It owns the integration worktree, every merge, the manifest, every question and the sign-in; it spawns exactly one `qa-specialist` for the validation (release-qa Step 5). Do NOT validate in the main context. The only exception is if the user explicitly asks not to use agents.
 
-The spawn prompt MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The spawn prompt MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ## Steps
 

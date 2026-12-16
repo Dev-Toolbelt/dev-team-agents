@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/autopilot/SKILL.md`: it is the one home of 
 
 **MANDATORY:** the main conversation is the orchestrator of the run. It owns every question, every CLI call, every step and every checkpoint; it spawns the implementation and review agents itself and never delegates the orchestration to a sub-agent. Do NOT write implementation code in the main context.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 Every `devteam autopilot` call below carries `--json`. On a refusal, show its `reason` and `hint` in one line each and follow the skill section that called it; never work around a refusal.
 

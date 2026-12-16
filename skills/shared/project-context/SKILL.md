@@ -73,6 +73,8 @@ Notifications (context window, stale config, tips) are raised by hooks and shown
 
 Before writing prose a person reads — docs, README, release notes, PR text and review comments, page copy, UX microcopy, requirements, messages drafted for the user — load `.dev-team-agents/skills/shared/ai-writing-signs/SKILL.md`. It applies in every language and names what it exempts.
 
+Every reply and report is plain: the answer or result first, common words, one idea per sentence, no restated request, no narration of steps the tool calls show, no closing recap. Code, paths, commands, quoted errors, the user's own terms and every mandatory format (findings tables, markers, verbatim passthroughs, plan sections) stay exact. Keep every fact and caveat. Full rule and audit checklist: `.dev-team-agents/skills/shared/plain-language/SKILL.md`.
+
 ---
 
 ## Mandatory Plan Mode — No Silent Execution

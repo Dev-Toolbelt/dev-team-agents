@@ -68,6 +68,21 @@ class ManagedBlockBudgetTest(StoreTestCase):
                 size = len(text.encode("utf-8")) - len(head.encode("utf-8"))
                 self.assertLessEqual(size, ceiling, "{} holds {} bytes of managed blocks".format(path.name, size))
 
+    def test_the_routing_section_carries_the_plain_language_line_for_every_provider(self):
+        # The line rides in the routing section, outside the byte budget above: no new per-turn block.
+        section = setup.routing_template()
+        values = {key: ("none" if key == setup.AGENTS_KEY else options[0])
+                  for key, options in setup.template_options(section).items()}
+        line = next(l for l in section.splitlines() if l.startswith("All generated documents are in English"))
+        self.assertIn("Replies use plain words:", line)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.tmp / ("plain-" + provider)
+                root.mkdir()
+                self.assertEqual(setup.configure(root, [provider], values)["problems"], [])
+                text = (root / pi.FILES[provider]).read_bytes().decode("utf-8")
+                self.assertIn(line, text)
+
 
 class RuleBlockUpgradeTest(StoreTestCase):
     """An unedited earlier block is upgraded in place; an edited one is the project's."""

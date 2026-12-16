@@ -48,7 +48,7 @@ Resolve per `.dev-team-agents/skills/shared/worktree/SKILL.md` § Decision Casca
 
 **MANDATORY:** Use the Task tool to delegate. Do NOT handle the relayout in the main context. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 | Phase | Agent | Tier | Role |
 |---|---|---|---|

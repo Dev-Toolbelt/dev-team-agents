@@ -54,7 +54,7 @@ Instruct it to load the skill `.dev-team-agents/skills/design/site-prototype/SKI
 6. Apply `--cms` only to the record doc: the Field index states, from the content map's source column, which fields come from NuviCMS and which from config or content collections. The prototype pages are the same for both values.
 7. Write the `site-prototype` doc per the skill's § Record Doc — Prototype Mode, pass its Fidelity Check, and return the pages, deviations, assumptions and the photos that are missing.
 
-The spawn prompt MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The spawn prompt MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 

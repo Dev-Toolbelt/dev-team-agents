@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` — § Retroactive Spec
 
 **MANDATORY:** the main conversation orchestrates this command and never edits the spec — `product-analyst` owns it. Spawned agents cannot ask the user: after **every** spawn below, relay its `## Open Decisions` and continue the same agent until its report has none, per the `interaction-patterns` skill § Sub-agent Question Relay. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ---
 

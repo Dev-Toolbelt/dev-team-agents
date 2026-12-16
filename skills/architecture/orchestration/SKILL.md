@@ -325,7 +325,7 @@ touched. Nothing else.
 Every spawn prompt MUST include this instruction **verbatim, as the literal closing line of the
 prompt text** — not a paraphrase, not a reference to a skill the subagent is trusted to recall:
 
-> Close with a concise report only: files changed (paths, no diffs), key decisions and why, and
+> Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and
 > anything the user must know. Do not paste full file contents, command logs, or a play-by-play of
 > intermediate steps.
 

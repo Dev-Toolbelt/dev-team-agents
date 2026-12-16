@@ -11,7 +11,7 @@ The block is loaded on **every turn** of every session, so it carries only what 
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v6 -->
+<!-- devteam:routing v7 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -55,7 +55,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 | `technical-writer` | documentation is requested, or after a significant change ships |
 | `seo-specialist` | a public, indexable page (site, landing, blog, store) was built or changed |
 
-All generated documents are in English unless a document says otherwise.
+All generated documents are in English unless a document says otherwise. Replies use plain words: the answer or result first, one idea per sentence, no restated request, no narration of visible steps, no closing recap; code, paths, commands, errors and required formats stay exact.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
 A request to work autonomously, overnight or without being asked starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex) — `autopilot` skill § When It Applies.
 ```
