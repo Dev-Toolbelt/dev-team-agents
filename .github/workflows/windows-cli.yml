@@ -44,6 +44,8 @@ on:
       - "packaging/windows-cli/**"
       - "scripts/cli/**"
       - "scripts/lib/devteam/**"
+      - "scripts/install*.sh"
+      - "scripts/lib/*.sh"
       - "skills/shared/auto-routing/**"
       - "templates/instruction-blocks/**"
       - "agents/**"
@@ -258,6 +260,32 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "devteam workflow list --kind $kind exited with $LASTEXITCODE" }
             if ($workflows.problems) { throw "workflow list --kind $kind reported problems: $($workflows.problems | ConvertTo-Json -Compress)" }
             if (-not $workflows.workflows) { throw "workflow list --kind $kind listed no workflow" }
+          }
+          # The opencode and Codex installers import `devteam` from a child of the embedded Python,
+          # whose ._pth makes it ignore PYTHONPATH; only a real bind on this install exercises that.
+          # A rebuild of a tag older than 2.57.1 is exempt: those releases ship the broken installers.
+          $skipBind = $false
+          if ($env:TAG) {
+            $skipBind = ([version]($env:TAG.TrimStart('v')) -lt [version]'2.57.1')
+            if ($skipBind) { Write-Host "::notice::provider bind smoke skipped: $env:TAG predates the embedded Python installer fix (2.57.1)" }
+          }
+          if (-not $skipBind) {
+            if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\devteam\python\*._pth'))) { throw 'the installed Python has no ._pth file, so this smoke would not cover the embedded interpreter' }
+            $providers = @(python -c "import sys; sys.path.insert(0, 'scripts/lib'); from devteam.providers import ALL_PROVIDERS; print('\n'.join(ALL_PROVIDERS))")
+            if ($LASTEXITCODE -ne 0 -or $providers.Count -eq 0) { throw 'could not read ALL_PROVIDERS from scripts/lib/devteam/providers.py' }
+            $failed = @()
+            foreach ($provider in $providers) {
+              $project = Join-Path $env:RUNNER_TEMP "devteam-bind-$provider"
+              New-Item -ItemType Directory -Path $project | Out-Null
+              git init -q $project
+              if ($LASTEXITCODE -ne 0) { throw "git init $project exited with $LASTEXITCODE" }
+              Write-Host "--- devteam bind --provider $provider ---"
+              $output = & $exe bind $project --provider $provider --no-tools --json 2>&1 | Out-String
+              $code = $LASTEXITCODE
+              Write-Host $output
+              if ($code -ne 0 -or $output -match 'ModuleNotFoundError') { $failed += "$provider (exit $code)" }
+            }
+            if ($failed) { throw "devteam bind failed on the embedded Python for: $($failed -join ', ')" }
           }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           if ($userPath -notlike '*Programs\devteam\bin*') { throw 'bin was not added to the user PATH' }
