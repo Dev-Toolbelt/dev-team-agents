@@ -190,6 +190,22 @@ Skip 7, 10 and 12 — unless the task comes from a sprint file, then read that o
 
 ---
 
+## Spawned Agent
+
+**Trigger: your prompt ends with the Fixed tail** (`WORKTREE_PATH=`, `Docs:` lines; `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Prompt Economy). The orchestrator already ran the Context Loading Order, so the prompt replaces most of it. Load:
+
+| Always | Why |
+|--------|-----|
+| The provider's instruction files (`CLAUDE.md`, `AGENTS.md`) and `.agents/<your-name>.md` | Project rules and overrides, always in full |
+| The plan file and the step the prompt names, never the whole plan | Your slice of the approved work |
+| The `Docs:` paths and the `ADRs:` ids | The orchestrator picked them for this slice |
+| Every unscoped `reuse-guidelines.md` row and the rows whose `scope` matches your paths | Mandatory reuse rules are never skipped |
+| The source files you will change, and their tests | The work itself |
+
+Skip the rest of the Context Loading Order (README, `project.md`, session summary, ADR index scan, backlog, wiki, extra `context_paths`): the prompt carries what they would give you. **Escalate to the full order** on the Focused tier's triggers, or when the prompt has no `Docs:` line. `PLAN_APPROVED` means no plan of your own (`.dev-team-agents/skills/shared/plan-mode/SKILL.md`); a question goes under `## Open Decisions` (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay). Your role's own skill loads still apply.
+
+---
+
 ## Doc Layout
 
 Where each project document lives depends on `docs_layout` in `.dev-team-agents/project.json` (`development` when absent, `gated` for new projects). The canonical map is `.dev-team-agents/scripts/lib/doc-layouts.json`; the flow, owners and gates are `.dev-team-agents/skills/shared/doc-flow/SKILL.md`.
@@ -247,8 +263,10 @@ The table above settles base standard against project. Two project sources again
 
 ## Immutability Warning
 
-**Trigger: a user asks to modify any file inside `.dev-team-agents/`.** Load the full warning text
-before responding: `.dev-team-agents/skills/shared/project-context/references/immutability-warning.md`
+**Trigger: a user asks to modify any file inside `.dev-team-agents/`** — an agent, skill, command,
+template or script of the installation. Load the full warning text before responding:
+`.dev-team-agents/skills/shared/project-context/references/immutability-warning.md`. This is the
+single home of the warning; agent files carry no copy.
 
 ---
 
