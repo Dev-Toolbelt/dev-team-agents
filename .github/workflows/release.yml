@@ -330,7 +330,7 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Download the formula the bump job rewrote
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bumped-homebrew-formula
           # A directory of its own, NOT over packaging/homebrew/devteam.rb. The
@@ -494,7 +494,7 @@ jobs:
           fi
 
       - name: Download the rewritten formula
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bumped-homebrew-formula
           path: bumped-formula
@@ -895,7 +895,7 @@ jobs:
       win_signed: ${{ needs.app-build-win.outputs.signed }}
     steps:
       - name: Download the built installers
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: release
           merge-multiple: true
