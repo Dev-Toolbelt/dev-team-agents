@@ -270,6 +270,16 @@ class ParallelRunTest(RunTest):
             self.assertTrue(env[key].startswith(tmp), key)
         self.assertLessEqual(max(len(env[key]) - len(tmp) for key in ("HOME", "TMPDIR", "XDG_STATE_HOME")), 16)
 
+    def test_git_background_maintenance_is_off_for_a_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = shards._isolated_env(Path(tmp) / "e")
+            for key in [k for k in env if k.startswith("GIT_")]:
+                del env[key]
+            env["GIT_CONFIG_NOSYSTEM"] = "1"
+            for name, expected in (("maintenance.auto", "false"), ("gc.auto", "0"), ("gc.autoDetach", "false")):
+                value = subprocess.check_output(["git", "config", "--get", name], cwd=tmp, env=env, text=True)
+                self.assertEqual(value.strip(), expected, name)
+
     def test_no_bytecode_is_written_next_to_the_sources(self):
         # A sibling module may be copying the tree; a `.pyc` renamed under it breaks the copy.
         body = (

@@ -212,6 +212,11 @@ def _isolated_env(base_dir, pycache_dir=None):
     home, tmp = base / "h", base / "t"
     home.mkdir(parents=True)
     tmp.mkdir()
+    # Git's background maintenance creates and removes lock files under `.git` after the command
+    # that started it returned, which breaks a test that snapshots its project. A config file and
+    # not `GIT_CONFIG_COUNT`: tests set that variable themselves, and the CLI drops it for its git.
+    (home / ".gitconfig").write_text(
+        "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n\tautoDetach = false\n", encoding="utf-8")
     env = dict(os.environ)
     for key in ("HOME", "USERPROFILE"):
         env[key] = str(home)
