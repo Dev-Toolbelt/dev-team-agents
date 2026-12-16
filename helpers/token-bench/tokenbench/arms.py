@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -55,6 +56,21 @@ def _devteam(tree, store, *args):
         ))
 
 
+def apply_routing_line(tree, project):
+    """Append the plain-language sentence of the arm's routing template, if it has one.
+
+    ``bind`` never writes the routing section (setup does), so without this a routing-line
+    change would not reach the session. Arms without the sentence are untouched.
+    """
+    template = Path(tree) / "skills" / "shared" / "auto-routing" / "SKILL.md"
+    if not template.is_file():
+        return
+    found = re.search(r"Replies use plain words:[^\n]*", template.read_text(encoding="utf-8"))
+    if found:
+        with open(str(Path(project) / "CLAUDE.md"), "a", encoding="utf-8") as handle:
+            handle.write("\n" + found.group(0) + "\n")
+
+
 def prepare(tree, store, project, provider):
     """A fresh store holding only ``tree`` as its core, with ``project`` bound to it.
 
@@ -68,6 +84,7 @@ def prepare(tree, store, project, provider):
     _devteam(tree, store, "prefs", "set", "auto_update", "false", "--scope", "global")
     _devteam(tree, store, "prefs", "set", "telemetry", "false", "--scope", "global")
     _devteam(tree, store, "bind", str(project), "--provider", provider, "--no-tools")
+    apply_routing_line(tree, project)
     shim = store / "bench-bin"
     shim.mkdir()
     launcher = shim / "devteam"
