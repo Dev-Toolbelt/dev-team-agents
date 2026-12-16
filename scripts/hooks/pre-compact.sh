@@ -22,7 +22,7 @@ _payload="$(cat 2>/dev/null || true)"
 # `.context-shown-<id>`; the queue of pending hints is left alone. Claude Code and Codex send
 # `session_id` in the PreCompact payload, opencode's plugin builds one with `session_id`. Fails open.
 (
-    # shellcheck source=hooks/lib/context-hints.sh
+    # shellcheck source=scripts/hooks/lib/context-hints.sh
     . "$(dirname "${BASH_SOURCE[0]}")/lib/context-hints.sh" 2>/dev/null || exit 0
     _session="$(devteam_hints_session_id "$_payload")"
     [ -n "$_session" ] || exit 0
