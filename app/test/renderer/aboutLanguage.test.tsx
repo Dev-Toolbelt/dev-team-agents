@@ -149,7 +149,7 @@ describe('About update states in Portuguese [spec:app-native-surfaces-translatio
     const { view, emitState } = setup({ kind: 'current', version: '0.7.0' });
     view(lang('pt-BR'));
     await screen.findByText('O app está atualizado');
-    emitState({ kind: 'error', message: 'ECONNRESET at 10.0.0.1' });
+    emitState({ kind: 'error', message: 'ECONNRESET at 10.0.0.1', releaseUrl: 'https://example.test/r' });
     expect(screen.getByRole('heading', { name: 'Não foi possível verificar as atualizações' })).toBeVisible();
     expect(screen.getByText('ECONNRESET at 10.0.0.1')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeEnabled();
@@ -210,7 +210,7 @@ describe('About local error follows a language change [spec:app-native-surfaces-
     expect(await screen.findByText('Could not check for updates. Try again.')).toBeVisible();
     emitLanguage(lang('pt-BR'));
     expect(screen.getByText('Não foi possível verificar as atualizações. Tente de novo.')).toBeVisible();
-    emitState({ kind: 'error', message: 'ECONNRESET at 10.0.0.1' });
+    emitState({ kind: 'error', message: 'ECONNRESET at 10.0.0.1', releaseUrl: 'https://example.test/r' });
     emitLanguage(lang('en'));
     expect(screen.getByText('ECONNRESET at 10.0.0.1')).toBeVisible();
   });

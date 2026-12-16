@@ -34,7 +34,7 @@ import { parseProjectMetricsRequest } from './projectMetricsRequest.js';
 import { launchInTerminal, startDetached } from './firstTaskLauncher.js';
 import { runMachineFix } from './machineFix.js';
 import { windowSize } from './windowSize.js';
-import { hardenContents, hardenSession, isTrustedSender, resolveDevServer, trustedHandler, windowWebPreferences, type RendererTarget } from './security.js';
+import { hardenContents, hardenSession, isTrustedSender, mayOpenAboutLink, resolveDevServer, trustedHandler, windowWebPreferences, type RendererTarget } from './security.js';
 import { createFileLog, describeError, type FileLog } from './logFile.js';
 import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
@@ -661,11 +661,12 @@ function onReady(): void {
     void integratedUpdater?.start();
     return appUpdater!.snapshot();
   });
-  ipcMain.handle(ABOUT_CHANNELS.openLink, trustedHandler<[AboutLinkKind], Promise<void>>(ABOUT_TARGET, (_event, kind) => {
+  ipcMain.handle(ABOUT_CHANNELS.openLink, (event, kind: AboutLinkKind) => {
+    if (!mayOpenAboutLink(event, kind, ABOUT_TARGET, RENDERER_TARGET)) throw new Error('Untrusted IPC sender.');
     const url = aboutLink(kind);
     if (url === null) throw new Error('Unknown About link.');
     return shell.openExternal(url, { activate: true });
-  }));
+  });
   const ipc = registerIpc({
     userDataDir: app.getPath('userData'),
     appVersion: facts.appVersion,
@@ -741,6 +742,8 @@ function onReady(): void {
         appNeedsUpdate: appTarget !== null && CODE_SIGNED && app.isPackaged,
         blockedReason: reason, blockedComponents: { cli: reason, core: reason },
       });
+      // Ahead of the trust check: an unsigned build would otherwise report its trust state and hide why the check failed.
+      if (appState.kind === 'error' && appState.code === 'rate-limit') return restricted('update_app_rate_limited');
       if (!CODE_SIGNED || !app.isPackaged) return restricted('update_trust_unavailable');
       if (CLI_UPDATE_PUBLIC_KEY === undefined) return restricted('update_cli_trust_unavailable');
       const context = await ipc.context();

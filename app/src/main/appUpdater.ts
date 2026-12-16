@@ -1,12 +1,11 @@
 import type { ProgressInfo, UpdateInfo } from 'electron-updater';
 
-import type { AboutUpdateState } from '../shared/about.js';
+import { RELEASES_PAGE_URL as RELEASE_PAGE, type AboutUpdateState } from '../shared/about.js';
 import { currentMainTranslator } from './mainTranslator.js';
 
 const OWNER = 'Dev-Toolbelt';
 const REPOSITORY = 'dev-team-agents';
 const RELEASES_API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases`;
-const RELEASE_PAGE = `https://github.com/${OWNER}/${REPOSITORY}/releases`;
 const RELEASE_TIMEOUT_MS = 10_000;
 const MAX_RELEASE_PAGES = 5;
 
@@ -39,6 +38,12 @@ export interface UpdaterPort {
 
 export type ReleaseReader = () => Promise<readonly ReleaseRecord[]>;
 
+export class GitHubRateLimitError extends Error {}
+
+function isRateLimited(response: Response): boolean {
+  return (response.status === 403 || response.status === 429) && response.headers.get('x-ratelimit-remaining') === '0';
+}
+
 function updaterUrl(tag: string): string {
   return `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${encodeURIComponent(tag)}`;
 }
@@ -50,6 +55,7 @@ export async function readAppReleases(): Promise<readonly ReleaseRecord[]> {
       headers: { Accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(RELEASE_TIMEOUT_MS),
     });
+    if (isRateLimited(response)) throw new GitHubRateLimitError(currentMainTranslator()('dialog.update.rateLimited'));
     if (!response.ok) throw new Error(currentMainTranslator()('dialog.update.releasesFailed', { status: response.status }));
     const value: unknown = await response.json();
     if (!Array.isArray(value)) throw new Error(currentMainTranslator()('dialog.update.invalidResponse'));
@@ -60,9 +66,10 @@ export async function readAppReleases(): Promise<readonly ReleaseRecord[]> {
   throw new Error(currentMainTranslator()('dialog.update.tooManyPages'));
 }
 
-function appRelease(releases: readonly ReleaseRecord[], currentVersion: string): ReleaseRecord | null {
-  const current = appVersion(`app-v${currentVersion}`);
-  const prereleaseTrack = current?.[3] !== null && current !== null;
+function appRelease(releases: readonly ReleaseRecord[], runtime: AppUpdateRuntime): ReleaseRecord | null {
+  const current = appVersion(`app-v${runtime.currentVersion}`);
+  // Unsigned builds are published as GitHub pre-releases, so a stable-only filter would hide them.
+  const prereleaseTrack = !runtime.codeSigned || (current !== null && current[3] !== null);
   const candidates = releases
     .filter((release) => {
       const version = appVersion(release.tag_name);
@@ -127,7 +134,7 @@ export class AppUpdateService {
       .on('update-not-available', () => this.set({ kind: 'current', version: this.runtime.currentVersion }))
       .on('download-progress', (info) => this.set({ kind: 'downloading', version: this.version(), percent: Number.isFinite(info.percent) ? Math.round(info.percent) : null }))
       .on('update-downloaded', (info) => this.set({ kind: 'ready', version: info.version }))
-      .on('error', (error) => this.set({ kind: 'error', message: error.message || currentMainTranslator()('dialog.update.notCompleted') }));
+      .on('error', (error) => this.set(this.failure(error)));
   }
 
   public snapshot(): AboutUpdateState { return this.state; }
@@ -146,7 +153,7 @@ export class AppUpdateService {
     if (this.state.kind !== 'available') return this.state;
     this.requestedDownload = true;
     this.set({ kind: 'downloading', version: this.state.version, percent: null });
-    try { await this.updater.downloadUpdate(); return this.state; } catch (error) { return this.set({ kind: 'error', message: message(error) }); }
+    try { await this.updater.downloadUpdate(); return this.state; } catch (error) { return this.set(this.failure(error)); }
   }
 
   public install(): AboutUpdateState {
@@ -157,7 +164,7 @@ export class AppUpdateService {
       this.updater.quitAndInstall(false, true);
       return this.state;
     } catch (error) {
-      return this.set({ kind: 'error', message: message(error) });
+      return this.set(this.failure(error));
     }
   }
 
@@ -169,7 +176,7 @@ export class AppUpdateService {
   private async checkFresh(): Promise<AboutUpdateState> {
     this.set({ kind: 'checking' });
     try {
-      const release = appRelease(await this.releases(), this.runtime.currentVersion);
+      const release = appRelease(await this.releases(), this.runtime);
       if (release === null) return this.set({ kind: 'unsupported', reason: 'release', releaseUrl: RELEASE_PAGE });
       this.selectedRelease = release;
       const installed = appVersion(`app-v${this.runtime.currentVersion}`);
@@ -177,11 +184,16 @@ export class AppUpdateService {
       if (installed !== null && candidate !== null && compareVersions(candidate, installed) <= 0) {
         return this.set({ kind: 'current', version: this.runtime.currentVersion });
       }
-      if (!hasMetadata(release, this.runtime.platform)) return this.set({ kind: 'unsupported', reason: 'release', releaseUrl: release.html_url });
+      // An unsigned build never installs through electron-updater, so missing metadata does not hide the newer version.
+      if (!hasMetadata(release, this.runtime.platform)) return this.set({ kind: 'unsupported', reason: this.runtime.codeSigned ? 'release' : 'unsigned', releaseUrl: release.html_url });
       this.updater.setFeedURL({ provider: 'generic', url: updaterUrl(release.tag_name) });
       await this.updater.checkForUpdates();
       return this.state;
-    } catch (error) { return this.set({ kind: 'error', message: message(error) }); }
+    } catch (error) { return this.set(this.failure(error)); }
+  }
+
+  private failure(error: unknown): Extract<AboutUpdateState, { kind: 'error' }> {
+    return { kind: 'error', message: message(error), releaseUrl: this.releaseLink(), ...(error instanceof GitHubRateLimitError ? { code: 'rate-limit' as const } : {}) };
   }
 
   private canCheck(): boolean { return this.runtime.isPackaged && (this.runtime.platform === 'darwin' || this.runtime.platform === 'win32'); }

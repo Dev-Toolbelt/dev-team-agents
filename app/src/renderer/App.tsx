@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { CircleAlert, Lock, ShieldAlert } from 'lucide-react';
+import { CircleAlert, ExternalLink, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -835,6 +835,7 @@ function HandshakeBanner({ handshake }: { handshake: OperationResult<HandshakeVi
         <AlertDescription>
           <p>{view.summary}</p>
           <p className="text-muted-foreground">{t('shell.handshake.readOnlyBody')}</p>
+          <DownloadAppButton />
         </AlertDescription>
       </Alert>
     );
@@ -842,6 +843,24 @@ function HandshakeBanner({ handshake }: { handshake: OperationResult<HandshakeVi
 
   // Compatible: nothing to say. Only a problem earns a banner.
   return null;
+}
+
+function DownloadAppButton() {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  function open() {
+    setFailed(false);
+    window.devteam.openReleasesPage().catch(() => setFailed(true));
+  }
+  return (
+    <>
+      <Button variant="outline" size="sm" className="mt-1" onClick={open}>
+        <ExternalLink aria-hidden="true" />
+        {t('shell.handshake.downloadApp')}
+      </Button>
+      {failed ? <p role="status">{t('shell.handshake.downloadAppFailed')}</p> : null}
+    </>
+  );
 }
 
 /** Read at render time, not module load, so a test can set the platform per case. */

@@ -2291,6 +2291,8 @@ export interface DevteamBridge {
   readonly onTaskBoard: (listener: (feed: BoardFeed) => void) => () => void;
   readonly boardSettings: () => Promise<BoardSettings>;
   readonly setBoardSettings: (settings: BoardSettings) => Promise<BoardSettingsAnswer>;
+  /** Open the app's download page through the About window's link channel; main resolves and validates the URL. */
+  readonly openReleasesPage: () => Promise<void>;
   /** Open one validated PR/MR or issue link in the OS browser; the renderer sends ids, never a URL. */
   readonly openTaskLink: (request: OpenTaskLinkRequest) => Promise<OpenTaskLinkAnswer>;
   /** Open a bound project's folder in the OS file manager; the renderer sends the id, main resolves the path. */

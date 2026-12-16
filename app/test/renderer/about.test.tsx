@@ -57,6 +57,25 @@ describe('About integrated updates', () => {
     expect(fixture.integratedUpdate.retryIntegratedUpdate).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['error', 'update_check_failed', true],
+    ['partial', 'update_core_sync_incomplete', true],
+    ['blocked', 'update_app_check_failed', false],
+  ] as const)('offers the download page on a %s outcome (%s)', async (phase, errorCode, retryable) => {
+    const fixture = bridge(snapshot(phase, { errorCode, retryable }));
+    render(<AboutApp bridge={fixture.value} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open release' }));
+    expect(fixture.value.openLink).toHaveBeenCalledWith('release');
+  });
+
+  it('names GitHub’s rate limit instead of showing the error code, with the download page', async () => {
+    const fixture = bridge(snapshot('blocked', { errorCode: 'update_app_rate_limited', retryable: true }));
+    render(<AboutApp bridge={fixture.value} />);
+    expect(await screen.findByText(/GitHub's rate limit stopped the update check/)).toBeVisible();
+    expect(screen.queryByText('update_app_rate_limited')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open release' })).toBeInTheDocument();
+  });
+
   it('offers the allowlisted release page when signed update trust is unavailable', async () => {
     const fixture = bridge(snapshot('blocked', { errorCode: 'update_trust_unavailable' }));
     render(<AboutApp bridge={fixture.value} />);

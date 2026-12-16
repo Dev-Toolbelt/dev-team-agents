@@ -11,6 +11,7 @@ import { UpdateApp } from '../../src/renderer/update/UpdateApp.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import type { AppLanguageState } from '../../src/shared/api.js';
 import type { IntegratedUpdateSnapshot, UpdateBridge } from '../../src/shared/update.js';
+import { fakeBridge, installBridge } from './support.js';
 
 afterEach(cleanup);
 
@@ -145,6 +146,30 @@ describe('integrated updater', () => {
     expect((await screen.findAllByText(/esta versão do app não consegue verificar atualizações da CLI/i))[0]).toBeVisible();
     expect(screen.queryByText('Código: update_cli_trust_unavailable')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument();
+  });
+
+  it.each(['blocked', 'partial', 'error'] as const)('offers the download page in the %s phase', async (phase) => {
+    const devteam = fakeBridge();
+    installBridge(devteam);
+    const testBridge = bridge(snapshot({ phase, errorCode: 'update_check_failed', retryable: true }));
+    renderUpdate(testBridge.methods);
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open the download page' }));
+    expect(devteam.openReleasesPage).toHaveBeenCalledOnce();
+  });
+
+  it('offers no download page while everything is current', async () => {
+    const testBridge = bridge(snapshot({ phase: 'current' }));
+    renderUpdate(testBridge.methods);
+    await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('button', { name: 'Open the download page' })).not.toBeInTheDocument();
+  });
+
+  it('names GitHub’s rate limit when that is what stopped the check', async () => {
+    const testBridge = bridge(snapshot({ phase: 'blocked', errorCode: 'update_app_rate_limited', retryable: true }));
+    renderUpdate(testBridge.methods);
+    expect(await screen.findByText(/GitHub's rate limit stopped the update check/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 
   it('keeps an eligible App update actionable when CLI and core trust are withheld', async () => {

@@ -58,8 +58,8 @@ describe('About window title [spec:app-native-surfaces-translation#S3]', () => {
   it('keeps the update flow: send forwards the updater state untouched', () => {
     const { about, win } = build(() => createTranslator('pt-BR'));
     about.open();
-    about.send({ kind: 'error', message: 'raw text' });
-    expect(win.webContents.send).toHaveBeenCalledWith(expect.any(String), { kind: 'error', message: 'raw text' });
+    about.send({ kind: 'error', message: 'raw text', releaseUrl: 'https://example.test/r' });
+    expect(win.webContents.send).toHaveBeenCalledWith(expect.any(String), { kind: 'error', message: 'raw text', releaseUrl: 'https://example.test/r' });
   });
 });
 

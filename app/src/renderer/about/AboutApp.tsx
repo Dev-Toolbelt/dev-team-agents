@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import logo from '../logo/logo-principal-dark-mono-branca.png';
 import { UpdateRestrictions } from '../UpdateRestrictions.js';
 import { useT } from '../i18n/LanguageProvider.js';
-import { DISPLAY_NAME as APP_NAME, type AboutBridge, type AboutFactsView, type AboutUpdateState } from '../../shared/about.js';
+import { DISPLAY_NAME as APP_NAME, RELEASES_PAGE_URL, type AboutBridge, type AboutFactsView, type AboutUpdateState } from '../../shared/about.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import type { IntegratedUpdateSnapshot } from '../../shared/update.js';
 
@@ -23,7 +23,7 @@ function integratedAboutState(snapshot: IntegratedUpdateSnapshot, facts: AboutFa
     const reason = facts?.packaged === false ? 'development' : facts?.codeSigned === false ? 'unsigned' : 'release';
     return { kind: 'unsupported', reason, releaseUrl: 'release' };
   }
-  if (snapshot.phase === 'error' || snapshot.phase === 'blocked' || snapshot.phase === 'partial') return { kind: 'error', message: snapshot.errorCode ?? 'integrated-update-failed' };
+  if (snapshot.phase === 'error' || snapshot.phase === 'blocked' || snapshot.phase === 'partial') return { kind: 'error', message: snapshot.errorCode ?? 'integrated-update-failed', releaseUrl: RELEASES_PAGE_URL, ...(snapshot.errorCode === 'update_app_rate_limited' ? { code: 'rate-limit' as const } : {}) };
   if (snapshot.phase === 'idle' || snapshot.phase === 'available' || snapshot.phase === 'consent-required') return { kind: 'available', version };
   if (snapshot.phase === 'downloading-cli') return { kind: 'downloading', version, percent: snapshot.progress.kind === 'determinate' ? snapshot.progress.percent : null };
   return { kind: 'checking' };
@@ -38,7 +38,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
   const updateState: AboutUpdateState = snapshot === null ? { kind: 'checking' } : integratedAboutState(snapshot, facts);
   const streamRevision = useRef(0);
   const [localError, setLocalError] = useState<LocalError | null>(null);
-  const state: AboutUpdateState = localError === null ? updateState : { kind: 'error', message: t(localError) };
+  const state: AboutUpdateState = localError === null ? updateState : { kind: 'error', message: t(localError), releaseUrl: RELEASES_PAGE_URL };
   const setState = (next: IntegratedUpdateSnapshot) => { setLocalError(null); setSnapshot(next); };
   const [action, setAction] = useState<Action>(null);
   const [announceError, setAnnounceError] = useState(false);
@@ -215,7 +215,7 @@ export const UpdateCard = ({ state, action, retryable = true, announceError = fa
         {state.kind === 'available' ? <Button size="lg" onClick={() => void onDownload()} disabled={busy}>{action === 'download' ? t('about.downloading') : <><Download />{t('about.updateNow')}</>}</Button> : null}
         {state.kind === 'ready' ? <Button size="lg" onClick={() => void onInstall()} disabled={busy}>{t('about.restartInstall')}</Button> : null}
         {state.kind === 'current' || (state.kind === 'error' && retryable) ? <Button variant="outline" onClick={() => void onCheck()} disabled={busy}><RefreshCw />{state.kind === 'error' ? t('about.tryAgain') : t('about.checkAgain')}</Button> : null}
-        {state.kind === 'unsupported' && state.releaseUrl !== null ? <Button variant="outline" onClick={() => void onRelease()} disabled={busy}><ExternalLink />{t('about.openRelease')}</Button> : null}
+        {(state.kind === 'unsupported' || state.kind === 'error') && state.releaseUrl !== null ? <Button variant="outline" onClick={() => void onRelease()} disabled={busy}><ExternalLink />{t('about.openRelease')}</Button> : null}
         {(state.kind === 'checking' || state.kind === 'downloading' || state.kind === 'restarting') ? <Button variant="outline" disabled><LoaderCircle className="animate-spin" />{state.kind === 'downloading' && state.percent !== null ? `${state.percent}%` : t('about.wait')}</Button> : null}
       </div>
     </section>
@@ -231,7 +231,7 @@ export function stateCopy(state: AboutUpdateState, t: Translate): { title: strin
     case 'ready': return { title: t('about.readyTitle'), detail: t('about.readyDetail', { app: APP_NAME }), icon: <CheckCircle2 /> };
     case 'restarting': return { title: t('about.restartingTitle'), detail: t('about.restartingDetail'), icon: <LoaderCircle className="animate-spin" /> };
     case 'unsupported': return { title: t('about.unsupportedTitle'), detail: unsupportedCopy(state.reason, t), icon: <ShieldCheck /> };
-    case 'error': return { title: t('about.errorTitle'), detail: state.message, icon: <CircleAlert /> };
+    case 'error': return { title: t('about.errorTitle'), detail: state.code === 'rate-limit' ? t('about.errorRateLimited') : state.message, icon: <CircleAlert /> };
   }
 }
 

@@ -58,6 +58,7 @@ import {
   type KeepAwakeAnswer,
 } from '../shared/api.js';
 import type { FileOpenMode } from '../shared/fileKinds.js';
+import { ABOUT_CHANNELS } from '../shared/about.js';
 import { UPDATE_CHANNELS, type IntegratedUpdateSnapshot, type UpdateBridge } from '../shared/update.js';
 
 function updateBridge(): UpdateBridge {
@@ -432,6 +433,7 @@ const bridge: DevteamBridge = {
       directTodoTtlHours: Number(settings.directTodoTtlHours),
     }),
   openProjectFolder: (projectId: string) => ipcRenderer.invoke(CHANNELS.openProjectFolder, text(projectId)),
+  openReleasesPage: () => ipcRenderer.invoke(ABOUT_CHANNELS.openLink, 'release'),
   openTaskLink: (request: OpenTaskLinkRequest) =>
     ipcRenderer.invoke(CHANNELS.openTaskLink, {
       project_id: String(request.project_id),

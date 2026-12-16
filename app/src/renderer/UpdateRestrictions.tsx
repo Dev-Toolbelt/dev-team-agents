@@ -19,7 +19,8 @@ export function UpdateRestrictions({ blocked, condensedTrust = false }: { readon
         : code === 'update_cli_unavailable' ? t('update.cliMissing')
           : code === 'update_cli_asset_unavailable' ? t('update.assetMissing')
             : code === 'update_cli_trust_unavailable' ? t('update.trustMissing')
-              : code === 'update_trust_unavailable' ? t('update.buildTrustMissing') : t('update.componentBlocked');
+              : code === 'update_trust_unavailable' ? t('update.buildTrustMissing')
+                : code === 'update_app_rate_limited' ? t('update.rateLimited') : t('update.componentBlocked');
       return condensedTrust && (code === 'update_trust_unavailable' || code === 'update_cli_trust_unavailable')
         ? <li key={code}>{detail}</li>
         : <li key={code}><strong>{components.map((component) => t(`update.component.${component}`)).join(', ')}</strong>: {detail}</li>;

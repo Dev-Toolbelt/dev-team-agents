@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { AppUpdateService, type AppUpdateRuntime, type ReleaseRecord, type UpdaterPort } from '../src/main/appUpdater.js';
 
@@ -71,6 +71,30 @@ describe('AppUpdateService', () => {
     expect(port.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://github.com/Dev-Toolbelt/dev-team-agents/releases/download/app-v0.7.1' });
   });
 
+  it('lets a stable unsigned build see the version published as a GitHub pre-release', async () => {
+    const port = updater();
+    const published: ReleaseRecord = { tag_name: 'app-v0.8.0', draft: false, prerelease: true, html_url: 'https://example.test/unsigned', assets: [] };
+    const service = new AppUpdateService(runtime({ codeSigned: false, platform: 'win32', currentVersion: '0.7.0' }), port, () => Promise.resolve([
+      published,
+      { tag_name: 'app-v0.9.0', draft: true, prerelease: true, html_url: 'https://example.test/draft', assets: [] },
+      { tag_name: 'app-v0.7.0', draft: false, prerelease: false, html_url: 'https://example.test/stable', assets: [] },
+    ]));
+    expect(await service.check()).toEqual({ kind: 'unsupported', reason: 'unsigned', releaseUrl: published.html_url });
+    expect(service.releaseLink()).toBe(published.html_url);
+    expect(port.setFeedURL).not.toHaveBeenCalled();
+    expect(port.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stable signed build off a stable-numbered version published as a GitHub pre-release', async () => {
+    const port = updater();
+    const service = new AppUpdateService(runtime({ currentVersion: '0.7.0' }), port, () => Promise.resolve([
+      { tag_name: 'app-v0.8.0', draft: false, prerelease: true, html_url: 'https://example.test/unsigned', assets: [{ name: 'latest-mac.yml' }] },
+      { tag_name: 'app-v0.7.0', draft: false, prerelease: false, html_url: 'https://example.test/stable', assets: [{ name: 'latest-mac.yml' }] },
+    ]));
+    expect(await service.check()).toEqual({ kind: 'current', version: '0.7.0' });
+    expect(port.setFeedURL).not.toHaveBeenCalled();
+  });
+
   it('allows a prerelease build to promote to the next stable release', async () => {
     const port = updater();
     const service = new AppUpdateService(runtime({ currentVersion: '0.8.0-beta.1' }), port, () => Promise.resolve([
@@ -114,7 +138,65 @@ describe('AppUpdateService', () => {
     await service.download();
     port.emit('update-downloaded', { version: '0.7.0' });
 
-    expect(service.install()).toEqual({ kind: 'error', message: 'restart denied' });
+    expect(service.install()).toEqual({ kind: 'error', message: 'restart denied', releaseUrl: appRelease.html_url });
+  });
+
+  describe('every error carries the download page', () => {
+    const page = 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
+
+    it('uses the general page when the version list could not be read', async () => {
+      const service = new AppUpdateService(runtime(), updater(), () => Promise.reject(new Error('offline')));
+      expect(await service.check()).toEqual({ kind: 'error', message: 'offline', releaseUrl: page });
+    });
+
+    it('uses the selected version page when the electron-updater check fails', async () => {
+      const port = updater();
+      port.checkForUpdates = () => Promise.reject(new Error('bad metadata'));
+      const service = new AppUpdateService(runtime(), port, () => Promise.resolve([appRelease]));
+      expect(await service.check()).toEqual({ kind: 'error', message: 'bad metadata', releaseUrl: appRelease.html_url });
+    });
+
+    it('keeps the link on a failed download', async () => {
+      const port = updater();
+      port.downloadUpdate = () => Promise.reject(new Error('disk full'));
+      const service = new AppUpdateService(runtime(), port, () => Promise.resolve([appRelease]));
+      await service.check();
+      port.emit('update-available', { version: '0.7.0' });
+      expect(await service.download()).toEqual({ kind: 'error', message: 'disk full', releaseUrl: appRelease.html_url });
+    });
+
+    it('keeps the link on an error event', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime(), port, () => Promise.resolve([appRelease]));
+      await service.check();
+      port.emit('error', new Error('socket closed'));
+      expect(service.snapshot()).toEqual({ kind: 'error', message: 'socket closed', releaseUrl: appRelease.html_url });
+    });
+  });
+
+  describe('GitHub rate limit', () => {
+    const answer = (status: number, headers: Record<string, string>) => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', { status, headers }))));
+      onTestFinished(() => { vi.unstubAllGlobals(); });
+    };
+
+    it.each([403, 429])('is named on a %i with no requests remaining', async (status) => {
+      answer(status, { 'x-ratelimit-remaining': '0' });
+      const service = new AppUpdateService(runtime(), updater());
+      expect(await service.check()).toMatchObject({ kind: 'error', code: 'rate-limit', message: expect.stringContaining("GitHub's rate limit") });
+    });
+
+    it.each([
+      [403, { 'x-ratelimit-remaining': '12' }],
+      [403, {}],
+      [429, {}],
+      [500, { 'x-ratelimit-remaining': '0' }],
+    ] as [number, Record<string, string>][])('is not claimed for a %i with %o', async (status, headers) => {
+      answer(status, headers);
+      const state = await new AppUpdateService(runtime(), updater()).check();
+      expect(state).toMatchObject({ kind: 'error', message: expect.stringContaining(String(status)) });
+      expect(state).not.toHaveProperty('code');
+    });
   });
 
   it('allows unsigned packaged builds to discover availability but never download or install', async () => {

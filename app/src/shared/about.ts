@@ -11,7 +11,9 @@ export type AboutUpdateState =
   | { readonly kind: 'ready'; readonly version: string }
   | { readonly kind: 'restarting'; readonly version: string }
   | { readonly kind: 'unsupported'; readonly reason: 'development' | 'unsigned' | 'platform' | 'release'; readonly releaseUrl: string | null }
-  | { readonly kind: 'error'; readonly message: string };
+  | { readonly kind: 'error'; readonly message: string; readonly releaseUrl: string; readonly code?: 'rate-limit' };
+
+export const RELEASES_PAGE_URL = 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
 
 export interface AboutFactsView {
   readonly appVersion: string;

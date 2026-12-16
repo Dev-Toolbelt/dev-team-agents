@@ -8,13 +8,14 @@ import './update/update.css';
 
 const EMPTY: IntegratedUpdateSnapshot = { phase: 'checking', automaticUpdates: false, versions: { app: { installed: '', target: null }, cli: { installed: null, target: null }, core: { installed: null, target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false };
 const ACTIVE = new Set(['preparing-app', 'downloading-cli', 'waiting-for-idle', 'installing-cli', 'updating-core', 'ready-to-restart', 'restarting']);
-const TRUST_ERRORS = new Set(['update_trust_unavailable', 'update_cli_trust_unavailable']);
+// A background check that meets one of these has nothing to install and nothing to ask of the user now.
+const QUIET_ERRORS = new Set(['update_trust_unavailable', 'update_cli_trust_unavailable', 'update_app_rate_limited']);
 
 function isQuietRestriction(snapshot: IntegratedUpdateSnapshot): boolean {
   const hasTarget = (['app', 'cli', 'core'] as const).some((component) => snapshot.versions[component].target !== null);
   const reasons = Object.values(snapshot.blockedComponents ?? {});
   return snapshot.phase === 'blocked' && !hasTarget && snapshot.errorCode !== null
-    && TRUST_ERRORS.has(snapshot.errorCode) && reasons.every((reason) => TRUST_ERRORS.has(reason));
+    && QUIET_ERRORS.has(snapshot.errorCode) && reasons.every((reason) => QUIET_ERRORS.has(reason));
 }
 
 /** One update surface in the main App; closing it never cancels main-process work. */

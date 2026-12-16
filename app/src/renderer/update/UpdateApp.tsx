@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, Download, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Download, ExternalLink, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { IntegratedUpdatePhase, IntegratedUpdateSnapshot, UpdateBridge } from '../../shared/update.js';
@@ -92,6 +92,7 @@ export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: 
   const detail = phase === 'consent-required' ? t('update.consentDetail')
     : snapshot.errorCode === 'update_trust_unavailable' ? t('update.buildTrustMissing')
       : snapshot.errorCode === 'update_cli_trust_unavailable' ? t('update.trustMissing')
+        : snapshot.errorCode === 'update_app_rate_limited' ? t('update.rateLimited')
         : phase === 'current' ? t('update.currentDetail')
           : phase === 'blocked' ? t('update.blockedDetail')
             : phase === 'error' ? t('update.errorDetail') : t('update.subtitle');
@@ -122,6 +123,7 @@ export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: 
         <UpdateRestrictions blocked={snapshot.blockedComponents} condensedTrust={trustBlocked} />
         {snapshot.errorCode === 'update_cli_process_cleanup_failed' ? <p role="status">{t('update.restartRequired')}</p> : null}
         {canAct ? <Button size="lg" className="update-action" disabled={busy} onClick={() => void action(invoke)}>{phase === 'consent-required' ? <ShieldCheck /> : <RefreshCw />}{t(actionLabel)}</Button> : null}
+        {(phase === 'blocked' || phase === 'partial' || phase === 'error') ? <Button variant="outline" onClick={() => void window.devteam.openReleasesPage().catch(() => undefined)}><ExternalLink />{t('update.openDownloads')}</Button> : null}
         {(phase === 'ready-to-restart' || phase === 'restarting') ? <footer>{t('update.footer')}</footer> : null}
         {snapshot.errorCode !== null ? <details className="update-technical"><summary>{t('update.technical')}</summary><code>{snapshot.errorCode}</code></details> : null}
       </section>

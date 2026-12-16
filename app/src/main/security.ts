@@ -259,6 +259,19 @@ export function isTrustedSender(event: IpcSenderEvent | undefined, target: Pick<
 }
 
 /**
+ * Who may ask for an About link: the About window for any kind, and the main renderer for
+ * the releases page alone. The URL itself is never the caller's; main resolves it.
+ */
+export function mayOpenAboutLink(
+  event: IpcSenderEvent | undefined,
+  kind: unknown,
+  about: Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>,
+  main: Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>,
+): boolean {
+  return isTrustedSender(event, about) || (kind === 'release' && isTrustedSender(event, main));
+}
+
+/**
  * Wrap an `ipcMain.handle` listener so it runs only for a trusted sender. A refused call
  * rejects the renderer's `invoke` and never reaches the handler body.
  */

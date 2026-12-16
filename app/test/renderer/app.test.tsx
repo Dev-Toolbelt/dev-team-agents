@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../src/renderer/App.js';
 import { isPrerelease } from '../../src/shared/appVersion.js';
-import { buildInfo, cliResolutionFound, cliResolutionNotFound, fakeBridge, installBridge } from './support.js';
+import { buildInfo, cliResolutionFound, cliResolutionNotFound, fakeBridge, handshakeView, installBridge, ok } from './support.js';
 
 const state = vi.hoisted(() => ({ catalogThrows: true }));
 
@@ -311,6 +311,38 @@ describe('App — the no-CLI screen offers to install the CLI on Windows (ADR-00
     render(<App />);
     expect(await screen.findByText('No devteam CLI on this host')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install the CLI' })).not.toBeInTheDocument();
+  });
+});
+
+describe('App — the read-only compatibility banner', () => {
+  const tooOld = () => Promise.resolve(ok(handshakeView({ mayWrite: false, summary: 'The store uses a shape this app does not know.' })));
+
+  it('offers the updated app and opens the download page on click', async () => {
+    const user = userEvent.setup();
+    const bridge = fakeBridge({ handshake: vi.fn(tooOld) });
+    installBridge(bridge);
+    render(<App />);
+
+    const button = await screen.findByRole('button', { name: 'Download the updated app' });
+    expect(bridge.openReleasesPage).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(bridge.openReleasesPage).toHaveBeenCalledOnce();
+  });
+
+  it('says so when the page could not be opened', async () => {
+    const user = userEvent.setup();
+    installBridge(fakeBridge({ handshake: vi.fn(tooOld), openReleasesPage: vi.fn(() => Promise.reject(new Error('no browser'))) }));
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Download the updated app' }));
+    expect(await screen.findByText(/Could not open the download page/)).toBeInTheDocument();
+  });
+
+  it('offers nothing while the app may write', async () => {
+    installBridge(fakeBridge());
+    render(<App />);
+    await screen.findByRole('tab', { name: 'Projects' });
+    expect(screen.queryByRole('button', { name: 'Download the updated app' })).not.toBeInTheDocument();
   });
 });
 

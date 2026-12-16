@@ -13,7 +13,7 @@ const previews: Record<string, AboutUpdateState> = {
   restarting: { kind: 'restarting', version: '0.8.0' },
   unsigned: { kind: 'unsupported', reason: 'unsigned', releaseUrl: 'preview' },
   // eslint-disable-next-line i18n/no-untranslated-text -- an updater error arrives as received
-  error: { kind: 'error', message: 'Could not reach the release service. Try again.' },
+  error: { kind: 'error', message: 'Could not reach the release service. Try again.', releaseUrl: 'preview' },
 };
 
 /** A no-IPC visual harness: `about.html?preview=available` renders the production screen with fixed bridge answers. */

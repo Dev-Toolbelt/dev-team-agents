@@ -30,6 +30,7 @@ import {
   isRendererUrl,
   isRequestAllowed,
   isTrustedSender,
+  mayOpenAboutLink,
   resolveDevServer,
   trustedHandler,
   windowWebPreferences,
@@ -399,6 +400,29 @@ describe('IPC sender check', () => {
     const dev = devTarget('http://localhost:5173');
     expect(isTrustedSender(mainFrame('http://localhost:5173/'), dev)).toBe(true);
     expect(isTrustedSender(mainFrame('http://localhost:5173.evil.tld/'), dev)).toBe(false);
+  });
+
+  describe('the About link channel', () => {
+    const about: RendererTarget = { ...PROD, indexUrl: `${FILE_ROOT}/app/dist/renderer/about.html` };
+    const fromAbout = mainFrame(about.indexUrl);
+    const fromMain = mainFrame(INDEX);
+
+    it.each(['release', 'privacy', 'acknowledgments'])('lets the About window ask for %s', (kind) => {
+      expect(mayOpenAboutLink(fromAbout, kind, about, PROD)).toBe(true);
+    });
+
+    it('lets the main renderer ask for the releases page and nothing else', () => {
+      expect(mayOpenAboutLink(fromMain, 'release', about, PROD)).toBe(true);
+      for (const kind of ['privacy', 'acknowledgments', 'https://example.com/', undefined]) {
+        expect(mayOpenAboutLink(fromMain, kind, about, PROD)).toBe(false);
+      }
+    });
+
+    it('refuses any other sender', () => {
+      expect(mayOpenAboutLink(mainFrame('https://example.com/'), 'release', about, PROD)).toBe(false);
+      expect(mayOpenAboutLink({ senderFrame: { url: INDEX, parent: {} } }, 'release', about, PROD)).toBe(false);
+      expect(mayOpenAboutLink(undefined, 'release', about, PROD)).toBe(false);
+    });
   });
 
   it('runs the handler for a trusted sender and rejects before it for any other', () => {

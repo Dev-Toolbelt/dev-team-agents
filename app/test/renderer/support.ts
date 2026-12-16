@@ -543,6 +543,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     onAppLanguageChanged: vi.fn(() => () => undefined),
     onboardingState: vi.fn(() => Promise.resolve({ completed: true })),
     completeOnboarding: vi.fn(() => Promise.resolve({ completed: true })),
+    openReleasesPage: vi.fn(() => Promise.resolve()),
     chooseProjectDirectory: vi.fn(() => Promise.resolve(({ chosen: false }) as const)),
     bindProject: vi.fn(() => Promise.resolve(ok(bindReport()))),
     unbindProject: vi.fn(() => Promise.resolve(ok(unbindReport()))),

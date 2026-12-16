@@ -32,14 +32,14 @@ function deferred<T>() {
 }
 
 describe('UpdateBanner', () => {
-  const blockedTrust = (code: 'update_trust_unavailable' | 'update_cli_trust_unavailable'): IntegratedUpdateSnapshot => ({
+  const blockedTrust = (code: 'update_trust_unavailable' | 'update_cli_trust_unavailable' | 'update_app_rate_limited'): IntegratedUpdateSnapshot => ({
     phase: 'blocked', automaticUpdates: false,
     versions: { app: { installed: '0.11.0', target: null }, cli: { installed: '2.55.2', target: null }, core: { installed: '2.55.2', target: null } },
     completed: [], progress: { kind: 'indeterminate' }, errorCode: code, retryable: false,
     blockedComponents: { cli: code, core: code },
   });
 
-  it.each(['update_trust_unavailable', 'update_cli_trust_unavailable'] as const)('does not interrupt the app for automatic %s checks with no eligible update', async (errorCode) => {
+  it.each(['update_trust_unavailable', 'update_cli_trust_unavailable', 'update_app_rate_limited'] as const)('does not interrupt the app for automatic %s checks with no eligible update', async (errorCode) => {
     const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(blockedTrust(errorCode)), startIntegratedUpdate: vi.fn(), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn(() => () => undefined) } });
     installBridge(bridge);
     render(<UpdateBanner environment={environment()} checkNonce={0} />);
