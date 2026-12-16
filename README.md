@@ -223,6 +223,8 @@ Running from a clone on Windows instead, call the CLI as `py -3 scripts\cli\devt
 
 `devteam bind` defaults to `--mode=auto`, which resolves to **`link`** (symlinks into the store, or NTFS junctions on Windows without Developer Mode) on any filesystem that supports either — the recommended mode, since a later `devteam update` reaches every project bound this way with no further step. `copy` (the fallback for a filesystem with neither symlinks nor junctions) and the opt-in `vendored` mode both need an explicit `devteam sync` per project after each update to pick up the change. If a link disappears — a `git rebase` onto a commit that still had a vendored `.dev-team-agents/scripts` removes it — the next hook re-binds the project by itself through the `.dev-team-agents/core-dir` pointer, on Claude Code, Codex and opencode alike.
 
+A `link` bind for Claude Code also gives Claude read access to the store's `core/versions` directory, where the linked skills live, together with an `Edit` deny rule on the same directory. Both go into the project's `.claude/settings.local.json`; your own entries are kept, `devteam unbind` removes what the bind added, and nothing is granted if the deny rule cannot be written. opencode and Codex get no such entry. **The deny rule is not a sandbox.** It stops Claude's file tools and the shell writes Claude Code recognises, but an interpreter command you allow, such as `python3 -c "open(path, 'w')"`, can still write into that directory, which every link-bound project loads.
+
 Clients behind the store's declared schemas can still use `devteam backlog status` (read-only) and
 `devteam sprint-run manifest --base <branch>` (writes only machine-local consent state; grants no execution).
 

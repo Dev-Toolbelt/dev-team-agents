@@ -169,6 +169,17 @@ provider target is refused in every mode; vendored re-vendors (quarantines) only
 `auto` probes rather than guessing from the platform name. An explicit `--mode=link` on a
 filesystem that can make neither a symlink nor a junction **fails** instead of silently downgrading.
 
+**Claude read grant.** Claude Code judges a Read by a link's target, so a `link` bind with Claude
+selected adds `core/versions` (nothing else) to `permissions.additionalDirectories` in the checkout's
+`.claude/settings.local.json`, and an `Edit` deny on the same directory in the same atomic write. No
+deny rule, no grant. `claude_grant.py` is the only writer: it records what it added per checkout in
+the bind manifest (`claude_read_grant`), never claims an entry that was already there, and removes
+its own entries on `unbind`, on a mode other than `link` and when Claude is deselected. Run folders
+(`workspace`), opencode and Codex get none. Measured on Claude Code 2.1.347: the deny stops Write,
+Edit, a Write through a project link, a Write under `bypassPermissions`, a shell redirect and
+`touch`. **It is not a sandbox**: with Bash allowed, an interpreter command such as
+`python3 -c "open(path, 'w')"` still writes into the directory.
+
 **Junctions (ADR-0069).** Every link a bind makes is to a directory, so on Windows without Developer
 Mode `link` mode creates NTFS junctions, which need no privilege. Python sees a junction as a directory,
 not a symlink: code that asks whether a bind artifact is a link uses `paths.is_link`, and removes one
