@@ -368,5 +368,34 @@ class StatusDoctorTest(CliCase):
         self.assertIsNone(doctor.run(project_root=None)["memory"])
 
 
+class ArchiveNeverWrittenTest(CliCase):
+    def test_no_memory_operation_writes_the_archive(self):
+        archive = self.mem / "session-summary.archive.md"
+        archive.write_text(entry_text("Old kafka work", "kafka consumers rebalanced", "2025-01-02 09:00:00"), encoding="utf-8")
+        os.utime(archive, (1_000_000, 1_000_000))
+        archive.chmod(0o444)
+        self.addCleanup(archive.chmod, 0o644)
+        before = (archive.read_bytes(), archive.stat().st_mtime_ns)
+        added = None
+        self.seed("".join(entry_text("seed {}".format(n), "x", "2026-12-{:02d} 09:00:00".format(n + 1)) for n in range(30)))
+        for n in range(3):  # past the default cap of 30, so rotation runs
+            code, added, err = self.cli("memory", "add", "--title", "entry {}".format(n))
+            self.assertEqual(code, 0, (added, err))
+        self.assertLessEqual(self.cli("memory", "status")[1]["entries"], 30)
+        self.assertEqual(self.cli("memory", "search", "kafka")[0], 0)
+        self.assertEqual(self.cli("memory", "show", added["id"])[0], 0)
+        self.assertEqual(self.cli("memory", "status")[0], 0)
+        self.cli("memory", "transcript", added["id"])
+        claimed = memory.claim_pending(self.mem, self.summary, str(self.root.resolve()), "claude", SESSION,
+                                       store=self.root, base=self.root)
+        self.assertIsNotNone(claimed)
+        self.assertEqual((archive.read_bytes(), archive.stat().st_mtime_ns), before)
+        self.assertEqual(stat_mode(archive), 0o444)
+
+
+def stat_mode(path):
+    return path.stat().st_mode & 0o777
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -499,6 +499,20 @@ test("recall and hint lines from the prompt hook reach that session's system pro
   assert.deepEqual(cleared.system, [])
 })
 
+test("the session-start memory pointer, drained as a hint on the next prompt, reaches that session's system prompt [adr-0109]", async () => {
+  const dir = makeProject()
+  const pointer = "[DEVTEAM:HINT] Last session on this branch: Next: finish the retrieval hooks — Ship recall (devteam memory show e0123456789a)"
+  control(dir, "user-prompt-submit", { out: pointer })
+  const { plugin } = await load(dir)
+  await plugin["chat.message"]({ sessionID: "s1" }, { parts: [{ type: "text", text: "continue where we left off" }] })
+  const system = { system: [] }
+  await plugin["experimental.chat.system.transform"]({ sessionID: "s1" }, system)
+  assert.deepEqual(system.system.slice(1), [pointer])
+  const other = { system: [] }
+  await plugin["experimental.chat.system.transform"]({ sessionID: "s2" }, other)
+  assert.deepEqual(other.system, [])
+})
+
 test("a finished task sends its child session, model and summed usage for the execution trace", async () => {
   const dir = makeProject()
   const asked = []

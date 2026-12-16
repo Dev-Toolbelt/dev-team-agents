@@ -115,6 +115,21 @@ class MemoryHooksTest(StoreTestCase):
                     self.assertRegex(line, r"\(devteam memory show e[0-9a-f]{12}\)$")
                     self.assertLessEqual(len(line), 200)
 
+    def test_the_queued_pointer_is_drained_as_a_hint_on_the_next_prompt(self):
+        self.summary.write_text(checkpoint("main", extra="**Next**: finish the retrieval hooks\n\n"), encoding="utf-8")
+        recall_hook = REPO_ROOT / "scripts" / "hooks" / "user-prompt-submit" / "05-recall.sh"
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.queue(provider).unlink(missing_ok=True)
+                self.start(provider, "startup")
+                payload = json.dumps({"session_id": CASES[provider]["session"], "prompt": "continue where we left off"})
+                env = dict(self.env, USER_DATA_DIR=str(self.mem), **CASES[provider]["env"])
+                result = subprocess.run(["bash", str(recall_hook)], cwd=str(self.repo), input=payload, env=env,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("[DEVTEAM:HINT] Last session on this branch: Next: finish the retrieval hooks", result.stdout)
+                self.assertFalse(self.queue(provider).exists() and self.queue(provider).read_text().strip())
+
     def test_pointer_is_not_queued_after_a_compaction(self):
         self.summary.write_text(checkpoint("main"), encoding="utf-8")
         for provider in providers.ALL_PROVIDERS:
