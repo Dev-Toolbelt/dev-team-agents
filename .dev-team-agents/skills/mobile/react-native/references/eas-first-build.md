@@ -21,17 +21,17 @@ Run before pinning `extra.eas.projectId` / `owner` in app config or running `eas
 
 ## 2. Before the First Build
 
-- [ ] `eas-cli` installed; `eas whoami` shows the expected account. Login is interactive: hand it over per `skills/shared/interaction-patterns/SKILL.md` § Command Run Plan
+- [ ] `eas-cli` installed; `eas whoami` shows the expected account. Login is interactive: hand it over per `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Command Run Plan
 - [ ] Any profile with `"developmentClient": true` has `expo-dev-client` installed (`npx expo install expo-dev-client`); without it the build fails
-- [ ] Export compliance set: the `ITSAppUsesNonExemptEncryption` fact and its review rule are owned by `skills/mobile/store-submission-compliance/references/apple.md`. Expo-specific part: on the first iOS build the CLI offers to write `ios.infoPlist.ITSAppUsesNonExemptEncryption: false` into app config; with a dynamic config (`app.config.ts` / `app.config.js`) assume it cannot edit the file, so set the key yourself under `ios.infoPlist` (the Expo reference also documents `ios.config.usesNonExemptEncryption`; check which one your SDK honors)
+- [ ] Export compliance set: the `ITSAppUsesNonExemptEncryption` fact and its review rule are owned by `.dev-team-agents/skills/mobile/store-submission-compliance/references/apple.md`. Expo-specific part: on the first iOS build the CLI offers to write `ios.infoPlist.ITSAppUsesNonExemptEncryption: false` into app config; with a dynamic config (`app.config.ts` / `app.config.js`) assume it cannot edit the file, so set the key yourself under `ios.infoPlist` (the Expo reference also documents `ios.config.usesNonExemptEncryption`; check which one your SDK honors)
 - [ ] Apple auth chosen (section 3); bundle identifier and `projectId` match section 1
 - [ ] If a `.easignore` exists, it replaces `.gitignore` for the upload (see Volatile Facts), so it excludes `.dev-team-agents/credentials.local.json`, `.env*` and any key file
 
 ## 3. Apple Authentication
 
-App Store Connect API key first; Apple ID + 2FA is the fallback: an interactive step in the user's own terminal per `skills/shared/interaction-patterns/SKILL.md` § Command Run Plan; the 2FA code never goes through chat.
+App Store Connect API key first; Apple ID + 2FA is the fallback: an interactive step in the user's own terminal per `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Command Run Plan; the 2FA code never goes through chat.
 
-- Apple identities, key creation and the credentials group shape: `skills/mobile/ios/references/apple-developer-access.md`
+- Apple identities, key creation and the credentials group shape: `.dev-team-agents/skills/mobile/ios/references/apple-developer-access.md`
 - The key must be a team key; an individual key cannot manage certificates or provisioning profiles
 - Key ID and Issuer ID never go into `eas.json`, app config or the repo
 
@@ -49,13 +49,13 @@ devteam cred local exec <group-pointer> -- sh -c '
   eas build --platform ios --profile <profile>'
 ```
 
-Exec rules, the pointer form and what never to echo: `skills/shared/credentials/SKILL.md` § 3b. The Expo docs also list `EXPO_APPLE_TEAM_TYPE` (`IN_HOUSE`, `COMPANY_OR_ORGANIZATION`, `INDIVIDUAL`) for the same flow.
+Exec rules, the pointer form and what never to echo: `.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b. The Expo docs also list `EXPO_APPLE_TEAM_TYPE` (`IN_HOUSE`, `COMPANY_OR_ORGANIZATION`, `INDIVIDUAL`) for the same flow.
 
 ## 4. Devices (Internal Distribution and Development Builds)
 
 | Step | Action |
 |---|---|
-| 1 | Collect the iPhone UDID and register it with the Apple Developer account: `skills/mobile/ios/references/apple-developer-access.md` |
+| 1 | Collect the iPhone UDID and register it with the Apple Developer account: `.dev-team-agents/skills/mobile/ios/references/apple-developer-access.md` |
 | 2 | Add it to EAS with `eas device:create`; pick the Developer Portal import if the CLI offers it (option name not confirmed in the docs), or the Website option, which gives a URL/QR to open on the device |
 | 3 | Build with `--refresh-ad-hoc-provisioning-profile` when devices were added after the last build |
 
@@ -67,9 +67,9 @@ Exec rules, the pointer form and what never to echo: `skills/shared/credentials/
 
 | Rule | Detail |
 |---|---|
-| `localhost` is the device | The generic rule lives in `skills/mobile/ios/references/apple-developer-access.md`; use the Mac's LAN address for the bundler and the API |
+| `localhost` is the device | The generic rule lives in `.dev-team-agents/skills/mobile/ios/references/apple-developer-access.md`; use the Mac's LAN address for the bundler and the API |
 | Bundler reachable on the LAN | `npx expo start` serves over LAN by default (`--localhost` restricts it, `--tunnel` is the fallback when the LAN blocks it; tunnel mode exposes the bundler on a public URL: development only, never with non-public values in the bundle, stop it after use); a `--host lan` flag is not documented |
-| Local API | LAN binding rule (development only, trusted network): `skills/mobile/ios/references/apple-developer-access.md` § 5. Android devices: `skills/mobile/android/SKILL.md` § Device Networking, which a managed project without an `android/` folder does not load on its own |
+| Local API | LAN binding rule (development only, trusted network): `.dev-team-agents/skills/mobile/ios/references/apple-developer-access.md` § 5. Android devices: `.dev-team-agents/skills/mobile/android/SKILL.md` § Device Networking, which a managed project without an `android/` folder does not load on its own |
 | QR scan fails with a shared URI scheme error | Open the development build and enter the dev server URL (`http://<lan-ip>:<port>`) manually; message wording and the entry path are not confirmed in the docs |
 
 ## 6. Volatile Facts

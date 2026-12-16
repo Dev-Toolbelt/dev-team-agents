@@ -3,7 +3,7 @@ description: Client kickoff — business-only strategic briefing from the client
 argument-hint: [briefing file path …]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -11,11 +11,11 @@ Load `skills/shared/current-context/SKILL.md` and restrict all work to the activ
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the briefing in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ## Step 1 — Resolve paths and inputs
 
-Load `skills/shared/client-briefing/SKILL.md` § Inputs — the single home of the input names, where inputs live, the git-ignore check and the untrusted-content rule (`skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything this command reads from the inputs or the generated briefing). Every path given in $ARGUMENTS is a briefing file and wins over the default; quote every path in a shell command. This command is business-only: visual identity (logo, tokens, brand guide) is `/devteam:brand`, a separate step.
+Load `.dev-team-agents/skills/shared/client-briefing/SKILL.md` § Inputs — the single home of the input names, where inputs live, the git-ignore check and the untrusted-content rule (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything this command reads from the inputs or the generated briefing). Every path given in $ARGUMENTS is a briefing file and wins over the default; quote every path in a shell command. This command is business-only: visual identity (logo, tokens, brand guide) is `/devteam:brand`, a separate step.
 
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh client-briefing`.
 2. Find the briefing files per § Inputs (formats and several files included), and run its git-ignore check on each (its `AskUserQuestion` on exit 1).
@@ -27,11 +27,11 @@ Name the missing form and the directory it goes in (§ Inputs), then ask with `A
 
 ## Step 3 — Briefing (product-analyst)
 
-**Versions, never a question.** An existing `client-briefing` doc is archived as `client-briefing-v<N>.md` beside it, per `skills/shared/docs-sync/SKILL.md` § Archived Versions, which also covers the timing, the superseded marker and a symbolic-link doc.
+**Versions, never a question.** An existing `client-briefing` doc is archived as `client-briefing-v<N>.md` beside it, per `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions, which also covers the timing, the superseded marker and a symbolic-link doc.
 
-Spawn `product-analyst` with: every briefing file path, the `client-briefing` output path, and any extra context from $ARGUMENTS (for example a domain-availability result, passed as informational). Instruct it to load the `client-briefing` skill, follow it exactly, write the doc, and return the Open Items checklist. It must not edit an input file.
+Spawn `product-analyst` with: every briefing file path, the `client-briefing` output path, and any extra context from $ARGUMENTS (for example a domain-availability result, passed as informational). Instruct it to load the skill `.dev-team-agents/skills/shared/client-briefing/SKILL.md`, follow it exactly, write the doc, and return the Open Items checklist. It must not edit an input file.
 
-Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran — no banner, no report.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran — no spawn result, no report.
 
 When it returns, read the generated briefing to report from it.
 
@@ -57,7 +57,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 
 **PLAN GATE — mandatory for every spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

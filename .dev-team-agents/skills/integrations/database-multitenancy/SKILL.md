@@ -1,6 +1,7 @@
 ---
 name: database-multitenancy
 description: Multi-tenancy DB — RLS, schema-per-tenant, database-per-tenant.
+disable-model-invocation: true
 ---
 
 ## Choosing a Multi-Tenancy Strategy

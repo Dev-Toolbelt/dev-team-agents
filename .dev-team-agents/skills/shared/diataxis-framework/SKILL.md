@@ -1,6 +1,7 @@
 ---
 name: diataxis-framework
 description: Diataxis — tutorials, how-to, reference, explanation types.
+disable-model-invocation: true
 ---
 
 # Diataxis Documentation Framework

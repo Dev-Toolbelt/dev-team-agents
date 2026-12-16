@@ -1,6 +1,7 @@
 ---
 name: wordpress
 description: WordPress core, plugin/theme development, and security hardening reference.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

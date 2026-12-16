@@ -1,6 +1,6 @@
 # Agent Readiness
 
-Load when the site expects AI agents or agentic browsers to read or act on it, or when content may only exist after JavaScript runs. Many agentic browsers read pages through the accessibility tree and the DOM, so most of these checks are accessibility checks — for WCAG rules load `skills/architecture/accessibility-patterns/SKILL.md`. Google points site owners to web.dev's [best practices for agent-compatible sites](https://web.dev/articles/ai-agent-site-ux).
+Load when the site expects AI agents or agentic browsers to read or act on it, or when content may only exist after JavaScript runs. Many agentic browsers read pages through the accessibility tree and the DOM, so most of these checks are accessibility checks — for WCAG rules load `.dev-team-agents/skills/architecture/accessibility-patterns/SKILL.md`. Google points site owners to web.dev's [best practices for agent-compatible sites](https://web.dev/articles/ai-agent-site-ux).
 
 ## Content without JavaScript
 

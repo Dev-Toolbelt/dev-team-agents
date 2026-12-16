@@ -1,6 +1,6 @@
 # UAPI Security Rules
 
-These rules apply to every integration and every agent that operates a cPanel account. They complement `skills/security/secret-management/SKILL.md` and `skills/shared/credentials/SKILL.md`.
+These rules apply to every integration and every agent that operates a cPanel account. They complement `.dev-team-agents/skills/security/secret-management/SKILL.md` and `.dev-team-agents/skills/shared/credentials/SKILL.md`.
 
 ## Credentials
 

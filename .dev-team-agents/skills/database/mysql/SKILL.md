@@ -1,6 +1,7 @@
 ---
 name: mysql
 description: MySQL/MariaDB — InnoDB, indexing, replication, JSON, query tuning.
+disable-model-invocation: true
 ---
 
 # MySQL Reference

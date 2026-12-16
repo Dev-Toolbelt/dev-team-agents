@@ -1,6 +1,7 @@
 ---
 name: mui
 description: Material UI — accessible React + Material Design; official MCP.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

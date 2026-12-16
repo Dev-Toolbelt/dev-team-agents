@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from . import detect as detect_module
 from . import machine as machine_module
 from . import provider_binary
 from .errors import ConflictError, EnvError
+from . import memory as memory_module
 from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
 from .lock import store_lock
 from . import providers as providers_module
@@ -59,6 +61,48 @@ def _shown(matcher):
         return "no matcher"
     text = repr(matcher)
     return text if len(text) <= 200 else text[:200] + "..."
+
+
+#: A skill body named by path in an agent or a command: the canonical
+#: `.dev-team-agents/skills/…/SKILL.md`, and the bare `skills/…/SKILL.md` older text uses.
+#: A provider's own folder (`.claude/skills/…`) and a placeholder (`<name>`) do not match.
+_SKILL_REFERENCE = re.compile(
+    r"(?<![\w./-])(?:\.dev-team-agents/)?skills/((?:[A-Za-z0-9_-]+/)+SKILL\.md)"
+)
+
+
+def _skill_path_findings(root, version):
+    """Whether every skill the version's agents and commands load by path resolves here.
+
+    Every provider's agents and commands are rendered from these two trees and read the
+    same `.dev-team-agents/skills/`, so one scan answers for all of them.
+    """
+    version_dir = paths.version_dir(version)
+    cited = set()
+    for tree in ("agents", "commands"):
+        for source in sorted((version_dir / tree).glob("*.md")):
+            try:
+                text = source.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            cited.update(_SKILL_REFERENCE.findall(text))
+    if not cited:
+        return []
+    skills = Path(root) / project.PROJECT_DIR / "skills"
+    unresolved = sorted(rel for rel in cited if not (skills / rel).is_file())
+    if not unresolved:
+        return [_finding(OK, "skills", "{} skill path(s) named by agents and commands resolve".format(len(cited)))]
+    shown = ", ".join(unresolved[:3]) + (", ..." if len(unresolved) > 3 else "")
+    return [
+        _finding(
+            WARN,
+            "skills",
+            "{} of {} skill path(s) named by agents and commands do not resolve under {}/skills/: {}".format(
+                len(unresolved), len(cited), project.PROJECT_DIR, shown
+            ),
+            "Run `devteam sync`.",
+        )
+    ]
 
 
 def _ask_rule_findings(root, bound, manifest):
@@ -826,6 +870,7 @@ def check_project(project_root):
             )
 
     findings.extend(_plugin_findings(root, bound, expected_version))
+    findings.extend(_skill_path_findings(root, expected_version))
     findings.extend(_ask_rule_findings(root, bound, manifest))
     findings.extend(_task_board_findings(root, bound))
 
@@ -994,6 +1039,28 @@ def _plaintext_secret_findings(root):
     return findings
 
 
+def check_memory(root):
+    """``(report, findings)`` for the session summary; a problem here is a warning, never a failure."""
+    try:
+        report = memory_module.status(root)
+    except Exception:  # noqa: BLE001 — memory health must never break the doctor
+        return None, []
+    findings = []
+    if report["over_cap"]:
+        findings.append(_finding(
+            WARN, "memory",
+            "session-summary.md holds {} entries, over its cap of {}".format(report["entries"], report["cap"]),
+            hint="The next memory write rotates it; entries are only deleted past the cap.",
+        ))
+    if report["out_of_order"]:
+        findings.append(_finding(
+            WARN, "memory",
+            "session-summary.md has {} entries out of date order".format(report["out_of_order"]),
+            hint="Order is repaired as new entries are written; nothing is rewritten for you.",
+        ))
+    return report, findings
+
+
 def run(project_root=None, reassign_identity=False):
     findings = list(check_store())
     findings.extend(check_machine())
@@ -1002,6 +1069,7 @@ def run(project_root=None, reassign_identity=False):
 
     actions = []
     credentials_report = None
+    memory_report = None
     if project_root is not None:
         root = project.resolve_root(project_root)
         if reassign_identity:
@@ -1022,6 +1090,8 @@ def run(project_root=None, reassign_identity=False):
         cred_findings, cred_actions, credentials_report = check_credentials_local(root)
         findings.extend(cred_findings)
         actions.extend(cred_actions)
+        memory_report, memory_findings = check_memory(root)
+        findings.extend(memory_findings)
         record_health_check(root)
 
     worst = OK
@@ -1036,6 +1106,7 @@ def run(project_root=None, reassign_identity=False):
         "findings": findings,
         "actions": actions,
         "credentials_local": credentials_report,
+        "memory": memory_report,
     }
 
 
@@ -1239,4 +1310,4 @@ def run_machine(**seams):
             break
         if item["level"] == WARN:
             worst = WARN
-    return {"status": worst, "findings": findings, "actions": [], "credentials_local": None}
+    return {"status": worst, "findings": findings, "actions": [], "credentials_local": None, "memory": None}

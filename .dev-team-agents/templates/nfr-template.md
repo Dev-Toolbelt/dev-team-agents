@@ -7,7 +7,7 @@ CANONICAL NFR FORMAT. Installed at .dev-team-agents/templates/nfr-template.md �
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by product-analyst at the `nfr` doc (docs/nfr.md in the gated layout), stage 1 of
-skills/shared/doc-flow/SKILL.md. software-architect may propose targets at stage 2a; the user approves.
+.dev-team-agents/skills/shared/doc-flow/SKILL.md. software-architect may propose targets at stage 2a; the user approves.
 -->
 # Non-Functional Requirements — [Product Name]
 
@@ -23,4 +23,4 @@ A requirement with no measurable target stays provisional. Source may also be `<
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

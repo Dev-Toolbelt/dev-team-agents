@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SubagentStop dispatcher for Claude Code (ADR-0062 decision 4): sends a finished agent from `agents/`
-# back once when its final message lacks the closing run banner or, for a reviewer / QA agent, the
+# back once when its final message is empty or, for a reviewer / QA agent, lacks the
 # review-result marker. Separate from `subagent-stop.sh`, whose task-board capture is Codex-only.
 # Prints a block decision or nothing; always exits 0 (fail open).
 

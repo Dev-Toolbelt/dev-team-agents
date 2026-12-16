@@ -26,7 +26,7 @@
         "Bash"
       ],
       "idiom_notes": [
-        "· **Skill loading.** When the body says `Load skills/<category>/<name>/SKILL.md`, invoke the opencode `skill` tool with the skill's folder name, e.g. `skill({ name: '<name>' })`. The skill body lives at `.opencode/skills/dev-team-agents/<category>/<name>/SKILL.md` and opencode resolves it by name.",
+        "· **Skill loading.** When the body names `.dev-team-agents/skills/<category>/<name>/SKILL.md`, open and read that file with the `read` tool, from the project root; a bare `skills/<category>/<name>/SKILL.md` is the same file. Do not depend on the `skill` tool for a path reference: a skill can be left out of the model-visible listing. The same tree is also exposed at `.opencode/skills/dev-team-agents/<category>/<name>/SKILL.md`.",
         "· **Subagent spawn.** When the body says `spawn the agent at .claude/agents/dev-team/<X>.md`, treat it as `task({ name: '<X>' })` in opencode — subagents are registered as `.opencode/agents/<X>.md` and resolved by name only, no path.",
         "· **Project context paths.** References like `docs/`, `.dev-team-agents/user-data/preferences.json`, `.dev-team-agents/scripts/...` are real paths materialized at install time; access them with the `read` tool the same way Claude would."
       ],
@@ -60,7 +60,7 @@
       "idiom_notes": [
         "· **Codex-native equivalents.** Use the file, shell/search, subagent, plan/todo, and web tools available in the current Codex surface. Tool names can differ between CLI, app, and newer runtime builds; prefer the current-session equivalent over the literal Claude name in the source body. When the source body calls for a structured user-choice step, use {structured_choice}.",
         "· **Structured choices are user decisions.** Plan approvals and finite-choice questions in these instructions are decisions for the user, not permission or sandbox escalations. The fallback is command-specific and applies only when neither tool is listed in the current turn: operational commands ask the same question directly in conversation as a numbered list, preserving the same options and recommended path; plan-first commands keep the `/plan` retry requirement.",
-        "· **Skill loading.** When the body names `skills/<path>/SKILL.md`, open and read `.codex/skills/dev-team-agents/<path>/SKILL.md` (the project's linked or vendored skill tree) with the current file-read tool; when it gives only the skill's name, find that folder under `.codex/skills/dev-team-agents/`.",
+        "· **Skill loading.** When the body names `.dev-team-agents/skills/<path>/SKILL.md`, open and read that file with the current file-read tool, from the project root; a bare `skills/<path>/SKILL.md` is the same file. When it gives only the skill's name, find that folder under `.codex/skills/dev-team-agents/`.",
         "· **Subagent spawn.** When the body directs you to spawn an agent, use the current Codex subagent mechanism to invoke the agent defined at `.codex/agents/<name>.toml`. Resolve agents by name, not by a Claude path.",
         "· **Project context paths.** References like `docs/some-file.md`, `.dev-team-agents/user-data/preferences.json`, and `.dev-team-agents/scripts/...` are real files. Read them with the current file-read tool.",
         "· **Plan gate.** For complex or architectural tasks, use Codex's plan mode or the current-session planning mechanism. Only commands whose rendered policy marks structured choices as required should force the task back to `/plan`.",

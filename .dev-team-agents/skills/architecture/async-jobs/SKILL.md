@@ -1,6 +1,7 @@
 ---
 name: async-jobs
 description: Async jobs — idempotency, retry strategy, DLQ, observability.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

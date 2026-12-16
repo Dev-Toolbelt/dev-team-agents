@@ -1,6 +1,7 @@
 ---
 name: graphql
 description: GraphQL — schema, resolvers, N+1/DataLoader, pagination.
+disable-model-invocation: true
 ---
 
 # GraphQL

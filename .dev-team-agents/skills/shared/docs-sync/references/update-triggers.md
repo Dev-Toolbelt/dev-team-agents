@@ -4,7 +4,7 @@ When work is delivered, patch the corresponding doc section immediately. Use the
 
 ## Trigger Table
 
-Every fact routes to exactly **one** owning doc (`skills/shared/doc-flow/SKILL.md` § Owner Rule). The
+Every fact routes to exactly **one** owning doc (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Owner Rule). The
 "Doc to patch" column is a key from `scripts/lib/doc-layouts.json`; resolve its path with
 `bash .dev-team-agents/scripts/doc-path.sh <key>`. Rows marked *gated* apply only when that key
 resolves to a path (empty output = the layout has no such doc — skip the row).
@@ -25,7 +25,7 @@ resolves to a path (empty output = the layout has no such doc — skip the row).
 | Sprint closed, or the project moved to a new phase (MVP shipped, maintenance) | `project` | Current phase |
 | Backlog or tracker moved to another location | `project` | Where work is tracked |
 | Plan document implemented, abandoned, or replaced | the plan itself | `**Status:**` line — see `SKILL.md` § Document Lifecycle |
-| ADR created, superseded, or deprecated | `adr` directory `README.md` | Index row — see `skills/shared/adr/SKILL.md` § ADR Index |
+| ADR created, superseded, or deprecated | `adr` directory `README.md` | Index row — see `.dev-team-agents/skills/shared/adr/SKILL.md` § ADR Index |
 | Architectural layer added or renamed | `architecture` | Layers |
 | Product rule added, changed, or retired *(gated)* | `prd` | Rule row `PRD-<section>-R<n>` with its source |
 | Domain term introduced or renamed *(gated)* | `glossary` | Term row |
@@ -40,11 +40,11 @@ resolves to a path (empty output = the layout has no such doc — skip the row).
 | Stage gate, Definition of Ready, or owner table changed *(gated)* | `process` | relevant section |
 | Sprint closed or global DoD/DoR changed *(gated)* | `backlog-index` | Sprint row · DoD · DoR |
 | Non-obvious domain behavior discovered | `wiki` → `wiki/<domain>/<topic>.md` | New or updated wiki entry |
-| User designates a specific component/class/helper, file location, or design rule as mandatory going forward | `reuse-guidelines` | New registry row — see `skills/shared/reuse-guidelines/SKILL.md` |
+| User designates a specific component/class/helper, file location, or design rule as mandatory going forward | `reuse-guidelines` | New registry row — see `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` |
 | User explicitly asks to standardize, note, or remember something (general convention, not a specific reusable component/path/rule) | `wiki/<domain>/<topic>.md` or `code-standards` | User-triggered wiki write |
 
 An owner doc that changes after its stage gate was approved also gets an `## Amendment Log` row
-(`skills/shared/doc-flow/SKILL.md` § Amendment Log).
+(`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Amendment Log).
 
 ---
 
@@ -58,7 +58,7 @@ An owner doc that changes after its stage gate was approved also gets an `## Ame
 
 **Never:**
 - Write the entire file when only one section changed
-- Add a "Changelog" or "History" section to any doc — the only exception is the `## Amendment Log` of an owner doc (`skills/shared/doc-flow/SKILL.md` § Amendment Log)
+- Add a "Changelog" or "History" section to any doc — the only exception is the `## Amendment Log` of an owner doc (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Amendment Log)
 - Copy content verbatim from one doc to another (link instead)
 - Create sections not defined in the schema without explicit user approval
 - Leave a section with only a heading and no content — omit the heading instead
@@ -106,7 +106,7 @@ When the user's message matches any of these patterns, **treat it as an explicit
 
 ### Where to write user-triggered entries
 
-0. **Check this first**: does the statement name a specific component, class, helper, file location, or design rule that must now be reused/followed project-wide (e.g. "use o componente XPTO em todo o projeto", "arquivos de upload sempre em xpto/pasta", "botões da seção X sempre à esquerda")? If so, this is a `reuse-guidelines` entry, not a wiki/code-standards one — run the classify → propose → confirm → append routine in `skills/shared/reuse-guidelines/SKILL.md` § Growing the Registry instead of the steps below. Confirm with: _"Catalogado em `docs/development/reuse-guidelines.md` — regra `<name>`."_
+0. **Check this first**: does the statement name a specific component, class, helper, file location, or design rule that must now be reused/followed project-wide (e.g. "use o componente XPTO em todo o projeto", "arquivos de upload sempre em xpto/pasta", "botões da seção X sempre à esquerda")? If so, this is a `reuse-guidelines` entry, not a wiki/code-standards one — run the classify → propose → confirm → append routine in `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` § Growing the Registry instead of the steps below. Confirm with: _"Catalogado em `docs/development/reuse-guidelines.md` — regra `<name>`."_
 1. Use `code-standards.md` (`## Patterns in Use` or `## Anti-Patterns`) for code conventions
 2. Use a wiki entry (`wiki/<domain>/<topic>.md`) for domain rules, behavioral constraints, or multi-layer decisions
 3. If unsure which document fits, prefer the wiki — it is the more flexible format

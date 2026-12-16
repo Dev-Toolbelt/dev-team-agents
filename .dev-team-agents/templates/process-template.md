@@ -3,7 +3,7 @@ CANONICAL PROCESS DOC. Installed at .dev-team-agents/templates/process-template.
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Copied by /devteam:setup to the `process` doc (docs/process.md in the gated layout) for the humans on
-the project. The rule itself lives in skills/shared/doc-flow/SKILL.md; when the two disagree, the skill
+the project. The rule itself lives in .dev-team-agents/skills/shared/doc-flow/SKILL.md; when the two disagree, the skill
 wins. The Owner Table mirrors the gated column of .dev-team-agents/scripts/lib/doc-layouts.json and
 tests/test_process_template_mirror.py fails on drift — change the map first, then this table.
 -->

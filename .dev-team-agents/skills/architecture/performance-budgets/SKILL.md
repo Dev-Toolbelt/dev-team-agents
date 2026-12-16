@@ -1,6 +1,7 @@
 ---
 name: performance-budgets
 description: Core Web Vitals, bundle budgets, Lighthouse CI, image optimization.
+disable-model-invocation: true
 ---
 
 # Performance Budgets
@@ -45,7 +46,7 @@ Integrate Lighthouse CI in the PR pipeline:
     uploadArtifacts: true
 ```
 
-Minimum score gates (recommended) — CI regression guards on lab data, not SEO or Core Web Vitals verdicts. The SEO verdict uses 75th-percentile field data per `skills/design/seo-optimization/SKILL.md` § Core Web Vitals.
+Minimum score gates (recommended) — CI regression guards on lab data, not SEO or Core Web Vitals verdicts. The SEO verdict uses 75th-percentile field data per `.dev-team-agents/skills/design/seo-optimization/SKILL.md` § Core Web Vitals.
 | Category | Minimum |
 |----------|---------|
 | Performance | 80 |

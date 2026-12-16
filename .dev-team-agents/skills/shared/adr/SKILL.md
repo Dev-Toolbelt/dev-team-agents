@@ -1,6 +1,7 @@
 ---
 name: adr
 description: Architecture Decision Records — MADR format, index, and the paths each decision governs.
+disable-model-invocation: true
 ---
 
 # Architecture Decision Records (ADR)
@@ -17,7 +18,7 @@ docs/development/adrs/
   0003-authentication-strategy.md
 ```
 
-**The ADR directory is whatever `bash .dev-team-agents/scripts/new-adr.sh --dir` prints**, under the project's docs write root — the first `context_paths` entry, `docs` by default (`skills/shared/project-context/SKILL.md` § Context Loading Order). The default follows the project's doc layout (the `adr` key in `scripts/lib/doc-layouts.json`, `skills/shared/doc-flow/SKILL.md` § Doc Layout): in the **gated** layout it is `<root>/adr/` with files named `ADR-NNNN-slug.md`; in the **development** layout (the default) it is `<root>/development/adrs/` when it exists, otherwise an existing `<root>/adr/`, otherwise `<root>/development/adrs/` (created with the first ADR). A directory whose ADRs are named `ADR-NNNN-slug.md` keeps that scheme. Every mention of `docs/development/adrs/` in any skill, agent or command means that resolved directory. A symlinked ADR directory is refused, never followed.
+**The ADR directory is whatever `bash .dev-team-agents/scripts/new-adr.sh --dir` prints**, under the project's docs write root — the first `context_paths` entry, `docs` by default (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Context Loading Order). The default follows the project's doc layout (the `adr` key in `scripts/lib/doc-layouts.json`, `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout): in the **gated** layout it is `<root>/adr/` with files named `ADR-NNNN-slug.md`; in the **development** layout (the default) it is `<root>/development/adrs/` when it exists, otherwise an existing `<root>/adr/`, otherwise `<root>/development/adrs/` (created with the first ADR). A directory whose ADRs are named `ADR-NNNN-slug.md` keeps that scheme. Every mention of `docs/development/adrs/` in any skill, agent or command means that resolved directory. A symlinked ADR directory is refused, never followed.
 
 ## MADR Format
 
@@ -89,7 +90,7 @@ This creates `<adr-dir>/NNNN-title-slug.md` — four digits, no prefix, or `ADR-
 
 ## ADR Index
 
-`README.md` inside the ADR directory is the ADRs' retrieval index — the same idea as the wiki index (`skills/shared/docs-sync/references/wiki-format.md`): an agent greps it for the task's keywords instead of listing and opening ADRs.
+`README.md` inside the ADR directory is the ADRs' retrieval index — the same idea as the wiki index (`.dev-team-agents/skills/shared/docs-sync/references/wiki-format.md`): an agent greps it for the task's keywords instead of listing and opening ADRs.
 
 ```markdown
 # Architecture Decision Records

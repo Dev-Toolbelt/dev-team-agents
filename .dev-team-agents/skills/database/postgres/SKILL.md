@@ -1,6 +1,7 @@
 ---
 name: postgres
 description: PostgreSQL — MVCC, indexes, partitioning, JSONB, query tuning.
+disable-model-invocation: true
 ---
 
 # PostgreSQL Reference

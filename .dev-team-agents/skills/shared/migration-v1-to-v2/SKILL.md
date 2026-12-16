@@ -1,6 +1,7 @@
 ---
 name: migration-v1-to-v2
 description: Detect and migrate a project from dev-team-agents v1 to v2 (multi-provider, symlinks).
+disable-model-invocation: true
 ---
 
 # Migration v1 → v2
@@ -305,7 +306,7 @@ EOF
 
 #### 6e. Configure AGENTS.md
 
-OpenCode reads `AGENTS.md` (takes precedence over `CLAUDE.md`). Create or update it with the `## dev-team-agents` block from `skills/shared/auto-routing/SKILL.md` — the same text the project's `CLAUDE.md` carries, with its values.
+OpenCode reads `AGENTS.md` (takes precedence over `CLAUDE.md`). Create or update it with the `## dev-team-agents` block from `.dev-team-agents/skills/shared/auto-routing/SKILL.md` — the same text the project's `CLAUDE.md` carries, with its values.
 
 ### 7. Update `CLAUDE.md`
 
@@ -314,7 +315,7 @@ OpenCode reads `AGENTS.md` (takes precedence over `CLAUDE.md`). Create or update
 | `.claude/docs/` | `docs/` |
 | `.claude/dev-team-agents/` | `.dev-team-agents/` |
 
-Replace the v1 `### Auto-Routing: Planning` section (the one that spawns three planning agents in parallel) with the current one from `skills/shared/auto-routing/SKILL.md`, which routes planning requests through the devteam `plan` command. If the section still has per-agent `####` keyword lists, the health check's compact-routing fix (`skills/shared/setup-health-check/references/fix-patterns.md`) brings it to the current block.
+Replace the v1 `### Auto-Routing: Planning` section (the one that spawns three planning agents in parallel) with the current one from `.dev-team-agents/skills/shared/auto-routing/SKILL.md`, which routes planning requests through the devteam `plan` command. If the section still has per-agent `####` keyword lists, the health check's compact-routing fix (`.dev-team-agents/skills/shared/setup-health-check/references/fix-patterns.md`) brings it to the current block.
 
 ### 8. Sweep stale cross-references
 

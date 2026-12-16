@@ -73,7 +73,7 @@ if recall_gates && [ -f "$LIB/python.sh" ] && [ -f "$LIB/recall.py" ]; then
     if command -v python3 >/dev/null 2>&1; then
         SHOWN="-"
         [ -n "$SESSION" ] && [ -n "$CH_STATE_DIR" ] && SHOWN="${CH_STATE_DIR}/.context-shown-${SESSION}"
-        RECALL="$(printf '%s' "$TAIL" | python3 -I "$LIB/recall.py" "$RECALL_ROOT" "$SHOWN" "$MAX_LINES" "$MAX_CHARS" 2>/dev/null)" || RECALL=""
+        RECALL="$(printf '%s' "$TAIL" | python3 -I "$LIB/recall.py" "$RECALL_ROOT" "$SHOWN" "$MAX_LINES" "$MAX_CHARS" "${CH_STATE_DIR:--}" 2>/dev/null)" || RECALL=""
     fi
 fi
 

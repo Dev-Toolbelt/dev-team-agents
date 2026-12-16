@@ -4,9 +4,9 @@ argument-hint: <rule description>
 model: haiku
 ---
 
-Load `skills/shared/reuse-guidelines/SKILL.md` before doing anything — it owns the registry format, the three `type`s, and the classify → propose → confirm → append routine this command runs.
+Load `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` before doing anything — it owns the registry format, the three `type`s, and the classify → propose → confirm → append routine this command runs.
 
-Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 ---
 

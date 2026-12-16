@@ -1,6 +1,7 @@
 ---
 name: credentials
 description: Every secret an agent needs — references, exec, sign-in, read-only remote access.
+disable-model-invocation: true
 ---
 
 # Credentials — Remote Environment Access
@@ -26,7 +27,7 @@ Two reserved keys may appear in any object; every other key is the user's own:
 
 A secret value may be stored by reference instead of in the file (ADR-0053): the leaf is `{"$ref": "<ref>"}`, sometimes with a `"$backend"` beside it. The value lives in the machine's secret store or in a password manager (`op://…`, `bw://…`), never in the file.
 
-Two flat top-level keys are settings, not credentials: `work_feedback_active` and `work_feedback_interval_minutes`, consumed by `skills/shared/work-feedback/SKILL.md`.
+Two flat top-level keys are settings, not credentials: `work_feedback_active` and `work_feedback_interval_minutes`, consumed by `.dev-team-agents/skills/shared/work-feedback/SKILL.md`.
 
 Credentials of a test account for local or staging testing belong in a group of this file (the `devteam qa auth` row lists the group's fields), never in a scratchpad, session or temporary file. The secret field is always stored by the user per the last row of § 3b: when the task needs a new account, the user chooses and stores its password first, then the agent creates or uses the account through `devteam cred local exec` (§ 3a) and writes only the non-secret fields itself.
 
@@ -116,7 +117,7 @@ When you need write/execute access, pause and ask:
 
 Proceed only after the user explicitly confirms.
 
-**Release QA is the one exception**, in staging and production alike: its single authorization covers exactly the state-changing scenarios it lists (`skills/shared/release-qa/SKILL.md` § Step 3), and nothing outside that list.
+**Release QA is the one exception**, in staging and production alike: its single authorization covers exactly the state-changing scenarios it lists (`.dev-team-agents/skills/shared/release-qa/SKILL.md` § Step 3), and nothing outside that list.
 
 **Under `$production`**, the same rule tightens: ask before **every** state-changing action, one action per question, and name it as production in the question. An earlier approval — for another action, for staging, or "for this session" — never carries over.
 

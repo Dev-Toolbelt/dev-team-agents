@@ -1,13 +1,14 @@
 ---
 name: android
 description: Android engineering rules — permissions, release signing, Kotlin/Compose. Load for Android.
+disable-model-invocation: true
 ---
 
 ## Scope
 
 This skill is the **engineering** half of Android support: platform rules that apply to any Android task — permissions, release signing, distribution, and native code standards.
 
-The **design** half lives in `skills/mobile/material-design/SKILL.md` (color system, typography scale, components, motion, adaptive layout, accessibility). Load it **only when the task touches UI** — screen layout, navigation, visual or interaction design. A signing, build, or non-UI logic task does not need it.
+The **design** half lives in `.dev-team-agents/skills/mobile/material-design/SKILL.md` (color system, typography scale, components, motion, adaptive layout, accessibility). Load it **only when the task touches UI** — screen layout, navigation, visual or interaction design. A signing, build, or non-UI logic task does not need it.
 
 ## Design & UX (non-negotiable, applies even to non-UI tasks)
 
@@ -21,7 +22,7 @@ The **design** half lives in `skills/mobile/material-design/SKILL.md` (color sys
 - Declare only the permissions you actually use in `AndroidManifest.xml`
 - Request runtime permissions with `ActivityResultContracts.RequestPermission`
 - Handle `shouldShowRequestPermissionRationale()` — show an explanation before re-requesting
-- Before any Play submission, run `skills/mobile/store-submission-compliance/SKILL.md` — it owns the store-review rules (target API, Data safety, sensitive permissions, billing)
+- Before any Play submission, run `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md` — it owns the store-review rules (target API, Data safety, sensitive permissions, billing)
 
 ## Device Networking
 

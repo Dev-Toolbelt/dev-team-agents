@@ -1,6 +1,7 @@
 ---
 name: flutter
 description: Flutter/Dart rules, patterns, and checklists. Load when Flutter is detected.
+disable-model-invocation: true
 ---
 
 ## Detection Signals
@@ -40,7 +41,7 @@ lib/
 
 ## State Management
 
-→ Load `skills/mobile/flutter/references/state-management.md` when choosing or implementing state management (BLoC, Cubit, Riverpod, Provider, GetX).
+→ Load `.dev-team-agents/skills/mobile/flutter/references/state-management.md` when choosing or implementing state management (BLoC, Cubit, Riverpod, Provider, GetX).
 
 ---
 
@@ -77,13 +78,13 @@ final parsed = await compute(parseHeavyJson, rawJsonString);
 
 ## Widget Best Practices
 
-→ Load `skills/mobile/flutter/references/widgets.md` when working with widget composition, rebuilds, performance, or platform-adaptive UI.
+→ Load `.dev-team-agents/skills/mobile/flutter/references/widgets.md` when working with widget composition, rebuilds, performance, or platform-adaptive UI.
 
 ---
 
 ## Navigation
 
-→ Load `skills/mobile/flutter/references/navigation.md` when working with routing, deep links, or navigation guards.
+→ Load `.dev-team-agents/skills/mobile/flutter/references/navigation.md` when working with routing, deep links, or navigation guards.
 
 ---
 
@@ -167,7 +168,7 @@ Future<bool> authenticate() async {
 
 ## App Store & Play Store — Release Build Checklist
 
-Store-review rules (privacy policy, purpose strings, privacy manifest, account deletion, billing, target API, Data safety, age rating, review notes) live in `skills/mobile/store-submission-compliance/SKILL.md`; run it before any submission. This list covers the build itself.
+Store-review rules (privacy policy, purpose strings, privacy manifest, account deletion, billing, target API, Data safety, age rating, review notes) live in `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md`; run it before any submission. This list covers the build itself.
 
 ### Both Platforms
 - [ ] `version` and `build_number` incremented in `pubspec.yaml`

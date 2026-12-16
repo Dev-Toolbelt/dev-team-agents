@@ -1,6 +1,7 @@
 ---
 name: react-native
 description: React Native and Expo rules, patterns, and checklists. Load when react-native is detected.
+disable-model-invocation: true
 ---
 
 ## Detection Signals
@@ -40,21 +41,21 @@ src/
 
 ## Expo: Managed vs Bare Workflow
 
-→ Load `skills/mobile/react-native/references/expo-vs-bare.md` when deciding between Managed and Bare workflows, configuring EAS Build, or handling OTA updates.
+→ Load `.dev-team-agents/skills/mobile/react-native/references/expo-vs-bare.md` when deciding between Managed and Bare workflows, configuring EAS Build, or handling OTA updates.
 
-→ Load `skills/mobile/react-native/references/eas-first-build.md` when creating or linking an Expo project, preparing the first EAS build, or running a development build on a physical device.
+→ Load `.dev-team-agents/skills/mobile/react-native/references/eas-first-build.md` when creating or linking an Expo project, preparing the first EAS build, or running a development build on a physical device.
 
 ---
 
 ## Navigation
 
-→ Load `skills/mobile/react-native/references/navigation.md` when working with React Navigation, deep links, or back behavior.
+→ Load `.dev-team-agents/skills/mobile/react-native/references/navigation.md` when working with React Navigation, deep links, or back behavior.
 
 ---
 
 ## State Management
 
-→ Load `skills/mobile/react-native/references/state-management.md` when choosing or implementing state management (Zustand, Redux Toolkit, Jotai, TanStack Query).
+→ Load `.dev-team-agents/skills/mobile/react-native/references/state-management.md` when choosing or implementing state management (Zustand, Redux Toolkit, Jotai, TanStack Query).
 
 ---
 
@@ -147,7 +148,7 @@ When a native module is not available in the Expo SDK:
 
 ## App Store & Play Store — Release Build Checklist
 
-Store-review rules (privacy policy, purpose strings, privacy manifest, account deletion, billing, target API, Data safety, age rating, review notes) live in `skills/mobile/store-submission-compliance/SKILL.md`; run it before any submission. This list covers the build itself.
+Store-review rules (privacy policy, purpose strings, privacy manifest, account deletion, billing, target API, Data safety, age rating, review notes) live in `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md`; run it before any submission. This list covers the build itself.
 
 ### Both Platforms
 - [ ] App icon in all required sizes (use `expo-icon-generator` or Sketch/Figma export)

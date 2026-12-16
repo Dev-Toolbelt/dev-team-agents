@@ -9,7 +9,7 @@ procedure around it; never re-implement a step by hand.
 
 | Guarantee | How |
 |---|---|
-| Nothing is deleted | Every path is moved with `git mv`; merged originals stay where they are, marked historical (`skills/shared/docs-sync/SKILL.md` § Document Lifecycle) |
+| Nothing is deleted | Every path is moved with `git mv`; merged originals stay where they are, marked historical (`.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Document Lifecycle) |
 | Nothing is overwritten | A target that already exists is a **conflict**: the source is moved to `<write-root>/legacy/migration-<YYYY-MM-DD>/` and the target is left untouched |
 | Paths come from the map | Every move is a key whose `development` and `gated` paths differ in `.dev-team-agents/scripts/lib/doc-layouts.json` — no path is typed here |
 | Reversible until committed | It starts from a clean tree, rewrites only files git tracks, and commits nothing; `git status` / `git diff -M` show every change |
@@ -75,7 +75,7 @@ does, in order:
 
 1. `git mv` every `MOVE` source to its gated path, and every `CONFLICT` source to its quarantine path
 2. Rewrites links: a relative Markdown link is resolved against the file's **old** location and rewritten relative to its new one; a root-anchored mention (`docs/development/database.md`, `docs/development/adrs/`) becomes the gated path. A link to a quarantined source points at its quarantined copy, so it keeps resolving
-3. Writes `docs/backlog.md` in the form of `skills/shared/backlog-template/SKILL.md` § Gated Layout: `## Definition of Done` (from `dod`), `## Definition of Ready` (the doc-flow pointer plus `### Project additions`), `## Sprints` (from `backlog-index`), `## Backlog Notes` (from `backlog-readme`). Every line of each source is copied except its H1; headings are demoted one level and links rewritten for the new location
+3. Writes `docs/backlog.md` in the form of `.dev-team-agents/skills/shared/backlog-template/SKILL.md` § Gated Layout: `## Definition of Done` (from `dod`), `## Definition of Ready` (the doc-flow pointer plus `### Project additions`), `## Sprints` (from `backlog-index`), `## Backlog Notes` (from `backlog-readme`). Every line of each source is copied except its H1; headings are demoted one level and links rewritten for the new location
 4. Adds the Document Lifecycle historical banner under the H1 of each merged original, which stays at its path
 5. Records `docs_layout: gated` in `.dev-team-agents/project.json`, keeping every other key
 
@@ -85,7 +85,7 @@ A `REFUSE` during `apply` after a move means it stopped part-way: show `git stat
 
 1. Ask for `HAS_UI` / `USES_LLM` with `AskUserQuestion` when `docs/project.md` lacks either line, and add it under `## Type & Config`
 2. Confirm `bash .dev-team-agents/scripts/doc-path.sh --layout` prints `gated`
-3. Create what the gated layout still lacks (`process`, `source`, `prd`, …) per `skills/shared/docs-templates/SKILL.md` § Gated Skeleton — creates only, never over a moved file
+3. Create what the gated layout still lacks (`process`, `source`, `prd`, …) per `.dev-team-agents/skills/shared/docs-templates/SKILL.md` § Gated Skeleton — creates only, never over a moved file
 4. Run `/devteam:health-check` Category 14 and `bash .dev-team-agents/scripts/index-lint.sh` to confirm the new paths resolve
 
 ## Step 6 — Report

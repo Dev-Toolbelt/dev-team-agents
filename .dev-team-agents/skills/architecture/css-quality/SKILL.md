@@ -1,6 +1,7 @@
 ---
 name: css-quality
 description: CSS quality — specificity, magic numbers, responsive. Agnostic.
+disable-model-invocation: true
 ---
 
 # CSS Quality

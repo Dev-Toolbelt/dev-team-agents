@@ -76,7 +76,7 @@ rm -f "${STATE_DIR}/.codegraph-hint-shown" 2>/dev/null || true
 # decision from an earlier session and must not be reused. resume/compact
 # continue the same session and keep it. A stale file is moved aside into the
 # machine-local state dir (never deleted) so the decision stays recoverable.
-# See skills/shared/worktree/references/session-protocol.md.
+# See .dev-team-agents/skills/shared/worktree/references/session-protocol.md.
 _SS_SOURCE=""
 if [ ! -t 0 ]; then
     _SS_PAYLOAD=""
@@ -249,14 +249,14 @@ if [ ! -f "$PREFS_FILE" ]; then
 fi
 
 # ── Scoped test execution reminder (always shown, every session) ──
-# skills/shared/scoped-test-execution/SKILL.md is normally loaded via
+# .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md is normally loaded via
 # project-context's mandatory load inside /devteam:* agent routing. A
 # session working outside that routing (plain main-loop work) never
 # triggers that load, so the rule below is injected unconditionally here
 # as the structural fix for that gap. pre-tool-use/02b-full-suite-guard.sh
 # is the complementary per-command safety net.
 echo ""
-echo "[DEVTEAM:TEST_SCOPE_RULE] Run only tests covering touched code; full suite only on explicit user request this session (see skills/shared/scoped-test-execution/SKILL.md)."
+echo "[DEVTEAM:TEST_SCOPE_RULE] Run only tests covering touched code; full suite only on explicit user request this session (see .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md)."
 echo ""
 
 # ── Session banner (always shown, once per session) ───────────────
@@ -507,5 +507,27 @@ _dta_docker_hint() {
     return 0
 }
 _dta_docker_hint 2>/dev/null || true
+
+# ── Cold-start pointer to the last session (ADR-0109 section 6) ───
+# One hint line through the context-hints channel (ADR-0048): delivered on the next prompt by
+# user-prompt-submit/05-recall.sh for all three providers (opencode through its plugin capture).
+# Startup, resume and clear only: a compaction's own summary already carries the hand-off. opencode's
+# session.created payload has no source key, which reads as a startup. Cheap gates first, so the one
+# python fork only happens when a summary exists and the payload names a session.
+case "$_SS_SOURCE" in
+    compact) ;;
+    *)
+        _mh_helper="${SCRIPT_DIR}/lib/memory-hook.py"
+        if [ -f "${MEMORY_DIR}/session-summary.md" ] && [ -f "$_mh_helper" ] && command -v python3 >/dev/null 2>&1; then
+            # shellcheck source=scripts/hooks/lib/context-hints.sh
+            . "${SCRIPT_DIR}/lib/context-hints.sh"
+            _mh_session="$(devteam_hints_session_id "${_SS_PAYLOAD:-}")"
+            if [ -n "$_mh_session" ]; then
+                _mh_line="$(printf '%s' "${_SS_PAYLOAD:-}" | python3 -I "$_mh_helper" pointer 2>/dev/null)" || _mh_line=""
+                [ -n "$_mh_line" ] && devteam_hints_enqueue "$_mh_session" "$_mh_line"
+            fi
+        fi
+        ;;
+esac
 
 exit 0

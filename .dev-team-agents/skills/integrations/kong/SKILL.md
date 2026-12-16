@@ -1,6 +1,7 @@
 ---
 name: kong
 description: Kong API Gateway — routes, services, plugins, Admin API.
+disable-model-invocation: true
 ---
 
 # Kong API Gateway

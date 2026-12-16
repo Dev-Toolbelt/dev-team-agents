@@ -1,6 +1,6 @@
 # Docs Sync — Wiki Format & Protocol
 
-**This is the canonical wiki specification.** Agents and skills reference it; they do not restate it. `skills/shared/project-context/references/wiki.md` points here.
+**This is the canonical wiki specification.** Agents and skills reference it; they do not restate it. `.dev-team-agents/skills/shared/project-context/references/wiki.md` points here.
 
 The wiki captures **domain knowledge that isn't derivable from reading the code** — non-obvious behaviors, multi-component flows, platform-specific gotchas, and concepts that work differently in this project than their name implies.
 
@@ -66,7 +66,7 @@ A wiki entry is superseded, never removed. When knowledge goes stale, add to the
 > ⚠️ Outdated as of YYYY-MM-DD — [what changed, and where the current behavior is documented]
 ```
 
-Then update the body. Deleting the entry destroys the only record that the old behavior ever existed, which is exactly what the next agent needs when it hits a system still running it. The same rule governs every memory artifact — see the No-Destruction Rule in `skills/shared/setup-health-check/SKILL.md`.
+Then update the body. Deleting the entry destroys the only record that the old behavior ever existed, which is exactly what the next agent needs when it hits a system still running it. The same rule governs every memory artifact — see the No-Destruction Rule in `.dev-team-agents/skills/shared/setup-health-check/SKILL.md`.
 
 ---
 

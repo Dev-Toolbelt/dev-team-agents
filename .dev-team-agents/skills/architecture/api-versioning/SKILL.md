@@ -1,6 +1,7 @@
 ---
 name: api-versioning
 description: API versioning — compatibility rules and deprecation lifecycle.
+disable-model-invocation: true
 ---
 
 # API Versioning

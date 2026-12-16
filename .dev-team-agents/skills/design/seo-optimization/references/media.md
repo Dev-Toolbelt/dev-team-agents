@@ -4,7 +4,7 @@ Load when images are central to the page (galleries, product images), or the pag
 
 This reference describes checks; severity is decided only by SKILL.md § Quality Gate Output Format.
 
-`alt` basics, lazy-loading and the LCP image are in SKILL.md § On-Page SEO Checklist and § Core Web Vitals; sitemap extension tags in `sitemap-rules.md` § Extensions; compression and formats for speed in `skills/architecture/performance-budgets/SKILL.md`.
+`alt` basics, lazy-loading and the LCP image are in SKILL.md § On-Page SEO Checklist and § Core Web Vitals; sitemap extension tags in `sitemap-rules.md` § Extensions; compression and formats for speed in `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`.
 
 ## Images
 

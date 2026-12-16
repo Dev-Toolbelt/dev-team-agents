@@ -1,6 +1,7 @@
 ---
 name: cassandra
 description: Cassandra — partition keys, CQL, consistency levels, CLI.
+disable-model-invocation: true
 ---
 
 # Cassandra Reference

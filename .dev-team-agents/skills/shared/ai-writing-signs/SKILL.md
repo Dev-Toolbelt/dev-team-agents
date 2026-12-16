@@ -1,6 +1,7 @@
 ---
 name: ai-writing-signs
 description: Never-produce rules for signs of AI-generated text, for any prose a person reads.
+disable-model-invocation: true
 ---
 
 # AI Writing Signs
@@ -9,7 +10,7 @@ Rules for any prose a person reads, in any language: documentation, README, rele
 
 The signs are statistical: no single one proves a text came from a model, and the page says so. They are listed here because each one also makes text worse — vaguer, longer, less verifiable. The goal is accurate, specific text, not text that "passes" a detector.
 
-`technical-writer` and the PR review comment also apply the vendored `stop-slop` (English phrase checks) through `skills/shared/third-party-writing-skills/SKILL.md`; this skill does not load it.
+`technical-writer` and the PR review comment also apply the vendored `stop-slop` (English phrase checks) through `.dev-team-agents/skills/shared/third-party-writing-skills/SKILL.md`; this skill does not load it.
 
 ## Exempt
 
@@ -72,7 +73,7 @@ Never let chat scaffolding reach a document, commit, PR, page or message:
 - Knowledge-cutoff or refusal lines: "as of my last update", "as an AI language model"
 - Source-availability disclaimers that speculate: "while specific details are not widely documented, it is likely…" — say what is unknown, or leave the gap out
 - Reflexive caveats, frequent from mid-2026: "should not be confused with…", "does not by itself establish…" (PT: "não deve ser confundido com", "não estabelece, por si só") when nobody would confuse them
-- Unfilled template slots: `[Article title]`, `[Your name]`, `INSERT_URL`, `2025-XX-XX`, `TODO` — fill them or ask the user (Sub-agent Question Relay in `skills/shared/interaction-patterns/SKILL.md`)
+- Unfilled template slots: `[Article title]`, `[Your name]`, `INSERT_URL`, `2025-XX-XX`, `TODO` — fill them or ask the user (Sub-agent Question Relay in `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`)
 
 A PR description, review comment or change summary is the equivalent of Wikipedia's edit summary. In it, never: claim compliance in general terms ("in line with best practices", "ensuring consistency"), list what was "preserved" or "avoided", or praise the change ("improved", "refined", "enhanced"). State what changed and why, with paths.
 

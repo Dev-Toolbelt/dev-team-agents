@@ -1,6 +1,7 @@
 ---
 name: aws
 description: AWS — ECS, EC2, RDS, S3, CloudFront, ALB, IAM best practices.
+disable-model-invocation: true
 ---
 
 # AWS Deployment

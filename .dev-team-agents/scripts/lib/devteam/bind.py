@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 from . import plugin_instructions, plugin_mcp, plugins as plugins_module
-from . import credentials_local, default_agent, gitignore, hooks, instruction_setup, jsonio, paths, prefs, project, providers, quarantine, registry, versions
+from . import claude_grant, credentials_local, default_agent, gitignore, hooks, instruction_setup, jsonio, paths, prefs, project, providers, quarantine, registry, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 
 MODES = ("auto", "link", "copy", "vendored")
@@ -903,15 +903,17 @@ def _same_git_repository(path_a, path_b):
 #: the reuse and design-token lints), 17 to
 #: `.dev-team-agents/templates/…`, and the plugin manifests and hook scripts under
 #: `.dev-team-agents/plugins/…` (ADR-0019; the per-project *settings* live beside it in
-#: `plugin-settings/`, never inside this link). Nothing shipped reads agents, commands or
-#: skills through `.dev-team-agents/` — Claude Code finds those under `.claude/`.
+#: `plugin-settings/`, never inside this link). `skills` is here because shipped text loads
+#: a skill body by path, `.dev-team-agents/skills/<category>/<name>/SKILL.md`: one literal
+#: path for every provider, whatever that provider's own skills folder looks like. Agents
+#: and commands are not read through `.dev-team-agents/`.
 #: A core version without one of these trees (`plugins/` before ADR-0019) is skipped
 #: rather than refused, so an older pinned version still binds.
-RUNTIME_TREES = ("scripts", "templates", "plugins")
+RUNTIME_TREES = ("scripts", "templates", "plugins", "skills")
 
 
 def _runtime_root(version_dir, project_root, mode, previous_paths, previous_copies, project_id, retired):
-    """Link the two trees the framework's text names, exactly where it names them.
+    """Link the trees the framework's text names, exactly where it names them.
 
     This used to be one `core` pointer to the whole version, on the claim that it
     resolved every project-relative reference. It resolved none of them: the text says
@@ -1332,6 +1334,12 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
         "providers": selected,
         "artifacts": artifacts,
     }
+    # Last before the manifest that records it: an entry written and never recorded would pass
+    # for the user's own. A run folder is not a bound project and gets no grant.
+    if not workspace:
+        grants = claude_grant.apply(project_root, read_manifest(project_id), selected, resolved_mode, emitter)
+        if grants:
+            manifest[claude_grant.MANIFEST_KEY] = grants
     jsonio.write_json_atomic(manifest_file(project_id), manifest)
 
     if workspace:
@@ -1827,6 +1835,20 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
             unlinked.append("{} (instructions: {})".format(item["file"], item["plugin"]))
         for item in instructions_removed["problems"]:
             problems.append({"path": item["file"], "error": item["error"]})
+
+    if not keep_artifacts and manifest.get(claude_grant.MANIFEST_KEY):
+        left, cleaned, grant_problems = claude_grant.remove(project_id, manifest, project_root)
+        problems.extend(grant_problems)
+        if cleaned:
+            unlinked.append("{} (read grant)".format(claude_grant.SETTINGS_FILE))
+        # A record that outlived its entries would claim the same entries if the user added them later.
+        remaining = dict(manifest, **{claude_grant.MANIFEST_KEY: left})
+        if not left:
+            del remaining[claude_grant.MANIFEST_KEY]
+        try:
+            jsonio.write_json_atomic(manifest_file(project_id), remaining)
+        except OSError as exc:
+            problems.append({"path": str(manifest_file(project_id)), "error": str(exc)})
 
     pruned_dirs = []
     if not keep_artifacts:

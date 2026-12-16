@@ -1,6 +1,7 @@
 ---
 name: naming-conventions
 description: Naming and file structure — framework-agnostic with per-framework notes.
+disable-model-invocation: true
 ---
 
 # Naming Conventions

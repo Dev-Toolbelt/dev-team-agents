@@ -60,7 +60,7 @@ _LAST_OUTPUT_SCAN = 64 * 1024
 _LAST_OUTPUT_GATHER = 1024
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 _TASK_RESULT = re.compile(r"<task_result>(.*?)(?:</task_result>|\Z)", re.DOTALL)
-#: Lines that carry no prose: table rows (the run banner), headings, rules, fence markers.
+#: Lines that carry no prose: table rows, headings, rules, fence markers.
 _NOISE_LINE = re.compile(r"^\s*(?:\||#{1,6}(?:\s|$)|[-*_=]{3,}\s*$)")
 _FENCE = re.compile(r"^\s*(?:```|~~~)")
 _LIST_MARK = re.compile(r"^\s*(?:[-*+>]|\d{1,3}[.)])\s+")
@@ -250,7 +250,7 @@ def last_output(value):
     """A one-line, redacted excerpt of an agent's report, at most :data:`LAST_OUTPUT_MAX` characters,
     else ``None``. Never raises.
 
-    The report's head after the lines that carry no prose (run banner, headings, code, HTML comments)
+    The report's head after the lines that carry no prose (tables, headings, code, HTML comments)
     are dropped; whitespace collapses, invisible characters go, and secrets are masked before the
     cut. Only whole lines are kept, so a secret is never cut into a shorter, unmatched piece.
     """

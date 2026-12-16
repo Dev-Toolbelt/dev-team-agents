@@ -1,6 +1,7 @@
 ---
 name: git-workflow
 description: Git — branching, commits, PR workflow, merge, release tagging.
+disable-model-invocation: true
 ---
 
 ## Detect First
@@ -38,7 +39,7 @@ Always follow the project's established pattern. Only fall back to Conventional 
 
 ## Commit Messages
 
-Follow `skills/shared/conventional-commits/SKILL.md` for format details. Key rules:
+Follow `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` for format details. Key rules:
 
 - One logical change per commit — never mix a feature and a bug fix in the same commit.
 - Subject line: ≤ 72 characters; imperative mood ("add", not "added" or "adds").

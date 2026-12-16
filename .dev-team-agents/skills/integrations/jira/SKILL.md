@@ -1,6 +1,7 @@
 ---
 name: jira
 description: Jira via Atlassian MCP — issue ops, JQL, branch naming, PR comment.
+disable-model-invocation: true
 ---
 
 # Jira

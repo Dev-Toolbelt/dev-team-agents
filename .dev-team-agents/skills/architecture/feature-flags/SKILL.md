@@ -1,6 +1,7 @@
 ---
 name: feature-flags
 description: Feature flags — types, targeting rules, rollout, lifecycle.
+disable-model-invocation: true
 ---
 
 ## Flag Types

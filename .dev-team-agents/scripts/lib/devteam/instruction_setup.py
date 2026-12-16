@@ -23,6 +23,7 @@ project (``plugin_instructions.resolve``).
 
 from __future__ import annotations
 
+import hashlib
 import re
 import stat
 from pathlib import Path
@@ -214,8 +215,37 @@ def _has_marker(lines, marker):
     return any(not code and pi.line_text(line) == marker for line, code in zip(lines, pi.code_flags(lines)))
 
 
+#: ``(name, line count, sha256)`` of each earlier shipped text of a rule block.
+SUPERSEDED_BLOCKS = (
+    (COMPACT_RULE, 20, "6ccb5f536ca417a6bf51ed9aba5b01b24feb8a7769814549527dd21fb34f2833"),
+    ("commit-rule", 8, "bbaa2e9e2707aaba845da81ef85a5208e449464a2b508d7704e590333d88cf4a"),
+)
+
+
+def _upgrade_unedited(text, templates):
+    """``text`` with each rule block that still reads exactly as an earlier release shipped it replaced
+    by the current template. A block the project edited matches no digest and is left as it is."""
+    lines = text.splitlines(keepends=True)
+    for name, count, digest in SUPERSEDED_BLOCKS:
+        template = templates / "{}.md".format(name)
+        if not template.is_file():
+            continue
+        for start, code in enumerate(pi.code_flags(lines)):
+            old = [pi.line_text(x) for x in lines[start:start + count]]
+            if code or hashlib.sha256("\n".join(old).encode("utf-8")).hexdigest() != digest:
+                continue
+            newline = lines[start][len(old[0]):] or "\n"
+            new = [x + newline for x in template.read_text(encoding="utf-8").strip("\n").splitlines()]
+            last = lines[start + count - 1]
+            if last == pi.line_text(last):
+                new[-1] = pi.line_text(new[-1])
+            lines[start:start + count] = new
+            break
+    return "".join(lines)
+
+
 def sync_compact_rule(project_root, path, template_path):
-    """Install the canonical compact rule, replacing only the shipped legacy block."""
+    """Install the canonical compact rule, replacing only unedited shipped blocks."""
     path = Path(path)
     template = Path(template_path).read_text(encoding="utf-8").rstrip("\n")
     marker = block_marker(COMPACT_RULE)
@@ -235,11 +265,15 @@ def sync_compact_rule(project_root, path, template_path):
         heading = text.find(LEGACY_COMPACT_HEADING, start)
         end = text.find(LEGACY_COMPACT_END, heading) if heading >= 0 else -1
         if heading < 0 or end < 0:
-            return "preserved"
-        end += len(LEGACY_COMPACT_END)
-        newline = pi.ending_of(text[start:text.find("\n", start) + 1]) or pi.line_ending(text)
-        rest = text[end:] or newline
-        updated, result = text[:start] + newline.join(template.split("\n")) + rest, "migrated"
+            updated = _upgrade_unedited(text, Path(template_path).parent)
+            if updated == text:
+                return "preserved"
+            result = "migrated"
+        else:
+            end += len(LEGACY_COMPACT_END)
+            newline = pi.ending_of(text[start:text.find("\n", start) + 1]) or pi.line_ending(text)
+            rest = text[end:] or newline
+            updated, result = text[:start] + newline.join(template.split("\n")) + rest, "migrated"
     from .bind import require_inside
 
     require_inside(path, project_root, what="instruction file")

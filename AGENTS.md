@@ -18,3 +18,20 @@ Rules:
 - Do not translate, summarize, or reformat it.
 - Do not fabricate the banner when the marker is absent.
 - This rule applies to normal conversation too, not only `$devteam-*` skills.
+
+<!-- dev-team-agents: pre-compact-auto-summary -->
+# Pre-compact Session Checkpoint
+When this session is compacted, include one concise checkpoint in the native compact summary, in English, with exactly these markers and headings:
+
+```markdown
+<!-- devteam-session-checkpoint -->
+Objective: ...
+Stopped at: ...
+Files involved: ...
+What changed: ...
+Failures and why: ...
+Next step: ...
+<!-- /devteam-session-checkpoint -->
+```
+
+Use only facts from this conversation and write `Not recorded` for unavailable ones; never infer a failure cause. Decisions that affect later work go under `What changed`. No full transcripts or command output, no credentials, tokens or secret-looking values. This is not a request to write project files during compaction.

@@ -140,7 +140,7 @@ Build the table from:
 - **Duration** — difference between the two, formatted `Xh Ym Zs` (omit leading zero units, e.g. `12m 04s` if under an hour)
 - **Branch** — current branch name, from `git branch --show-current`
 - **Worktree** — `Main` if operating on the primary branch, or the worktree branch name if `.dev-team-agents/.worktree-session` reads `worktree=yes branch=<b>`
-- **Isolated infra** — `Yes` if an isolated Docker stack was created for this worktree, `No` otherwise (see `skills/shared/worktree/SKILL.md`)
+- **Isolated infra** — `Yes` if an isolated Docker stack was created for this worktree, `No` otherwise (see `.dev-team-agents/skills/shared/worktree/SKILL.md`)
 
 Render as a markdown table immediately above the commit plan:
 

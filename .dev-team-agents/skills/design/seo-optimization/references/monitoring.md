@@ -71,7 +71,7 @@ When the CDN terminates requests, take logs from the CDN, not the origin — the
 
 ## Core Web Vitals data
 
-Thresholds live in `skills/architecture/performance-budgets/SKILL.md`. Points below (as last verified 2026-11-04).
+Thresholds live in `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`. Points below (as last verified 2026-11-04).
 
 | Point | What it means for a finding |
 |---|---|

@@ -287,8 +287,7 @@ When the user writes any prompt matching the intent of setting up the project wi
 
 <!-- dev-team-agents: pre-compact-auto-summary -->
 # Pre-compact Session Checkpoint
-Whenever this session is compacted, include one concise, marked checkpoint in the native compact
-summary before context is discarded. Write it in English using exactly these headings:
+When this session is compacted, include one concise checkpoint in the native compact summary, in English, with exactly these markers and headings:
 
 ```markdown
 <!-- devteam-session-checkpoint -->
@@ -301,7 +300,4 @@ Next step: ...
 <!-- /devteam-session-checkpoint -->
 ```
 
-Use only facts from the current conversation. Put decisions that affect later work under `What
-changed`. Write `Not recorded` for a fact that is unavailable; never infer a failure cause, copy a
-full transcript or command output, or include credentials, tokens or secret-looking values. This
-checkpoint is compact context, not a request to write project files during compaction.
+Use only facts from this conversation and write `Not recorded` for unavailable ones; never infer a failure cause. Decisions that affect later work go under `What changed`. No full transcripts or command output, no credentials, tokens or secret-looking values. This is not a request to write project files during compaction.

@@ -1,6 +1,7 @@
 ---
 name: sonarqube
 description: SonarQube/SonarCloud — quality gates, SAST, CI/CD integration.
+disable-model-invocation: true
 ---
 
 # SonarQube / SonarCloud

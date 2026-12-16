@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop sub-script: reminds the agent (non-blocking) when the session touched a path
 # that an Accepted ADR declares it governs, through its `**Applies to:**` line — see
-# skills/shared/adr/SKILL.md § Applies To.
+# .dev-team-agents/skills/shared/adr/SKILL.md § Applies To.
 #
 # 03e-adr-gap-check.sh catches a decision with no ADR; this one catches the opposite
 # gap: code changing under an existing decision nobody re-read. An ADR whose own file
@@ -151,7 +151,7 @@ devteam_warn_once "$MARKER" "$SIGNATURE" || exit 0
             *) printf ' %s — %s\n' "${m%%|*}" "${m#*|}" ;;
         esac
     done
-    printf '\n See skills/shared/adr/SKILL.md § Applies To.\n'
+    printf '\n See .dev-team-agents/skills/shared/adr/SKILL.md § Applies To.\n'
     printf '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'
 } >&2
 exit 2

@@ -1,6 +1,6 @@
 # Color Board
 
-Loaded by `skills/design/logo-kit/SKILL.md` before composing `paleta-cores-marca.png`. Every text on the board is written in the `language` of `.dev-team-agents/resolved/preferences.json`; the fixed sentences below are given in English and translated.
+Loaded by `.dev-team-agents/skills/design/logo-kit/SKILL.md` before composing `paleta-cores-marca.png`. Every text on the board is written in the `language` of `.dev-team-agents/resolved/preferences.json`; the fixed sentences below are given in English and translated.
 
 The board is the kit's only color artifact. It is what `/devteam:design-system` reads to write the palette down, so every color on it carries its name, HEX and role in legible text.
 

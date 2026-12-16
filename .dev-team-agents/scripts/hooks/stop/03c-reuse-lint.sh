@@ -2,7 +2,7 @@
 # Stop sub-script: hard-enforce the reuse registry — the docs layout map's `reuse-guidelines`
 # key under the docs write root (lib/docs-root.sh) — against
 # the session's diff. Degrades silently when the registry does not exist —
-# see skills/shared/reuse-guidelines/SKILL.md.
+# see .dev-team-agents/skills/shared/reuse-guidelines/SKILL.md.
 #
 # A blocking finding exits 2 with the findings on stderr: that is the only Stop
 # exit the agent sees (exit 1 is a non-blocking error nobody reads). Claude Code

@@ -1,6 +1,7 @@
 ---
 name: realtime
 description: Supabase Realtime/WebSocket — broadcast, presence, Postgres changes.
+disable-model-invocation: true
 ---
 
 # Realtime (WebSocket)

@@ -9,7 +9,7 @@ description: Run only tests covering the touched code; full suite only on explic
 
 Rationale: a full suite costs wall-clock time and tokens on every task, and re-verifies code the task never touched. Scoped runs give the same signal for the work at hand.
 
-**Who this binds:** every agent that invokes a test runner — implementer, fixer, refactorer, reviewer, QA. Not only the test specialists. `skills/shared/project-context/SKILL.md` makes the load mandatory, so being spawned as a subagent never exempts you.
+**Who this binds:** every agent that invokes a test runner — implementer, fixer, refactorer, reviewer, QA. Not only the test specialists. `.dev-team-agents/skills/shared/project-context/SKILL.md` makes the load mandatory, so being spawned as a subagent never exempts you.
 
 **What it does not touch: CI.** This governs runs you execute locally, in your own context. It places no constraint on a pipeline — a workflow authored by `devops-specialist` still executes 100% of the suite, and you must never narrow one to satisfy this rule.
 
@@ -90,4 +90,4 @@ If the project has no CI, say so instead: `Full suite not run — no CI configur
 
 - It does not weaken a gate: a **scoped test that fails blocks the task**. Report the failure, fix it, or hand it back — never widen the run to bury it, and never skip or delete the failing test.
 - It does not change what CI runs. Pipelines authored by `devops-specialist` keep executing 100% of the suite.
-- It does not reduce what you **write**. Test authoring scope is governed by `skills/testing/test-strategy/SKILL.md`; this skill governs only what you **execute**.
+- It does not reduce what you **write**. Test authoring scope is governed by `.dev-team-agents/skills/testing/test-strategy/SKILL.md`; this skill governs only what you **execute**.

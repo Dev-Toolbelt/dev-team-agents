@@ -14,7 +14,7 @@ project's layout is `gated` (§ Doc Layout); the `development` layout keeps toda
 | # | Principle | What it means in practice |
 |---|---|---|
 | 1 | Raw inputs are immutable | Meetings, brainstorms and design exports are saved as dated files and never edited. Working docs derive from them and cite them row by row — § Read-only Inputs, § Stages → Stages 0 and 1 |
-| 2 | Single owner per fact | Every fact category has one owning document; every other doc links to it by ID. A change goes to the owner doc first, in the same PR as the code, with an amendment entry — § Owner Rule, § Amendment Log, and the "One source of truth" rule of `skills/shared/docs-sync/SKILL.md` |
+| 2 | Single owner per fact | Every fact category has one owning document; every other doc links to it by ID. A change goes to the owner doc first, in the same PR as the code, with an amendment entry — § Owner Rule, § Amendment Log, and the "One source of truth" rule of `.dev-team-agents/skills/shared/docs-sync/SKILL.md` |
 | 3 | Stable IDs form a trace chain | A rule, an NFR, a scenario and a task each carry an ID that is never renumbered or reused — § Trace Chain |
 | 4 | Iterative, not waterfall | Any stage may push a correction upstream, through the owner doc's amendment log. A later stage never works around an earlier doc it believes is wrong |
 | 5 | Gaps block | An open question, an undrawn screen state, or a contract with an open point fails the Definition of Ready — § Definition of Ready |
@@ -29,7 +29,7 @@ project's layout is `gated` (§ Doc Layout); the `development` layout keeps toda
 | Resolve a path | `bash .dev-team-agents/scripts/doc-path.sh <key>` prints `<write-root>/<path>`, or nothing when the layout has no such doc. `--layout` prints the layout; `--readonly` prints the read-only paths and `--writable` the writable owner-doc paths, one per line |
 | Write root | `context_paths[0]` of `project.json` (`docs` by default). Every path in the map is relative to it |
 | `development` layout | Today's behavior, byte for byte: `docs/development/…`, `docs/backlog/README.md`, `docs/backlog/sprints/sprints.md`. § Stages does not apply |
-| Hardcoded paths | A `docs/development/<x>` path written anywhere in an agent, skill or command means the path the map resolves for that key — `skills/shared/project-context/SKILL.md` § Doc Layout |
+| Hardcoded paths | A `docs/development/<x>` path written anywhere in an agent, skill or command means the path the map resolves for that key — `.dev-team-agents/skills/shared/project-context/SKILL.md` § Doc Layout |
 
 ## Stages
 
@@ -37,7 +37,7 @@ Gated layout only. Each stage ends at its exit gate. Stage 0's gate is mechanica
 stage 0 runs back to back with stage 1. Every other gate **stops for user approval**, and that approval is
 the plan approval a command asks of its spawned agents (its PLAN GATE, or the provider's plan mode): a stage needs no separate plan, and saving a raw input needs none. A
 stage run by a sub-agent returns its gate as an Open Decision, relayed per
-`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay — never approved on the user's behalf.
+`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay — never approved on the user's behalf.
 
 | Stage | Produces (map key → gated path) | Template | Owner | Exit gate |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ stage run by a sub-agent returns its gate as an Open Decision, relayed per
 | 2b Design | `design-tokens` → `docs/design/tokens.json` (W3C Design Tokens) · `design-system` → `docs/design/design-system.md` · `design-prototypes` → `docs/design/prototypes/<feature>/<YYYY-MM-DD>/` · `design-screens` → `docs/design/screens/<feature>/<screen>--<state>.png` | — | `ui-ux-designer` | Tokens approved, no unconfirmed value; every feature screen has every state (loading, empty, error, forbidden, plus feature-specific) reachable via `?state=`; the user approves the PNGs |
 | 3 Reconciliation | Fixes to the 2a and 2b owner docs | checklist in the `process` doc | `software-architect` + `ui-ux-designer` | § Reconciliation holds |
 | 4 Feature | `specs` → `docs/specs/<feature>.md` and `<feature>-contract.md` · `design-flows` → `docs/design/flows/<feature>.md` · `evals` → `docs/ai/evals.md` (only when the product uses LLMs) · `testing` → `docs/testing.md` | `.dev-team-agents/templates/spec-template.md` · `.dev-team-agents/templates/contract-template.md` · `.dev-team-agents/templates/design-flow-template.md` · `.dev-team-agents/templates/evals-template.md` | `product-analyst` (spec) · `software-architect` (contract, evals, testing) · `ui-ux-designer` (flow) | Every document is complete for the feature; the contract has zero open points |
-| 5 Plan | `backlog-index` → `docs/backlog.md` (global DoD, DoR, one row per sprint) · `overview` → `docs/backlog/overview-<scope-slug>.md` (deliveries + links only) · `sprints` → `docs/backlog/sprints/<scope-slug>-sprint-<n>.md` (DoD by link + sprint additions) | `skills/shared/backlog-template/SKILL.md` | `product-analyst` | Every scenario ID covered by at least one task; every task passes § Definition of Ready; the dependency graph is acyclic (`devteam backlog lint`) |
+| 5 Plan | `backlog-index` → `docs/backlog.md` (global DoD, DoR, one row per sprint) · `overview` → `docs/backlog/overview-<scope-slug>.md` (deliveries + links only) · `sprints` → `docs/backlog/sprints/<scope-slug>-sprint-<n>.md` (DoD by link + sprint additions) | `.dev-team-agents/skills/shared/backlog-template/SKILL.md` | `product-analyst` | Every scenario ID covered by at least one task; every task passes § Definition of Ready; the dependency graph is acyclic (`devteam backlog lint`) |
 | 6 Implementation | Code, tests and owner-doc updates in the same PR | — | `software-architect` orchestrates | Definition of Done plus § Definition of Done Additions |
 | 7 Learn | Wiki entries, ADRs, amendment logs | — | `/devteam:learn` | Run at feature close and again at sprint close |
 
@@ -60,7 +60,7 @@ stage run by a sub-agent returns its gate as an Open Decision, relayed per
 | The `process` doc | `docs/process.md` is copied from `.dev-team-agents/templates/process-template.md` on setup and carries this flow for humans; this skill stays the rule |
 
 Stage 4 reuses the spec layer whole: format, `status`, the contract Gate Rule, scope lock and
-`[SPEC-DRIFT]` belong to `skills/shared/spec-gate/SKILL.md`.
+`[SPEC-DRIFT]` belong to `.dev-team-agents/skills/shared/spec-gate/SKILL.md`.
 
 ### Stages 0 and 1
 
@@ -68,15 +68,15 @@ Stage 4 reuses the spec layer whole: format, `status`, the contract Gate Rule, s
 |---|---|
 | Source file shape | A short header (title, date, participants or source), `## Input` holding the raw text verbatim, then `## Open Questions`. That framing is what "as received" allows; nothing else is added or condensed |
 | Source file name | `YYYY-MM-DD-<topic>.md`, dated by the input itself (the meeting date), not the intake date. Same date and topic → suffix `-2`, `-3` |
-| Language | `## Input` stays in its original language; `## Open Questions` (and `## Answers`) are written in English — `skills/shared/project-context/SKILL.md` § Language Policy |
+| Language | `## Input` stays in its original language; `## Open Questions` (and `## Answers`) are written in English — `.dev-team-agents/skills/shared/project-context/SKILL.md` § Language Policy |
 | Question IDs | `Q<n>` within its file, cited everywhere as `<source-file>#Q<n>` |
 | Answers | A **new** dated source file whose `## Answers` lists `<source-file>#Q<n>: <answer>`. A question is open until a later source file answers it; the file that raised it is never edited |
 | Citations | `docs/source/<file>.md § Input` (or a heading inside it). A rule derived from the analyst's own default cites the question that raised it, `<file>#Q<n>` plus its `[A<n>]` — that is a valid source |
-| Write order | Stage 1 documents are written as `status: draft`, every unconfirmed default tagged `[A<n>]` (the assumption IDs of `skills/shared/discovery-mode/SKILL.md`) and listed in the PRD's `## Assumptions`. The stage 1 gate is the scope approval that discovery-mode's and product-analyst's HARD-GATE require; nothing past stage 1 starts before it. This replaces, for stage 1 only, the "write nothing that depends on the answers" rule of interaction-patterns § Sub-agent Question Relay, which keeps governing non-gated planning |
+| Write order | Stage 1 documents are written as `status: draft`, every unconfirmed default tagged `[A<n>]` (the assumption IDs of `.dev-team-agents/skills/shared/discovery-mode/SKILL.md`) and listed in the PRD's `## Assumptions`. The stage 1 gate is the scope approval that discovery-mode's and product-analyst's HARD-GATE require; nothing past stage 1 starts before it. This replaces, for stage 1 only, the "write nothing that depends on the answers" rule of interaction-patterns § Sub-agent Question Relay, which keeps governing non-gated planning |
 | Questioning | One consolidated round in the stage owner's style (`product-analyst` Step 4: few `AskUserQuestion` calls, blocking decisions first). Only the HARD-GATE and the `[A<n>]` IDs come from discovery-mode — not its one-question-per-message pacing |
 | NFR status | `approved` — the stage 1 gate approved that target, whoever stated it; `provisional` — still an assumption |
-| Client-level docs | `client-briefing`, `seo-guide`, `content-map`, `brand-guide`, `design-system-full`, `layout-proposals` and `site-prototype` (hand-off docs, not stage 2b inputs; an approved layout direction and the SEO guide are context for the designer) sit outside the per-product chain: stage 1 reads the briefing as context and stage 2b reads the briefing and the brand guide as inputs. A rule cites the briefing's dated source file, never the briefing. That source file's only alteration from the form is the personal-data redaction of `skills/shared/client-briefing/SKILL.md` § Personal Data — § Gated Layout there |
-| Source Synthesis Rule | `skills/shared/docs-templates/SKILL.md`'s rule applies to working docs, never to stage 0 files. Owner docs cite per row in a Source column instead of a `## Source References` section |
+| Client-level docs | `client-briefing`, `seo-guide`, `content-map`, `brand-guide`, `design-system-full`, `layout-proposals` and `site-prototype` (hand-off docs, not stage 2b inputs; an approved layout direction and the SEO guide are context for the designer) sit outside the per-product chain: stage 1 reads the briefing as context and stage 2b reads the briefing and the brand guide as inputs. A rule cites the briefing's dated source file, never the briefing. That source file's only alteration from the form is the personal-data redaction of `.dev-team-agents/skills/shared/client-briefing/SKILL.md` § Personal Data — § Gated Layout there |
+| Source Synthesis Rule | `.dev-team-agents/skills/shared/docs-templates/SKILL.md`'s rule applies to working docs, never to stage 0 files. Owner docs cite per row in a Source column instead of a `## Source References` section |
 
 ## Trace Chain
 
@@ -111,7 +111,7 @@ formats are template conventions, checked by review; `scripts/spec-lint.sh` chec
 ## Amendment Log
 
 Every owner doc in the gated layout ends with an `### Amendment Log` in the format and under the rules of
-`skills/shared/spec-gate/SKILL.md` § Living Spec — Amendment Protocol (one line per change, a reason is
+`.dev-team-agents/skills/shared/spec-gate/SKILL.md` § Living Spec — Amendment Protocol (one line per change, a reason is
 mandatory). The log starts empty: creating a document, and edits before its first approval, are not
 logged, and a template ships an HTML comment explaining the format instead of a placeholder line — except the spec and contract templates, whose log format and placeholder handling spec-gate owns. An
 amendment never changes a doc's status; the gate that accepted the doc re-approves the changed part.

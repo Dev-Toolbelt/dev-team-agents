@@ -1,6 +1,7 @@
 ---
 name: object-calisthenics
 description: Object Calisthenics — 9 rules for encapsulation and OOP simplicity.
+disable-model-invocation: true
 ---
 
 # Object Calisthenics

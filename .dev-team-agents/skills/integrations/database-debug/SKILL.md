@@ -1,6 +1,7 @@
 ---
 name: database-debug
 description: DB debug — slow queries, index inspection, lock detection.
+disable-model-invocation: true
 ---
 
 # Database Debug Toolkit

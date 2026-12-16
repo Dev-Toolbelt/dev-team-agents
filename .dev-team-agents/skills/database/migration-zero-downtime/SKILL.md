@@ -1,6 +1,7 @@
 ---
 name: migration-zero-downtime
 description: Zero-downtime migrations — expand/contract and rollback.
+disable-model-invocation: true
 ---
 
 ## Core Rule

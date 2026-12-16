@@ -1,6 +1,7 @@
 ---
 name: database-production
 description: Production DB — zero-downtime migrations, pooling, backup, retention.
+disable-model-invocation: true
 ---
 
 ## Zero-Downtime Migrations

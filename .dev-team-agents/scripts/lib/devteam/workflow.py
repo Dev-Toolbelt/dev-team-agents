@@ -128,7 +128,7 @@ PROTECTED_PATHS = (
     ".dev-team-agents/scripts/",  # hook scripts a session runs; real files in copy and vendored binds
     ".dev-team-agents/agents/",  # agent definitions the next session loads; vendored binds only (link and copy binds keep it under the provider's own folder)
     ".dev-team-agents/commands/",  # command bodies the next session runs; vendored binds only (link and copy binds keep it under the provider's own folder)
-    ".dev-team-agents/skills/",  # skill bodies the next session loads; vendored binds only (link and copy binds keep it under the provider's own folder)
+    ".dev-team-agents/skills/",  # skill bodies the next session loads; real files in copy and vendored binds
     ".dev-team-agents/templates/",  # templates agents copy from; real files in copy and vendored binds
     ".dev-team-agents/plugins/",  # plugin manifests and hooks; real files in copy and vendored binds
     ".codex/hooks.json",        # hooks a Codex session runs; a regular project file in every bind mode

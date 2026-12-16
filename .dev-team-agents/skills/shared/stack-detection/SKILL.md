@@ -1,6 +1,7 @@
 ---
 name: stack-detection
 description: Identify a project's technology stack from file signals — canonical signal-to-stack table.
+disable-model-invocation: true
 ---
 
 # Stack Detection

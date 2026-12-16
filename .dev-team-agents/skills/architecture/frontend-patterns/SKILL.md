@@ -1,6 +1,7 @@
 ---
 name: frontend-patterns
 description: Frontend patterns — debounce, double-submit guard, error boundaries, deferred runtime boot.
+disable-model-invocation: true
 ---
 
 ## Interaction Patterns

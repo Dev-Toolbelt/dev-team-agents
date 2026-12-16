@@ -1,6 +1,7 @@
 ---
 name: setup-health-check
 description: Setup health check — categories, commands, auto-fix actions.
+disable-model-invocation: true
 ---
 
 # Setup Health Check
@@ -88,7 +89,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 
 ### Memory artifacts — adapt, never regenerate
 
-`session-summary.md`, `docs/wiki/`, `docs/development/adrs/` and `docs/project.md` accumulate knowledge that exists nowhere else (see `skills/shared/project-context/SKILL.md` § Memory Layers). For these, "outdated format" is never grounds for a rewrite: patch the file to the current format and keep every line of content that is already there.
+`session-summary.md`, `docs/wiki/`, `docs/development/adrs/` and `docs/project.md` accumulate knowledge that exists nowhere else (see `.dev-team-agents/skills/shared/project-context/SKILL.md` § Memory Layers). For these, "outdated format" is never grounds for a rewrite: patch the file to the current format and keep every line of content that is already there.
 
 ## Categories (checked in order)
 

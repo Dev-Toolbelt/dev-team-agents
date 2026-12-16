@@ -1,6 +1,7 @@
 ---
 name: supply-chain
 description: Supply chain security — dependency audit, CI pinning, typosquatting.
+disable-model-invocation: true
 ---
 
 # Supply Chain Attack Prevention

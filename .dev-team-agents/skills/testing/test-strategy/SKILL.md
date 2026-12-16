@@ -34,7 +34,7 @@ Before writing a test, ask:
 
 ### Unit Tests
 - Test a single function/method in isolation
-- **No database, no network, no filesystem, no external API or storage — ever, including test/staging instances.** Inject and mock any such dependency; see the Hard rule in `skills/testing/test-pyramid/SKILL.md`
+- **No database, no network, no filesystem, no external API or storage — ever, including test/staging instances.** Inject and mock any such dependency; see the Hard rule in `.dev-team-agents/skills/testing/test-pyramid/SKILL.md`
 - Fast: < 10ms each
 - Write when: pure business logic, complex algorithms, edge cases in a function
 
@@ -127,6 +127,6 @@ Every test follows Arrange → Act → Assert:
 
 ## Verify the New File Lands Where the Runner Looks
 
-Before finishing, check the new test's path against the runner's actual `include`/`testMatch` config (`vitest.config.*`, `jest.config.*`, `phpunit.xml`, etc.), not just the project's stated convention. A test placed outside that glob (e.g. colocated under `src/` when the runner only scans `tests/`) passes silently by never running — it reports success while covering nothing. Run the scoped command from `skills/shared/scoped-test-execution/SKILL.md` against the new file specifically and confirm it was actually picked up, not skipped.
+Before finishing, check the new test's path against the runner's actual `include`/`testMatch` config (`vitest.config.*`, `jest.config.*`, `phpunit.xml`, etc.), not just the project's stated convention. A test placed outside that glob (e.g. colocated under `src/` when the runner only scans `tests/`) passes silently by never running — it reports success while covering nothing. Run the scoped command from `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` against the new file specifically and confirm it was actually picked up, not skipped.
 
 Add these as comments in tests where the sections aren't obvious.
