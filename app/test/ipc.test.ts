@@ -312,6 +312,18 @@ describe('chooseProjectDirectory and the offered-directory set', () => {
     expect(result).toEqual({ chosen: true, path: '/chosen/dir' });
   });
 
+  it.each(['/chosen/dir/.dev-team-agents', '/chosen/dir/.dev-team-agents/user-data'])('returns the project folder when %s is picked, and offers only that', async (picked) => {
+    const { handlers, showOpenDialog, registerIpc, CHANNELS } = await loadIpc();
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [join(picked)] });
+    await registerAgainstFake(registerIpc);
+
+    const result = await handlers.get(CHANNELS.chooseProjectDirectory)?.(TRUSTED);
+    expect(result).toEqual({ chosen: true, path: join('/chosen/dir') });
+
+    const bound = await handlers.get(CHANNELS.bindProject)?.(TRUSTED, { path: join(picked) });
+    expect(bound).toMatchObject({ ok: false, kind: 'refused', message: expect.stringMatching(/never offered/) });
+  });
+
   it('reports the dialog being dismissed as chosen: false, and offers nothing', async () => {
     const { handlers, showOpenDialog, registerIpc, CHANNELS } = await loadIpc();
     showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });

@@ -108,6 +108,7 @@ import { CONSENT_KEYS, PREFERENCE_RULES, valueProblem } from '../shared/preferen
 import { trustedHandler, type RendererTarget } from './security.js';
 import { clearProjectName, readSettings, writeOnboardingCompleted, writeProjectFolders, writeProjectName, type AppSettings } from './settings.js';
 import { launchArgvProblem } from './firstTaskLauncher.js';
+import { projectFolderFor } from './projectDirectory.js';
 import { projectFoldersProblem, sanitizeProjectFolders, type ProjectFolders, type ProjectFoldersAnswer } from '../shared/projectFolders.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { CODE_SIGNED, HAS_WRITE_ACTIONS } from './build-info.js';
@@ -951,8 +952,9 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.chooseProjectDirectory, async (): Promise<DirectoryChoice> => {
     const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-    const path = result.filePaths[0];
-    if (result.canceled || path === undefined) return { chosen: false };
+    const picked = result.filePaths[0];
+    if (result.canceled || picked === undefined) return { chosen: false };
+    const path = projectFolderFor(picked);
     offeredDirectories.add(path);
     return { chosen: true, path };
   });
