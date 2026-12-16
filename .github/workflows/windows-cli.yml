@@ -382,10 +382,46 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # ADR-0118, for every caller that attaches, a dispatch included. The gate script comes from
+  # the workflow's own commit (an older tag may not carry it); the store shapes come from the
+  # commit the installers were built from, which `publish` requires the tag to still name.
+  store-shape:
+    name: The published desktop app supports this CLI's store shapes
+    needs: windows-cli-installer
+    if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Require the commit the installers were built from
+        env:
+          BUILD_SHA: ${{ needs.windows-cli-installer.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$BUILD_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::The build job reported no commit, so there are no store shapes to compare."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.windows-cli-installer.outputs.sha }}
+          path: attached
+          persist-credentials: false
+      - name: Compare store shapes with the last published app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 helpers/store-shape-gate.py --lib "$GITHUB_WORKSPACE/attached/scripts/lib"
+
   sign-update-manifest:
     name: Sign the CLI update manifest
     environment: esigner-production
-    needs: [windows-cli-installer, macos-cli-payloads]
+    needs: [windows-cli-installer, macos-cli-payloads, store-shape]
     timeout-minutes: 10
     if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest

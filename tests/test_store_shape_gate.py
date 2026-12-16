@@ -1,13 +1,15 @@
 """helpers/store-shape-gate.py, offline: a throwaway git repo stands in for the tags."""
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-GATE = Path(__file__).resolve().parents[1] / "helpers" / "store-shape-gate.py"
+REPO = Path(__file__).resolve().parents[1]
+GATE = REPO / "helpers" / "store-shape-gate.py"
 
 COMPAT = 'def store_schemas():\n    return {"project": 1, "registry": 2}\n'
 
@@ -48,13 +50,34 @@ class StoreShapeGate(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", tag)
         self.git("tag", tag)
 
-    def gate(self, *published):
+    def gate(self, *published, lib=None):
         listing = self.root.parent / "published.txt"
         listing.write_text("".join(t + "\n" for t in published))
+        extra = ["--lib", str(lib)] if lib else []
         return subprocess.run(
-            [sys.executable, str(GATE), "--root", str(self.root), "--published-tags", str(listing)],
+            [sys.executable, str(GATE), "--root", str(self.root), "--published-tags", str(listing), *extra],
             env=self.env, capture_output=True, text=True,
         )
+
+    def attached(self, compat):
+        lib = self.root.parent / "attached" / "scripts" / "lib"
+        (lib / "devteam").mkdir(parents=True)
+        (lib / "devteam" / "__init__.py").write_text("")
+        if compat is not None:
+            (lib / "devteam" / "compat.py").write_text(compat)
+        return lib
+
+    def test_lib_of_the_attached_commit_wins_over_the_root(self):
+        self.app("app-v0.1.0", "  project: 1,\n  registry: 2,")
+        lib = self.attached(COMPAT.replace('"registry": 2', '"registry": 3'))
+        result = self.gate("app-v0.1.0", lib=lib)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("registry: CLI is at 3, the app declares 2", result.stderr)
+
+    def test_attached_commit_without_compat_fails_closed(self):
+        self.app("app-v0.1.0", "  project: 1,\n  registry: 2,")
+        result = self.gate("app-v0.1.0", lib=self.attached(None))
+        self.assertEqual(result.returncode, 2, result.stderr)
 
     def test_app_declares_all(self):
         self.app("app-v0.1.0", "  project: 1,\n  registry: 2,")
@@ -109,5 +132,62 @@ class StoreShapeGate(unittest.TestCase):
         self.assertIn("cannot read the entry", result.stderr)
 
 
+class WindowsCliAttachIsGated(unittest.TestCase):
+    """A dispatch with `attach` publishes without passing through release.yml."""
+
+    def setUp(self):
+        text = (REPO / ".github" / "workflows" / "windows-cli.yml").read_text(encoding="utf-8")
+        content = text.split("\njobs:\n", 1)[1]
+        found = list(re.finditer(r"^  ([a-zA-Z0-9_-]+):\n", content, re.MULTILINE))
+        ends = [m.start() for m in found[1:]] + [len(content)]
+        self.jobs = {m.group(1): content[m.end():end] for m, end in zip(found, ends)}
+        self.job = self.jobs["store-shape"]
+
+    def needs(self, name):
+        listed = re.search(r"(?m)^    needs: \[(.+)\]$", self.jobs[name]).group(1)
+        return [n.strip() for n in listed.split(",")]
+
+    def test_signing_and_publishing_wait_for_the_gate(self):
+        self.assertIn("store-shape", self.needs("sign-update-manifest"))
+        self.assertIn("sign-update-manifest", self.needs("publish"))
+        for name in ("sign-update-manifest", "publish"):
+            header = self.jobs[name].split("    steps:", 1)[0]
+            self.assertNotRegex(header, r"always\(\)|failure\(\)|cancelled\(\)|continue-on-error")
+        self.assertNotIn("continue-on-error", self.job)
+
+    def test_only_publish_can_write(self):
+        writers = [n for n, body in self.jobs.items() if "contents: write" in body]
+        self.assertEqual(writers, ["publish"])
+        self.assertIn("permissions:\n      contents: read\n", self.job)
+
+    def test_runs_whenever_the_signer_does(self):
+        condition = r"(?m)^    if: .+$"
+        self.assertEqual(
+            re.search(condition, self.job).group(0),
+            re.search(condition, self.jobs["sign-update-manifest"]).group(0),
+        )
+
+    def test_reads_the_shapes_of_the_built_commit(self):
+        self.assertIn(
+            "ref: ${{ needs.windows-cli-installer.outputs.sha }}\n          path: attached", self.job
+        )
+        self.assertIn(
+            'run: python3 helpers/store-shape-gate.py --lib "$GITHUB_WORKSPACE/attached/scripts/lib"', self.job
+        )
+        self.assertIn("fetch-depth: 0", self.job)
+        self.assertNotIn("inputs.tag", self.job)
+
+    def test_an_empty_commit_is_refused_before_any_checkout(self):
+        guard = self.job.index("grep -Eq '^[0-9a-f]{40}$'")
+        self.assertLess(guard, self.job.index("actions/checkout@"))
+
+    def test_actions_are_pinned_and_scripts_interpolate_nothing(self):
+        for ref in re.findall(r"uses: \S+@(\S+)", self.job):
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+        for script in re.findall(r"(?m)^        run: (\|\n(?:          .*\n)+|.+)", self.job):
+            self.assertNotIn("${{", script)
+
+
 if __name__ == "__main__":
+
     unittest.main()
