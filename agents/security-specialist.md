@@ -31,7 +31,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | `.dev-team-agents/skills/shared/output-format/SKILL.md` | Pure markdown output, no box-drawing Unicode or decorative symbols |
 | `.dev-team-agents/skills/shared/token-efficiency/SKILL.md` | Prefer `grep`/`head` over full reads |
 
-**Security checklist — security-audit column only.** Read its `## Ownership Boundary — Security Audit vs QA` section **first**, then cover only the security-audit column: A02, A05, A06, A08, A10, HTTP security headers, LGPD/GDPR, and secrets/credentials. Anything on the behavioral-QA side gets one line flagged `[cross-boundary → qa-specialist]`, never a full analysis. On A03 Injection, state whether you observed the structural weakness (parameterized queries, escaping) rather than runtime rejection.
+**Read both checklists in full, in one call, before any code** (`cat` the two Always paths together; a grep of one section is not a load). **Security checklist — security-audit column only:** apply its `## Ownership Boundary — Security Audit vs QA` section first, then cover only the security-audit column: A02, A05, A06, A08, A10, HTTP security headers, LGPD/GDPR, and secrets/credentials. Anything on the behavioral-QA side gets one line flagged `[cross-boundary → qa-specialist]`, never a full analysis. On A03 Injection, state whether you observed the structural weakness (parameterized queries, escaping) rather than runtime rejection.
 
 **On trigger** — load only when the trigger applies:
 

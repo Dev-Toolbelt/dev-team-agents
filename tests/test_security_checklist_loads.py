@@ -81,8 +81,18 @@ class SecurityChecklistLoadsTest(unittest.TestCase):
                 text = "\n".join(p.read_text(encoding="utf-8") for p in agents)
                 always = text.split("**On trigger**")[0]
                 self.assertIn("before any code", always)
+                self.assertIn("Read both checklists in full, in one call", always)
                 for path in CHECKLISTS:
                     self.assertIn(path, always)
+
+    def test_security_checklist_chains_to_owasp_where_the_agent_reads_first(self):
+        # A run read only the Ownership Boundary section of the checklist and never opened
+        # owasp-top-10, so the chain sits at the top of that section.
+        text = (REPO_ROOT / "skills/security/security-checklist/SKILL.md").read_text(encoding="utf-8")
+        section = text.split("## Ownership Boundary — Security Audit vs QA", 1)[1]
+        first_lines = "\n".join(section.strip().splitlines()[:3])
+        self.assertIn(CHECKLISTS[0], first_lines)
+        self.assertIn("read it now, before any code", first_lines)
 
     def test_guidance_mode_adds_to_the_always_loads(self):
         text = (REPO_ROOT / "skills/security/third-party-security-skills/SKILL.md").read_text(encoding="utf-8")

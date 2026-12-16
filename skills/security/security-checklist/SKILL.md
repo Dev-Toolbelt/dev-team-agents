@@ -7,6 +7,8 @@ description: Security review — OWASP Top 10, LGPD/GDPR, API, infrastructure.
 
 ## Ownership Boundary — Security Audit vs QA
 
+**`security-specialist`: this checklist builds on `.dev-team-agents/skills/security/owasp-top-10/SKILL.md`. If you have not read that file in full in this run, read it now, before any code.**
+
 Two agents load this checklist. They do **not** run the same checks. Read this section first and cover only your side; otherwise the same finding is reported twice into one consolidated summary.
 
 | | `security-specialist` (security audit) | `qa-specialist` (behavioral QA) |
