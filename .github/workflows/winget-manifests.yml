@@ -21,6 +21,10 @@ on:
         description: "Release tag the installers are attached to: vX.Y.Z or app-vX.Y.Z"
         required: true
         type: string
+      sha:
+        description: "Commit CI validated for the tag; the scripts and scaffold are read from it"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -36,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.sha || inputs.tag }}
           persist-credentials: false
 
       - name: Set up Ruby (the packaging gate syntax-checks the formulas)

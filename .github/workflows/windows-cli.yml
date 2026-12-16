@@ -18,6 +18,10 @@ on:
         description: "Release tag (vX.Y.Z) the installers are built from"
         required: true
         type: string
+      sha:
+        description: "Commit CI validated for the tag; every checkout uses it instead of re-resolving the tag"
+        required: false
+        type: string
       attach:
         description: "Attach the installers to the tag's GitHub release"
         required: true
@@ -78,11 +82,13 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     defaults:
       run:
         shell: bash
     env:
       INPUT_TAG: ${{ inputs.tag }}
+      INPUT_SHA: ${{ inputs.sha }}
       ATTACH: ${{ inputs.attach && 'true' || 'false' }}
     steps:
       # A pull request builds its own head at the version CHANGELOG.md names; a tag
@@ -95,7 +101,10 @@ jobs:
               echo "::error::Tag '$INPUT_TAG' does not match ^v[0-9]+\.[0-9]+\.[0-9]+$ — refusing to build installers."
               exit 1
             fi
-            echo "CHECKOUT_REF=refs/tags/$INPUT_TAG" >> "$GITHUB_ENV"
+            # A release passes the commit CI validated. A dispatch resolves the tag here and does
+            # NOT check that CI passed for that commit; sign-update-manifest only checks that the
+            # installers and the payloads came from the same commit.
+            echo "CHECKOUT_REF=${INPUT_SHA:-refs/tags/$INPUT_TAG}" >> "$GITHUB_ENV"
             echo "TAG=$INPUT_TAG" >> "$GITHUB_ENV"
             echo "VERSION=${INPUT_TAG#v}" >> "$GITHUB_ENV"
           else
@@ -268,6 +277,7 @@ jobs:
         run: |
           echo "tag=${TAG:-}" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Keep the installers for the attach job
         if: ${{ env.ATTACH == 'true' }}
@@ -295,6 +305,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      sha: ${{ steps.payload.outputs.sha }}
     env:
       INPUT_TAG: ${{ inputs.tag }}
     steps:
@@ -309,11 +321,13 @@ jobs:
           echo "VERSION=${INPUT_TAG#v}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ inputs.sha || format('refs/tags/{0}', inputs.tag) }}
           persist-credentials: false
       - name: Build and validate CLI payloads
+        id: payload
         run: |
           set -euo pipefail
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           mkdir dist source
           git archive --format=tar HEAD | tar -xf - -C source
           for arch in arm64 x64; do
@@ -343,9 +357,24 @@ jobs:
       TAG: ${{ needs.windows-cli-installer.outputs.tag }}
       VERSION: ${{ needs.windows-cli-installer.outputs.version }}
     steps:
+      - name: Require the installers and the payloads to come from one commit
+        env:
+          INSTALLER_SHA: ${{ needs.windows-cli-installer.outputs.sha }}
+          PAYLOAD_SHA: ${{ needs.macos-cli-payloads.outputs.sha }}
+          EXPECTED_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$INSTALLER_SHA" ] || [ "$INSTALLER_SHA" != "$PAYLOAD_SHA" ]; then
+            echo "::error::Installers were built from '$INSTALLER_SHA' and payloads from '$PAYLOAD_SHA' — the tag moved during the run. Refusing to sign."
+            exit 1
+          fi
+          if [ -n "$EXPECTED_SHA" ] && [ "$INSTALLER_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Installers were built from '$INSTALLER_SHA', but the caller required '$EXPECTED_SHA'. Refusing to sign."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.windows-cli-installer.outputs.tag }}
+          ref: ${{ needs.windows-cli-installer.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -410,6 +439,7 @@ jobs:
     env:
       TAG: ${{ needs.windows-cli-installer.outputs.tag }}
       VERSION: ${{ needs.windows-cli-installer.outputs.version }}
+      BUILD_SHA: ${{ needs.windows-cli-installer.outputs.sha }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -426,6 +456,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          tag_is_built_commit() {
+            local sha
+            sha="$(gh api "repos/${GH_REPO}/commits/refs/tags/${TAG}" --jq .sha)" || return 1
+            if [ -z "$BUILD_SHA" ] || [ "$sha" != "$BUILD_SHA" ]; then
+              echo "::error::$TAG now points at '$sha', but these assets were built from '$BUILD_SHA' — refusing to publish."
+              return 2
+            fi
+          }
+          tag_is_built_commit || exit 1
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --verify-tag --title "$TAG" \
               --notes "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md). Windows: devteam-setup-${VERSION}-<arch>.exe installs the devteam CLI with its own Python (ADR-0028); check it against SHA256SUMS.txt."
@@ -442,7 +481,10 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             if out=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>&1); then
               if [ "$out" != "true" ]; then exit 0; fi
-              if out=$(gh release edit "$TAG" --draft=false 2>&1); then exit 0; fi
+              rc=0
+              out=$(tag_is_built_commit 2>&1) || rc=$?
+              if [ "$rc" -eq 2 ]; then echo "$out"; exit 1; fi
+              if [ "$rc" -eq 0 ] && out=$(gh release edit "$TAG" --draft=false 2>&1); then exit 0; fi
             fi
             last_error="$out"
             [ "$attempt" -lt 6 ] && sleep $((attempt * 5))
