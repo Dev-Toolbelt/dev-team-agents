@@ -21,11 +21,9 @@ REQUIRED_FIELDS=("name" "description" "tier" "model")
 VALID_TIERS=("reasoning" "backend-exec" "frontend" "repetitive")
 
 # scripts/lib/tiers.json stays canonical for the tier → model mapping. Each
-# agent mirrors its tier's `claude` value in two places the renderer cannot
-# derive at install time: the `model:` frontmatter key (Claude Code reads it to
-# pick the subagent model) and, where an agent still carries one, the optional
-# `<!-- run-banner -->` row. These copies drift silently, so the mapping is
-# re-derived here on every lint run and any mismatch is an error.
+# agent mirrors its tier's `claude` value in the `model:` frontmatter key, which
+# Claude Code reads to pick the subagent model. The copy drifts silently, so the
+# mapping is re-derived here on every lint run and any mismatch is an error.
 TIERS_JSON="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/tiers.json"
 
 # "<tier><TAB><claude model>" lines, resolved once. A missing python3 or an
@@ -208,11 +206,7 @@ check_agent() {
     ERRORS+=("  · ${file}: effort '${effort_fm}' set, but neither tier '${tier}' nor agent_effort defines a claude effort in tiers.json (omit it to inherit the session)")
   fi
 
-  # ── run-banner row must agree with the frontmatter ─────────────────────────
-  # The row is `| \`agent\` | \`tier\` | \`model\` | \`effort\` |` on the third
-  # line of the block. Claude is the identity case, so the source copy carries
-  # Claude's values; the renderer rewrites Model/Effort for other providers.
-  local name_fm banner
+  local name_fm
   name_fm=$(echo "$frontmatter" | grep -E "^name:" | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
   # The task board reads a review's outcome only from this marker; a reviewer
   # that stops emitting it leaves every card at "result not read". The
@@ -224,36 +218,6 @@ check_agent() {
       fi
       ;;
   esac
-
-  # Same `|| true` reason: without it, an agent missing the banner exits the
-  # script instead of reporting the very thing this check looks for.
-  banner=$(grep -A 3 '^<!-- run-banner -->$' "$file" | tail -1 || true)
-  # The block is optional; when one is present it must still be accurate.
-  if [ -n "$banner" ]; then
-    local b_agent b_tier b_model b_effort
-    b_agent=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $2); print $2}')
-    b_tier=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $3); print $3}')
-    b_model=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $4); print $4}')
-    b_effort=$(echo "$banner" | awk -F'|' '{gsub(/[ `]/, "", $5); print $5}')
-    [ -n "$name_fm" ] && [ "$b_agent" != "$name_fm" ] && \
-      ERRORS+=("  · ${file}: run-banner agent '${b_agent}' does not match frontmatter name '${name_fm}'")
-    [ -n "$tier" ] && [ "$b_tier" != "$tier" ] && \
-      ERRORS+=("  · ${file}: run-banner tier '${b_tier}' does not match frontmatter tier '${tier}'")
-    [ -n "$model" ] && [ "$b_model" != "$model" ] && \
-      ERRORS+=("  · ${file}: run-banner model '${b_model}' does not match frontmatter model '${model}'")
-    # Effort: the banner shows the tier's value, or `session-default` when the
-    # tier sets none — which is what the agent actually runs at without the key.
-    # The label is hyphenated on purpose: b_effort is compared after spaces are
-    # stripped above, so a two-word label would have to be matched here as
-    # "sessiondefault" and read like a typo.
-    if [ -n "$expected_effort" ]; then
-      [ "$b_effort" != "$expected_effort" ] && \
-        ERRORS+=("  · ${file}: run-banner effort '${b_effort}' does not match tiers.json (expected '${expected_effort}')")
-    elif [ -n "$TIER_EFFORT_MAP" ] || [ "$TIER_MAP_BROKEN" = false ]; then
-      [ "$b_effort" != "session-default" ] && \
-        ERRORS+=("  · ${file}: run-banner effort '${b_effort}' should be 'session-default' — this agent resolves to no claude effort in tiers.json")
-    fi
-  fi
 
   # Check for quiz-first compliance (AskUserQuestion required for finite-answer prompts)
   check_quiz_first "$file" "$QUIZ_YESNO_RE" "plain-text yes/no prompt found"
@@ -284,6 +248,19 @@ check_quiz_first() {
 }
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# ── No run banner in agents or commands ───────────────────────────────────────
+# Execution is proven by the spawn result and the trace span, so a model-identity
+# table is paid output nobody reads (orchestration § Spawn Integrity).
+check_no_run_banner() {
+  local hits
+  hits="$(grep -nE '<!-- run-banner -->|\*\*Ran on:\*\*|^## Model Identity' \
+    "$REPO_ROOT"/agents/*.md "$REPO_ROOT"/commands/*.md 2>/dev/null || true)"
+  [ -n "$hits" ] || return 0
+  while IFS= read -r hit; do
+    ERRORS+=("  · ${hit#"$REPO_ROOT"/}: run banner found — agents and commands carry no run banner")
+  done <<< "$hits"
+}
 
 # ── Validate skill frontmatter (name + description only) ─────────────────────
 check_skill() {
@@ -605,6 +582,7 @@ while IFS= read -r skill_file; do
   check_skill "$skill_file"
 done < <(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)
 
+check_no_run_banner
 check_skill_name_uniqueness
 check_orchestration_roster
 check_orchestrator_not_spawned

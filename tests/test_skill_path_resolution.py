@@ -48,11 +48,9 @@ class SourceFormTest(unittest.TestCase):
         self.assertEqual(set(DELIVERED), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(PREAMBLE_REQUIRED), set(providers.ALL_PROVIDERS))
 
-    def test_commands_skills_templates_and_hooks_name_the_resolvable_path(self):
-        # `agents/` is not scanned for form: its rewrite lands with the agent-body trim.
-        # Its references are still resolved by the bind tests below.
+    def test_shipped_text_and_hooks_name_the_resolvable_path(self):
         offenders = []
-        for top in ("commands", "skills", "templates", "scripts/hooks"):
+        for top in ("agents", "commands", "skills", "templates", "scripts/hooks"):
             for path in sorted((REPO_ROOT / top).rglob("*")):
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 if not path.is_file() or path.suffix not in {".md", ".sh"} or rel.startswith("skills/third-party/"):

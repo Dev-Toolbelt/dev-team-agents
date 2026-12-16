@@ -30,6 +30,8 @@ def load_tasks(fixtures=FIXTURES, only=None):
         if not spec_file.is_file():
             continue
         task = json.loads(spec_file.read_text(encoding="utf-8"))
+        if "model-identity" in task.get("required_skills", []):
+            raise ValueError("{}: model-identity is deprecated and cannot be a required skill".format(path.name))
         task["id"] = path.name
         task["dir"] = path
         tasks.append(task)

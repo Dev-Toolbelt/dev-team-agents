@@ -40,6 +40,17 @@ if [ -f "$CLAUDE_MD" ]; then
     done < <(awk '/User-Invocable Skills/{found=1} found && /^\|/{print} found && /^(##|###) /{found=0}' "$CLAUDE_MD")
 fi
 
+# Deprecation stubs are meant to have no consumer. Drop the entry together with the skill.
+DEPRECATED_SKILLS=("model-identity")
+
+is_deprecated() {
+    local dep
+    for dep in "${DEPRECATED_SKILLS[@]:-}"; do
+        [ "$dep" = "$1" ] && return 0
+    done
+    return 1
+}
+
 is_user_invocable() {
     local name="$1"
     local inv
@@ -127,6 +138,7 @@ while IFS= read -r skill_file; do
 
     # Skip user-invocable skills
     is_user_invocable "$skill_name" && continue
+    is_deprecated "$skill_name" && continue
 
     referenced=false
     # A vendored third-party skill is loaded through the framework skill that
@@ -161,7 +173,7 @@ done < <(find "$SKILLS_DIR" -name "SKILL.md" | sort)
 
 # ── Phase 3: Detect duplicate skill loads in same consumer file ──────────────
 # A bare path regex cannot tell a load directive from a narrative mention, so it
-# reports prose ("… via the model-identity skill") as a second load. The awk
+# reports prose ("… via the adr skill") as a second load. The awk
 # program below extracts only paths that appear as an actual load directive:
 #
 #   counted   Load `path` · Apply `path` · Follow `path` · When X, load `path`

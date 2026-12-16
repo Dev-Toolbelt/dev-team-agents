@@ -29,19 +29,10 @@ AGENTS_DIR="$REPO_ROOT/agents"
 SKILLS_DIR="$REPO_ROOT/skills"
 COMMANDS_DIR="$REPO_ROOT/commands"
 
-# 200 lines of agent CONTENT, plus 11 lines of fixed-size model-identity
-# boilerplate every agent carries: the `model:`/`effort:` frontmatter keys, the
-# `<!-- run-banner -->` table, and the `## Before You Finish` closing section
-# (see skills/shared/model-identity/SKILL.md). None of it is authored content —
-# it is identical in shape across all 17 agents and the renderer rewrites parts
-# of it per provider — so it is excluded from the budget by raising the ceiling
-# rather than by charging the longest agents for it.
-#
-# The content budget is still 200. Raise this ONLY when a new mandatory block
-# is added to every agent, and then by exactly that block's size. Never raise
-# it to make one long agent fit — move that agent's reference material into a
-# skill instead.
-AGENT_LIMIT=211
+# Raise this ONLY when a new mandatory block is added to every agent, and then
+# by exactly that block's size. Never raise it to make one long agent fit — move
+# that agent's reference material into a skill instead.
+AGENT_LIMIT=200
 SKILL_LIMIT=500
 # Commands are thin orchestration wrappers that spawn agents — they should never
 # be longer than the richest content type in the repo. 200 is the ceiling already
