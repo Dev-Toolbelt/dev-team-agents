@@ -90,6 +90,28 @@ def project_file(root):
     return Path(root) / PROJECT_DIR / PROJECT_FILE
 
 
+def outside_project_dir(path):
+    """``path``, or the parent of the outermost :data:`PROJECT_DIR` folder it is or sits in.
+
+    ``path`` must be absolute. Components that belong to the data store's own location are
+    not looked at: with ``$DEVTEAM_HOME`` inside a folder of that name, a run folder
+    (ADR-0092) is still its own root.
+    """
+    from . import paths
+
+    path = Path(path)
+    data_dir = paths.data_dir()
+    floor = 0
+    for store in (Path(os.path.abspath(str(data_dir))), Path(os.path.realpath(str(data_dir)))):
+        if path == store or store in path.parents:
+            floor = len(store.parts)
+            break
+    for index in range(floor, len(path.parts)):
+        if path.parts[index].casefold() == PROJECT_DIR:
+            return Path(*path.parts[:index])
+    return path
+
+
 def resolve_root(start=None):
     """Find the project root for ``start``.
 
@@ -97,8 +119,15 @@ def resolve_root(start=None):
     the git top level, then ``start`` itself. Looking for the marker first means
     running the CLI from a subdirectory of an already-bound project never
     creates a second identity.
+
+    A ``start`` that is, or is inside, a ``.dev-team-agents`` folder is resolved from
+    that folder's parent. Checked before and after symlinks are followed: the links
+    inside that folder lead into the store, and a link elsewhere can lead into it.
     """
-    base = Path(start).resolve() if start else Path.cwd().resolve()
+    given = Path(start) if start else Path.cwd()
+    lexical = Path(os.path.abspath(str(given)))
+    outside = outside_project_dir(lexical)
+    base = outside_project_dir((given if outside == lexical else outside).resolve())
     for candidate in [base] + list(base.parents):
         if project_file(candidate).exists():
             return candidate

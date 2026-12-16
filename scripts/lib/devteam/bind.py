@@ -1557,6 +1557,17 @@ def sync_project(project_id, emitter=None):
             "bound path no longer exists: {}".format(root),
             hint="Run `devteam doctor` from the project's new location to reconcile it.",
         )
+    # An entry recorded before `resolve_root` skipped the harness folder. Binding it now
+    # would resolve to the parent, which nobody asked to bind.
+    if project.outside_project_dir(root.resolve()) != root.resolve():
+        raise EnvError(
+            "bound path {} is inside a {} folder, which cannot be a project root".format(
+                root, project.PROJECT_DIR
+            ),
+            hint="Run `devteam unbind --project-id {}`, then bind the folder above it.".format(
+                project_id
+            ),
+        )
     # All of it or none of it: a run in a linked worktree has its own run lock, and a sync that
     # re-pointed the main checkout before being refused there would leave the project on two
     # core versions, with its registry entry never touched.

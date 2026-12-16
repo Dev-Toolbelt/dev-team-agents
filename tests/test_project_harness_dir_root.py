@@ -1,0 +1,197 @@
+"""A `.dev-team-agents` folder, or anything inside one, is never a project root."""
+
+import os
+import shutil
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from devteam_support import StoreTestCase
+
+from devteam import bind, migrate, paths, project, providers, registry
+from devteam.errors import EnvError
+
+#: What a user can pick by mistake, per provider. The guard is shared, so every
+#: provider must reach its own code with the parent already resolved.
+TARGETS = {
+    "claude": Path(project.PROJECT_DIR),
+    "opencode": Path(project.PROJECT_DIR) / "user-data",
+    "codex": Path(project.PROJECT_DIR) / "user-data" / "nested",
+}
+
+
+def _snapshot(root):
+    return sorted(
+        (Path(current) / name).relative_to(root).as_posix()
+        for current, dirs, files in os.walk(str(root))
+        for name in dirs + files
+    )
+
+
+class _Reached(Exception):
+    pass
+
+
+class _Base(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = (self.tmp / "plain").resolve()
+        self.harness = self.root / project.PROJECT_DIR
+        self.harness.mkdir(parents=True)
+
+    def _symlink(self, link, target):
+        try:
+            os.symlink(str(target), str(link), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are not available")
+
+
+class ResolveRootTest(_Base):
+    def test_the_folder_itself_resolves_to_its_parent(self):
+        self.assertEqual(project.resolve_root(self.harness), self.root)
+
+    def test_a_path_inside_it_resolves_to_the_parent(self):
+        inside = self.harness / "user-data" / "deep"
+        inside.mkdir(parents=True)
+        self.assertEqual(project.resolve_root(inside), self.root)
+
+    def test_nested_harness_folders_resolve_above_the_outermost(self):
+        nested = self.harness / "scratch" / project.PROJECT_DIR
+        nested.mkdir(parents=True)
+        self.assertEqual(project.resolve_root(nested), self.root)
+
+    def test_a_trailing_separator_and_a_relative_path(self):
+        self.assertEqual(project.resolve_root(str(self.harness) + os.sep), self.root)
+        previous = os.getcwd()
+        os.chdir(str(self.root))
+        try:
+            self.assertEqual(project.resolve_root(project.PROJECT_DIR), self.root)
+        finally:
+            os.chdir(previous)
+
+    def test_the_working_directory_is_guarded_too(self):
+        previous = os.getcwd()
+        os.chdir(str(self.harness))
+        try:
+            self.assertEqual(project.resolve_root(), self.root)
+        finally:
+            os.chdir(previous)
+
+    def test_the_name_is_matched_without_case(self):
+        other = self.tmp.resolve() / "cased" / project.PROJECT_DIR.upper()
+        other.mkdir(parents=True)
+        self.assertEqual(project.resolve_root(other), other.parent)
+
+    def test_an_identity_written_inside_the_folder_is_not_a_marker(self):
+        project.ensure(self.harness)
+        self.assertEqual(project.resolve_root(self.harness), self.root)
+
+    def test_a_link_inside_the_folder_resolves_to_the_parent(self):
+        elsewhere = self.tmp / "core" / "agents"
+        elsewhere.mkdir(parents=True)
+        self._symlink(self.harness / "agents", elsewhere)
+        self.assertEqual(project.resolve_root(self.harness / "agents"), self.root)
+
+    def test_a_link_into_the_folder_resolves_to_the_parent(self):
+        link = self.tmp / "shortcut"
+        self._symlink(link, self.harness)
+        self.assertEqual(project.resolve_root(link), self.root)
+
+    def test_a_plain_folder_is_unchanged(self):
+        self.assertEqual(project.resolve_root(self.root), self.root)
+
+    def test_a_similar_name_is_unchanged(self):
+        for name in ("dev-team-agents", ".dev-team-agents-old"):
+            folder = self.tmp.resolve() / name
+            folder.mkdir()
+            self.assertEqual(project.resolve_root(folder), folder)
+
+    def test_a_subdirectory_of_a_marked_project_is_unchanged(self):
+        project.ensure(self.root)
+        nested = self.root / "src"
+        nested.mkdir()
+        self.assertEqual(project.resolve_root(nested), self.root)
+
+    def test_a_run_folder_in_a_store_kept_under_that_name_is_unchanged(self):
+        os.environ[paths.HOME_ENV] = str(self.tmp / "home" / project.PROJECT_DIR)
+        folder = Path(os.path.realpath(str(paths.data_dir()))) / "outputs" / "tool" / "run"
+        folder.mkdir(parents=True)
+        self.assertEqual(project.resolve_root(folder), folder)
+
+
+class BindTest(_Base):
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        for target in TARGETS.values():
+            (self.root / target).mkdir(parents=True, exist_ok=True)
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(TARGETS), set(providers.ALL_PROVIDERS))
+
+    def test_no_provider_is_reached_with_the_folder_as_the_root(self):
+        before = _snapshot(self.root)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                seen = []
+
+                def preflight(version_dir, project_root, mode, selected, *args, **kwargs):
+                    seen.append((project_root, selected))
+                    raise _Reached
+
+                with mock.patch.object(providers, "require_tools"), mock.patch.object(
+                    bind, "_preflight", preflight
+                ), self.assertRaises(_Reached):
+                    bind.bind(self.root / TARGETS[provider], provider_names=[provider])
+                self.assertEqual(seen, [(self.root, [provider])])
+                self.assertEqual(_snapshot(self.root), before)
+
+    def test_bind_writes_the_identity_at_the_parent(self):
+        result = bind.bind(self.harness, provider_names=["claude"], mode="copy")
+        self.assertEqual(result["path"], str(self.root))
+        self.assertTrue(project.project_file(self.root).is_file())
+        self.assertFalse(project.project_file(self.harness).exists())
+        self.assertFalse((self.harness / ".claude").exists())
+
+    def test_sync_refuses_an_entry_recorded_inside_the_folder(self):
+        identity = "8f14e45f-ea0c-4c2b-9c1f-2b1f9a7d3e10"
+        registry.upsert(identity, self.harness, ["claude"], "copy")
+        before = _snapshot(self.root)
+        with self.assertRaises(EnvError) as caught:
+            bind.sync_project(identity)
+        self.assertIn(project.PROJECT_DIR, caught.exception.message)
+        self.assertEqual(_snapshot(self.root), before)
+
+
+class MigrateTest(_Base):
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        bind.bind(self.root, provider_names=["claude"], mode="vendored")
+        project_id = project.load(self.root)["project_id"]
+        bind.unbind(self.root, keep_artifacts=True)
+        bind.manifest_file(project_id).unlink()
+        project.project_file(self.root).unlink()
+        shutil.rmtree(str(self.root / ".claude"), ignore_errors=True)
+        memory = self.harness / "user-data"
+        memory.mkdir(parents=True, exist_ok=True)
+        (memory / "session-summary.md").write_text("## old entry\n", encoding="utf-8")
+        self.assertTrue(migrate.detect(self.root)["is_v2"])
+
+    def test_plan_targets_the_parent_and_writes_nothing(self):
+        before = _snapshot(self.root)
+        preview = migrate.plan(self.harness, provider_names=["claude"], mode="copy")
+        self.assertEqual(preview["path"], str(self.root))
+        self.assertEqual(_snapshot(self.root), before)
+
+    def test_apply_migrates_the_parent(self):
+        result = migrate.apply(self.harness / "user-data", provider_names=["claude"], mode="copy")
+        self.assertEqual(result["path"], str(self.root))
+        self.assertTrue(project.project_file(self.root).is_file())
+        self.assertFalse((self.harness / project.PROJECT_DIR).exists())
+        self.assertFalse((self.harness / ".claude").exists())
+        self.assertFalse(project.project_file(self.harness / "user-data").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
