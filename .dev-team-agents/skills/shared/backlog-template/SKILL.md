@@ -116,6 +116,7 @@ A task is DONE when ALL of the following are true:
 **Conflicts with**: [sprint file stems that cannot run concurrently, or "none" — symmetric]
 **Runs with**: [derived compatibility mirror for older executors, or "none" — § Sprint Parallelism]
 **Agents**: [list of agents that will act in this sprint — see Agent Assignment table below]
+**Sprint key**: [tracker sprint id or name — only with a remote adapter, see `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Local Mirror; omit otherwise]
 
 ## Parallel Execution Plan
 
@@ -147,11 +148,12 @@ wave order; the waves are also what lets the per-task strategy of
 **Type**: [Feature | Fix | Chore | Spike]
 **Agent**: [agent name — see Agent Assignment table]
 **Wave**: A
-**Worktree branch**: [suggested `<context>/<brief-title>`, e.g. `feat/user-schema` — used only by the per-task strategy]
+**Worktree branch**: [suggested `<context>/<brief-title>`, e.g. `feat/user-schema` — used only by the per-task strategy; with a remote adapter the `plan` event rewrites it from the `**Issue**` key]
 **Spec**: [`docs/specs/<feature>.md` (+ `-contract.md` if the gate fired), or "none — see spec-gate skip reason"]
 **Covers**: [scenario IDs from the spec this task delivers, e.g. `S1, S3` — omit when Spec is "none"]
 **Refs**: [optional — ADRs, wiki entries or doc sections that already decide details of this task, e.g. `docs/development/architecture.md § Queues`; omit when none]
 **Depends on**: [TASK-XXX or "none"]
+**Issue**: [tracker key, e.g. `#121` — only with a remote adapter, see `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Local Mirror; omit otherwise]
 **Status**: [ ] Pending  <!-- [ ] Pending → [~] In progress → [x] Done; the executing command updates it -->
 **Started**: —  <!-- § Time Tracking: set with [~] In progress -->
 **Finished**: —  <!-- set with [x] Done -->
@@ -246,7 +248,7 @@ docs/
 # Backlog
 
 ## Tracker
-[Local markdown, or the issue tracker setup-assistant configured]
+[The `BACKLOG_LOCATION` value (`local`, `github-issues`, …); adapter and rules: `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md`]
 
 ## Definition of Done
 [The `dod.md` checklist above, plus the items of doc-flow § Definition of Done Additions]
@@ -282,15 +284,16 @@ Status values and the keep-it-current rule are those of the `sprints.md` index a
 ### Sprint file additions (gated)
 
 Below the header fields, a `## Definition of Done` section holds `See [docs/backlog.md](../../backlog.md#definition-of-done)`
-followed by this sprint's own additions, or none. Each task block adds two fields after `**Covers**:`:
+followed by this sprint's own additions, or none. Each task block adds three fields after `**Covers**:`:
 
 ```markdown
 **Flow**: [`docs/design/flows/<feature>.md`, or "none — <reason>"]
+**Screens**: [screen IDs `<feature>/<screen>` this task builds or changes, or "none — <reason>"]
 **ADRs**: [ADR paths this task must follow, or "none"]
 ```
 
-Every task cites spec, contract (when the gate fired), flow and ADRs — a path or `none` each, never
-blank — and must pass doc-flow § Definition of Ready before its wave starts.
+Every task cites spec, contract (when the gate fired), flow, screens and ADRs — a path, ID or `none`
+each, never blank — and must pass doc-flow § Definition of Ready before its wave starts.
 
 ## Time Tracking
 

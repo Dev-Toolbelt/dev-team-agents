@@ -14,6 +14,7 @@ procedure around it; never re-implement a step by hand.
 | Paths come from the map | Every move is a key whose `development` and `gated` paths differ in `.dev-team-agents/scripts/lib/doc-layouts.json` — no path is typed here |
 | Reversible until committed | It starts from a clean tree, rewrites only files git tracks, and commits nothing; `git status` / `git diff -M` show every change |
 | Design previews stay | `docs/design/previews/` is kept as historical reference; the Definition of Ready still requires `design-screens` (ADR-0096) |
+| Adopting pins in a project already on `gated` | Add `prototype:` to each flow (the dated folder its approved PNGs were captured from), `**Screen ID:**` per screen, `**Screens**:` to open frontend tasks, and create the screen map. Until then `spec-lint` prints `[NOT-READY]` lines for frontend tasks without changing the exit code |
 | Never leaves the checkout | A tracked symlink in the docs write root, `CLAUDE.md` or `AGENTS.md` refuses the run; no symlink is followed and no path outside the project root is read or written |
 
 ## Step 1 — Preconditions

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 
+import design_support
 from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_bash
 
 from devteam import providers
@@ -233,9 +234,15 @@ class SpecLintTest(_SpecRepo):
         self.assertEqual(self.lint(), (0, ""))
 
 
-FLOW = """# Flow — Checkout
+FLOW = """---
+prototype: checkout/2026-12-01
+---
+
+# Flow — Checkout
 
 ## Screen: Pay
+
+**Screen ID:** `checkout/pay`
 
 ### States
 | State | Trigger | Frame / PNG | Status |
@@ -260,9 +267,11 @@ class DefinitionOfReadyTest(_SpecRepo):
             {"schema": 1, "project_id": "8f14e45f-ea0c-4c2b-9c1f-2b1f9a7d3e10", "context_paths": ["docs"],
              "docs_layout": value}))
 
-    def task(self, status="[ ] Pending"):
-        self.write("docs/backlog/sprints/pay-sprint-1.md",
-                   SPRINT.format(spec="checkout", covers="S1").replace("[ ] Pending", status))
+    def task(self, status="[ ] Pending", screens=None):
+        text = SPRINT.format(spec="checkout", covers="S1").replace("[ ] Pending", status)
+        if screens is not None:
+            text = text.replace("**Status**", "**Screens**: {}\n**Status**".format(screens))
+        self.write("docs/backlog/sprints/pay-sprint-1.md", text)
 
     def frontend_spec(self, ai=False):
         text = spec().replace("touches: [backend]", "touches: [backend, frontend]")
@@ -275,6 +284,7 @@ class DefinitionOfReadyTest(_SpecRepo):
             status="approved", error_png="`docs/design/screens/checkout/pay--error.png`"))
         for state in ("loading", "error"):
             self.write("docs/design/screens/checkout/pay--{}.png".format(state), "png")
+        self.write("docs/design/prototypes/checkout/2026-12-01/index.html", "<html></html>")
 
     def assert_not_ready(self, needle):
         code, out = self.lint()
@@ -418,7 +428,7 @@ class DefinitionOfReadyTest(_SpecRepo):
         self.layout("gated")
         self.frontend_spec()
         self.ready_design()
-        self.task()
+        self.task(screens="checkout/pay")
         self.assert_ready()
         self.write("docs/design/flows/checkout.md", FLOW.format(status="approved", error_png="pay--error.png"))
         self.assert_ready()
@@ -435,6 +445,145 @@ class DefinitionOfReadyTest(_SpecRepo):
 
 
 @requires_bash()
+class DesignFlowStandardTest(_SpecRepo):
+    """ADR-0117: pins, screen IDs, gaps and design drift — gated layout only, never an exit-code change."""
+
+    def lint(self):
+        result = subprocess.run(["bash", str(LINT)], cwd=str(self.repo), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return result.returncode, result.stdout.decode()
+
+    def build(self, **kwargs):
+        design_support.build(self.write, **kwargs)
+
+    def lines(self, prefix):
+        return [line for line in self.lint()[1].splitlines() if line.startswith(prefix)]
+
+    def not_ready(self, task="TASK-001"):
+        return [line for line in self.lint()[1].splitlines() if line.startswith("[NOT-READY] {}:".format(task))]
+
+    def test_the_fixture_reports_each_new_finding_and_keeps_the_exit_code(self):
+        self.build()
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.not_ready()), 1, out)
+        self.assertIn("open gap G1 in the design-map touches 'checkout/pay'", self.not_ready()[0])
+        self.assertEqual(self.not_ready("TASK-002"), [])
+        self.assertEqual(self.not_ready("TASK-003"), [])
+        self.assertRegex(out, r"(?m)^\[spec-lint\] WARN 'docs/design/design-system\.md': \[DESIGN-DRIFT\] names "
+                              r"prototype 'checkout/2026-12-01' but the flow of 'checkout' pins 'checkout/2026-11-01'$")
+        self.assertRegex(out, r"(?m)^\[spec-lint\] WARN 'docs/design/prototypes/ghost': design folder has no "
+                              r"matching spec 'docs/specs/ghost\.md'$")
+        self.assertRegex(out, r"(?m)^\[spec-lint\] WARN 'docs/design/screens/phantom': design folder has no matching spec")
+        self.assertNotIn("ERROR", out)
+
+    def test_a_clean_project_produces_no_design_line(self):
+        self.build(drift=False, orphan=False, gap=False)
+        self.assertEqual(self.lint(), (0, ""))
+
+    def test_a_frontend_task_without_screens_is_not_ready(self):
+        self.build(drift=False, orphan=False, gap=False)
+        sprint = self.repo / "docs/backlog/sprints/pay-sprint-1.md"
+        sprint.write_text(sprint.read_text(encoding="utf-8").replace("**Screens**: checkout/pay\n", ""), encoding="utf-8")
+        self.assertEqual(len(self.not_ready()), 1)
+        self.assertIn("has no **Screens**: field", self.not_ready()[0])
+
+    def test_a_none_value_skips_the_design_checks(self):
+        self.build(drift=False, orphan=False, gap=False)
+        (self.repo / "docs/design/flows/checkout.md").unlink()
+        self.assertEqual(self.not_ready("TASK-003"), [])
+        self.assertTrue(self.not_ready("TASK-001"))
+
+    def test_a_screen_not_in_the_flow_is_not_ready(self):
+        self.build(drift=False, orphan=False, gap=False)
+        sprint = self.repo / "docs/backlog/sprints/pay-sprint-1.md"
+        sprint.write_text(sprint.read_text(encoding="utf-8").replace("checkout/pay", "checkout/ghost"), encoding="utf-8")
+        self.assertIn("screen 'checkout/ghost' is not a **Screen ID:** in the flow of 'checkout'", self.not_ready()[0])
+
+    def test_a_flow_without_a_pin_or_with_a_missing_folder_is_not_ready(self):
+        self.build(drift=False, orphan=False, gap=False)
+        flow = self.repo / "docs/design/flows/checkout.md"
+        text = flow.read_text(encoding="utf-8")
+        flow.write_text(text.replace("prototype: checkout/2026-11-01\n", ""), encoding="utf-8")
+        self.assertIn("has no prototype: pin", self.not_ready()[0])
+        flow.write_text(text.replace("checkout/2026-11-01", "checkout/2026-10-01"), encoding="utf-8")
+        self.assertIn("pins 'checkout/2026-10-01', but the design-prototypes doc has no 'checkout/2026-10-01' folder",
+                      self.not_ready()[0])
+        flow.write_text(text.replace("checkout/2026-11-01", "../../etc/2026-10-01"), encoding="utf-8")
+        self.assertIn("is not <feature>/<YYYY-MM-DD>", self.not_ready()[0])
+
+    def test_a_pin_or_screen_id_with_dots_never_leaves_the_repository(self):
+        self.build(drift=False, orphan=False, gap=False)
+        (self.tmp / "2026-10-01").mkdir()
+        flow = self.repo / "docs/design/flows/checkout.md"
+        flow.write_text(flow.read_text(encoding="utf-8").replace("checkout/2026-11-01", "../../../2026-10-01"), encoding="utf-8")
+        self.assertIn("is not <feature>/<YYYY-MM-DD>", self.not_ready()[0])
+        sprint = self.repo / "docs/backlog/sprints/pay-sprint-1.md"
+        sprint.write_text(sprint.read_text(encoding="utf-8").replace("checkout/pay", "../x/y, ../../flows/checkout"),
+                          encoding="utf-8")
+        self.assertIn("is not a <feature>/<screen> ID", "\n".join(self.not_ready()))
+
+    def test_a_symlinked_prototype_folder_leading_out_is_not_a_pin_target(self):
+        self.build(drift=False, orphan=False, gap=False)
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        link = self.repo / "docs/design/prototypes/checkout/2026-11-01"
+        for child in link.iterdir():
+            child.unlink()
+        link.rmdir()
+        os.symlink(str(outside), str(link))
+        self.assertIn("has no 'checkout/2026-11-01' folder", self.not_ready()[0])
+
+    def test_states_of_unlisted_screens_are_not_checked(self):
+        self.build(drift=False, orphan=False, gap=False)
+        (self.repo / "docs/design/screens/checkout/receipt--ready.png").unlink()
+        self.assertEqual(self.not_ready("TASK-001"), [])
+        self.assertIn("is approved but 'docs/design/screens/checkout/receipt--ready.png' does not exist",
+                      self.not_ready("TASK-002")[0])
+
+    def test_an_approved_frontend_spec_without_a_flow_warns(self):
+        self.build(drift=False, orphan=False, gap=False)
+        (self.repo / "docs/design/flows/checkout.md").unlink()
+        self.assertRegex(self.lint()[1], r"(?m)^\[spec-lint\] WARN 'docs/specs/checkout\.md': approved spec touches "
+                                         r"frontend but has no screen flow 'docs/design/flows/checkout\.md'$")
+
+    def test_the_development_layout_reports_none_of_it(self):
+        self.build()
+        self.write(".dev-team-agents/project.json", json.dumps(dict(design_support.PROJECT, docs_layout="development")))
+        self.assertEqual(self.lint(), (0, ""))
+
+
+@requires_bash()
+class DesignParserTest(unittest.TestCase):
+    def setUp(self):
+        import design_flows
+        self.flows = design_flows
+
+    def test_none_prefixed_screen_id_is_an_id(self):
+        ids, reason, invalid = self.flows.parse_task_screens("none-feature/home")
+        self.assertIsNone(reason)
+        self.assertEqual(ids, ["none-feature/home"])
+        self.assertEqual(invalid, [])
+
+    def test_none_forms(self):
+        self.assertEqual(self.flows.parse_task_screens("none \u2014 not a UI task"), ([], "not a UI task", []))
+        self.assertEqual(self.flows.parse_task_screens("none"), ([], "(no reason given)", []))
+        self.assertEqual(self.flows.parse_task_screens("none: no UI"), ([], "no UI", []))
+
+    def test_heading_and_prototype_regexes_are_linear(self):
+        import time
+        blob = " " * 100000
+        start = time.monotonic()
+        self.flows.SCREEN_HEAD_RE.search("## Screen:" + blob + "x\n")
+        self.flows.PROTOTYPE_LINE_RE.search("**Prototype:**" + blob + "x\n")
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_normal_lines_still_parse(self):
+        head = self.flows.SCREEN_HEAD_RE.search("## Screen:   Home  \n")
+        self.assertEqual(head.group(1).strip(), "Home")
+        line = "**Prototype:** `docs/design/prototypes/p/app.html?screen=a`\n"
+        self.assertEqual(self.flows.screen_prototype_file(line), "app.html")
+
+
 class SpecLintHookTest(_SpecRepo):
     def run_hook(self, touched="docs/specs/checkout.md"):
         env = dict(

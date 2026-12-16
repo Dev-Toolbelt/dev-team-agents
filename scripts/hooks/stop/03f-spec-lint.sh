@@ -22,10 +22,10 @@ if [ "${DEVTEAM_TOUCHED_COMPUTED:-0}" != "1" ]; then
     DEVTEAM_TOUCHED_PATHS="$(devteam_compute_touched_paths || true)"
 fi
 # The spec layer's docs, as paths below the docs root: the `specs`, `sprints`,
-# `backlog-index`, `design-flows`, `design-screens` and `evals` keys of
+# `backlog-index`, `design-flows`, `design-screens`, `design-map` and `evals` keys of
 # lib/doc-layouts.json in every layout. Kept static so a Stop forks nothing for it;
 # tests/test_doc_layouts.py fails when a map path for one of those keys stops matching.
-SPEC_LAYER_RE='(specs/|backlog/sprints/|backlog\.md$|design/(flows|screens)/|ai/evals\.md$)'
+SPEC_LAYER_RE='(specs/|backlog/sprints/|backlog\.md$|design/(flows|screens)/|design/screen-map\.md$|ai/evals\.md$)'
 TOUCHED="${DEVTEAM_TOUCHED_PATHS:-}"
 # Under `docs/` first: no lookup. Only a path that has the shape under some other
 # folder asks for the write root (context_paths[0], lib/docs-root.sh).

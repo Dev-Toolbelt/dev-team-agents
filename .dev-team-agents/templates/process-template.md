@@ -18,7 +18,7 @@ through that document's Amendment Log.
 | 0 Raw inputs | `source/YYYY-MM-DD-<topic>.md` | product-analyst | Saved, dated, open questions listed inside |
 | 1 Product | `prd.md`, `glossary.md`, `nfr.md` | product-analyst | No open question affects scope; user approves |
 | 2a Technical | `trd.md` (index), architecture, tech stack, data model, API contracts, code standards, threat model, ADRs | software-architect | ADRs accepted, schema reviewed, threat model drafted, security sign-off |
-| 2b Design (parallel to 2a, after PRD approval) | `design/tokens.json`, `design/design-system.md`, `design/prototypes/`, `design/screens/` | ui-ux-designer | Tokens approved; every screen has every state via `?state=`; PNGs approved |
+| 2b Design (parallel to 2a, after PRD approval) | `design/tokens.json`, `design/design-system.md`, `design/prototypes/`, `design/screens/`, `design/screen-map.md` | ui-ux-designer | Tokens approved; every screen has every state via `?screen=<screen>&state=<state>`; PNGs approved |
 | 3 Reconciliation | Fixes to 2a / 2b documents | software-architect + ui-ux-designer | Reconciliation checklist below passes |
 | 4 Feature | `specs/<feature>.md`, `specs/<feature>-contract.md`, `design/flows/<feature>.md`, `ai/evals.md` (LLM only), `testing.md` | product-analyst, software-architect, ui-ux-designer | All complete for the feature; contract has zero open points |
 | 5 Plan | `backlog.md`, `backlog/overview-<scope-slug>.md`, `backlog/sprints/<scope-slug>-sprint-<n>.md` | product-analyst | Every scenario ID covered; every task ready; dependency graph acyclic |
@@ -75,6 +75,7 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `design-prototypes` | `design/prototypes/` | `ui-ux-designer` | yes |
 | `design-screens` | `design/screens/` | `ui-ux-designer` | no |
 | `design-flows` | `design/flows/` | `ui-ux-designer` | no |
+| `design-map` | `design/screen-map.md` | `ui-ux-designer` | no |
 | `specs` | `specs/` | `product-analyst` | no |
 | `evals` | `ai/evals.md` | `software-architect` | no |
 | `testing` | `testing.md` | `software-architect` | no |

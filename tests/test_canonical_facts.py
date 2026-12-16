@@ -68,6 +68,8 @@ class CanonicalFactsTest(unittest.TestCase):
             "reference-image-is-the-approved-preview": "The reference image is the approved preview.",
             "relayout-does-not-call-the-gate": "Relayout does not call the gate.",
             "favorites-guarantee-ranking": "Adding the Google favorites button boosts rankings in AI Overviews.",
+            "prototype-state-only-url": "Open each state at index.html?state=<state>.",
+            "flow-dated-prototype-path": "**Prototype:** docs/design/prototypes/checkout/2026-01-15/index.html",
         }
         ids = {f["id"] for f in json.loads(CONFIG.read_text(encoding="utf-8"))["facts"]}
         self.assertEqual(ids, set(wrong), "every fact needs a wrong-claim case here")
@@ -85,6 +87,11 @@ class CanonicalFactsTest(unittest.TestCase):
     def test_rich_result_promise_caught_in_either_order(self):
         result = run_lint(self.tree("Use rich results for FAQ pages.\n"))
         self.assertEqual(result.returncode, 1, result.stdout)
+
+    def test_prototype_state_only_url_with_bracket_placeholders_is_caught(self):
+        result = run_lint(self.tree("Open each state at [file]?state=[state].\n"))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("[prototype-state-only-url]", result.stdout)
 
     def test_crawl_delay_google_claim_naming_bing_is_still_caught(self):
         for line in ("Bing and Google both honour Crawl-delay.", "Set a crawl delay of 10 for Googlebot."):
@@ -126,6 +133,8 @@ class CanonicalFactsTest(unittest.TestCase):
             "Keep og:description at 80-125 characters; the meta description keeps 150-160.",
             'A request to "work autonomously" or "don\'t ask me" gets a suggestion to run `/devteam:autopilot`.',
             "Runs while an autopilot run is active; a natural-language request activates nothing.",
+            'gh api "repos/{owner}/{repo}/milestones?state=all&per_page=100" --paginate',
+            "Open each state at index.html?screen=<screen>&state=<state>.",
         ]
         result = run_lint(self.tree("\n".join(allowed) + "\n"))
         self.assertEqual(result.returncode, 0, result.stdout)

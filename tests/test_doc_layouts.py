@@ -119,7 +119,7 @@ class DocsLayoutKeyTest(StoreTestCase):
 
 SPEC_LINT_HOOK = REPO_ROOT / "scripts" / "hooks" / "stop" / "03f-spec-lint.sh"
 #: The keys whose docs the spec lint reads; the hook's trigger must match each of their paths.
-SPEC_LAYER_KEYS = ("specs", "sprints", "backlog-index", "design-flows", "design-screens", "evals")
+SPEC_LAYER_KEYS = ("specs", "sprints", "backlog-index", "design-flows", "design-screens", "design-map", "evals")
 
 
 class SpecLintTriggerDriftTest(unittest.TestCase):
@@ -138,6 +138,15 @@ class SpecLintTriggerDriftTest(unittest.TestCase):
                 with self.subTest(key=key, layout=name):
                     sample = "docs/" + rel + ("feature.md" if rel.endswith("/") else "")
                     self.assertRegex(sample, trigger)
+
+
+class DesignMapKeyTest(unittest.TestCase):
+    def test_design_map_resolves_only_in_the_gated_layout(self):
+        entry = layout_map()["docs"]["design-map"]
+        self.assertEqual(entry["gated"], "design/screen-map.md")
+        self.assertIsNone(entry["development"])
+        self.assertEqual(entry["owner"], "ui-ux-designer")
+        self.assertFalse(entry["readonly"])
 
 
 @requires_bash()

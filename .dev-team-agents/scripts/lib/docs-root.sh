@@ -59,7 +59,7 @@ _devteam_doc_rel() {
         layout-previews) printf '%s' "design/previews/" ;;
         infrastructure) printf '%s' "devops/infrastructure.md" ;;
         source|prd|glossary|nfr|trd|threat-model|design-tokens|design-prototypes) ;;
-        design-screens|design-flows|evals|process) ;;
+        design-screens|design-flows|design-map|evals|process) ;;
         *) return 2 ;;
     esac
 }

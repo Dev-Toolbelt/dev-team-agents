@@ -127,7 +127,7 @@ When in **Design Mode** (pre-build), generate `docs/design/design-system.md`:
 Base: 4px. Scale: 4, 8, 12, 16, 24, 32, 48, 64px
 
 ## Components
-[component list with variants]
+[component list with variants · prototype selector → app component (gated)]
 
 ## Patterns to Follow
 [what to do]
@@ -187,6 +187,7 @@ Document every reusable component with:
 - Variants (primary, secondary, ghost, danger, etc.)
 - States (default, hover, active, disabled, loading, error)
 - Sizes (sm, md, lg where applicable)
+- Prototype selector *(gated)*: the class/selector the design prototype uses for it → the app component that owns it (one owner per component)
 
 ### User Flows
 For each major flow: step-by-step description with screen transitions, decision points, and error paths. Write each flow to its own `docs/design/flows/<feature>.md` (the `design-flows` doc) from `.dev-team-agents/templates/design-flow-template.md` — never inside `design-system.md`.
