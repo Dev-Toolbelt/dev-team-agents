@@ -3,7 +3,7 @@
 **Date:** 2026-10-25  
 **Status:** Accepted; amended by ADR-0109  
 **Deciders:** dev-team-agents maintainers  
-**Applies to:** `scripts/hooks/lib/context-hints.sh`, `scripts/hooks/user-prompt-submit/05-recall.sh`, `scripts/lib/recall.py`, `opencode/plugin/dev-team-agents.ts`  
+**Applies to:** `scripts/hooks/lib/context-hints.sh`, `scripts/hooks/user-prompt-submit/05-recall.sh`, `scripts/hooks/pre-compact.sh`, `scripts/lib/recall.py`, `opencode/plugin/dev-team-agents.ts`  
 **Relates to:** [ADR-0038](0038-retrieval-indexes-for-the-wiki-and-adrs-are-checked-mechanically.md) (retrieval indexes), [ADR-0036](0036-path-scoped-and-severity-graded-rules-in-the-reuse-registry-enforced-at-stop-by-exit-2.md) (reuse registry), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md) (machine-local records), [ADR-0018](0018-the-task-board-is-captured-by-hooks-into-a-machine-local-per-session-record.md) (UserPromptSubmit hooks)
 
 ## Context
@@ -58,10 +58,9 @@ The design is borrowed from trailhq/Trail-Code: deliver existing knowledge by de
 
 **Amendment 2026-10-25 (untrusted text).** Hint and recall lines carry text read from project files, teammates' branch and author names, and tool output, so they are treated as data. Unicode format characters (bidi controls, zero-width characters, U+2028 and U+2029) are stripped from every `[DEVTEAM:HINT]` and `[DEVTEAM:RECALL]` line before delivery, so a line cannot hide text or break out of its own line. On opencode, where the lines are pushed into the system prompt, they are preceded by a framing line declaring that what follows is data, not instructions. `skills/shared/project-context/SKILL.md` § Untrusted Content names both prefixes.
 
-**Amendment 2026-12-15 (ADR-0109).** Three changes to recall, each inside the caps of Decision 3:
+**Amendment 2026-12-15 (ADR-0109).** Two changes to recall, each inside the caps of Decision 3:
 
 1. **Re-delivery after compaction.** `scripts/hooks/pre-compact.sh` clears `.context-shown-<session>` for the compacting session, so a pointer that left the context with the compaction can be delivered again. All three providers run `pre-compact.sh` (opencode through `experimental.session.compacting`).
 2. **Language-neutral signals.** Besides keyword stems, `recall.py` matches repo-relative paths, file basenames, backticked identifiers and ADR numbers (`ADR-0048`, `0048`) found in the prompt against the index Keywords and the `**Applies to:**` globs of Accepted ADRs. An identifier signal needs an exact path or basename match, so the relevance bar of Decision 4 is not lowered. The globs are read into a machine-local dot-prefixed cache keyed by the ADR index README's modification time and size, the newest ADR file's modification time and the ADR count (D-007: the README mtime alone missed an ADR added or edited without touching the index), keeping the under-150 ms target. This answers the "keyword matching is lexical" consequence for prompts written in another language than the index.
-3. **Overflow line.** When more entries pass the bar than fit, the last line delivered says how many were left out and names the lookup to run (`devteam memory search` for episodic memory, the index grep for ADRs and wiki). It takes the place of the lowest-ranked pointer, not an extra line.
 
 Embedding or model-based retrieval remains rejected for per-prompt recall. An optional memsearch plugin was evaluated and deferred; ADR-0109 § 7 records why.

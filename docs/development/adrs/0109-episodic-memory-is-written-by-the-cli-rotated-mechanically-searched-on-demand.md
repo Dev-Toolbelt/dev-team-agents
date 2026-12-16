@@ -3,7 +3,7 @@
 **Date:** 2026-12-15
 **Status:** Accepted; amends ADR-0048 and ADR-0099
 **Deciders:** project maintainer, software-architect
-**Applies to:** `scripts/lib/devteam/memory.py`, `scripts/hooks/lib/session-summary-checkpoint.py`, `scripts/hooks/session-start.sh`, `scripts/hooks/stop/01-session-summary.sh`, `skills/shared/project-context/references/session-summary-write-rules.md`
+**Applies to:** `scripts/lib/devteam/memory.py`, `scripts/lib/devteam/cli.py`, `scripts/hooks/lib/session-summary-checkpoint.py`, `scripts/hooks/lib/memory-hook.py`, `scripts/hooks/session-start.sh`, `scripts/hooks/stop/01-session-summary.sh`, `skills/shared/project-context/references/session-summary-write-rules.md`
 **Relates to:** [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md) (portable and machine-local split), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md) (hints channel and recall), [ADR-0050](0050-setup-mines-local-session-transcripts-and-pr-review-threads-into-proposed-rules.md) (per-provider transcript readers), [ADR-0099](0099-every-interactive-compaction-records-a-structured-session-checkpoint.md) (compact checkpoints)
 
 ## Context
@@ -36,7 +36,7 @@ compaction and a display cap that never limits what is retained.
 
 `scripts/lib/devteam/memory.py` owns reading and writing `session-summary.md`. The CLI and the hooks
 call it; `session-summary-checkpoint.py` delegates rotation and entry insertion to it. Every write
-takes the store lock and replaces the file atomically.
+takes `.session-summary.lock` (through `memory.commit()`, D-006) and replaces the file atomically. The CLI does not take the store lock.
 
 - `devteam memory add` reads JSON on stdin with `title` (required), `done`, `decisions`, `next` and
   an optional `agent`; flags are an equivalent alternative. Date and time are set by the CLI.
@@ -49,8 +49,9 @@ takes the store lock and replaces the file atomically.
 ### 2. Rotation runs on every write and still deletes
 
 Retention keeps `session_summary_max_days` and `session_summary_max_entries` (no new preference
-key). Rotation runs on every write through the module, not only on checkpoints, and deletes whole
-dated blocks past the limits, as today.
+key). Rotation runs on the next write through the module (a CLI write or a compaction checkpoint), not
+on every file save, and deletes whole dated blocks past the limits, as today. A hand edit runs no code,
+so on the fallback path (CLI unavailable) the agent trims entries beyond the cap by hand.
 
 - Incomplete compaction stubs do not count toward the entry cap. Only the newest stub per branch is
   kept; older ones are dropped on the next write. A stub carries no decision, so dropping it raises
@@ -70,7 +71,9 @@ memory directory, search and show read it read-only. `upgrade.py` `ENTRY_RECORDS
 `recall.py` stems (`--limit`, default 5) and returns snippet rows (L1): id, date, title, one line,
 source file. `devteam memory show <id>` returns one full entry (L2); `show --latest [--branch]`
 returns the newest complete entry for the current branch, or the newest complete entry with the
-branch reported as unknown on a detached HEAD. `devteam memory status` reports entry count, size,
+branch reported as unknown on a detached HEAD. `show --latest` only finds entries that carry a branch
+(CLI-written entries and checkpoints). Hand-written and pre-existing entries are not surfaced by it; the
+fallback for them is `devteam memory search <task keywords>`. `devteam memory status` reports entry count, size,
 stub count and ordering problems, and `devteam doctor` carries the same block. Nothing from the
 episodic layer is injected per prompt; the agent calls the search when it needs history.
 
@@ -94,8 +97,9 @@ reader per provider in `ALL_PROVIDERS`. Entries written through `devteam memory 
 pending in the dot-prefixed `.memory-pending-anchors.json` in the machine-local state dir, guarded by
 `lock.Lock` (not the store lock), keyed by checkout path; the `Stop` hook stamps the anchor from its
 payload on pending entries of its checkout. A pending item is stamped only when it falls within 6
-hours; otherwise it is dropped. When more than one session could own an entry, no anchor is written. Entries written before this decision keep no
-anchor.
+hours; otherwise it expires unstamped. Inside that window, two sessions running concurrently in the same
+checkout can still attribute an entry to whichever session's `Stop` fires first. This is a documented
+limitation, not a case where no anchor is written. Entries written before this decision keep no anchor.
 
 ### 6. One cold-start pointer, through the hints channel
 
@@ -144,7 +148,7 @@ while still letting the machine that ran the session read the original turns.
 **Negative**
 - The CLI gains five subcommands whose `--json` output is public API (ADR-0011); a later shape change is breaking.
 - Anchors depend on provider transcript formats that change; the readers must skip what they cannot parse.
-- Stamping anchors after the fact cannot attribute an entry when two sessions write in the same checkout; those entries stay without an anchor.
+- Stamping anchors after the fact can misattribute an entry when two sessions run concurrently in one checkout inside the 6-hour window; the first `Stop` to fire wins. Entries that expire unstamped keep no anchor.
 
 **Risks**
 - Transcript turns can carry secrets or untrusted text. Mitigation: redaction, turn and character caps, and data framing, the same treatment as recall and hint lines.

@@ -296,7 +296,7 @@ Codex remote-v2 first attempts one bounded auxiliary Codex generation from redac
 with tools, hooks, MCP servers and web search disabled. The extra call fails open; an unavailable or
 invalid result falls back to native capture and may remain incomplete rather than claiming success.
 
-**At the end of any session where files were created or modified**, record it with `devteam memory add` (JSON on stdin: `title` required, plus `done`, `decisions`, `next`, optional `agent`). The CLI adds the date, branch and anchor. Fallback: edit the file at `.dev-team-agents/memory-dir` per `skills/shared/project-context/references/session-summary-write-rules.md`. Entry format:
+**At the end of any session where files were created or modified**, record it with `devteam memory add` (JSON on stdin: `title` required, plus `done`, `decisions`, `next`, optional `agent`). The CLI adds the date and branch; the `Stop` hook adds the session anchor. Fallback: edit the file at `.dev-team-agents/memory-dir` per `skills/shared/project-context/references/session-summary-write-rules.md`. Entry format:
 
 ```
 ## YYYY-MM-DD HH:MM:SS | [brief task title]
@@ -338,7 +338,7 @@ invalid result falls back to native capture and may remain incomplete rather tha
 
 If no entry exists for today yet, create one with the agent name as the first sub-heading.
 
-**Rotation**: runs on every write (CLI or hand edit) and deletes past the limits; agents never trim by hand. Incomplete compaction stubs sit outside the cap.
+**Rotation**: runs on the next write through the memory module (a CLI write or a compaction checkpoint) and deletes past the limits. A hand edit runs no code, so on the fallback path (CLI unavailable) trim entries beyond the cap by hand per `skills/shared/project-context/references/session-summary-write-rules.md`. Incomplete compaction stubs sit outside the cap.
 
 ### ADR Trigger Rule
 

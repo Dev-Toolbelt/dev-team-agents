@@ -1,6 +1,6 @@
 # Plan — Memory write and retrieval hardening, informed by memsearch and i-have-adhd
 
-**Status:** In progress — steps 1–7 implemented on memory/harden-retrieval (cca4ceb, 95cc6fc, 09a3eb9, 46dddfb, e9f7f8a, 276693d, step 7 commit); re-verification and scoped review pending. Approved — approved by the user on 2026-12-15 (relayed by the coordinator), with three
+**Status:** In progress — steps 1–7 implemented on memory/harden-retrieval (cca4ceb, 95cc6fc, 09a3eb9, 46dddfb, e9f7f8a, 276693d, f3cd24f); re-verification and scoped review pending. Approved — approved by the user on 2026-12-15 (relayed by the coordinator), with three
 changes to the proposal: rotation keeps deleting, the archive is read-only, and transcript links are
 in scope. Execution: isolated worktree from `main`, autopilot, local commits only.
 
@@ -195,13 +195,13 @@ Par. column: steps sharing the same letter (A, B, C) can be sent as simultaneous
 - **Assumption:** all three providers run `session-start.sh`, `pre-compact.sh` and `stop.sh` with a `session_id` (verified in `opencode/plugin/dev-team-agents.ts`, which maps `session.created`, `experimental.session.compacting` and `session.idle`; codex payloads carry `transcript_path`, as `codex-compact-checkpoint.py` relies on).
 
 ### Definition of Done
-- [ ] Writing an entry through `devteam memory add` never reads the whole summary into the model context
+- [x] Writing an entry through `devteam memory add` never reads the whole summary into the model context
 - [x] Rotation runs on every write and still deletes; incomplete stubs no longer count toward the cap
 - [x] `session-summary.archive.md` is searched when present and never written by any code path
 - [ ] `devteam memory search`, `show` and `transcript` return L1, L2 and L3 results with `--json`, and the JSON contract test passes
 - [ ] New entries and checkpoints carry a provider and session anchor with no machine path, and `devteam memory transcript` resolves it for claude, codex and opencode fixtures
-- [ ] A recall pointer delivered before a compaction can be delivered again after it, on all three providers
-- [ ] The golden set shows identifier-only and Portuguese prompts hitting their ADRs
+- [x] A recall pointer delivered before a compaction can be delivered again after it, on all three providers
+- [x] The golden set shows identifier-only and Portuguese prompts hitting their ADRs
 - [x] `devteam doctor --json` reports memory health
 - [ ] Linters and scoped tests pass; README and README.pt-BR are in sync
 - [ ] Scoped review done, findings applied or listed

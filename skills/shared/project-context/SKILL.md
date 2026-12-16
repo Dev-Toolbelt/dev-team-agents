@@ -117,7 +117,7 @@ Before starting any task, load context in this order (read what exists — skip 
 3. docs/project.md               ← synthesized project overview; if present, use it to
                                              orient fast before reading individual dev files
 4. Last session on this branch            ← the `[DEVTEAM:HINT]` pointer; run `devteam memory show --latest`
-                                             (bounded). Do not read the summary file. See `layout` below
+                                             (bounded). With no hint, or when `show --latest` finds nothing, run `devteam memory search <task keywords>`. Do not read the summary file. See `layout` below
 5. ADR directory (README.md)     ← ADR retrieval index; grep it for the task's keywords —
                                              directory resolved by `new-adr.sh --dir`
 6. AGENTS.md                             ← agent-specific instructions for this project
