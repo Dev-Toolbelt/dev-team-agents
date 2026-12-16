@@ -483,15 +483,3 @@ Use only facts from the current conversation. Put decisions that affect later wo
 changed`. Write `Not recorded` for a fact that is unavailable; never infer a failure cause, copy a
 full transcript or command output, or include credentials, tokens or secret-looking values. This
 checkpoint is compact context, not a request to write project files during compaction.
-
-<!-- devteam:plugin context-mode -->
-# Context Mode
-
-Context Mode runs as this project's managed MCP server and maintains its local index in the project. Use its MCP tools when they improve retrieval or reduce repeated source reading. This plugin does not intercept tools or claim cross-session continuity.
-<!-- /devteam:plugin context-mode -->
-
-<!-- devteam:plugin rtk -->
-# RTK
-
-RTK runs only through this project's plugin hook. It may shorten Bash command output before the agent sees it. Use the plugin status to confirm availability and disable the plugin to stop rewriting immediately. This integration does not run RTK's global setup, proxy, pipelines, or Pro features.
-<!-- /devteam:plugin rtk -->
