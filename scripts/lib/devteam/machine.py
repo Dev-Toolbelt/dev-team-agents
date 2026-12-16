@@ -163,6 +163,7 @@ def _copy_folders(subtree, current, plan):
         except (ConflictError, EnvError) as exc:
             plan["folders"].remove(project_id)
             plan["conflicts"].append(_conflict(project_id, "folder", "could not be copied: {}".format(exc.message)))
+            plan["problems"].append({"project_id": project_id, "error": exc.message, "reason": None})
             if plan["entries"].pop(project_id, None) is not None:
                 plan["conflicts"].append(_conflict(project_id, "registry", "its folder could not be copied"))
 
@@ -300,7 +301,7 @@ def _plan(subtree, current):
             conflict(project_id, "folder", "registered on this machine, and the other set has no entry to compare")
         else:
             folders.append(project_id)
-    return {"entries": entries, "folders": folders, "conflicts": conflicts}
+    return {"entries": entries, "folders": folders, "conflicts": conflicts, "problems": []}
 
 
 def _same_path(theirs, ours):
@@ -360,6 +361,7 @@ def _merge_payload(value, current, plan, applied):
         "entries": entries,
         "folders": list(plan["folders"]),
         "conflicts": plan["conflicts"],
+        "problems": plan["problems"],
     }
 
 
@@ -371,8 +373,16 @@ def merge_human(payload):
             "an" if payload["source_is_earlier_identity"] else "not a recorded",
         )
     ]
+    failed = len(payload["problems"])
     if not payload["entries"] and not payload["folders"]:
-        lines.append("nothing to copy from {}".format(payload["source_machine_id"]))
+        if failed:
+            lines.append(
+                "nothing was copied from {}: {} folder(s) could not be copied".format(
+                    payload["source_machine_id"], failed
+                )
+            )
+        else:
+            lines.append("nothing to copy from {}".format(payload["source_machine_id"]))
     else:
         verb = "copied" if applied else "would copy"
         for item in payload["entries"]:

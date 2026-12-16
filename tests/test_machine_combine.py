@@ -471,7 +471,7 @@ class CommandLineTest(CombineTestCase):
         self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}"})
         keys = {
             "ok", "machine_id", "source_machine_id", "source_is_earlier_identity", "machine_dir", "source_dir",
-            "applied", "changed", "entries", "folders", "conflicts",
+            "applied", "changed", "entries", "folders", "conflicts", "problems",
         }
 
         code, out, err = self.run_cli("machine", "merge", SOURCE, "--json")
@@ -487,6 +487,24 @@ class CommandLineTest(CombineTestCase):
         self.assertEqual(set(applied), keys)
         self.assertTrue(applied["changed"])
         self.assertIsNotNone(registry.get(ONLY_THERE))
+
+    def test_a_copy_that_fails_exits_1(self):
+        self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}"})
+        paths.machine_projects_dir().write_text("not a directory", encoding="utf-8")
+
+        code, out, err = self.run_cli("machine", "merge", SOURCE, "--apply", "--json")
+        self.assertEqual(code, 1, err)
+        payload = json.loads(out)
+        self.assertFalse(payload["ok"])
+        self.assertFalse(payload["changed"])
+        self.assertEqual([p["project_id"] for p in payload["problems"]], [ONLY_THERE])
+        self.assertIsNone(registry.get(ONLY_THERE))
+
+        code, out, err = self.run_cli("machine", "merge", SOURCE, "--apply")
+        self.assertEqual(code, 1, err)
+        self.assertIn("1 folder(s) could not be copied", out)
+        self.assertIn("conflict, skipped: folder " + ONLY_THERE, out)
+        self.assertNotIn("nothing to copy", out)
 
     def test_the_verb_is_classified_as_mutating(self):
         self.assertEqual(compat.classify(("machine", "merge")), "mutating")
