@@ -28,14 +28,20 @@ SIDECAR = Path("agents") / "openai.yaml"
 SIDECAR_TEXT = "policy:\n  allow_implicit_invocation: false\n"
 VENDORED_CATEGORY = "third-party"
 
-NAME_REFERENCES = (
-    re.compile(r"`([a-z0-9-]+)`\s+skills?\b"),
-    re.compile(r"\bskills?\s+`([a-z0-9-]+)`"),
-    re.compile(r"\bskill:\s*[\"'`]?([a-z0-9-]+)"),
-    re.compile(r"\b[Ll]oad\s+(?:the\s+)?`([a-z0-9-]+)`"),
+_NAME = r"`[a-z0-9-]+`(?:\s*\([^()`]*\))?"
+_NAMES = _NAME + r"(?:\s*(?:,\s*(?:and\b|or\b)?|and\b|or\b|[+&/])\s*(?:the\s+)?" + _NAME + r")*"
+# Each pattern captures a whole clause; every backticked name inside it is a reference.
+NAME_CLAUSES = (
+    re.compile(r"(" + _NAMES + r")\s+skills?\b"),
+    re.compile(r"\bskills?\s+(" + _NAMES + r")"),
+    re.compile(r"\b[Ll]oad\s+(?:the\s+)?(" + _NAMES + r")"),
 )
-# A name may stand alone only where the same file has already loaded the skill by path.
-ALREADY_LOADED = re.compile(r"loaded above|already[- ]loaded")
+BACKTICKED = re.compile(r"`([a-z0-9-]+)`")
+SKILL_FIELD = re.compile(r"\bskill:\s*[\"'`]?([a-z0-9-]+)")
+# A name may stand alone only where the same file has already loaded the skill by path. The note
+# exempts the name it is written against and no other name on the line.
+LOADED_AFTER = re.compile(r"(?:\s+skills?)?[\s,(]*(?:already\s+)?(?:loaded above|already[- ]loaded)")
+LOADED_BEFORE = re.compile(r"already[- ]loaded\s+(?:the\s+)?$")
 PATH_REFERENCE = re.compile(r"\.dev-team-agents/skills/([a-z0-9-]+)/([a-z0-9-]+)/")
 
 
@@ -117,6 +123,18 @@ def apply(root, allowed):
                 sidecar.parent.rmdir()
 
 
+def bare_names(line):
+    """Names the line uses to reference a skill without saying it is already loaded."""
+    found = {m.group(1) for m in SKILL_FIELD.finditer(line)}
+    for pattern in NAME_CLAUSES:
+        for clause in pattern.finditer(line):
+            for name in BACKTICKED.finditer(line, clause.start(1), clause.end(1)):
+                if LOADED_AFTER.match(line, name.end()) or LOADED_BEFORE.search(line, 0, name.start()):
+                    continue
+                found.add(name.group(1))
+    return found
+
+
 def check(root, allowed, unreferenced):
     errors = []
     dirs = skill_dirs(root)
@@ -157,9 +175,7 @@ def check(root, allowed, unreferenced):
         if rel.parts[0] not in ("agents", "commands"):
             continue
         for number, line in enumerate(text.splitlines(), 1):
-            named = {m.group(1) for pattern in NAME_REFERENCES for m in pattern.finditer(line)}
-            if ALREADY_LOADED.search(line):
-                continue
+            named = bare_names(line)
             on_line = {name for _, name in PATH_REFERENCE.findall(line)}
             for name in sorted((named & hidden) - on_line):
                 errors.append(

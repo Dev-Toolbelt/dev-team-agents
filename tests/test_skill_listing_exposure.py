@@ -118,6 +118,44 @@ class HelperTest(unittest.TestCase):
             self.assertIn("is hidden from the skill listing", "\n".join(self.check()), tree)
             path.unlink()
 
+    def test_every_name_sharing_a_load_clause_is_reported(self):
+        self._skill("devops", "second")
+        listing.apply(self.root, {"shown"})
+        with self.agent.open("a", encoding="utf-8") as handle:
+            handle.write("Read `.dev-team-agents/skills/devops/second/SKILL.md`.\n")
+        self.assertEqual(self.check(), [])
+        path = self.root / "agents" / "b.md"
+        for line in (
+            "Load `shown` and `hidden`.",
+            "Load the `hidden`, `shown`, and `second` skills.",
+            "Apply the `hidden` and `shown` skills.",
+            "Use skills `shown`, `hidden` here.",
+            "Load `shown` (always) + `hidden`.",
+        ):
+            with self.subTest(line=line):
+                path.write_text(line + "\n", encoding="utf-8")
+                self.assertIn("agents/b.md:1: `hidden` is hidden from the skill listing", "\n".join(self.check()))
+
+    def test_an_already_loaded_note_exempts_only_the_name_beside_it(self):
+        path = self.root / "agents" / "b.md"
+        for line in (
+            "Apply the `shown` skill (already loaded above), then load the `hidden` skill.",
+            "From the already-loaded `shown` skill, then apply the `hidden` skill.",
+            "Load the `hidden` skill and the `shown` skill, already loaded above.",
+            "The interaction skill loaded above applies; load `hidden` first.",
+        ):
+            with self.subTest(line=line):
+                path.write_text(line + "\n", encoding="utf-8")
+                self.assertIn("agents/b.md:1: `hidden` is hidden from the skill listing", "\n".join(self.check()))
+        for line in (
+            "Run the `hidden` skill (loaded above)'s pre-flight.",
+            "Audit first (`hidden` skill, already loaded above).",
+            "Apply the probe from the already-loaded `hidden` skill.",
+        ):
+            with self.subTest(line=line):
+                path.write_text(line + "\n", encoding="utf-8")
+                self.assertEqual(self.check(), [])
+
     def test_a_name_beside_an_already_loaded_note_is_accepted(self):
         with self.agent.open("a", encoding="utf-8") as handle:
             handle.write("Apply the `hidden` skill (already loaded above).\n")
