@@ -112,6 +112,36 @@ def outside_project_dir(path):
     return path
 
 
+def is_inside_project_dir(start=None):
+    """Whether ``start`` is, or is inside, a :data:`PROJECT_DIR` folder, lexically or through links."""
+    given = Path(start) if start else Path.cwd()
+    lexical = Path(os.path.abspath(str(given)))
+    if outside_project_dir(lexical) != lexical:
+        return True
+    resolved = given.resolve()
+    return outside_project_dir(resolved) != resolved
+
+
+def _is_home_or_filesystem_root(path):
+    if path.parent == path:
+        return True
+    home = os.path.expanduser("~")
+    try:
+        return os.path.samefile(str(path), home)
+    except OSError:
+        return os.path.normcase(str(path)) == os.path.normcase(os.path.abspath(home))
+
+
+def _root_outside_project_dir(path):
+    outside = outside_project_dir(path)
+    if outside != path and _is_home_or_filesystem_root(outside):
+        raise UsageError(
+            "{} is in the {} folder of {}, which is not a project".format(path, PROJECT_DIR, outside),
+            hint="Pass the path of the project folder itself.",
+        )
+    return outside
+
+
 def resolve_root(start=None):
     """Find the project root for ``start``.
 
@@ -123,11 +153,12 @@ def resolve_root(start=None):
     A ``start`` that is, or is inside, a ``.dev-team-agents`` folder is resolved from
     that folder's parent. Checked before and after symlinks are followed: the links
     inside that folder lead into the store, and a link elsewhere can lead into it.
+    It is refused when that parent is the home folder or a filesystem root.
     """
     given = Path(start) if start else Path.cwd()
     lexical = Path(os.path.abspath(str(given)))
-    outside = outside_project_dir(lexical)
-    base = outside_project_dir((given if outside == lexical else outside).resolve())
+    outside = _root_outside_project_dir(lexical)
+    base = _root_outside_project_dir((given if outside == lexical else outside).resolve())
     for candidate in [base] + list(base.parents):
         if project_file(candidate).exists():
             return candidate

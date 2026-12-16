@@ -1681,6 +1681,15 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
     to quarantine rather than deleted.
     """
     if project_id is None:
+        # `resolve_root` would answer with the folder above, unbinding a project nobody named.
+        if project.is_inside_project_dir(root):
+            raise UsageError(
+                "{} is inside a {} folder, so it does not name a project to unbind".format(
+                    root or Path.cwd(), project.PROJECT_DIR
+                ),
+                hint="Run `devteam unbind --project-id <id>` (`devteam list` shows the ids), "
+                "or pass the project folder itself.",
+            )
         project_root = project.resolve_root(root)
         data = project.load(project_root)
         if data is None:

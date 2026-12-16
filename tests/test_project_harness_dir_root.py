@@ -9,7 +9,7 @@ from unittest import mock
 from devteam_support import StoreTestCase
 
 from devteam import bind, migrate, paths, project, providers, registry
-from devteam.errors import EnvError
+from devteam.errors import EnvError, UsageError
 
 #: What a user can pick by mistake, per provider. The guard is shared, so every
 #: provider must reach its own code with the parent already resolved.
@@ -161,6 +161,123 @@ class BindTest(_Base):
             bind.sync_project(identity)
         self.assertIn(project.PROJECT_DIR, caught.exception.message)
         self.assertEqual(_snapshot(self.root), before)
+
+
+class HomeAndFilesystemRootTest(_Base):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for target in TARGETS.values():
+            (self.root / target).mkdir(parents=True, exist_ok=True)
+
+    def _assert_refused(self, target):
+        with self.assertRaises(UsageError) as caught:
+            project.resolve_root(target)
+        self.assertIn(project.PROJECT_DIR, caught.exception.message)
+        self.assertIn("not a project", caught.exception.message)
+
+    def test_the_folder_in_the_home_folder_is_refused(self):
+        self._assert_refused(self.harness)
+
+    def test_a_path_inside_it_is_refused(self):
+        self._assert_refused(self.harness / "user-data" / "nested")
+
+    def test_the_working_directory_is_refused_too(self):
+        previous = os.getcwd()
+        os.chdir(str(self.harness))
+        try:
+            self._assert_refused(None)
+        finally:
+            os.chdir(previous)
+
+    def test_a_link_into_it_is_refused(self):
+        link = self.tmp / "shortcut"
+        self._symlink(link, self.harness)
+        self._assert_refused(link)
+
+    def test_the_folder_at_a_filesystem_root_is_refused(self):
+        root = Path(self.root.anchor)
+        self._assert_refused(root / project.PROJECT_DIR)
+        self._assert_refused(root / project.PROJECT_DIR / "user-data")
+
+    def test_the_home_folder_itself_is_unchanged(self):
+        project.ensure(self.root)
+        self.assertEqual(project.resolve_root(self.root), self.root)
+
+    def test_a_project_below_the_home_folder_still_resolves(self):
+        below = self.root / "code" / "app"
+        (below / project.PROJECT_DIR).mkdir(parents=True)
+        project.ensure(below)
+        self.assertEqual(project.resolve_root(below / project.PROJECT_DIR), below)
+
+    def test_no_provider_is_bound_and_nothing_is_written(self):
+        self.install_version("3.0.0", activate=True)
+        before = _snapshot(self.root)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                with self.assertRaises(UsageError):
+                    bind.bind(self.root / TARGETS[provider], provider_names=[provider], mode="copy")
+                self.assertEqual(_snapshot(self.root), before)
+                self.assertEqual(dict(registry.entries()), {})
+
+
+class UnbindTest(_Base):
+    def setUp(self):
+        super().setUp()
+        for target in TARGETS.values():
+            (self.root / target).mkdir(parents=True, exist_ok=True)
+        self.project_id = project.ensure(self.root)[0]["project_id"]
+
+    def _assert_refused(self, provider, target):
+        registry.upsert(self.project_id, self.root, [provider], "copy")
+        before = _snapshot(self.root)
+        entry = registry.get(self.project_id)
+        with self.assertRaises(UsageError) as caught:
+            bind.unbind(target)
+        self.assertIn("inside a {} folder".format(project.PROJECT_DIR), caught.exception.message)
+        self.assertIn("unbind --project-id", caught.exception.hint)
+        self.assertEqual(_snapshot(self.root), before)
+        self.assertEqual(registry.get(self.project_id), entry)
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(TARGETS), set(providers.ALL_PROVIDERS))
+
+    def test_a_path_inside_the_folder_is_refused_for_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self._assert_refused(provider, self.root / TARGETS[provider])
+
+    def test_a_link_into_the_folder_is_refused(self):
+        link = self.tmp / "shortcut"
+        self._symlink(link, self.harness)
+        self._assert_refused("claude", link)
+
+    def test_a_link_inside_the_folder_is_refused(self):
+        elsewhere = self.tmp / "core" / "agents"
+        elsewhere.mkdir(parents=True)
+        self._symlink(self.harness / "agents", elsewhere)
+        self._assert_refused("claude", self.harness / "agents")
+
+    def test_no_path_from_a_working_directory_inside_the_folder_is_refused(self):
+        previous = os.getcwd()
+        os.chdir(str(self.harness))
+        try:
+            self._assert_refused("claude", None)
+        finally:
+            os.chdir(previous)
+
+    def test_the_project_folder_is_unbound(self):
+        registry.upsert(self.project_id, self.root, ["claude"], "copy")
+        bind.unbind(self.root)
+        self.assertIsNone(registry.get(self.project_id))
+
+    def test_the_project_id_still_unbinds_an_entry_recorded_inside_the_folder(self):
+        identity = "8f14e45f-ea0c-4c2b-9c1f-2b1f9a7d3e10"
+        registry.upsert(identity, self.harness, ["claude"], "copy")
+        bind.unbind(project_id=identity)
+        self.assertIsNone(registry.get(identity))
 
 
 class MigrateTest(_Base):
