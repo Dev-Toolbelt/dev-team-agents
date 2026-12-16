@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agents below in parallel. Do NOT handle this task in the main context — always delegate. The only exceptions are a user who explicitly asks not to use agents, and the full audit mode below.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 - `security-specialist` — vulnerability analysis, OWASP, threat modeling, LGPD/GDPR compliance
 - `software-architect` — architectural security implications and design mitigations
@@ -23,6 +23,6 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
-**FULL AUDIT MODE:** when $ARGUMENTS matches the Full audit row of `.dev-team-agents/skills/security/third-party-security-skills/SKILL.md` § Routing, this conversation runs that skill's § Full Audit Mode as the parent instead of the two spawns above. Its profile-and-budget approval is the PLAN GATE approval for every agent the workflow spawns: say so in each spawn prompt, and end each one with the run-banner sentence above.
+**FULL AUDIT MODE:** when $ARGUMENTS matches the Full audit row of `.dev-team-agents/skills/security/third-party-security-skills/SKILL.md` § Routing, this conversation runs that skill's § Full Audit Mode as the parent instead of the two spawns above. Its profile-and-budget approval is the PLAN GATE approval for every agent the workflow spawns: say so in each spawn prompt, and end each one with the spawn-prompt closing sentence above.
 
 Task: $ARGUMENTS

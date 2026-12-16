@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the guide in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-The Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command writes one `seo-guide` doc: the search guidance a site is laid out, written and built from, before the site exists. It audits nothing. `/devteam:seo` is the quality gate for pages that exist; the business briefing the guide reads is `/devteam:brief`. This command runs neither.
 
@@ -34,7 +34,7 @@ Name the missing doc and where it goes, then ask with `AskUserQuestion`: **the b
 
 Spawn `seo-specialist` with: the briefing path, the supporting docs that exist, the output path, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the whole document is written in it — title, headings, tables and prose — because the client reads it: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `.dev-team-agents/skills/design/seo-optimization/SKILL.md` and its `references/seo-guide-structure.md`, follow that reference exactly, archive an existing doc as the Versions line above says, write the doc, and return its Open Items, the hypotheses it marked and the archived path when one was made. This is a planning document, not a Quality Gate run: no gate block, no verdict, no `review-result` marker. It must not edit the briefing.
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 
 ## Step 4 — Report
 

@@ -9,7 +9,7 @@ This command does not spawn the orchestrator: it makes **this session** the orch
 
 ## Step 1 — Adopt the persona
 
-Read the `orchestrator` agent file this provider installed — `.opencode/agents/orchestrator.md` on opencode, the `developer_instructions` of `.codex/agents/orchestrator.toml` on Codex, `orchestrator.md` in the dev-team agents directory on Claude Code — and follow it as your own operating rules for the rest of this session: its Session Guard, Foundational Rule, Route, Relay, Supervise and Report sections. Emit its run banner now. Every plan you present follows `.dev-team-agents/skills/shared/plan-mode/SKILL.md`.
+Read the `orchestrator` agent file this provider installed — `.opencode/agents/orchestrator.md` on opencode, the `developer_instructions` of `.codex/agents/orchestrator.toml` on Codex, `orchestrator.md` in the dev-team agents directory on Claude Code — and follow it as your own operating rules for the rest of this session: its Session Guard, Foundational Rule, Route, Relay, Supervise and Report sections. Every plan you present follows `.dev-team-agents/skills/shared/plan-mode/SKILL.md`.
 
 Output exactly one line saying the session now runs as the orchestrator, and how to make it the default: the `orchestrator_default` preference (Claude Code), the agent switcher (opencode), or this command again in each new session (Codex).
 

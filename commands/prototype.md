@@ -54,9 +54,9 @@ Instruct it to load the `site-prototype` skill and follow it exactly — it is a
 6. Apply `--cms` only to the record doc: the Field index states, from the content map's source column, which fields come from NuviCMS and which from config or content collections. The prototype pages are the same for both values.
 7. Write the `site-prototype` doc per the skill's § Record Doc — Prototype Mode, pass its Fidelity Check, and return the pages, deviations, assumptions and the photos that are missing.
 
-The spawn prompt MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The spawn prompt MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 
 ## Step 3 — Record the approval
 

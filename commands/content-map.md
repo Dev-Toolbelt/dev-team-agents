@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the map in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-The Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command writes one `content-map` doc: the pages of a site, their sections and the field IDs every later step uses. It writes no copy and designs nothing. The briefing it reads is `/devteam:brief`, the search guidance `/devteam:seo-guide`; this command runs neither.
 
@@ -48,7 +48,7 @@ Name the missing doc and where it goes, then ask with `AskUserQuestion`: **the b
 
 Spawn `product-analyst` with: the briefing path, the guide path (or `none`), the CMS option, the output path, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the document's prose is written in it, while identifiers stay as the skill defines them: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `.dev-team-agents/skills/shared/content-map/SKILL.md`, follow it exactly, archive an existing doc as the Versions line above says, write the doc, and return its Open Items, the page and field counts and the archived path when one was made. It must not edit the briefing or the guide.
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 
 ## Step 4 — Report
 

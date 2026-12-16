@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the brand guide or the design system in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-The Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command is the visual-identity step: logo, colors, typography, tokens. The business briefing is `/devteam:brief`, a separate step that this command never runs.
 
@@ -28,7 +28,7 @@ Load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs —
 
 Spawn `ui-ux-designer` in **Design Mode** with: the image path, the `client-briefing` path (when it exists), and the `brand-guide` and `design-system` output paths. Instruct it to load the `brand-design-system` skill, follow it exactly — the image is primary, the briefing supporting — and return every value it marked as an approximation. It must not edit the input image.
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 
 ## Step 3 — Report
 

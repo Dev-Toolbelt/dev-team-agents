@@ -13,7 +13,7 @@ If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TA
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT write code directly in the main context — always delegate. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 **Run mode.** Once `backend-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command backend`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
 

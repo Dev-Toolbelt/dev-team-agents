@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT write specs or sprints in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command turns a planned static site into work: one spec per page, a foundation sprint, then the sprints that build the pages. It writes no site code. The map it reads is `/devteam:content-map`, the prototype `/devteam:prototype`; the sprints run through `/devteam:sprint`. This command runs none of them.
 
@@ -50,7 +50,7 @@ A required input missing → name it and the command that writes it, then ask wi
 
 **Doc owners.** Every sprint file and the `backlog-index` row are written by `product-analyst`, the owner of `sprints` in `scripts/lib/doc-layouts.json` (`.dev-team-agents/skills/shared/doc-flow/SKILL.md`); `software-architect` writes only the `reuse-guidelines` doc it owns and returns the foundation as a task list.
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity for every spawn: the returned run banner is the only proof an agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity for every spawn: the returned spawn result is the only proof an agent ran.
 
 ### Phase A1 — Foundation task list and reuse rules (software-architect)
 

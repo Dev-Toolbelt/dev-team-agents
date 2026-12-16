@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the design system in the main context — always delegate. The only exception is if the user explicitly asks not to use agents; say so in the final report when that happens.
 
-The Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+The Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 This command writes one self-contained `design-system-full` doc — values, reasoning and the AI image layer together — and `tokens.css` beside it, the token file the layouts, the prototype and the built site start from. `/devteam:brand` is the split alternative (`brand-guide` plus a capped `design-system`); the business briefing is `/devteam:brief`. This command runs neither.
 
@@ -31,7 +31,7 @@ Load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs and
 
 Spawn `ui-ux-designer` in **Design Mode** with: the image path, the briefing path (when there is one), the output path and whether this is a snapshot. Instruct it to load the `brand-design-system` skill, follow § Standalone Mode and § Token File exactly — the image primary, the briefing supporting — write the doc and `tokens.css` in the doc's directory, and return every value it marked as an approximation and every required token it left out. For **write `tokens.css` only**, it writes the file from the existing doc and edits nothing else. It must not edit the input image.
 
-Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 
 ## Step 3 — Report
 

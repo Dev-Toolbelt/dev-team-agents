@@ -11,7 +11,7 @@ Load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` — § Retroactive Spec
 
 **MANDATORY:** the main conversation orchestrates this command and never edits the spec — `product-analyst` owns it. Spawned agents cannot ask the user: after **every** spawn below, relay its `## Open Decisions` and continue the same agent until its report has none, per the `interaction-patterns` skill § Sub-agent Question Relay. The only exception is if the user explicitly asks not to use agents.
 
-Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every Task spawn prompt below MUST end with, verbatim: "Close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 ---
 
@@ -49,7 +49,7 @@ Uncovered scenarios whose verdict is `matches` → ask once (a scenario kept as 
 
 1. Continue `product-analyst` for row Close: it sets the status from the latest verdicts.
 2. Run `bash .dev-team-agents/scripts/spec-lint.sh`. An ERROR on this spec → continue `product-analyst` to fix it and run the lint once more; one still there is reported as open, never looped on.
-3. Summary table: scenario · verdict · decision · test (tagged / written / none). The Agents table comes from returned run banners only (`.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity).
+3. Summary table: scenario · verdict · decision · test (tagged / written / none). The Agents table comes from returned spawn results only (`.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity).
 4. Each scenario kept as intended → offer `/devteam:fix` with its ID and the observed behavior, in one `AskUserQuestion`. 5. Session summary and hand-off as `/devteam:fullstack` § Session close items 1 and 4.
 
 When another command started this one, skip items 4 and 5: hand back to it with the spec path, the IDs kept as intended, and what QA observed for each.
