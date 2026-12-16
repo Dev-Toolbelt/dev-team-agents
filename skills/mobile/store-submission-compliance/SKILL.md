@@ -47,7 +47,7 @@ Build these together with the feature that triggers them. A feature merged witho
 
 ## In a Code Review
 
-A reviewer runs the code half against the **diff only** (pre-existing code is out of scope unless the diff makes it reachable) and reports each hit in `skills/shared/review-result/SKILL.md` § Findings Table with its signal ID:
+A reviewer runs the code half against the **diff only** (pre-existing code is out of scope unless the diff makes it reachable) and reports each hit in `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Table with its signal ID:
 
 | Skill severity | Review severity |
 |---|---|
@@ -84,7 +84,7 @@ Most painful rejections live in the manual half. Never report the app ready whil
 2. **Classify the app.** Pick every row that applies in `references/by-app-type.md` (account-based, subscriptions, UGC, AI features, kids, health, finance, games with paid random items, VPN). Load only those rows.
 3. **Check freshness.** Each volatile fact in the references carries a `verified` date. A fact verified more than 60 days ago is re-read at its source URL before it can raise a `CRITICAL`. If the source cannot be read, report the finding as `HIGH` with "unverified since <date>".
 4. **Run the code half.** Load `references/apple.md` for an iOS target and `references/google-play.md` for an Android target. Walk each signal table against the project. Record every hit with its file and line.
-5. **Run the manual half.** Skip it on a code-half-only run (no questions, no Open Decisions). Otherwise ask for, or read from a previous report for the same build, each item in § Manual Checks. A sub-agent cannot ask the user: it lists the open items under `## Open Decisions` (`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay).
+5. **Run the manual half.** Skip it on a code-half-only run (no questions, no Open Decisions). Otherwise ask for, or read from a previous report for the same build, each item in § Manual Checks. A sub-agent cannot ask the user: it lists the open items under `## Open Decisions` (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay).
 6. **Write the report** in the format below and give the verdict.
 
 Every signal is a lead, not a verdict. Confirm in the code that the hit is real: a staging URL inside a debug-only block, or a permission that a dependency declares and the merged manifest removes, is not a finding.
@@ -118,7 +118,7 @@ Record each as `pass`, `fail`, `todo` or `n/a`, with the build number and the da
 
 ## Report Format
 
-Follow `skills/shared/output-format/SKILL.md`.
+Follow `.dev-team-agents/skills/shared/output-format/SKILL.md`.
 
 ```markdown
 ## Store Submission Compliance — <app> <version> (<build>)

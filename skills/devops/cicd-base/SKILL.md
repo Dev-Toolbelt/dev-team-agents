@@ -33,7 +33,7 @@ Stages run in this order. Each stage must pass before the next begins.
 
 ## Project Rule Lint
 
-When `docs/development/reuse-guidelines.md` exists, the `lint` stage also enforces it (`skills/shared/reuse-guidelines/SKILL.md`). Without this step the registry is enforced only by the Stop hook, i.e. only for changes an agent made.
+When `docs/development/reuse-guidelines.md` exists, the `lint` stage also enforces it (`.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md`). Without this step the registry is enforced only by the Stop hook, i.e. only for changes an agent made.
 
 - `.dev-team-agents/scripts/reuse-lint.sh` is a bind artifact and is not committed, so a CI checkout does not have it. Commit a copy at `scripts/ci/reuse-lint.sh` — it is self-contained bash with no dependencies — and note in the copy's first comment line which dev-team-agents version it came from
 - Fetch the base branch first (`fetch-depth: 0` or equivalent) and set `REUSE_LINT_DIFF_RANGE=origin/<base>...HEAD`; a shallow clone has no merge base and the lint would only see the working tree

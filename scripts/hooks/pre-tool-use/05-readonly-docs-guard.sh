@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse sub-script: refuses edits to the read-only raw inputs of the gated docs layout
-# (skills/shared/doc-flow/SKILL.md § Read-only Inputs, ADR-0045).
+# (.dev-team-agents/skills/shared/doc-flow/SKILL.md § Read-only Inputs, ADR-0045).
 #
 # WHAT THIS IS NOT
 # ================
@@ -256,7 +256,7 @@ reason = "runs through a symlink" if why == "symlink" else "already exists"
 sys.stderr.write(
     "readonly-docs-guard: BLOCKED — {0} is in the read-only folder {1} and {2}.\n"
     "Raw inputs are immutable: derive a working doc that cites it instead "
-    "(skills/shared/doc-flow/SKILL.md § Read-only Inputs). Adding a new file there is allowed.\n".format(
+    "(.dev-team-agents/skills/shared/doc-flow/SKILL.md § Read-only Inputs). Adding a new file there is allowed.\n".format(
         target, shown, reason
     )
 )

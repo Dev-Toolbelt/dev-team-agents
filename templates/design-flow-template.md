@@ -7,7 +7,7 @@ CANONICAL DESIGN FLOW FORMAT. Installed at .dev-team-agents/templates/design-flo
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by ui-ux-designer at the `design-flows` doc (docs/design/flows/<feature>.md in the gated
-layout), stage 4 of skills/shared/doc-flow/SKILL.md. Visual values are token names from
+layout), stage 4 of .dev-team-agents/skills/shared/doc-flow/SKILL.md. Visual values are token names from
 docs/design/tokens.json, never raw values. Every state PNG listed must be `approved` before a
 frontend task on this feature is ready.
 -->
@@ -49,4 +49,4 @@ frontend task on this feature is ready.
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

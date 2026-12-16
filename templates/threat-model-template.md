@@ -7,7 +7,7 @@ CANONICAL THREAT MODEL FORMAT. Installed at .dev-team-agents/templates/threat-mo
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by software-architect (or technical-writer on delegation) at the `threat-model` doc
-(docs/security/threat-model.md in the gated layout), stage 2a of skills/shared/doc-flow/SKILL.md.
+(docs/security/threat-model.md in the gated layout), stage 2a of .dev-team-agents/skills/shared/doc-flow/SKILL.md.
 security-specialist is read-only: it provides the findings and the sign-off, it does not write this file.
 -->
 
@@ -40,4 +40,4 @@ security-specialist is read-only: it provides the findings and the sign-off, it 
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->

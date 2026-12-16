@@ -91,7 +91,7 @@ A sub-agent's prompt cache expires after 5 minutes without a request, and the ne
 
 ## Optional CLI Tools
 
-The rules above assume `grep`, `find`, and manual JSON reading. Faster, lower-token alternatives exist for each — `rg` (ripgrep), `fd`, `jq`, `ast-grep` (structural code search/rewrite), `tokei` (instant repo stats), `delta` (readable diff review). None are required; run `/devteam:install list` to see what's missing, or `/devteam:install <tool>` to install one — see `skills/devops/tool-installers/SKILL.md` for the cross-OS knowledge base. `skills/shared/setup-health-check/references/checks-list.md` Category 13 only detects and points here.
+The rules above assume `grep`, `find`, and manual JSON reading. Faster, lower-token alternatives exist for each — `rg` (ripgrep), `fd`, `jq`, `ast-grep` (structural code search/rewrite), `tokei` (instant repo stats), `delta` (readable diff review). None are required; run `/devteam:install list` to see what's missing, or `/devteam:install <tool>` to install one — see `.dev-team-agents/skills/devops/tool-installers/SKILL.md` for the cross-OS knowledge base. `.dev-team-agents/skills/shared/setup-health-check/references/checks-list.md` Category 13 only detects and points here.
 
 ## Decision Tree for File Operations
 

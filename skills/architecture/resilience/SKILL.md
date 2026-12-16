@@ -87,7 +87,7 @@ notification-service pool: max 5 threads, queue 10
 
 ## HTTP Client Connection Pooling
 
-Establishing a TCP connection (plus TLS handshake over HTTPS) is expensive relative to the request itself. A pooled HTTP client keeps connections open and reuses them across calls to the same host instead of opening a fresh one every time. This is a client-side concern — separate from the server-side pooling covered under Bulkhead above, and from database connection pooling (see `skills/integrations/database-production/SKILL.md`).
+Establishing a TCP connection (plus TLS handshake over HTTPS) is expensive relative to the request itself. A pooled HTTP client keeps connections open and reuses them across calls to the same host instead of opening a fresh one every time. This is a client-side concern — separate from the server-side pooling covered under Bulkhead above, and from database connection pooling (see `.dev-team-agents/skills/integrations/database-production/SKILL.md`).
 
 **Use when:**
 - The service makes repeated outbound calls to the same host (internal microservice, third-party API, webhook target)

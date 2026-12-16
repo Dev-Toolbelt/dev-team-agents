@@ -33,7 +33,7 @@ Escalate only when the tier below fails an evaluation, never by default.
 Rules:
 - RAG fixes **missing knowledge**. Fine-tuning fixes **behavior and format**. Using either for the other's problem is the most common architectural mistake in this space.
 - Fine-tuning freezes knowledge into weights — a corpus that changes weekly must be retrieved, not trained.
-- Tool calling turns the model into a caller of your API. Every tool must enforce the **caller's** authorization, never the model's intent (see `skills/security/idor/SKILL.md`).
+- Tool calling turns the model into a caller of your API. Every tool must enforce the **caller's** authorization, never the model's intent (see `.dev-team-agents/skills/security/idor/SKILL.md`).
 
 ---
 
@@ -54,7 +54,7 @@ Pipeline requirements:
 - **Idempotent re-ingestion** — re-processing a document must replace, not duplicate, its chunks. Key on `(source_id, chunk_index)` or delete-then-insert per document.
 - **Deletion propagation** — when a source record is deleted or unshared, its vectors must be deleted too. Orphan vectors leak data forever.
 - **Re-embed on model change** — an index mixing two embedding models is silently broken. Store the embedding model + version per row and re-index on change.
-- Treat ingestion as a background job with retries and dead-letter handling (`skills/architecture/async-jobs/SKILL.md`).
+- Treat ingestion as a background job with retries and dead-letter handling (`.dev-team-agents/skills/architecture/async-jobs/SKILL.md`).
 
 ---
 
@@ -79,12 +79,12 @@ See `references/provider-embeddings.md` for a model/feature comparison across Op
 
 ## Vector Store Selection
 
-Gate on signals already present in the project. See `skills/database/db-comparison/SKILL.md` for the surrounding database picture.
+Gate on signals already present in the project. See `.dev-team-agents/skills/database/db-comparison/SKILL.md` for the surrounding database picture.
 
 | Signal | Choice |
 |---|---|
 | Project already runs PostgreSQL, corpus in the low millions of chunks | `pgvector` in the existing database — one backup, one transaction, one ops surface |
-| Multi-tenant with row-level isolation already enforced in SQL | Vectors in the same database so the existing policies still apply (`skills/integrations/database-multitenancy/SKILL.md`) |
+| Multi-tenant with row-level isolation already enforced in SQL | Vectors in the same database so the existing policies still apply (`.dev-team-agents/skills/integrations/database-multitenancy/SKILL.md`) |
 | Corpus very large, or vector search is the product's core workload | Dedicated vector database |
 | Serverless / edge with no persistent database | Managed vector service from the existing cloud provider |
 | Corpus small and rebuilt on deploy | In-process index — no service to operate |
@@ -124,7 +124,7 @@ Prompts are deployable artifacts with behavior, not configuration strings.
 | Every prompt carries a version id | Semantic or incrementing; emitted in logs and traces with every call |
 | Inputs are injected, never concatenated ad hoc | A template with named slots; user content clearly delimited |
 | Model + parameters are pinned per version | Provider, model id, temperature, max tokens travel **with** the prompt version |
-| Changes ship behind a flag | Roll out gradually and compare against the previous version (`skills/architecture/feature-flags/SKILL.md`) |
+| Changes ship behind a flag | Roll out gradually and compare against the previous version (`.dev-team-agents/skills/architecture/feature-flags/SKILL.md`) |
 | Rollback is a config change | Reverting a prompt version must not require a redeploy of the whole service |
 
 An "upgrade" of the underlying model is a **breaking change to the prompt contract**. Re-run the evaluation suite before adopting any new model version, including minor ones.
@@ -169,8 +169,8 @@ Rules:
 | Batch/offline API for non-interactive work | Significant discount for ingestion, backfills, evaluations |
 
 Guardrails, not suggestions:
-- **Per-user and per-tenant quotas** on requests and tokens (`skills/architecture/rate-limiting/SKILL.md`). An unmetered LLM endpoint is an unbounded bill exposed to the internet.
-- **Timeouts, retries with backoff, and a circuit breaker** on every provider call; degrade to a non-AI path when the provider is down (`skills/architecture/resilience/SKILL.md`).
+- **Per-user and per-tenant quotas** on requests and tokens (`.dev-team-agents/skills/architecture/rate-limiting/SKILL.md`). An unmetered LLM endpoint is an unbounded bill exposed to the internet.
+- **Timeouts, retries with backoff, and a circuit breaker** on every provider call; degrade to a non-AI path when the provider is down (`.dev-team-agents/skills/architecture/resilience/SKILL.md`).
 - **Token accounting per request** persisted with tenant, feature and prompt version — cost attribution is impossible to reconstruct later.
 - Long generations belong in a **background job with a result callback**, not in a synchronous request holding a connection open.
 
@@ -185,14 +185,14 @@ Guardrails, not suggestions:
 | **Indirect injection via RAG** | A poisoned document in the corpus hijacks every answer that retrieves it | Trust-tier the corpus, strip instruction-like patterns at ingestion, restrict which sources may be retrieved per feature |
 | **Excessive agency** | Tool calls execute with the service's privileges instead of the user's | Authorize every tool call against the end user; require confirmation for destructive or irreversible actions; allowlist tools per feature |
 | **PII in prompts** | User data, secrets, or full records are sent to a third party and may be retained | Minimize fields sent, redact before the call, verify provider retention/training terms, honor data-residency constraints |
-| **Secret leakage into context** | Credentials in retrieved documents or env dumps get echoed back | Scan the corpus for secrets at ingestion (`skills/security/secret-management/SKILL.md`) |
+| **Secret leakage into context** | Credentials in retrieved documents or env dumps get echoed back | Scan the corpus for secrets at ingestion (`.dev-team-agents/skills/security/secret-management/SKILL.md`) |
 | **Output injection** | Model output is rendered as HTML/markdown or executed as SQL/shell | Escape and validate model output exactly like user input — it is untrusted |
 | **Silent format drift** | Free-text output parsed with regex breaks after a model update | Constrain to a schema, validate on every response, retry once with the validation error, then fail loudly |
 | **Non-determinism in tests** | Same input, different output | Pin model + parameters; assert on invariants and schema, not exact strings; mock the provider in unit tests |
 | **Context window overflow** | Conversation or retrieved set grows past the limit | Budget tokens explicitly per section; truncate history by summarization, not by silent tail-drop |
 | **Cost blowout** | Retry storms, loops in agentic flows, unmetered endpoints | Hard caps on iterations and tokens per request; alert on cost per tenant, not just totals |
 
-`skills/security/owasp-top-10/SKILL.md` remains fully applicable — an LLM feature is still a web feature.
+`.dev-team-agents/skills/security/owasp-top-10/SKILL.md` remains fully applicable — an LLM feature is still a web feature.
 
 ---
 
@@ -201,7 +201,7 @@ Guardrails, not suggestions:
 Emit one trace per LLM interaction, carrying: `prompt_version`, `model` + parameters, retrieved chunk ids and scores, input/output token counts, latency split (retrieval vs generation), tool calls made, and the outcome (success / schema failure / refusal / no-context).
 
 - Log **references** to prompts and inputs, not full PII payloads; sample full traces under an explicit retention policy.
-- Define SLOs on the user-visible metrics — p95 latency, error rate, refusal rate (`skills/architecture/observability-slo/SKILL.md`).
+- Define SLOs on the user-visible metrics — p95 latency, error rate, refusal rate (`.dev-team-agents/skills/architecture/observability-slo/SKILL.md`).
 - Capture explicit and implicit user feedback (thumbs, edits, abandonment) and route it back into the golden set.
 
 ---

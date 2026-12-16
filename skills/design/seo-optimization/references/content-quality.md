@@ -8,7 +8,7 @@ Google publishes **no minimum word count, readability score or keyword density**
 
 The test Google gives: *would this content leave my users satisfied?*
 
-When `seo-specialist` drafts or rewrites copy itself, it follows `skills/shared/ai-writing-signs/SKILL.md`; promotional adjectives, inflated importance and vague attribution are also what Google's helpful-content guidance calls low value.
+When `seo-specialist` drafts or rewrites copy itself, it follows `.dev-team-agents/skills/shared/ai-writing-signs/SKILL.md`; promotional adjectives, inflated importance and vague attribution are also what Google's helpful-content guidance calls low value.
 
 ## Non-commodity content
 

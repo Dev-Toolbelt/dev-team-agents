@@ -418,7 +418,7 @@ class TestGateTest(unittest.TestCase):
             self.assertEqual(set(rendered), set(providers.ALL_PROVIDERS))
             for provider, text in rendered.items():
                 with self.subTest(command=name, provider=provider):
-                    self.assertIn("`skills/shared/auto-routing/SKILL.md` § Test Gate", text)
+                    self.assertIn("`.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate", text)
                     self.assertNotIn("`CLAUDE.md` → `## dev-team-agents`", text)
 
     def test_no_command_or_agent_reads_the_gate_from_claude_md_alone(self):

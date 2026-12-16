@@ -3,9 +3,9 @@ description: Structured refactoring with dependency mapping and ordered commits
 argument-hint: <what to refactor>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-Load `skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
+Load `.dev-team-agents/skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -31,15 +31,15 @@ Read `.dev-team-agents/.worktree-session` before asking:
 - If the file exists and contains a decision (`worktree=no` or `worktree=yes branch=<b>`), follow it silently.
 - If absent, ask once with `AskUserQuestion` (single-select, in the user's language): **Isolated worktree** — a dedicated git worktree for this refactor — or **New branch** — a new branch in the current checkout. Write the answer to `.dev-team-agents/.worktree-session`, then act.
 
-**Run mode (broad scope only).** When the Scope Guard answer was **Module by module** or **All at once**, add the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate as a second question in this same call (asked alone when the session file already decided). On `Autopilot…`, Phases 1–2 stay attended; once the Refactoring Plan is approved, run `skills/shared/autopilot/SKILL.md` § Pre-flight and § Start with `--command refactor`, and Phases 3–4 run under it, closing with its § Morning Report instead of Session close step 3.
+**Run mode (broad scope only).** When the Scope Guard answer was **Module by module** or **All at once**, add the Run mode question of `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate as a second question in this same call (asked alone when the session file already decided). On `Autopilot…`, Phases 1–2 stay attended; once the Refactoring Plan is approved, run `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Pre-flight and § Start with `--command refactor`, and Phases 3–4 run under it, closing with its § Morning Report instead of Session close step 3.
 
-**If worktree is selected:** load `skills/shared/worktree/SKILL.md` and enforce the project's branch naming pattern before creating anything. Read the last 20 branch names from `git branch -a` to detect the convention in use (e.g. `refactor/`, `feat/`, kebab-case, ticket prefix). Suggest a name that matches and ask the user to confirm before creating.
+**If worktree is selected:** load `.dev-team-agents/skills/shared/worktree/SKILL.md` and enforce the project's branch naming pattern before creating anything. Read the last 20 branch names from `git branch -a` to detect the convention in use (e.g. `refactor/`, `feat/`, kebab-case, ticket prefix). Suggest a name that matches and ask the user to confirm before creating.
 
 ---
 
 ## Test gate (read before Phase 2)
 
-Resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate.
+Resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate.
 
 - **`TESTS_REQUIRED=yes` or the key is absent (default)** → run the full **test-first** flow below unchanged: the test-specialist coverage plan (Phase 2) and Block 1 test commits (Phase 3) are mandatory.
 - **`TESTS_REQUIRED=no`** → **do not create tests.** Skip the test-specialist in Phase 2 and skip Block 1 in Phase 3; the refactor goes straight to the refactoring commits. Warn the user in one line that the refactor proceeds **without a test safety net** because the project does not require tests, and rely on the Phase 4 quality gate (code-reviewer + qa-specialist) for behavior validation.
@@ -139,7 +139,7 @@ Code-reviewer prompt:
 > "Review the refactoring. Confirm external behavior is preserved, code quality improved, and no new issues introduced. The tests covering the refactored code must still pass."
 
 QA-specialist prompt:
-> "Validate that the refactored code behaves identically to the original. Run the tests covering the refactored code and its direct dependents — per `skills/shared/scoped-test-execution/SKILL.md`, not the full suite — check edge cases from the coverage plan, and flag any regressions."
+> "Validate that the refactored code behaves identically to the original. Run the tests covering the refactored code and its direct dependents — per `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`, not the full suite — check edge cases from the coverage plan, and flag any regressions."
 
 Any `[BLOCKING]` finding from either agent must be resolved before a PR is created.
 
@@ -168,7 +168,7 @@ After the phases above complete — including any resolution agents:
 
 **PLAN GATE:** Applies to Phase 3 only — the only phase that writes files without its own dedicated gate. Phases 1, 2, and 4 already have their own checkpoints ("nothing changes in the code" in Phase 1 and 2, plus a named `▶ CHECKPOINT`; Phase 4 is `code-reviewer`/`qa-specialist`, review-only) — this gate is not duplicated on top of those.
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

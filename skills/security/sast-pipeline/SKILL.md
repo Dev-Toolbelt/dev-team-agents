@@ -57,7 +57,7 @@ jobs:
           --config .semgrep/custom-rules.yml
 ```
 
-`returntocorp/semgrep-action` is deprecated and the image moved from `returntocorp/semgrep` to `semgrep/semgrep`. Pin the image by digest in a real pipeline (`skills/security/supply-chain/SKILL.md`).
+`returntocorp/semgrep-action` is deprecated and the image moved from `returntocorp/semgrep` to `semgrep/semgrep`. Pin the image by digest in a real pipeline (`.dev-team-agents/skills/security/supply-chain/SKILL.md`).
 
 ### GitLab CI example
 

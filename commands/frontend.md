@@ -3,11 +3,11 @@ description: Implement frontend changes
 argument-hint: <task description>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-Load `skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
+Load `.dev-team-agents/skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to $ARGUMENTS to determine which conditional agents below to spawn.
 
-If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TASK-NNN`), load `skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution before anything else — a `draft` spec stops here per § Spec Status; a resolved task is marked `[~] In progress` when its agents are spawned. Every spawned agent below treats the resolved scenarios as the implementation boundary and asks rather than assumes when something isn't covered.
+If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TASK-NNN`), load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution before anything else — a `draft` spec stops here per § Spec Status; a resolved task is marked `[~] In progress` when its agents are spawned. Every spawned agent below treats the resolved scenarios as the implementation boundary and asks rather than assumes when something isn't covered.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -17,18 +17,18 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 
 **Layout preview.** On a layout-shaped task, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before the first spawn.
 
-**Run mode.** Once `frontend-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command frontend`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
+**Run mode.** Once `frontend-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command frontend`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
 
 **If the Phase 2 test gate below resolves `TESTS_REQUIRED=yes` AND a spec was resolved:** test-first for the spec's behavioral scenarios, per the loaded spec-gate skill's § Test-First Derivation — Phase 0 spawns `frontend-test-specialist` alone to derive failing tests from the resolved scenarios and commit them red; Phase 1 then implements until they are green. Visual and styling work outside the scenarios stays test-after in Phase 2.
 
 Phase 1 — spawn in parallel:
 - `frontend-developer` — implement the frontend changes
 - `ui-ux-designer` — design system adherence and visual decisions (spawn only if the task involves visual design or UX decisions)
-- `seo-specialist` — SEO quality gate (spawn when the project matches a Detection Signal in `skills/design/seo-optimization/SKILL.md` — public site, landing page, e-commerce, blog, or any indexable surface)
+- `seo-specialist` — SEO quality gate (spawn when the project matches a Detection Signal in `.dev-team-agents/skills/design/seo-optimization/SKILL.md` — public site, landing page, e-commerce, blog, or any indexable surface)
 
 Phase 2 — Tests (conditional) — spawn after Phase 1 completes:
 
-**Test gate:** resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate. Spawn the test-specialist below **only if `TESTS_REQUIRED=yes`** (or the key is absent — default to running tests); after a Phase 0, it covers only what the derived tests do not. If `TESTS_REQUIRED=no`, **skip this phase entirely** and go straight to Phase 3.
+**Test gate:** resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate. Spawn the test-specialist below **only if `TESTS_REQUIRED=yes`** (or the key is absent — default to running tests); after a Phase 0, it covers only what the derived tests do not. If `TESTS_REQUIRED=no`, **skip this phase entirely** and go straight to Phase 3.
 
 - `frontend-test-specialist` — write or update tests for the implemented changes
 
@@ -81,7 +81,7 @@ Based on the user's choice:
 After the phases above complete — including any resolution agents. When a sprint task was resolved, first set it `[x] Done` if no BLOCKER is open, per `spec-gate` § Task Resolution:
 
 1. **Session summary** — append this session's contribution to today's entry in `.dev-team-agents/user-data/session-summary.md`: one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading. Skip only if no file was created or modified.
-2. **Lessons learned (automatic)** — load `skills/shared/feature-learn/SKILL.md` and run its scoped promotion pass; skip silently if it finds nothing to promote.
+2. **Lessons learned (automatic)** — load `.dev-team-agents/skills/shared/feature-learn/SKILL.md` and run its scoped promotion pass; skip silently if it finds nothing to promote.
 3. **Visual check** — if UI changed, ask the **Visual Check Gate** from the interaction-patterns skill loaded above.
 4. **Hand off** — the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to group and commit the changes, then `/devteam:pr` when the branch is ready for review.
 
@@ -89,7 +89,7 @@ After the phases above complete — including any resolution agents. When a spri
 
 **PLAN GATE — mandatory for every spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

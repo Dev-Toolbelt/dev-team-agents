@@ -62,11 +62,11 @@ A request to work autonomously, overnight or without being asked starts nothing 
 
 ## Gated Layout
 
-A new system in the `gated` docs layout follows `skills/shared/doc-flow/SKILL.md` § Stages through the devteam `plan` command — the planning trigger above already routes it there; nothing is added to the routing block.
+A new system in the `gated` docs layout follows `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Stages through the devteam `plan` command — the planning trigger above already routes it there; nothing is added to the routing block.
 
 ## Autonomous Requests
 
-The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `skills/shared/autopilot/SKILL.md` § When It Applies.
+The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `.dev-team-agents/skills/shared/autopilot/SKILL.md` § When It Applies.
 
 ## Test Gate
 
@@ -76,7 +76,7 @@ The routing block above carries the autonomous-request line; what the suggested 
 |-----------|-------|
 | The key is set in exactly one of `CLAUDE.md` / `AGENTS.md` (`## dev-team-agents` section) | That value. Never read `CLAUDE.md` alone: a Codex- or opencode-only project carries the section in `AGENTS.md` only |
 | Both files set it to the same value | That value |
-| Both files set it, to different values | A conflict between project sources — flag it through the Contradiction Guard (`skills/shared/project-context/SKILL.md` § Between project sources) and ask |
+| Both files set it, to different values | A conflict between project sources — flag it through the Contradiction Guard (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Between project sources) and ask |
 | No section, or no key | `yes` — commands default to running tests |
 
 An agent spawned by a command uses the value the command resolved; it does not re-derive it.

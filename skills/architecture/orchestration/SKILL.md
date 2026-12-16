@@ -11,17 +11,17 @@ Whoever runs the main session applies it: a command that orchestrates, or the `o
 persona (`agents/orchestrator.md`), which is never itself a spawn target.
 
 While an autopilot run is active (`devteam autopilot status --json` returns a run), also load
-`skills/shared/autopilot/SKILL.md`: it decides every interruption the sections below would ask about.
+`.dev-team-agents/skills/shared/autopilot/SKILL.md`: it decides every interruption the sections below would ask about.
 
 ---
 
 ## Execution Strategy Gate
 
-On a layout-shaped task the Layout Preview Gate (`skills/shared/interaction-patterns/SKILL.md` → Order, Who asks) is asked before this gate's Run mode question.
+On a layout-shaped task the Layout Preview Gate (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` → Order, Who asks) is asked before this gate's Run mode question.
 
 **Mandatory step between plan approval and execution.** Present it before executing any step.
 
-Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
+Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
 
 1. Read worktree preferences:
    ```bash
@@ -42,7 +42,7 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
    recommended option's description.
 
    **Run mode** — a second question in the same `AskUserQuestion` call, offering **Attended** and the
-   three run labels of `skills/shared/autopilot/SKILL.md` § When It Applies, written as that section
+   three run labels of `.dev-team-agents/skills/shared/autopilot/SKILL.md` § When It Applies, written as that section
    says. Ask it only when all hold: the approved plan has three or more implementation steps,
    `devteam autopilot status --json` returns no run, and the command does not already default to
    autopilot (`/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack` run their own pre-flight).
@@ -51,11 +51,11 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
    `/devteam:review`, `/devteam:release-qa` or `/devteam:orchestrate`.
 
 4. Act on the choice:
-   - **Isolated worktree** → execute the full worktree setup flow (`skills/shared/worktree/SKILL.md`)
+   - **Isolated worktree** → execute the full worktree setup flow (`.dev-team-agents/skills/shared/worktree/SKILL.md`)
    - **New branch** → ask for a branch name, run `git checkout -b <name>`
    - **Current branch** → proceed directly
    - **Other** → ask the user to describe their approach
-   - **`Autopilot…`** (Run mode) → once the worktree or branch exists, run `skills/shared/autopilot/SKILL.md`
+   - **`Autopilot…`** (Run mode) → once the worktree or branch exists, run `.dev-team-agents/skills/shared/autopilot/SKILL.md`
      § Pre-flight, then its § Start with `--command <the command running this gate>`; execution then
      follows the Autonomous Sprint Protocol below. `Attended` or `Run attended` → continue here
 
@@ -65,14 +65,14 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
 
 ## Autonomous Sprint Protocol
 
-Runs while an autopilot run is active (`skills/shared/autopilot/SKILL.md`). A natural-language request
+Runs while an autopilot run is active (`.dev-team-agents/skills/shared/autopilot/SKILL.md`). A natural-language request
 to work autonomously, overnight or without being asked activates nothing: answer it with the
 suggestion in that skill's § When It Applies. Steps 1 and 2 apply only when no strategy step already
 created the worktree or branch.
 
 1. **Auto-resolve the worktree** — read `preferences.json` (same command as above) without asking:
    - `worktree_active` is `true` or absent → create an isolated worktree + Docker stack
-     (`skills/shared/worktree/SKILL.md`, full setup)
+     (`.dev-team-agents/skills/shared/worktree/SKILL.md`, full setup)
    - `worktree_active` is `false` → create a new branch: suggest a name, `git checkout -b <name>`
 
    **Announce the resolution immediately after, in one line, before spawning anything** — silent
@@ -92,11 +92,11 @@ created the worktree or branch.
 
 4. **Scoped test execution** — never instruct a subagent to run the project's full test suite, and
    never pass "run the tests" unqualified. Each subagent runs the tests covering what it touched,
-   per `skills/shared/scoped-test-execution/SKILL.md`. Only relay a full-suite run when the user
+   per `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`. Only relay a full-suite run when the user
    asked for one in this session — and then say so explicitly in the spawn prompt.
 
 5. **Automatic review cycle** — after all implementation subagents finish, spawn `code-reviewer`
-   then `qa-specialist`, and apply their findings per `skills/shared/review-result/SKILL.md`
+   then `qa-specialist`, and apply their findings per `.dev-team-agents/skills/shared/review-result/SKILL.md`
    § Review Loop without asking. What the loop leaves open is handled by the autopilot skill
    § Interruption Handling, never asked.
 
@@ -130,7 +130,7 @@ that — do not narrate invented progress to fill the gap. This includes the spe
 subagent that has not yet returned at all: see *Spawn Integrity* check 4 (Liveness) for what to say
 instead of "still running."
 
-Each step also moves in the native task list per `skills/shared/plan-mode/SKILL.md` § Task List
+Each step also moves in the native task list per `.dev-team-agents/skills/shared/plan-mode/SKILL.md` § Task List
 Mirroring — that list, not this log line, is what the desktop app's task board shows.
 
 This adds negligible token cost (one short line per completed step) against the cost of a user
@@ -204,7 +204,7 @@ indistinguishable from check 1's failure.
 ### 3. Evidence — every claimed spawn carries its returned run banner
 
 Each subagent emits a model-identity run banner in its **final** message
-(`skills/shared/model-identity/SKILL.md`), and that final message is the only thing that reaches
+(`.dev-team-agents/skills/shared/model-identity/SKILL.md`), and that final message is the only thing that reaches
 you. The banner is therefore proof of execution: **no banner returned means that agent did not
 run.**
 
@@ -279,10 +279,10 @@ scheduled when none was.
 
 ### 6. Periodic status table
 
-For a verified native fork run, follow `skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+For a verified native fork run, follow `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
 and native live state; it replaces this table, while the liveness checks still apply.
 
-While background sub-agents are working, load `skills/shared/work-feedback/SKILL.md` and follow it
+While background sub-agents are working, load `.dev-team-agents/skills/shared/work-feedback/SKILL.md` and follow it
 for the check-in cadence and table format — gated entirely by `credentials.local.json`
 (`work_feedback_active`, `work_feedback_interval_minutes`). Do not restate its gate check, loop
 mechanics, or table format here. While its gate is active it is the round's only `ScheduleWakeup`
@@ -307,7 +307,7 @@ same stalled-looking pile as an un-followed-up subagent.
   answer is needed before continuing) or call `Monitor` so its completion produces a notification.
   Starting it and moving on without either is the Bash-side version of the gap Spawn Integrity
   check 5 closes for subagents.
-- **No single blocking wait over about 270 s.** `skills/shared/token-efficiency/SKILL.md` rule 13
+- **No single blocking wait over about 270 s.** `.dev-team-agents/skills/shared/token-efficiency/SKILL.md` rule 13
   owns the cap and its reason: long test suites, builds and CI watches start in the background and
   are checked within it.
 
@@ -319,7 +319,7 @@ A subagent's final message is the only thing that reaches the orchestrator's con
 above) — every other line it produced along the way is invisible to you but still cost real tokens
 to generate. That final message must be a **report**, not a transcript: what was done, key
 decisions (with the `Assumptions` and `Answered from` lists of
-`skills/shared/interaction-patterns/SKILL.md` § Documented Answer First when any exist), files
+`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Documented Answer First when any exist), files
 touched, and the run banner. Nothing else.
 
 Every spawn prompt MUST include this instruction **verbatim, as the literal closing line of the
@@ -332,7 +332,7 @@ prompt text** — not a paraphrase, not a reference to a skill the subagent is t
 
 Inlining it here, at spawn time, is not redundant with the same instruction already living in the
 subagent's own `## Before You Finish` section (per CLAUDE.md's Run Banner Rule). It is the fix for
-a specific, observed failure: `skills/shared/model-identity/SKILL.md` documents the closing banner
+a specific, observed failure: `.dev-team-agents/skills/shared/model-identity/SKILL.md` documents the closing banner
 being dropped in 6 out of 6 multi-message runs when the only copy of the instruction is the one the
 subagent read once, at the start of a long task, inside its own static definition. An instruction
 placed fresh in the spawn prompt — right next to the report-shape instruction the subagent is about
@@ -342,7 +342,7 @@ in between. Every `commands/*.md` file that spawns an agent carries this exact l
 
 This is not optional politeness — a verbose subagent report multiplies across every parallel spawn
 in a round, and the orchestrator's own consolidated summary compounds on top of it. Applying
-`skills/shared/token-efficiency/SKILL.md` to what the subagent *reads* still leaves its *output*
+`.dev-team-agents/skills/shared/token-efficiency/SKILL.md` to what the subagent *reads* still leaves its *output*
 unbounded; this rule closes that gap.
 
 ---
@@ -355,7 +355,7 @@ orchestrator sends it in the first place — the input side of the same round-tr
 ### Pass condensed context, not a re-read instruction
 
 By the time a plan is approved, the orchestrator has already loaded and synthesized
-`skills/shared/project-context/SKILL.md`'s Context Loading Order (stack, conventions, relevant
+`.dev-team-agents/skills/shared/project-context/SKILL.md`'s Context Loading Order (stack, conventions, relevant
 ADRs, active constraints). A spawn prompt that just tells the subagent to "load project context"
 makes it redo that synthesis from raw files, and every subagent in the same parallel round repeats
 it independently.
@@ -406,7 +406,7 @@ usual cause.
 
 - **A gate ends the sub-agent.** At an approval gate, an `## Open Decisions` block or a review
   round, the sub-agent returns its report and stops
-  (`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay). Nothing keeps it
+  (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay). Nothing keeps it
   waiting.
 - **Note when it returned.** The gap runs from that return to the moment the answers, the approval
   or the findings are ready to send.
@@ -443,7 +443,7 @@ usual cause.
 
 2. **Spawn via the Task tool.** Each prompt carries the task description from the closed scope and
    ends with § Spawn Prompt Economy → Fixed tail (`PLAN_APPROVED` per
-   `skills/shared/plan-mode/SKILL.md`).
+   `.dev-team-agents/skills/shared/plan-mode/SKILL.md`).
 
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**
@@ -469,7 +469,7 @@ usual cause.
 
    ```
 
-   Then run the **Review Next-Step Gate** (`skills/shared/interaction-patterns/SKILL.md`).
+   Then run the **Review Next-Step Gate** (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`).
    If UI changed,
    follow it with the **Visual Check Gate** from the same skill, built from the sub-agents'
    **Screens to check** lists.

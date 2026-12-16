@@ -7,7 +7,7 @@ description: Cloudflare API via `devteam integration call` — token never expos
 
 Agents run Cloudflare v4 API requests with `devteam integration call cloudflare …`. The CLI holds the token: it reads it from the OS secret store, sends it to `api.cloudflare.com` only, and prints the API's JSON response. **The token never enters the conversation, the environment or a command line.** Design: ADR-0031.
 
-Platform knowledge (what a Worker, a proxied record or a Tunnel is, and the token permissions each task needs) lives in `skills/devops/cloudflare/SKILL.md` § Credentials Protocol. This skill covers **executing** API calls.
+Platform knowledge (what a Worker, a proxied record or a Tunnel is, and the token permissions each task needs) lives in `.dev-team-agents/skills/devops/cloudflare/SKILL.md` § Credentials Protocol. This skill covers **executing** API calls.
 
 ## Detection Signals
 

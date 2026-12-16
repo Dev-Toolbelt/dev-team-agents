@@ -16,7 +16,7 @@ architect produces. Load when writing, updating, or validating any of them.
 `scripts/lib/doc-layouts.json` is canonical — this table mirrors it for reading convenience; when
 they disagree, the JSON wins. Resolve a path with `bash .dev-team-agents/scripts/doc-path.sh <key>`
 (empty output means the project's layout has no such doc). Paths are relative to the docs write
-root (`docs/` by default). Layout rules: `skills/shared/doc-flow/SKILL.md` § Doc Layout.
+root (`docs/` by default). Layout rules: `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout.
 
 | Key | `development` layout (default) | `gated` layout |
 |-----|-------------------------------|----------------|
@@ -32,7 +32,7 @@ root (`docs/` by default). Layout rules: `skills/shared/doc-flow/SKILL.md` § Do
 | `testing` | `docs/tests/testing-strategy.md` | `docs/testing.md` |
 | `conformance-report` | `docs/development/conformance-report.md` | `docs/conformance-report.md` |
 
-The ADR directory is always whatever `new-adr.sh --dir` prints (`skills/shared/adr/SKILL.md`).
+The ADR directory is always whatever `new-adr.sh --dir` prints (`.dev-team-agents/skills/shared/adr/SKILL.md`).
 
 **NEVER write architecture documents to:**
 
@@ -57,7 +57,7 @@ The ADR directory is always whatever `new-adr.sh --dir` prints (`skills/shared/a
 | `evals` | Only when the product uses LLMs: eval cases, metrics and pass thresholds per AI task. |
 | `testing` | Testing strategy — levels, tooling, fixtures, what runs where. |
 
-**Owner rule** — one fact, one owning doc (`skills/shared/doc-flow/SKILL.md` § Owner Rule): schema
+**Owner rule** — one fact, one owning doc (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Owner Rule): schema
 facts live only in `data-model`, endpoints only in `api-contracts`. `architecture` and `trd` link to
 them by section or ID, never repeat them.
 

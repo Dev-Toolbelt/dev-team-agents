@@ -219,12 +219,12 @@ if is_full_suite "$COMMAND"; then
         # could plausibly belong to. Block instead of nudge.
         {
             echo "scoped-test-execution: BLOCKED — unscoped full test suite run with no touched files this session."
-            echo "Per skills/shared/scoped-test-execution/SKILL.md, the full suite runs only when the user explicitly asked for it in THIS session."
+            echo "Per .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md, the full suite runs only when the user explicitly asked for it in THIS session."
             echo "Nothing has been changed yet, so there is nothing to scope this run to. If the user explicitly asked for a full run this session, reissue the command prefixed with DEVTEAM_FULL_SUITE_CONFIRMED=1 (e.g. 'DEVTEAM_FULL_SUITE_CONFIRMED=1 npm test'). Otherwise wait until there is a diff to scope tests to."
         } >&2
         exit 2
     fi
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"scoped-test-execution: this command looks like an UNSCOPED full test suite run. Per skills/shared/scoped-test-execution/SKILL.md, the full suite runs only when the user explicitly asked for it in THIS session. If that is not the case, stop and scope this run to the files touched (git diff --name-only) plus their tests instead."}}\n'
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"scoped-test-execution: this command looks like an UNSCOPED full test suite run. Per .dev-team-agents/skills/shared/scoped-test-execution/SKILL.md, the full suite runs only when the user explicitly asked for it in THIS session. If that is not the case, stop and scope this run to the files touched (git diff --name-only) plus their tests instead."}}\n'
 fi
 
 exit 0

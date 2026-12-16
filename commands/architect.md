@@ -3,9 +3,9 @@ description: Architecture decisions, ADRs, and trade-offs
 argument-hint: [--attended] <decision or question>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-**Run mode.** `--attended` anywhere in $ARGUMENTS → remove it before the Scope Guard and run attended: no autopilot pre-flight, no run. Otherwise the implementation runs on autopilot once the plan is approved (`skills/shared/autopilot/SKILL.md`). Plan approval, the strategy and the pre-flight are always attended.
+**Run mode.** `--attended` anywhere in $ARGUMENTS → remove it before the Scope Guard and run attended: no autopilot pre-flight, no run. Otherwise the implementation runs on autopilot once the plan is approved (`.dev-team-agents/skills/shared/autopilot/SKILL.md`). Plan approval, the strategy and the pre-flight are always attended.
 
 ---
 
@@ -32,7 +32,7 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 1. Spawn `software-architect`; relay its Open Decisions (§ Sub-agent Question Relay) until the plan is approved.
    **Layout preview.** On a layout-shaped approved plan, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before the pre-flight and before step 2, and pass its `LAYOUT_PREVIEW:` line when continuing the architect in step 4.
    Unless `--attended`, apply autopilot § Pre-flight point 1 to the approved plan before step 2 cuts the worktree.
-2. Answer the architect's strategy Open Decision by running the **Execution Strategy Gate** from `skills/architecture/orchestration/SKILL.md` yourself — asked once, never twice — create the worktree or branch, and write the session file.
+2. Answer the architect's strategy Open Decision by running the **Execution Strategy Gate** from `.dev-team-agents/skills/architecture/orchestration/SKILL.md` yourself — asked once, never twice — create the worktree or branch, and write the session file.
 3. **Autopilot** (not `--attended`): run autopilot § Pre-flight — point 6 is the strategy of step 2. On an `Autopilot…` label of point 7, from the worktree: `devteam autopilot start --path <worktree> --plan <plan file> --command architect [--until HH:MM | --for <hours>] [--allow <what the label grants>] --step "<title>" … --json`, one `--step` per Steps row of the approved plan, in order. **Run attended** continues with no run.
 4. Continue the same `software-architect` with `WORKTREE_PATH=<path>` and `BRANCH=<branch>` to delegate the implementation; keep relaying any decision it returns. Its report carries every spawned agent's run banner unchanged — those banners fill the summary below.
 

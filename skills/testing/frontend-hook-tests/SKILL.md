@@ -93,7 +93,7 @@ function withSetup<T>(composable: () => T): T {
 - **Test in isolation** — do not mix hook logic assertions into component tests.
 - **Cover the full surface**: every returned value, every returned callback, async success and failure paths, and reset/cleanup behavior.
 - **Advance async work explicitly** before asserting — `act()` / `await flushPromises()` / `nextTick()` / fake timers. Never rely on an arbitrary `setTimeout` in the test.
-- **Mock at the network boundary**, not the hook's internals — see `skills/testing/decoupled-frontend/SKILL.md`.
+- **Mock at the network boundary**, not the hook's internals — see `.dev-team-agents/skills/testing/decoupled-frontend/SKILL.md`.
 - **Do not assert on internal call counts** of the framework (render counts, effect invocations) unless the hook's contract is explicitly about them.
 
 ---

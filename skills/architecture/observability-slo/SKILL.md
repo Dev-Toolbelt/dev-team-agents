@@ -114,5 +114,5 @@ Link the dashboard URL in the service runbook and on-call rotation doc.
 
 - Auto-rotate weekly — no one person should carry on-call indefinitely
 - Escalation path must be defined and tested before going on-call
-- **Post-mortem required** for any SEV1 or SEV2 incident (see `skills/shared/incident-response/SKILL.md`)
+- **Post-mortem required** for any SEV1 or SEV2 incident (see `.dev-team-agents/skills/shared/incident-response/SKILL.md`)
 - On-call engineer reviews error budget status at the start of each rotation

@@ -179,7 +179,7 @@ wave order; the waves are also what lets the per-task strategy of
 
 **One field per line**: `devteam backlog` reads a task field only as `**Field**: value` at the start of its own line. Never join fields on one line (`**Type**: Spike · **Agent**: …`) — everything after the first is lost, and `devteam backlog lint` reports it as an ERROR.
 
-**Covers rule**: every scenario of a linked spec is cited by at least one task's `Covers` — a scenario no task covers is a planning gap, not an implicit extra. Status flips are owned by the executing command (`skills/shared/spec-gate/SKILL.md` § Task Resolution).
+**Covers rule**: every scenario of a linked spec is cited by at least one task's `Covers` — a scenario no task covers is a planning gap, not an implicit extra. Status flips are owned by the executing command (`.dev-team-agents/skills/shared/spec-gate/SKILL.md` § Task Resolution).
 
 ### `sprints/sprints.md` — status index
 
@@ -218,7 +218,7 @@ At the top of each sprint file, list all agents that will be active in that spri
 
 ## Gated Layout
 
-Applies only when the layout is `gated` (`skills/shared/doc-flow/SKILL.md` § Doc Layout); the
+Applies only when the layout is `gated` (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout); the
 `development` layout above is unchanged. Sprint file names and the task block format stay as above,
 so the `devteam backlog` CLI reads both layouts the same way.
 
@@ -251,7 +251,7 @@ docs/
 [The `dod.md` checklist above, plus the items of doc-flow § Definition of Done Additions]
 
 ## Definition of Ready
-A task enters a wave only when every item of `skills/shared/doc-flow/SKILL.md` § Definition of
+A task enters a wave only when every item of `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Definition of
 Ready holds — the list lives there, never copied here.
 
 ### Project additions

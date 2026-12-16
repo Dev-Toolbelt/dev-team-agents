@@ -3,7 +3,7 @@ description: Redesign an existing screen to faithfully match visual references
 argument-hint: <screen> following <reference image(s)>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -30,7 +30,7 @@ This command requires **two things** to be resolvable from $ARGUMENTS before any
 Before proposing or writing any markup, locate this project's design context so the relayout reuses existing patterns instead of inventing new ones:
 
 - **Design system doc** — look first at `docs/design/design-system.md` (and, in the gated layout, the `design-tokens` doc `docs/design/tokens.json`, the canonical values), then other common locations (`docs/design-system.md`, `.claude/docs/ui/design-system.md`, a Storybook config, a Tailwind/theme config) for tokens: color palette, typography, spacing scale, component rules. If none is found, ask the user with `AskUserQuestion` whether to proceed using only inferred conventions from the existing UI code, or to point at the doc.
-- **Reusable component library** — locate the project's shared UI primitives directory. Load `skills/shared/reuse-guidelines/SKILL.md` and apply its gate: compose the reference layout from existing primitives first; a new shared component is justified only when nothing existing fits.
+- **Reusable component library** — locate the project's shared UI primitives directory. Load `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` and apply its gate: compose the reference layout from existing primitives first; a new shared component is justified only when nothing existing fits.
 - **Feature-local patterns** — inspect the target screen's existing code to match its structure, naming, and state conventions.
 - **Quality skills to apply before declaring done:** `skills/shared/frontend-design`, `skills/shared/design-system-audit`, `skills/shared/frontend-code-quality`, `skills/shared/component-patterns`, `skills/shared/css-quality`, `skills/shared/accessibility-patterns`, `skills/shared/mobile-design`, `skills/shared/frontend-done-checklist`.
 
@@ -40,7 +40,7 @@ Before proposing or writing any markup, locate this project's design context so 
 
 ## 2. Worktree / Branch
 
-Resolve per `skills/shared/worktree/SKILL.md` § Decision Cascade — do not restate it here. If a worktree is set up, isolate any project-specific infra (Docker stack, ports, seeded volumes) per that skill; never touch shared/main infra.
+Resolve per `.dev-team-agents/skills/shared/worktree/SKILL.md` § Decision Cascade — do not restate it here. If a worktree is set up, isolate any project-specific infra (Docker stack, ports, seeded volumes) per that skill; never touch shared/main infra.
 
 ---
 
@@ -60,14 +60,14 @@ Also spawn if the target screen has a mobile counterpart in scope:
 
 Pass to every spawned agent: the resolved reference paths, the target screen path, and the design context from section 1; the implementing agent also gets the gate's `LAYOUT_PREVIEW:` line.
 
-Resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate. If `TESTS_REQUIRED=yes` (default), the implementing agent(s) must run the project's existing tests for the touched screen per `skills/shared/scoped-test-execution/SKILL.md`; if `no`, skip and rely on the Phase 4 quality gate below.
+Resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.md` § Test Gate. If `TESTS_REQUIRED=yes` (default), the implementing agent(s) must run the project's existing tests for the touched screen per `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`; if `no`, skip and rely on the Phase 4 quality gate below.
 
 ---
 
 ## 4. PLAN GATE — mandatory for every spawned agent
 
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` — including which references map to which screen regions, which existing components will be reused, any new component justified, and the worktree/infra setup — and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` — including which references map to which screen regions, which existing components will be reused, any new component justified, and the worktree/infra setup — and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 **Layout preview.** Before the first implementing spawn (`frontend-developer`), ask the **Layout Preview Gate** from the interaction-patterns skill loaded above; the user's references inform the preview's structure, and another product's images do not satisfy the gate's skip rule.

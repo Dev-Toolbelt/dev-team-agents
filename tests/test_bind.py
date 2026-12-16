@@ -23,16 +23,16 @@ class BindTest(StoreTestCase):
         self.assertTrue(result["identity_created"])
         self.assertTrue((root / ".claude" / "agents" / "dev-team").exists())
         self.assertTrue((root / ".claude" / "commands" / "devteam").exists())
-        # The project holds identity plus the two runtime links — no vendored tree.
+        # The project holds identity plus the runtime links — no vendored tree.
         # Two pointers, not one: layout 2 splits a project's own state into a
         # machine-local directory (`state-dir`) and a portable one (`memory-dir`),
         # and a bind writes both (ADR-0013). It also writes the git-ignored credentials
         # starter when absent (ADR-0077).
         self.assertEqual(
             sorted(p.name for p in (root / project.PROJECT_DIR).iterdir()),
-            ["core-dir", "credentials.local.json", "memory-dir", "plugins", "project.json", "resolved", "scripts", "state-dir", "templates"],
+            ["core-dir", "credentials.local.json", "memory-dir", "plugins", "project.json", "resolved", "scripts", "skills", "state-dir", "templates"],
         )
-        for name in ("scripts", "templates"):
+        for name in ("scripts", "skills", "templates"):
             link = root / project.PROJECT_DIR / name
             self.assertTrue(link.is_symlink() and link.is_dir(), name)
         entry = registry.get(result["project_id"])

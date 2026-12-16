@@ -21,7 +21,7 @@ the main conversation owns every step below except the validation itself.
 
 | Environment | Do |
 |-------------|----|
-| `local` | Resolve the base branch per `skills/shared/worktree/SKILL.md` (never hardcoded). Create the worktree `<worktree_path>/release/<slug>` on a new branch `release/<slug>` with that skill's setup flow and its isolated stack. Merge each listed branch with `git merge --no-ff`. A conflict is never resolved silently: stop, list the files, and ask **Resolve with the branch's agent** / **Drop this branch from the release** / **Stop**. Start the environment through `skills/devops/local-environment/SKILL.md` |
+| `local` | Resolve the base branch per `.dev-team-agents/skills/shared/worktree/SKILL.md` (never hardcoded). Create the worktree `<worktree_path>/release/<slug>` on a new branch `release/<slug>` with that skill's setup flow and its isolated stack. Merge each listed branch with `git merge --no-ff`. A conflict is never resolved silently: stop, list the files, and ask **Resolve with the branch's agent** / **Drop this branch from the release** / **Stop**. Start the environment through `.dev-team-agents/skills/devops/local-environment/SKILL.md` |
 | `staging`, `production` | Never deploy. Read the deployed version from what the project documents (a version endpoint, a health payload, a footer build id; `local-environment` § discovery order applies to docs). It must match the release ref. A mismatch stops the run. No readable version → ask **The deployed build is `<ref>`** / **Stop** |
 
 ## Step 2 — Manifest
@@ -79,7 +79,7 @@ devteam qa auth <pointer> --json
 | `details.reason: "tracked-file"` or `"tracked-file-unknown"` | Stop; `credentials.local.json` is committed to git, or git could not tell, and resolves nothing until that is settled |
 | `details.reason: "invalid-totp-secret"` | Stop; the group's `totp_secret` is not a base32 seed — the user fixes it in the Credentials tab |
 
-The login recipe's fields are listed in `skills/shared/credentials/SKILL.md` § 3b. The browser that opens the
+The login recipe's fields are listed in `.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b. The browser that opens the
 session is chosen by `interaction-patterns` § Browser Choice.
 
 From the first successful sign-in on, every exit of the run — a stop, a failure, or the end —
@@ -95,7 +95,7 @@ passed. A state-changing action that is not on the authorized list is never perf
 scenario as `not run (needs authorization)`. In production, record every record you created or
 changed (type, identifier, scenario)."
 
-When the release ships an iOS or Android app, add to that prompt: "Run `skills/mobile/store-submission-compliance/SKILL.md` for each app target and report its verdict." Open manual checks it returns under `## Open Decisions` are asked and sent back per `skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay; when the user leaves them open, the store verdict is `NOT CHECKED` with the list.
+When the release ships an iOS or Android app, add to that prompt: "Run `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md` for each app target and report its verdict." Open manual checks it returns under `## Open Decisions` are asked and sent back per `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay; when the user leaves them open, the store verdict is `NOT CHECKED` with the list.
 
 ## Step 6 — Report and Close
 

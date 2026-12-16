@@ -59,7 +59,7 @@ A feature with only a success test is **not covered** — the states users actua
 
 - Mock responses drift silently. Type them with the same interfaces the production code uses: a type error in a handler is the drift alarm.
 - When the backend renames or removes a field, the failing signal should appear in the frontend test suite, not in production.
-- For stronger guarantees across teams, escalate to `skills/testing/contract-testing/SKILL.md` (consumer-driven contracts or schema validation in CI).
+- For stronger guarantees across teams, escalate to `.dev-team-agents/skills/testing/contract-testing/SKILL.md` (consumer-driven contracts or schema validation in CI).
 
 ---
 
@@ -90,7 +90,7 @@ Reaching for a lower-priority selector is usually an accessibility signal: if no
 
 - Screenshot diffing or a component-explorer snapshot service is worth it for **design-system-level** components only.
 - Do not apply it page-by-page — visual baselines are expensive to maintain and noisy on intentional change.
-- Details: `skills/testing/visual-regression/SKILL.md`.
+- Details: `.dev-team-agents/skills/testing/visual-regression/SKILL.md`.
 
 ---
 

@@ -120,7 +120,7 @@ When the map has no match, grep the index. Never guess a function name: an unkno
 
 ### Executing Tasks (act mode)
 
-1. **Credentials:** read them from env vars or the project's credentials mechanism (`skills/shared/credentials/SKILL.md`). Never ask the user to paste a token into the chat. If none is configured, guide them to create one (`references/authentication.md`) and store it as a secret.
+1. **Credentials:** read them from env vars or the project's credentials mechanism (`.dev-team-agents/skills/shared/credentials/SKILL.md`). Never ask the user to paste a token into the chat. If none is configured, guide them to create one (`references/authentication.md`) and store it as a secret.
 2. **Read before write:** list the current state first; it prevents "already exists" failures and makes rollback possible.
 3. **Confirm destructive calls** with `AskUserQuestion`, using the list in [security.md](references/security.md#destructive-operations--confirm-first).
 4. **Check `status`** on every call; surface `errors[]` verbatim and `warnings[]` as notes.

@@ -3,7 +3,7 @@ description: Default social share image (Open Graph) and its meta tags from the 
 argument-hint: <logo master> <design system doc> <briefing doc> [seo guide doc] [--local]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 This command composes the site's default share image from existing brand material. It designs no new logo or brand element and never alters the logo master.
 
@@ -21,7 +21,7 @@ Needed in $ARGUMENTS, in this order: the **logo master** (`logo-principal.svg`),
 
 ## Step 1 — Resolve
 
-Load `skills/design/og-image/SKILL.md` § Inputs and § Output. In an attended run the plan states, before anything is uploaded, that the logo and brand text go to the Artifact service unless `--local` is given.
+Load `.dev-team-agents/skills/design/og-image/SKILL.md` § Inputs and § Output. In an attended run the plan states, before anything is uploaded, that the logo and brand text go to the Artifact service unless `--local` is given.
 
 1. Output directory: `og-image/` in the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`.
 2. Never stage or commit an input. Replacing the three files, the dirty-directory check and foreign files follow the skill's § Output.
@@ -66,7 +66,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 
 **PLAN GATE:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

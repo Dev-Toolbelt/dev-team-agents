@@ -3,7 +3,7 @@ description: Visual identity — brand guide and design system from the client's
 argument-hint: [brand image path]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agent named below lives there; spawn it by name with the Task tool.
 
@@ -17,7 +17,7 @@ This command is the visual-identity step: logo, colors, typography, tokens. The 
 
 ## Step 1 — Resolve paths and the image
 
-Load `skills/design/brand-design-system/SKILL.md` § Inputs — the single home of the image names — and `skills/shared/client-briefing/SKILL.md` § Inputs for where it lives, the git-ignore check and the untrusted-content rule (`skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything read from the image). A path in $ARGUMENTS wins over the default; quote every path in a shell command.
+Load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs — the single home of the image names — and `.dev-team-agents/skills/shared/client-briefing/SKILL.md` § Inputs for where it lives, the git-ignore check and the untrusted-content rule (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything read from the image). A path in $ARGUMENTS wins over the default; quote every path in a shell command.
 
 1. Output paths: `bash .dev-team-agents/scripts/doc-path.sh brand-guide`, and the `design-system` doc the same way.
 2. Find the image per § Inputs and run its git-ignore check on it (its `AskUserQuestion` on exit 1).
@@ -28,7 +28,7 @@ Load `skills/design/brand-design-system/SKILL.md` § Inputs — the single home 
 
 Spawn `ui-ux-designer` in **Design Mode** with: the image path, the `client-briefing` path (when it exists), and the `brand-guide` and `design-system` output paths. Instruct it to load the `brand-design-system` skill, follow it exactly — the image is primary, the briefing supporting — and return every value it marked as an approximation. It must not edit the input image.
 
-Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
+Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
 
 ## Step 3 — Report
 
@@ -43,7 +43,7 @@ Report the generated paths and the approximations (what to confirm with the clie
 
 **PLAN GATE — mandatory for every spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

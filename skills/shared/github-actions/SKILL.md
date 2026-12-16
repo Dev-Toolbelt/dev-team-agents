@@ -7,7 +7,7 @@ description: Load when the user asks to push — watch GitHub Actions and auto-f
 
 Load this skill **only when the user explicitly asks to push** (e.g., "push", "faça o push", "push and open the PR"). Do not trigger on commits alone — a commit is not a push.
 
-Before the push itself — whatever the preconditions below decide — run the **Dirty-Tree Pre-flight** in `skills/shared/git-workflow/SKILL.md`: uncommitted changes go through the `/devteam:commit` flow automatically, then the push runs.
+Before the push itself — whatever the preconditions below decide — run the **Dirty-Tree Pre-flight** in `.dev-team-agents/skills/shared/git-workflow/SKILL.md`: uncommitted changes go through the `/devteam:commit` flow automatically, then the push runs.
 
 ## Preconditions (check in order, stop if any fails)
 
@@ -23,7 +23,7 @@ If there are **no workflow files** → push normally and tell the user in one li
 
 ### 0. Ask how to proceed (quiz)
 
-Both preconditions passed — CI/CD is configured for this repo. Before pushing, load `skills/shared/interaction-patterns/SKILL.md` and ask with `AskUserQuestion` (single-select, options in the user's `language` from `preferences.json`):
+Both preconditions passed — CI/CD is configured for this repo. Before pushing, load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and ask with `AskUserQuestion` (single-select, options in the user's `language` from `preferences.json`):
 
 > "This project has GitHub Actions configured. How would you like to proceed?"
 - **Executar `git push` + acompanhar CI (recomendado)** — push, then watch the triggered run and auto-fix on failure (continue to step 1)
@@ -49,7 +49,7 @@ gh run watch <run-id> --exit-status
 ```
 
 - `--exit-status` makes `gh run watch` exit non-zero if the run concludes in failure — use that as the trigger for the fix loop.
-- A run usually outlasts one blocking wait (`skills/shared/token-efficiency/SKILL.md` rule 13): start `gh run watch` in the background and check it within that cap. Where the provider has no background command, poll `gh run view <run-id> --json status,conclusion` instead, each call under the cap.
+- A run usually outlasts one blocking wait (`.dev-team-agents/skills/shared/token-efficiency/SKILL.md` rule 13): start `gh run watch` in the background and check it within that cap. Where the provider has no background command, poll `gh run view <run-id> --json status,conclusion` instead, each call under the cap.
 - If no run appears within a reasonable poll window, report that no Actions run was triggered by the push and stop.
 
 ### 3. On failure — diagnose → fix → re-push (capped loop)
@@ -64,7 +64,7 @@ Each attempt:
    ```
 2. Diagnose the **root cause** from the failed job logs (lint error, failing test, type error, missing dependency, bad config, etc.).
 3. Apply the fix in the working tree. Only fix what the logs point to — do not refactor beyond the failing cause.
-4. Commit the fix following the project's commit convention (load `skills/shared/conventional-commits/SKILL.md` if drafting a Conventional Commit; never add AI attribution).
+4. Commit the fix following the project's commit convention (load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` if drafting a Conventional Commit; never add AI attribution).
 5. Push again and watch the new run (step 2).
 
 **Give the user a one-line summary after every attempt**, e.g.:

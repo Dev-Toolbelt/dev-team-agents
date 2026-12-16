@@ -4,7 +4,7 @@ Use this reference when all three MCP detection steps fail — the MCP is config
 
 ## Step 1 — Credentials
 
-The token never enters the conversation and is never read from an MCP config (`skills/shared/credentials/SKILL.md` § 3b). The REST fallback uses a `jira` group in `credentials.local.json`:
+The token never enters the conversation and is never read from an MCP config (`.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b). The REST fallback uses a `jira` group in `credentials.local.json`:
 
 ```json
 "jira": { "site": "https://mycompany.atlassian.net", "email": "you@example.com", "token": { "$ref": "..." }, "$secrets": ["token"] }

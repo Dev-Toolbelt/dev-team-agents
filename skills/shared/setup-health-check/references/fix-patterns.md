@@ -267,7 +267,7 @@ done
 The section runs from the `### Auto-Routing: Planning` heading up to the next `---` line. Rewrite it only when it is **unedited**: it still contains the v1 three-agent table — the three rows `product-analyst`, `software-architect`, `database-specialist` with their `.claude/agents/dev-team/` paths — and no line outside the v1 template (the MANDATORY sentence, the five trigger bullets, the table, the `Execution begins only after the plan is approved` line). Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-planning-routing.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace it in place, in one write, with the current section from `skills/shared/auto-routing/SKILL.md` (it opens with `<!-- devteam:planning-routing v2 -->`).
+2. Replace it in place, in one write, with the current section from `.dev-team-agents/skills/shared/auto-routing/SKILL.md` (it opens with `<!-- devteam:planning-routing v2 -->`).
 
 An edited section is not rewritten: report WARN and show the current section so the user merges it by hand.
 
@@ -278,7 +278,7 @@ The section runs from the `## dev-team-agents` heading to the first of: the next
 Rewrite it only when it is **unedited**, judged by content, not by line type: apart from the config `KEY: value` lines, the agent `active|inactive` bullets, the `### Workflow` letter and blank lines, every line must appear verbatim in `legacy-routing-v2.md` (beside this file) — a `→ .claude/agents/dev-team/<agent>.md` suffix on a `####` heading is ignored. A project's own `**Files:**` paths, extra keywords, or a `### Language` sentence naming another language make the section edited. Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-verbose-routing.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had except `GRAPHIFY` (retired, ADR-0075): agents marked `inactive` under `### Agent Activation` become `INACTIVE_AGENTS` (none → `none`); a `### Workflow` letter fills `PROJECT_TYPE` only when that key is missing (A → `new`, B → `inherited`, C → `maintenance`); `AUTO_ROUTING: disabled`, if present, is kept.
+2. Replace the section in place, in one write, with the current block from `.dev-team-agents/skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had except `GRAPHIFY` (retired, ADR-0075): agents marked `inactive` under `### Agent Activation` become `INACTIVE_AGENTS` (none → `none`); a `### Workflow` letter fills `PROJECT_TYPE` only when that key is missing (A → `new`, B → `inherited`, C → `maintenance`); `AUTO_ROUTING: disabled`, if present, is kept.
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
@@ -291,7 +291,7 @@ Judge it against `legacy-routing-v<N>.md` (beside this file), the snapshot of ev
 Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim, as a whole line, in that snapshot. Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-routing-v<N>.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over: the Graphify plugin is retired and nothing reads the key (ADR-0075).
+2. Replace the section in place, in one write, with the current block from `.dev-team-agents/skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over: the Graphify plugin is retired and nothing reads the key (ADR-0075).
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
@@ -394,7 +394,7 @@ with open(path, "w") as f:
 
 ## Credentials — Category 10
 
-The health check (`devteam doctor`) creates the file from the template only when it is absent and git ignores it, and never overwrites it (ADR-0077). Explicit creation is `devteam cred local init` or the app's Credentials tab — see `skills/shared/credentials/SKILL.md`.
+The health check (`devteam doctor`) creates the file from the template only when it is absent and git ignores it, and never overwrites it (ADR-0077). Explicit creation is `devteam cred local init` or the app's Credentials tab — see `.dev-team-agents/skills/shared/credentials/SKILL.md`.
 
 When the check detects a legacy copy (in `user-data/` or in the store):
 
@@ -505,7 +505,7 @@ stays, the other is in the quarantine. Report each one for the user to merge by 
 
 Then rewrite the links. Only Markdown in the project (moved docs included — they are untracked
 until committed, hence `--untracked`) and the instruction files are rewritten; ADRs and changelogs
-are historical records (`skills/shared/docs-sync/SKILL.md` § Document Lifecycle) and are listed
+are historical records (`.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Document Lifecycle) and are listed
 instead, as is any other file that mentions the old path:
 
 ```bash
@@ -592,7 +592,7 @@ with Edit — never Write the whole file:
 ```
 
 Every line already in the file stays. Then, for each entry file on disk, append its row
-(`WIKI_ROWS` < `WIKI_FILES`) following `skills/shared/docs-sync/references/wiki-format.md`. An empty
+(`WIKI_ROWS` < `WIKI_FILES`) following `.dev-team-agents/skills/shared/docs-sync/references/wiki-format.md`. An empty
 wiki ends with the header and no rows — that is the correct, current format.
 
 ## Backfill for `docs/development/reuse-guidelines.md`
@@ -623,7 +623,7 @@ Keep the original heading in place even if the paragraph under it is now just th
 
 ## Gated skeleton
 
-Triggered by `SKELETON_MISSING` (Category 14). Create the missing key exactly as `/devteam:setup` would — the seed, the `When` condition and the creation rules are `skills/shared/docs-templates/SKILL.md` § Gated Skeleton; this pattern adds nothing to them:
+Triggered by `SKELETON_MISSING` (Category 14). Create the missing key exactly as `/devteam:setup` would — the seed, the `When` condition and the creation rules are `.dev-team-agents/skills/shared/docs-templates/SKILL.md` § Gated Skeleton; this pattern adds nothing to them:
 
 ```bash
 P="$(bash .dev-team-agents/scripts/doc-path.sh "$KEY")"
@@ -639,7 +639,7 @@ Creates only: an existing path is never rewritten, even when it is still an unfi
 
 ## Read-only input edited
 
-Triggered by `RO_EDITED` / `RO_UNCOMMITTED` (Category 14). A file in a read-only folder (`skills/shared/doc-flow/SKILL.md` § Read-only Inputs) was changed, renamed or deleted after it was added. Ask with `AskUserQuestion`:
+Triggered by `RO_EDITED` / `RO_UNCOMMITTED` (Category 14). A file in a read-only folder (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Read-only Inputs) was changed, renamed or deleted after it was added. Ask with `AskUserQuestion`:
 
 | Option | What it does |
 |--------|--------------|
@@ -651,4 +651,4 @@ Never revert with `git checkout`/`git restore` on its own — that discards the 
 
 ## Docs layout migration
 
-Offered, never run: Category 14 reports a `development` project with one INFO line, and the migration starts only when the user asks for it (or picks it from a `Docs layout` question they asked for). The procedure — preconditions, dry run, consent, moves, merge, link rewrite, recording `docs_layout` — is `skills/shared/doc-flow/references/migration.md`; follow it and add nothing here. It stops on a dirty tree and quarantines conflicts, so the No-Destruction Rule holds unchanged.
+Offered, never run: Category 14 reports a `development` project with one INFO line, and the migration starts only when the user asks for it (or picks it from a `Docs layout` question they asked for). The procedure — preconditions, dry run, consent, moves, merge, link rewrite, recording `docs_layout` — is `.dev-team-agents/skills/shared/doc-flow/references/migration.md`; follow it and add nothing here. It stops on a dirty tree and quarantines conflicts, so the No-Destruction Rule holds unchanged.

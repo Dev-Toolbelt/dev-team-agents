@@ -23,7 +23,7 @@ AskUserQuestion:
    cp .dev-team-agents/scripts/lib/preferences-defaults.json \
       .dev-team-agents/user-data/preferences.json
    ```
-   Copy the file — do not retype the JSON. The schema in `scripts/lib/preferences-defaults.json` is the single source of truth, and a hand-written copy here drifted from it before. Read it if you need to report the values back; `skills/shared/user-preferences/SKILL.md` documents what each field means.
+   Copy the file — do not retype the JSON. The schema in `scripts/lib/preferences-defaults.json` is the single source of truth, and a hand-written copy here drifted from it before. Read it if you need to report the values back; `.dev-team-agents/skills/shared/user-preferences/SKILL.md` documents what each field means.
 
    **Only when the file does not already exist.** An existing `preferences.json` is never overwritten, and neither is `credentials.local.json`.
 2. Notify the user, in their configured language: "Default preferences created. You can change them anytime by editing `.dev-team-agents/user-data/preferences.json`." — state the `language` value the file actually got.

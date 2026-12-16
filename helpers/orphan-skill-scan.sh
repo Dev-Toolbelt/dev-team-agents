@@ -222,8 +222,8 @@ UNREF_MSGS=()
 # Rule 2 corpus: every skills/.../x.md path a consumer file other than the file
 # itself mentions, once, newline-delimited.
 MENTIONS=$(cd "$REPO_ROOT" && grep -rHoE --include='*.md' --exclude-dir=third-party \
-    '(^|[^A-Za-z0-9_./-])skills/[A-Za-z0-9_./-]+\.md' agents commands skills templates CLAUDE.md 2>/dev/null \
-    | sed -E 's/^([^:]+):[^A-Za-z0-9_./-]skills\//\1:skills\//' \
+    '(^|[^A-Za-z0-9_./-])(\.dev-team-agents/)?skills/[A-Za-z0-9_./-]+\.md' agents commands skills templates CLAUDE.md 2>/dev/null \
+    | sed -E -e 's#^([^:]+):[^A-Za-z0-9_./-]#\1:#' -e 's#^([^:]+):\.dev-team-agents/skills/#\1:skills/#' \
     | awk -F: '$1 != $2 { print $2 }' | sort -u || true)
 MENTIONS=$'\n'"$MENTIONS"$'\n'
 

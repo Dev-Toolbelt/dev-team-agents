@@ -3,9 +3,9 @@ description: Consolidate this session's decisions into docs, wiki, and ADRs
 model: haiku
 ---
 
-Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
-You are running the **`/devteam:learn`** command. **Purpose:** consolidate everything that happened in this session — decisions made, patterns established, conventions updated — into the project's persistent knowledge base. Run this at the end of any session where something non-obvious was learned, decided, or changed, and at every sprint close (`/devteam:sprint` Step 6 nudges it — `skills/shared/doc-flow/SKILL.md` § Stages, stage 7).
+You are running the **`/devteam:learn`** command. **Purpose:** consolidate everything that happened in this session — decisions made, patterns established, conventions updated — into the project's persistent knowledge base. Run this at the end of any session where something non-obvious was learned, decided, or changed, and at every sprint close (`/devteam:sprint` Step 6 nudges it — `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Stages, stage 7).
 
 ## Step 1 — Gather session evidence
 
@@ -21,7 +21,7 @@ head -5 docs/project.md docs/development/{architecture,code-standards,tech-stack
 ls docs/wiki/ 2>/dev/null
 ```
 
-**`--auto`:** derive the touched set per `skills/shared/feature-learn/SKILL.md` § Scope Derivation and
+**`--auto`:** derive the touched set per `.dev-team-agents/skills/shared/feature-learn/SKILL.md` § Scope Derivation and
 pass it as a pathspec to every command above (`git log … -- <paths>`); an empty set ends the run as *nothing to update*.
 **`--embedded`** (the silent pass `/devteam:commit` runs before grouping): follow the same skill's § Embedded Commit Capture — no output, no question, no commit, no marker. Its rules override Steps 3–5 wherever they differ.
 
@@ -108,7 +108,7 @@ Hand it this prompt, substituting the classified findings:
 ```
 You are performing a /devteam:learn consolidation pass.
 
-Load `skills/shared/docs-sync/SKILL.md` before writing anything.
+Load `.dev-team-agents/skills/shared/docs-sync/SKILL.md` before writing anything.
 
 Session evidence:
 [paste the evidence summary from Step 1]
@@ -135,7 +135,7 @@ Rules:
 ```
 You are performing a /devteam:learn ADR capture pass.
 
-Load `skills/shared/adr/SKILL.md`.
+Load `.dev-team-agents/skills/shared/adr/SKILL.md`.
 
 ADR candidates identified this session:
 [paste ADR candidates from Step 3]
@@ -152,7 +152,7 @@ Skip decisions that are easily reversible or purely implementation-level.
 ```
 You are performing a /devteam:learn reuse-rule capture pass.
 
-Load `skills/shared/reuse-guidelines/SKILL.md` — follow its "Growing the Registry"
+Load `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` — follow its "Growing the Registry"
 classify → propose → confirm → append routine exactly (do not reimplement it) for each
 reuse rule candidate below. Confirm each proposed row with `AskUserQuestion` before
 appending to `docs/development/reuse-guidelines.md`. Skip any candidate the user declines.
@@ -167,7 +167,7 @@ For each confirmed row, output: "Catalogado em docs/development/reuse-guidelines
 
 After all agents complete, execute the **Commit plan** declared in Step 3 — the plan approval (or `--auto`) already authorized these commits.
 
-1. Load `skills/shared/conventional-commits/SKILL.md` and follow it for message format, project-pattern detection and authorship rules.
+1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` and follow it for message format, project-pattern detection and authorship rules.
 2. For each manifest row, stage only that row's files (`git add …`) and commit it. One
    atomic commit per row; never mix layers; commit **locally only** — do not push.
 3. If a file in the manifest was not actually created/changed, skip its commit and note it.

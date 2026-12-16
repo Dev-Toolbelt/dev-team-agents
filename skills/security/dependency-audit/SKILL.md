@@ -11,10 +11,10 @@ Depth beyond execution lives elsewhere:
 
 | Need | Skill |
 |------|-------|
-| CVE triage, severity SLAs, update strategy | `skills/security/dependency-vulnerabilities/SKILL.md` |
-| Wiring SAST into CI with thresholds | `skills/security/sast-pipeline/SKILL.md` |
-| Typosquatting, action pinning, dependency confusion | `skills/security/supply-chain/SKILL.md` |
-| Storing and rotating secrets | `skills/security/secret-management/SKILL.md` |
+| CVE triage, severity SLAs, update strategy | `.dev-team-agents/skills/security/dependency-vulnerabilities/SKILL.md` |
+| Wiring SAST into CI with thresholds | `.dev-team-agents/skills/security/sast-pipeline/SKILL.md` |
+| Typosquatting, action pinning, dependency confusion | `.dev-team-agents/skills/security/supply-chain/SKILL.md` |
+| Storing and rotating secrets | `.dev-team-agents/skills/security/secret-management/SKILL.md` |
 
 ---
 
@@ -57,7 +57,7 @@ If a manifest exists without a lockfile, say so in the report: results are appro
 | `*.py` files | Bandit | `bandit -r . -ll` |
 | `Dockerfile`, `*.tf`, `*.yaml` manifests | Trivy config scan | `trivy config .` |
 | Built container image | Trivy image scan | `trivy image <image>:<tag>` |
-| `sonar-project.properties` / `SONAR_TOKEN` | SonarQube SAST | See `skills/devops/sonarqube/SKILL.md` — complements, does not replace, the scanners above |
+| `sonar-project.properties` / `SONAR_TOKEN` | SonarQube SAST | See `.dev-team-agents/skills/devops/sonarqube/SKILL.md` — complements, does not replace, the scanners above |
 
 ---
 
@@ -80,7 +80,7 @@ If a manifest exists without a lockfile, say so in the report: results are appro
 | Any secret found in history | Flag — blocking; rotation required, not just removal |
 | Scanner unavailable | `NOT RUN` — explicitly listed, never silently omitted |
 
-Before downgrading any severity, apply the reachability triage in `skills/security/dependency-vulnerabilities/SKILL.md` and record the reasoning.
+Before downgrading any severity, apply the reachability triage in `.dev-team-agents/skills/security/dependency-vulnerabilities/SKILL.md` and record the reasoning.
 
 ---
 

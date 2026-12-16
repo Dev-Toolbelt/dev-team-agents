@@ -185,7 +185,7 @@ def soften_plan_gate(body, provider, plan_gate_setting):
     # plan_gate_setting == "conditional" — soften
     soft_note = (
         "\n\n**Plan mode.** This session and every agent it spawns follow "
-        "`skills/shared/plan-mode/SKILL.md`: unless its § When a Plan Is Required "
+        "`.dev-team-agents/skills/shared/plan-mode/SKILL.md`: unless its § When a Plan Is Required "
         "exempts the request, present a plan before changing anything and wait "
         "for user approval, sized per § Plan Size — the compact plan only when "
         "every Small-change condition holds, the full plan otherwise or when "
@@ -457,8 +457,8 @@ def apply_codex_command_specialization(name, body):
                 "3. Run `git status --short`, `git diff --cached --stat`, and `git diff --stat` to identify staged vs. unstaged files. Do NOT auto-stage everything on Codex — when the inline commit routine runs, use the same session-scoped staging policy as `devteam:commit`, unless `$ARGUMENTS` contains `all` or `--all` (then run `git add -A` first).",
             ),
             (
-                "Load `skills/shared/github-actions/SKILL.md` and follow it in full: it checks its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then — only if both hold — asks the quiz in its Flow § 0 (watch CI vs. push-only vs. other). If the preconditions fail, push normally without a quiz.",
-                "Load `skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. If the preconditions fail, push normally without a quiz.",
+                "Load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full: it checks its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then — only if both hold — asks the quiz in its Flow § 0 (watch CI vs. push-only vs. other). If the preconditions fail, push normally without a quiz.",
+                "Load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. If the preconditions fail, push normally without a quiz.",
             ),
             (
                 "6. Before executing each commit, run lint/type-check/tests if no pre-commit hook is already configured. If a gate fails, ask with `AskUserQuestion` (single-select): **Fix and re-stage** (recommended), **Commit anyway**, or **Abort**.",
@@ -496,8 +496,8 @@ def apply_codex_command_specialization(name, body):
                 "3. Run `git status --short`, `git diff --cached --stat`, and `git diff --stat` to identify staged vs. unstaged files. Do NOT auto-stage everything on Codex — when the inline commit routine runs, use the same session-scoped staging policy as `devteam:commit`, unless `$ARGUMENTS` contains `all` or `--all` (then run `git add -A` first).",
             ),
             (
-                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `skills/shared/github-actions/SKILL.md` and follow it in full: check its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then its quiz step — ask the user whether to watch CI or just push, per that skill's Flow § 0. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
-                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
+                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full: check its preconditions (gh authenticated + `.github/workflows/*` present, using the cached `ci_cd_detected` preference), then its quiz step — ask the user whether to watch CI or just push, per that skill's Flow § 0. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
+                "Creating a PR pushes the branch, which counts as an explicit push. Before `gh pr create` runs the push, load `.dev-team-agents/skills/shared/github-actions/SKILL.md` and follow it in full for its checks and execution, but on Codex default its Flow § 0 choice to **push-only** unless the user explicitly asks to watch CI. On failure while watching, run its capped diagnose→fix→re-push loop, reporting a one-line summary each cycle. If the preconditions fail, skip silently and push normally.",
             ),
             (
                 "6. Before executing each commit, run lint/type-check/tests if no pre-commit hook is already configured (same gates as in `devteam:commit` Step 4.5). If a gate fails, ask with `AskUserQuestion` (single-select): **Fix and re-stage** (recommended), **Commit anyway**, or **Abort**.",

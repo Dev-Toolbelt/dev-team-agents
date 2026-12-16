@@ -32,7 +32,7 @@ devteam plugin show codegraph --json
 
 If `ready` is `false`, run the command in the missing requirement's `install_hint`
 (`devteam tools install codegraph`): it installs the pinned, sha256-verified release bundle with no
-`sudo`. If that reports `skipped` or `failed`, follow `skills/devops/tool-installers/SKILL.md`, then
+`sudo`. If that reports `skipped` or `failed`, follow `.dev-team-agents/skills/devops/tool-installers/SKILL.md`, then
 check `ready` again. Do not continue until `ready` is `true`.
 
 ---

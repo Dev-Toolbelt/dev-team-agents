@@ -3,7 +3,7 @@ description: Create a new Architecture Decision Record
 argument-hint: <ADR title>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 ---
 
@@ -15,7 +15,7 @@ Load `skills/shared/current-context/SKILL.md` and restrict all work to the activ
 
 ## Step 2 — Create the ADR file
 
-Load `skills/shared/adr/SKILL.md` and run its Check Before Creating step against `docs/development/adrs/` — if the decision is already covered, follow that step's guidance (edit the existing file, or supersede it) instead of continuing here.
+Load `.dev-team-agents/skills/shared/adr/SKILL.md` and run its Check Before Creating step against `docs/development/adrs/` — if the decision is already covered, follow that step's guidance (edit the existing file, or supersede it) instead of continuing here.
 
 Otherwise, run the ADR creation script to auto-number the file and place it in `docs/development/adrs/`:
 
@@ -39,7 +39,7 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 
 **PLAN GATE — mandatory for the spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before writing to the ADR file.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before writing to the ADR file.
 3. Do not execute and then explain — plan first, execute second.
 
 Task: Fill ADR for decision: $ARGUMENTS

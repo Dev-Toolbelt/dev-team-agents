@@ -5,7 +5,7 @@ description: Registry of mandatory reuse/standardization rules and the review/li
 
 # Reuse Guidelines
 
-Structural-layer registry (see `skills/shared/project-context/SKILL.md` § Memory Layers — this is "current state: standards") that catalogs project-wide rules the team has explicitly decided to standardize on. Its job: stop the next task from re-deciding, ignoring, or drifting from something already settled.
+Structural-layer registry (see `.dev-team-agents/skills/shared/project-context/SKILL.md` § Memory Layers — this is "current state: standards") that catalogs project-wide rules the team has explicitly decided to standardize on. Its job: stop the next task from re-deciding, ignoring, or drifting from something already settled.
 
 A rule belongs here only when it is **not derivable from the code** and **will still be true after this sprint**. One-off preferences go in `docs/development/code-standards.md` instead.
 
@@ -80,14 +80,14 @@ A single occurrence is just a finding. Two or more in the same diff is a pattern
 | Where it runs | Behavior |
 |---------------|----------|
 | Stop hook (`03c-reuse-lint.sh`) | Blocking findings exit 2 with the findings on stderr, once per distinct set of findings — Claude Code and Codex continue the turn so the agent fixes them; the opencode plugin logs them |
-| CI | The step in `skills/devops/cicd-base/SKILL.md` § Project Rule Lint |
+| CI | The step in `.dev-team-agents/skills/devops/cicd-base/SKILL.md` § Project Rule Lint |
 | Health check | `reuse-lint.sh --validate` checks the registry itself: every `detection` regex compiles, every `canonical_ref` exists, `type`/`severity`/`added` are well-formed. An invalid regex is also reported as a blocking finding by the normal lint run, never treated as "no match" |
 
 ## Growing the Registry — Standardization Trigger and `/devteam:rule`
 
 The registry is meant to grow without the user re-explaining a decision. Two paths write to it, sharing the same classify → propose → confirm → append routine — neither writes silently:
 
-- **Passive capture**: the Convention / Standardization Signals already recognized by `skills/shared/docs-sync/references/update-triggers.md` — when one of those signals names a specific reusable component, path, or design rule (its "Where to write user-triggered entries" step 0), it routes here instead of to the wiki/code-standards.md. This skill does not restate that trigger table.
+- **Passive capture**: the Convention / Standardization Signals already recognized by `.dev-team-agents/skills/shared/docs-sync/references/update-triggers.md` — when one of those signals names a specific reusable component, path, or design rule (its "Where to write user-triggered entries" step 0), it routes here instead of to the wiki/code-standards.md. This skill does not restate that trigger table.
 - **Explicit capture**: `/devteam:rule <description>` (see `commands/rule.md`), for when the user wants to catalog something outside the flow of another task.
 
 Both resolve to the same steps:

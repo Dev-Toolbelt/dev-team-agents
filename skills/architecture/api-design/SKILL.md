@@ -130,7 +130,7 @@ Use URL prefix versioning — never header-based versioning:
 
 ## GraphQL Schema Conventions
 
-> When the project exposes a GraphQL API, load `skills/architecture/graphql/SKILL.md` for the full reference. The rules below are always active.
+> When the project exposes a GraphQL API, load `.dev-team-agents/skills/architecture/graphql/SKILL.md` for the full reference. The rules below are always active.
 
 - **Schema-first**: define `.graphql` schema files before implementing resolvers
 - Types use `PascalCase`: `UserProfile`, `OrderItem`

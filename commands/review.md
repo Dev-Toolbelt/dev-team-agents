@@ -3,7 +3,7 @@ description: Review code before merge
 argument-hint: [branch|PR link|path] [scope]
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
@@ -28,13 +28,13 @@ Act strictly on the chosen target:
 - **A pull request link** → use the platform CLI/API to fetch the diff (`gh pr diff <url-or-number>` for GitHub; for GitLab/Bitbucket use the available MCP/CLI or fetch the diff). Review the PR changeset. Commenting on or approving the PR happens only through the PR Comment Gate (Step 8).
 - **Other** → review exactly the scope the user described.
 
-Once the target is resolved, load `skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to the resolved changeset to determine which conditional agents below to spawn.
+Once the target is resolved, load `.dev-team-agents/skills/shared/spawn-classifier/SKILL.md` and apply its decision tree to the resolved changeset to determine which conditional agents below to spawn.
 
 ---
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT review inline — always delegate. The only exception is if the user explicitly asks not to use agents.
 
-Every reviewer reports its findings in `skills/shared/review-result/SKILL.md` § Findings Table and closes with its marker, so the Review Loop in Step 9 can compare rounds — say so in each spawn prompt. Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
+Every reviewer reports its findings in `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Table and closes with its marker, so the Review Loop in Step 9 can compare rounds — say so in each spawn prompt. Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 Always spawn in parallel:
 - `code-reviewer` — overall code quality, routes internally to backend-reviewer and/or frontend-reviewer based on what changed
@@ -54,7 +54,7 @@ Task: $ARGUMENTS
 
 ## Step 8 — PR comment or approval (PR/MR targets only)
 
-After all spawned agents complete and return their findings, present all findings to the user, merged across agents, in the `review-result` skill § Findings Presentation. If the target is a pull/merge request, run `skills/shared/pr-review/SKILL.md` § PR Comment Gate on those findings before Step 9.
+After all spawned agents complete and return their findings, present all findings to the user, merged across agents, in the `review-result` skill § Findings Presentation. If the target is a pull/merge request, run `.dev-team-agents/skills/shared/pr-review/SKILL.md` § PR Comment Gate on those findings before Step 9.
 
 ---
 

@@ -19,9 +19,9 @@ Build a dedicated ingestion API when:
 ## When NOT to Use
 
 Do not stand up a distinct ingestion layer when:
-- The write is a normal user-initiated CRUD operation from your own frontend — that's `skills/architecture/api-design/SKILL.md`, not ingestion
+- The write is a normal user-initiated CRUD operation from your own frontend — that's `.dev-team-agents/skills/architecture/api-design/SKILL.md`, not ingestion
 - Volume is low and synchronous validate-then-persist is fast enough (~200ms) and the caller is trusted — plain REST/GraphQL endpoint is sufficient
-- The data originates internally between your own services with a shared schema and controlled cadence — use `skills/architecture/event-driven/SKILL.md` (pub/sub, sagas) instead
+- The data originates internally between your own services with a shared schema and controlled cadence — use `.dev-team-agents/skills/architecture/event-driven/SKILL.md` (pub/sub, sagas) instead
 - You only need to *pull* data from a third party on a schedule — that's an outbound integration, not ingestion
 
 Ingestion is defined by the boundary property (uncontrolled external push, must-not-drop) — not by data volume alone.
@@ -41,7 +41,7 @@ Ingestion is defined by the boundary property (uncontrolled external push, must-
 ## Core Design Rules
 
 ### 1. Accept Fast, Process Later
-The HTTP response confirms **receipt**, not **completion**. Validate the envelope (auth, shape, size) synchronously; hand the payload to a queue or durable store and return `202 Accepted` (or `200` with a receipt id). Full processing — enrichment, business validation, side effects — happens as a background job. See `skills/architecture/async-jobs/SKILL.md` for the job-side idempotency and retry rules once payload hands off there.
+The HTTP response confirms **receipt**, not **completion**. Validate the envelope (auth, shape, size) synchronously; hand the payload to a queue or durable store and return `202 Accepted` (or `200` with a receipt id). Full processing — enrichment, business validation, side effects — happens as a background job. See `.dev-team-agents/skills/architecture/async-jobs/SKILL.md` for the job-side idempotency and retry rules once payload hands off there.
 
 ### 2. Idempotency at the Boundary
 Producers retry on timeout or ambiguous response — the same event will arrive more than once.
@@ -58,7 +58,7 @@ Two validation passes, not one:
 The ingestion boundary must be able to say "slow down" without dropping data:
 - Prefer `429` with `Retry-After` over silently discarding a request when downstream is saturated
 - Size the buffer (queue depth) explicitly; alert before it fills, not after
-- If the producer is yours (your own SDK/agent), implement client-side backpressure/batching instead of hammering the endpoint — see `skills/architecture/rate-limiting/SKILL.md` for algorithms and headers
+- If the producer is yours (your own SDK/agent), implement client-side backpressure/batching instead of hammering the endpoint — see `.dev-team-agents/skills/architecture/rate-limiting/SKILL.md` for algorithms and headers
 - Never let an unbounded queue become an unbounded memory/disk leak — cap it and define the overflow behavior (reject new, or shed oldest, per data criticality)
 
 ### 5. Schema Evolution and Versioning
@@ -66,7 +66,7 @@ Producers you don't control ship on their own schedule.
 - Version the payload envelope explicitly (`schema_version` field or versioned path/media type) — never infer version from field presence
 - New optional fields must not break existing producers; removing or repurposing a field is a breaking change and needs a migration window
 - Reject unknown-but-critical fields loudly in a sandbox/staging producer, but **accept and store unknown fields as opaque data** in production rather than dropping the whole event — a strict schema at the boundary turns a producer's minor addition into full data loss
-- Cross-reference `skills/architecture/api-versioning/SKILL.md` for the general versioning contract this specializes
+- Cross-reference `.dev-team-agents/skills/architecture/api-versioning/SKILL.md` for the general versioning contract this specializes
 
 ### 6. Batch vs. Streaming Ingestion
 | Shape | Use when | Watch for |
@@ -92,11 +92,11 @@ Minimum signals for an ingestion boundary:
 
 | Concern | Skill |
 |---|---|
-| What happens to the payload after it's queued | `skills/architecture/async-jobs/SKILL.md` |
-| Producer-facing throttling algorithms and headers | `skills/architecture/rate-limiting/SKILL.md` |
-| General REST/GraphQL contract rules | `skills/architecture/api-design/SKILL.md` |
-| Internal service-to-service messaging, sagas | `skills/architecture/event-driven/SKILL.md` |
-| Payload envelope/version contract | `skills/architecture/api-versioning/SKILL.md` |
-| Large file transfer into the system | `skills/architecture/multipart-upload/SKILL.md` |
-| Retries/circuit breakers on downstream calls made during processing | `skills/architecture/resilience/SKILL.md` |
-| Ingesting documents into a RAG corpus specifically | `skills/architecture/llm-integration/SKILL.md` § Ingestion and Chunking |
+| What happens to the payload after it's queued | `.dev-team-agents/skills/architecture/async-jobs/SKILL.md` |
+| Producer-facing throttling algorithms and headers | `.dev-team-agents/skills/architecture/rate-limiting/SKILL.md` |
+| General REST/GraphQL contract rules | `.dev-team-agents/skills/architecture/api-design/SKILL.md` |
+| Internal service-to-service messaging, sagas | `.dev-team-agents/skills/architecture/event-driven/SKILL.md` |
+| Payload envelope/version contract | `.dev-team-agents/skills/architecture/api-versioning/SKILL.md` |
+| Large file transfer into the system | `.dev-team-agents/skills/architecture/multipart-upload/SKILL.md` |
+| Retries/circuit breakers on downstream calls made during processing | `.dev-team-agents/skills/architecture/resilience/SKILL.md` |
+| Ingesting documents into a RAG corpus specifically | `.dev-team-agents/skills/architecture/llm-integration/SKILL.md` § Ingestion and Chunking |

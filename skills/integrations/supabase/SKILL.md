@@ -56,7 +56,7 @@ grant all on public.orders to authenticated;
 
 ### Auth (GoTrue)
 
-See `skills/integrations/gotrue/SKILL.md` for full detail.
+See `.dev-team-agents/skills/integrations/gotrue/SKILL.md` for full detail.
 
 Key points:
 - GoTrue issues JWTs; your app must verify them
@@ -93,7 +93,7 @@ Functions run with service-role privileges by default — be careful. Pass the J
 
 ### Realtime
 
-See `skills/integrations/realtime/SKILL.md` for full detail.
+See `.dev-team-agents/skills/integrations/realtime/SKILL.md` for full detail.
 
 ---
 

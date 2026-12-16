@@ -57,7 +57,7 @@ is the number of current actionable rows. Historical lifecycle outcomes (`resolv
 
 | Column | Rule |
 |--------|------|
-| Severity | The labels of `skills/shared/pr-review/SKILL.md` — `BLOCKING`, `SUGGESTION`, `NITPICK`, `QUESTION` — never a second vocabulary; rows ordered most severe first. An agent whose report grades differently writes the mapped label: `BLOCKER`, `CRITICAL` → `BLOCKING`; `MAJOR`, `HIGH`, `MEDIUM` → `SUGGESTION`; `MINOR`, `LOW`, `INFO` → `NITPICK`; `ISSUE` → `SUGGESTION` (impact `high` or `med`) or `NITPICK` (impact `low`); a line tagged `unverified` → `QUESTION`, whatever its gate tag. `PASS` lines are not findings and get no row |
+| Severity | The labels of `.dev-team-agents/skills/shared/pr-review/SKILL.md` — `BLOCKING`, `SUGGESTION`, `NITPICK`, `QUESTION` — never a second vocabulary; rows ordered most severe first. An agent whose report grades differently writes the mapped label: `BLOCKER`, `CRITICAL` → `BLOCKING`; `MAJOR`, `HIGH`, `MEDIUM` → `SUGGESTION`; `MINOR`, `LOW`, `INFO` → `NITPICK`; `ISSUE` → `SUGGESTION` (impact `high` or `med`) or `NITPICK` (impact `low`); a line tagged `unverified` → `QUESTION`, whatever its gate tag. `PASS` lines are not findings and get no row |
 | Finding | Specific enough to tell two findings apart — never "improve error handling" |
 | Location | `path:line` when the finding has one; `—` for a general finding |
 | Evidence | What makes it real: a reproducible failure, command output, or a named rule. A row without evidence is speculation — drop it |
@@ -71,7 +71,7 @@ How findings reach the user: the reply in the main conversation that presents th
 review or QA pass (`/devteam:review`, a review asked in plain language, a synthesis of several
 reviewers). A spawned reviewer still returns its Findings Table; whoever talks to the user turns
 those rows into this layout, merging duplicates across reviewers. Audit and conformance reports keep
-their own formats, and a PR comment keeps the format of `skills/shared/pr-review/SKILL.md` § PR Comment Gate.
+their own formats, and a PR comment keeps the format of `.dev-team-agents/skills/shared/pr-review/SKILL.md` § PR Comment Gate.
 
 ```markdown
 # 🔍 Review result
@@ -127,10 +127,10 @@ their own formats, and a PR comment keeps the format of `skills/shared/pr-review
 | Question | A bullet list, one line per finding: bold number and question, the first `path:line` in brackets when there is one, then the context the user needs to answer |
 | Numbering | Assigned in severity order (all blocking first, then suggestions, nitpicks, questions), continuous across levels, identical in the table and the sections; renumbered after merging reviewers |
 | Zero findings | No title, table or sections: the **Verified:** line of § Clean Verdict Evidence |
-| Delivery | A reply that is also a delivery opens with the `## ✅` heading of `skills/shared/output-format/SKILL.md` § Delivery Confirmation Heading, then a `---` line, then this layout unchanged (or only the **Verified:** line when there are zero findings) |
+| Delivery | A reply that is also a delivery opens with the `## ✅` heading of `.dev-team-agents/skills/shared/output-format/SKILL.md` § Delivery Confirmation Heading, then a `---` line, then this layout unchanged (or only the **Verified:** line when there are zero findings) |
 
 The `#` headings override the Readability Rule's "headers only when the content needs navigation" of
-`skills/shared/output-format/SKILL.md`; everything else in that skill still applies.
+`.dev-team-agents/skills/shared/output-format/SKILL.md`; everything else in that skill still applies.
 
 ### Level Labels
 
@@ -156,7 +156,7 @@ reading the code and finding it plausible. A report with zero findings carries o
 **Verified:** <command or check that ran in this pass> → <result>
 ```
 
-- List each check that ran (tests covering the diff, a lint, a reproduction of the original bug). Which tests to run is decided by `skills/shared/scoped-test-execution/SKILL.md`.
+- List each check that ran (tests covering the diff, a lint, a reproduction of the original bug). Which tests to run is decided by `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`.
 - When nothing could be executed (no test setup, missing environment), say so on that line — `**Verified:** nothing executable — <reason>; verdict is from reading only`. Never omit the line.
 - Mocks, prose or the author's intent are not evidence when running the code was feasible.
 

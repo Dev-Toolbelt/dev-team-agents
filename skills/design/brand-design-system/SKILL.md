@@ -18,7 +18,7 @@ Resolve every path with `bash .dev-team-agents/scripts/doc-path.sh <key>`, never
 
 | Doc | Owns |
 |---|---|
-| `design-system` (and `design-tokens` in the `gated` layout) | **Every implementable value**: palette HEX/RGB and CSS tokens, type scale in px/rem, spacing scale — in the schema and cap of `skills/shared/docs-sync/SKILL.md` § `design-system`, which also owns how the two docs relate |
+| `design-system` (and `design-tokens` in the `gated` layout) | **Every implementable value**: palette HEX/RGB and CSS tokens, type scale in px/rem, spacing scale — in the schema and cap of `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system`, which also owns how the two docs relate |
 | `design-system-full` | Standalone Mode only: all of the above in one doc, plus `tokens.css` beside it — see § Standalone Mode and § Token File |
 | `brand-guide` | The brand reasoning: logo analysis, font choices and why, color roles and names, contrast pairings, component style, image direction, the AI image layer and voice — in the structure of `references/brand-guide-structure.md`. It names tokens and links to the `design-system` doc for their values; it never copies a value |
 
@@ -69,7 +69,7 @@ Every value in the file appears in its source doc with the same value. The file 
 
 ## Inputs
 
-Where a private input lives, the git-ignore check and the untrusted-content rule are owned by `skills/shared/client-briefing/SKILL.md` § Inputs (its rules table) — follow it, applied to the image. This section owns only the image's name and role.
+Where a private input lives, the git-ignore check and the untrusted-content rule are owned by `.dev-team-agents/skills/shared/client-briefing/SKILL.md` § Inputs (its rules table) — follow it, applied to the image. This section owns only the image's name and role.
 
 | Input | Default name | Role |
 |---|---|---|
@@ -77,7 +77,7 @@ Where a private input lives, the git-ignore check and the untrusted-content rule
 | Color board of a logo kit, when it exists | `paleta-cores-marca.png` beside the image, when the image is a kit's `logo-principal.svg` | **Palette source** — its base colors, derived tones, support colors, neutrals and combinations are adopted with the names and HEX it prints; none of them is derived again from the image |
 | `client-briefing` doc, when it exists | — | **Supporting** — brand name, segment, audience and tone; never overrides what the image shows |
 
-An image inside a `kit-logomarca/` directory is the committed master of the logo kit (`skills/design/logo-kit/SKILL.md` § Output), not a private input: the git-ignore check does not apply to it, and it stays tracked. The same holds for the kit's color board. The kit has no written color guide: the doc written here is the one place its colors are written down, so when the kit has `icones/`, the `brand-guide` (or `design-system-full` in Standalone Mode) also records which icon to use where, never the capped `design-system`, by file name and without copying size tables: app or shortcut, default favicon, symbol on light and on dark, avatar or badge, web app and maskable. Every color on the board appears in it, each marked as extracted from the logo or as a suggestion, the way the board labels it. A base color whose HEX on the board differs from the master's own fill takes the fill's value, and the report names the difference. With no board, the palette is derived from the image. The `client-briefing` doc is a generated document and is never checked either.
+An image inside a `kit-logomarca/` directory is the committed master of the logo kit (`.dev-team-agents/skills/design/logo-kit/SKILL.md` § Output), not a private input: the git-ignore check does not apply to it, and it stays tracked. The same holds for the kit's color board. The kit has no written color guide: the doc written here is the one place its colors are written down, so when the kit has `icones/`, the `brand-guide` (or `design-system-full` in Standalone Mode) also records which icon to use where, never the capped `design-system`, by file name and without copying size tables: app or shortcut, default favicon, symbol on light and on dark, avatar or badge, web app and maskable. Every color on the board appears in it, each marked as extracted from the logo or as a suggestion, the way the board labels it. A base color whose HEX on the board differs from the master's own fill takes the fill's value, and the report names the difference. With no board, the palette is derived from the image. The `client-briefing` doc is a generated document and is never checked either.
 
 No image → stop and ask for it. Never build a brand guide from the briefing alone. Never edit, rename or commit an input image.
 
@@ -91,17 +91,17 @@ Reading the board: take from it, per color, only its HEX (`#RRGGBB`), its catego
 |---|---|
 | Anchor on the image | Invent nothing. The one exception is the colors a kit's board suggests (§ Inputs), adopted as the board gives them and kept marked as suggestions. Low-quality image → say colors and fonts are **visual approximations** |
 | Font identification is approximate | Name the probable or closest font for the logo, mark it *(approximation)*, and always give a **free Google Fonts alternative** for every role |
-| Accessibility is not optional | Target **WCAG 2.1 AA** — 4.5:1 for normal text, 3:1 for large text and UI components. Contrast ratios are estimates: say they must be validated in a checker (e.g. WebAIM) before use. Load `skills/architecture/accessibility-patterns/SKILL.md` when the guide feeds a build |
+| Accessibility is not optional | Target **WCAG 2.1 AA** — 4.5:1 for normal text, 3:1 for large text and UI components. Contrast ratios are estimates: say they must be validated in a checker (e.g. WebAIM) before use. Load `.dev-team-agents/skills/architecture/accessibility-patterns/SKILL.md` when the guide feeds a build |
 | AI layer speaks in words | In the image-generation part describe color, light and style in words, not HEX; prefer movements and genres over named living artists; compose the logo in post-production — models distort logos and text |
 | Copyable blocks | CSS tokens and scales (px **and** rem) in the `design-system` doc, prompts in code blocks in the guide |
 | Language | The `language` in `.dev-team-agents/resolved/preferences.json`, unless the caller names another. Translate the headings of the structure reference; keep the AI-image prompts in English, since generators follow English best |
-| Gated approval | In the `gated` layout every value derived from the image is unconfirmed until the user approves it at the stage 2b gate of `skills/shared/doc-flow/SKILL.md`; list the approximations as Open Decisions |
+| Gated approval | In the `gated` layout every value derived from the image is unconfirmed until the user approves it at the stage 2b gate of `.dev-team-agents/skills/shared/doc-flow/SKILL.md`; list the approximations as Open Decisions |
 
 ## Workflow
 
 1. Resolve the outputs and the inputs (§ Inputs). Missing image → stop and report.
 2. Read the image, and the kit's color board when there is one (§ Inputs). Read the `client-briefing` doc when it exists.
-3. When `design-system-full` already exists, apply the choice in `skills/shared/docs-sync/SKILL.md` § `design-system-full`. Derive the values and write them to `design-system` (and `design-tokens` in `gated`): palette with tints/shades, neutrals, complementary and state colors as CSS tokens; modular type scale in px/rem with line-height and letter-spacing; spacing scale.
+3. When `design-system-full` already exists, apply the choice in `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system-full`. Derive the values and write them to `design-system` (and `design-tokens` in `gated`): palette with tints/shades, neutrals, complementary and state colors as CSS tokens; modular type scale in px/rem with line-height and letter-spacing; spacing scale.
 4. Load `references/brand-guide-structure.md` and write `brand-guide` in its exact section order, naming tokens and linking to the values.
 5. Run the Fidelity Check below; fix every failed item.
 6. Report both paths and every value marked as an approximation, so the user confirms it with the client.

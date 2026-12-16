@@ -4,9 +4,9 @@ argument-hint: [all] [dry-run] [--skip-learn] [format: <style>]
 model: haiku
 ---
 
-Load the skill at `skills/shared/conventional-commits/SKILL.md` before doing anything.
+Load the skill at `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before doing anything.
 
-Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 ---
 
@@ -42,7 +42,7 @@ Only if the action is still unresolved after that cascade, use `AskUserQuestion`
 | Commit only | Run Steps 1–5 as commits inside the worktree; leave rebase, merge, and teardown for later |
 | Other | Let the user describe a different flow in free text |
 
-Carry the selected option through to Step 5: after commits are executed, perform only the chosen rebase / merge / teardown actions. For merge + teardown, load `skills/shared/worktree/SKILL.md` and follow its finalize step exactly, including the isolated-Docker-stack-only teardown rule.
+Carry the selected option through to Step 5: after commits are executed, perform only the chosen rebase / merge / teardown actions. For merge + teardown, load `.dev-team-agents/skills/shared/worktree/SKILL.md` and follow its finalize step exactly, including the isolated-Docker-stack-only teardown rule.
 
 ---
 
@@ -85,7 +85,7 @@ Carry the chosen scope into Step 3.
 
 Knowledge capture is part of the commit, not a separate approval. Skip it if `$ARGUMENTS` contains `dry-run`/`--dry-run` or `--skip-learn`, the user asked to skip it, the user chose a preview/abort above, or `auto_learn_before_commit` in `.dev-team-agents/resolved/preferences.json` is `false` (default: `true`).
 
-Otherwise load `skills/shared/feature-learn/SKILL.md` § Embedded Commit Capture and follow its commit side: run its session guard; if it does not skip, print exactly a single line — `Generating learn for this work before committing…` — run `/devteam:learn --embedded`, and stage its docs through that section's guards. They group as the **9 — Docs** layer in Step 3; then continue the normal flow.
+Otherwise load `.dev-team-agents/skills/shared/feature-learn/SKILL.md` § Embedded Commit Capture and follow its commit side: run its session guard; if it does not skip, print exactly a single line — `Generating learn for this work before committing…` — run `/devteam:learn --embedded`, and stage its docs through that section's guards. They group as the **9 — Docs** layer in Step 3; then continue the normal flow.
 
 ## Step 3 — Group changes into logical commits
 
@@ -132,7 +132,7 @@ If the project already has Git pre-commit hooks (Husky `husky.config.*`, Lefthoo
 
 ### 4.5b — Tests (scoped to the staged files)
 
-Load `skills/shared/scoped-test-execution/SKILL.md` and run only the tests covering the staged files and their direct dependents. Do not run the project's full suite here — CI owns that, and the skill's single exception (an explicit user request) does not fire from a `/devteam:commit` invocation.
+Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` and run only the tests covering the staged files and their direct dependents. Do not run the project's full suite here — CI owns that, and the skill's single exception (an explicit user request) does not fire from a `/devteam:commit` invocation.
 
 ### 4.5c — Commit message validation
 

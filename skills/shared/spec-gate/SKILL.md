@@ -29,7 +29,7 @@ Structure from `templates/spec-template.md` (installed: `.dev-team-agents/templa
   needs, or `[]`), optional `ai: true|false` (true when the feature runs an AI task — in the `gated`
   layout spec-lint then requires its evals)
 - **Links** (required): the PRD rules (`PRD-<section>-R<n>`), contract and design flow the spec traces
-  to — each a path/ID or `none — <reason>` (`skills/shared/doc-flow/SKILL.md` § Trace Chain)
+  to — each a path/ID or `none — <reason>` (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Trace Chain)
 - **User Story**: as a [role], I want [capability], so that [outcome]
 - **Acceptance Criteria**: one or more `Given / When / Then` blocks, each headed
   `**Scenario S<n>: <name>**` — this is the only place "done" is defined; nothing outside it is in
@@ -100,7 +100,7 @@ on the first task, `Done` on the last). `/devteam:sprint` sets `[x] Done` after 
 instead (its Step 5). `qa` and `tester` read the task and never flip it. Right after marking a task
 Done, the same command checks its spec against the `implemented` row of § Spec Status and sets
 `status: implemented` when it holds. Every flip — by any command — stamps the task's and the
-sprint's times in the same edit, per `skills/shared/backlog-template/SKILL.md` § Time Tracking.
+sprint's times in the same edit, per `.dev-team-agents/skills/shared/backlog-template/SKILL.md` § Time Tracking.
 
 When a spec was resolved, every `qa-specialist` prompt carries the spec path, the contract path when
 one exists, and the task's `**Covers**:` IDs — that is what the Spec Sync Gate runs on.
@@ -113,7 +113,7 @@ Every coding agent (`backend-developer`, `frontend-developer`, `mobile-developer
 
 - Implement what the criteria require — nothing the criteria don't cover.
 - If the task seems to need something the spec doesn't state (a field, a flow branch, an error
-  case), resolve it per `skills/shared/interaction-patterns/SKILL.md` § Documented Answer First: a
+  case), resolve it per `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Documented Answer First: a
   spec is business-level, so what it omits is often decided in another document. Stop and ask only
   when that section's result table says so.
 - If the spec and its contract disagree, the contract wins on interface shape; a business
@@ -232,7 +232,7 @@ blocked until the spec is corrected, not until the QA report is edited to match 
 the code is changed to match the spec, or the user explicitly accepts the built behavior and the
 spec is amended to match it (Living Spec above). The second case is a standardization decision, not
 just a spec fix — if the accepted behavior represents a pattern the team wants to hold onto (a naming
-convention, a reusable shape, a path rule), route it to `skills/shared/reuse-guidelines/SKILL.md`
+convention, a reusable shape, a path rule), route it to `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md`
 (via `/devteam:rule` or its passive-capture path) in addition to the Amendment Log entry. The
 Amendment Log records that this spec changed; the registry is what stops the same drift from
 recurring silently in the next feature.

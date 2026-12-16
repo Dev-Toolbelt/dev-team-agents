@@ -28,7 +28,7 @@ A plan is required whenever a task involves:
 - Showing a file's contents or grep results
 - Single-character / single-line typo fixes explicitly requested
 - A spawned agent's task when its spawn prompt carries a `PLAN_APPROVED: <where the user approved it>` line — the orchestrator holds that approval. The agent presents no plan and returns no plan approval as an Open Decision; work beyond the prompt's scope is reported back, never done
-- Waiting for approval in an unattended session (`skills/shared/interaction-patterns/SKILL.md` § Unattended Run): the plan is still written first, and execution follows without a pause
+- Waiting for approval in an unattended session (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Unattended Run): the plan is still written first, and execution follows without a pause
 
 When in doubt: **write the plan**.
 
@@ -78,13 +78,13 @@ Two rules the template encodes, restated here only because they change how you *
 - The plan ends with the approval closer. Present it verbatim from the template and then stop.
 
 Plans render as **pure markdown** — no box-drawing characters or decorative symbols, per
-`skills/shared/output-format/SKILL.md`.
+`.dev-team-agents/skills/shared/output-format/SKILL.md`.
 
 ---
 
 ## Approval Protocol
 
-**Formatting rule — the plan and the approval question are two separate messages, never one.** First, output the filled `plan-template.md` as plain markdown chat text — headings, tables, and line breaks intact. Only after that, if using `AskUserQuestion` to collect approval, send the short **"Plan approval gate"** pattern from `skills/shared/interaction-patterns/SKILL.md` (question: "Plan ready. Do you approve?", options: Approved / Adjust first / Cancel). Never paste the plan body — or any part of the Steps table — into the `question`, `header`, or option `description` fields; those fields collapse line breaks and render the plan as an unreadable wall of text.
+**Formatting rule — the plan and the approval question are two separate messages, never one.** First, output the filled `plan-template.md` as plain markdown chat text — headings, tables, and line breaks intact. Only after that, if using `AskUserQuestion` to collect approval, send the short **"Plan approval gate"** pattern from `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` (question: "Plan ready. Do you approve?", options: Approved / Adjust first / Cancel). Never paste the plan body — or any part of the Steps table — into the `question`, `header`, or option `description` fields; those fields collapse line breaks and render the plan as an unreadable wall of text.
 
 After presenting the plan:
 
@@ -97,17 +97,17 @@ On **rejection**: acknowledge the feedback, adjust the plan, re-present the whol
 
 On **approval**: execute steps in order (agents with Execution Strategy Gate enabled MUST present the gate before executing). Report progress after each step per the **Progress Reporting** rule below. If execution reveals a problem that changes the plan, **stop and replan** before continuing.
 
-A spawned sub-agent never waits at this gate: it returns the plan and stops (`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay), and after approval the orchestrator continues the work per `skills/architecture/orchestration/SKILL.md` § Continuation After a Gate.
+A spawned sub-agent never waits at this gate: it returns the plan and stops (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay), and after approval the orchestrator continues the work per `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Continuation After a Gate.
 
 ---
 
 ## Progress Reporting
 
 **Native sprint orchestration exception.** A root run admitted through
-`skills/shared/sprint-orchestration/SKILL.md` follows that skill's § Quiet root and native live
+`.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` follows that skill's § Quiet root and native live
 state instead of the per-step messages below. Child sprint task lists still mirror normally.
 
-After finishing each step of an approved plan — whether executed directly or delegated to a subagent — send the user a short status update as its own chat message, in the user's preferred language from `preferences.json` → `language`. Pure markdown, no box-drawing characters, per `skills/shared/output-format/SKILL.md`.
+After finishing each step of an approved plan — whether executed directly or delegated to a subagent — send the user a short status update as its own chat message, in the user's preferred language from `preferences.json` → `language`. Pure markdown, no box-drawing characters, per `.dev-team-agents/skills/shared/output-format/SKILL.md`.
 
 A plan's steps are not only ones the agent drafts on its own: when the user hands over their own itemized list of activities (e.g. "do X, Y, Z"), that list falls under the "Multi-step implementations" trigger in *When a Plan Is Required* above — it still must be formalized into `plan-template.md`'s Steps table before execution, with the user's items becoming the steps. Once formalized and approved, this Progress Reporting rule applies exactly the same regardless of whether the steps originated from the agent's own plan or the user's own checklist.
 
@@ -139,7 +139,7 @@ Rules:
 - The checklist under `Pending {done_total}/{steps_total}` always lists **every** step in plan order, not just what remains: `[x]` with its elapsed time for steps already done, `[]` for steps not yet done. `done_total` is the count of `[x]` lines; `steps_total` equals `step_total`.
 - Send this update immediately after each step completes, before starting the next one. Do not batch multiple steps into a single update.
 - When the last step finishes, send the closing format instead of the per-step format — never a checklist on the closing message.
-- In multi-agent execution, this reporting duty belongs to the orchestrating (main) agent, not each subagent — a subagent's own completion is one input to the main agent's update, not a separate message to the user. This is independent of, and does not replace, the periodic check-in on background subagents defined in `skills/shared/work-feedback/SKILL.md`.
+- In multi-agent execution, this reporting duty belongs to the orchestrating (main) agent, not each subagent — a subagent's own completion is one input to the main agent's update, not a separate message to the user. This is independent of, and does not replace, the periodic check-in on background subagents defined in `.dev-team-agents/skills/shared/work-feedback/SKILL.md`.
 - **Relationship to `work-feedback`**: the two do not compete — they report at different granularities. Progress Reporting fires **between** steps, once per step, when a step finishes. `work-feedback` fires **within** a step, on its own interval, only while that step's work is delegated to background subagents. A single background step can produce several `work-feedback` tables (one per poll tick) before it completes and produces exactly one Progress Reporting update. Never substitute one for the other, and never suppress a step's Progress Reporting update because `work-feedback` already reported on it — they are separate messages for separate audiences of the same work.
 
 ---
@@ -236,7 +236,7 @@ After the user signals approval ("approved", "go ahead", "proceed", "yes", "look
 
    | User choice | Action |
    |---|---|
-   | **Isolated worktree** | Load `skills/shared/worktree/SKILL.md` and follow the full worktree setup flow. Use `worktree_base_branch` as the base, `worktree_path` for the worktree root, and `worktree_docker_isolate` to determine Docker isolation. |
+   | **Isolated worktree** | Load `.dev-team-agents/skills/shared/worktree/SKILL.md` and follow the full worktree setup flow. Use `worktree_base_branch` as the base, `worktree_path` for the worktree root, and `worktree_docker_isolate` to determine Docker isolation. |
    | **New branch** | Ask for a branch name (suggest `<context>/<brief-title>`), then run `git checkout -b <name>`. Continue executing steps in the new branch. |
    | **Current branch** | Proceed executing steps directly on the current branch with no git changes. |
    | **Other** | Ask the user to describe their desired approach in free text, then adapt accordingly. |

@@ -78,7 +78,7 @@ Before approving a tier increase, answer all four:
 1. **Which trigger fired?** Cite the measurement, not the intuition.
 2. **What does it cost per month** — infrastructure *plus* the operational time to run it?
 3. **Who operates it at 3 a.m.?** A capability nobody on the team can debug is a liability, not a capability.
-4. **How do we go back?** A tier change that cannot be reversed within a sprint needs an ADR (`skills/shared/adr/SKILL.md`).
+4. **How do we go back?** A tier change that cannot be reversed within a sprint needs an ADR (`.dev-team-agents/skills/shared/adr/SKILL.md`).
 
 ---
 

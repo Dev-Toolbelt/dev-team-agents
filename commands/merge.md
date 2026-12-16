@@ -4,13 +4,13 @@ argument-hint: [target-branch] [--no-teardown] [skip-commit|abort-on-dirty]
 model: haiku
 ---
 
-Load `skills/shared/current-context/SKILL.md` to detect branch/worktree state. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` to detect branch/worktree state. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
 ---
 
 ## Step 0 — Uncommitted changes pre-flight
 
-Load `skills/shared/git-workflow/SKILL.md` and run its **Dirty-Tree Pre-flight** before any other action: with uncommitted changes, the `/devteam:commit` flow runs automatically (no "commit now?" question), then this command continues to Step 1 and merges. `skip-commit` and `abort-on-dirty` opt out.
+Load `.dev-team-agents/skills/shared/git-workflow/SKILL.md` and run its **Dirty-Tree Pre-flight** before any other action: with uncommitted changes, the `/devteam:commit` flow runs automatically (no "commit now?" question), then this command continues to Step 1 and merges. `skip-commit` and `abort-on-dirty` opt out.
 
 ---
 
@@ -43,7 +43,7 @@ Use the session read in Step 1.
 Ask via `AskUserQuestion`:
 
 > "This branch runs in an isolated worktree. How do you want to finalize the merge into `<target>`?"
-- **Commit + rebase onto `<target>` + merge + teardown** (recommended) — delegate entirely to `skills/shared/worktree/SKILL.md` § Worktree Setup step 8 (rebase → resolve → commit → merge → dirty-worktree guard → teardown worktree + isolated Docker stack). Do not reimplement that sequence here — load the skill and follow it.
+- **Commit + rebase onto `<target>` + merge + teardown** (recommended) — delegate entirely to `.dev-team-agents/skills/shared/worktree/SKILL.md` § Worktree Setup step 8 (rebase → resolve → commit → merge → dirty-worktree guard → teardown worktree + isolated Docker stack). Do not reimplement that sequence here — load the skill and follow it.
 - **Commit + merge only (no rebase, keep worktree)** — commit any pending work in the worktree, `git checkout <target>` in the main tree, `git merge <working-branch>`, leave the worktree and infra intact.
 - **Merge only (assume already committed)** — skip commit, run the merge from whichever of the two paths above was implied by a follow-up choice.
 - **Abort**
@@ -63,7 +63,7 @@ Ask via `AskUserQuestion`:
 
 ## Step 3 — Execute the chosen strategy
 
-**First, run the Step 4 learn-nudge check while the working branch is still checked out** (inside the worktree when one is used), so the learn commits land on the working branch and ride into `<target>` with the merge. Then follow exactly what was confirmed in Step 2. For any path that includes rebase or merge conflicts, stop and hand resolution to the user — never force-resolve conflicts silently. For the worktree-teardown path, the dirty-worktree guard in `skills/shared/worktree/SKILL.md` is mandatory: if `git status --porcelain` inside the worktree is non-empty after the merge, abort teardown and ask the user (commit / discard / keep) instead of proceeding.
+**First, run the Step 4 learn-nudge check while the working branch is still checked out** (inside the worktree when one is used), so the learn commits land on the working branch and ride into `<target>` with the merge. Then follow exactly what was confirmed in Step 2. For any path that includes rebase or merge conflicts, stop and hand resolution to the user — never force-resolve conflicts silently. For the worktree-teardown path, the dirty-worktree guard in `.dev-team-agents/skills/shared/worktree/SKILL.md` is mandatory: if `git status --porcelain` inside the worktree is non-empty after the merge, abort teardown and ask the user (commit / discard / keep) instead of proceeding.
 
 ---
 

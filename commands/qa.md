@@ -3,9 +3,9 @@ description: Validate feature behavior against acceptance criteria
 argument-hint: <feature to validate>
 ---
 
-Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
 
-If $ARGUMENTS links a spec or names a sprint task (`TASK-NNN`), load `skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution, then pass them as that section says — the verdict is against those scenarios, plus the Spec Sync Gate. With no spec for an existing feature, load the same skill and make its § Retroactive Spec offer first; when declined, validate against what $ARGUMENTS describes and say so in the report.
+If $ARGUMENTS links a spec or names a sprint task (`TASK-NNN`), load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution, then pass them as that section says — the verdict is against those scenarios, plus the Spec Sync Gate. With no spec for an existing feature, load the same skill and make its § Retroactive Spec offer first; when declined, validate against what $ARGUMENTS describes and say so in the report.
 
 ---
 
@@ -23,7 +23,7 @@ If UI changed, ask the **Visual Check Gate** from the interaction-patterns skill
 
 **PLAN GATE — mandatory for every spawned agent:**
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
-2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
+2. Present a structured plan following `.dev-team-agents/skills/shared/plan-mode/SKILL.md` and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
 
 Task: $ARGUMENTS

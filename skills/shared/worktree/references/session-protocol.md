@@ -36,7 +36,7 @@ cat .dev-team-agents/.worktree-session 2>/dev/null
 ```
 
 - `worktree=no branch=<b>` → operate on branch `<b>`; do not load the worktree skill
-- `worktree=yes branch=<b>` → load `skills/shared/worktree/SKILL.md` using branch `<b>`
+- `worktree=yes branch=<b>` → load `.dev-team-agents/skills/shared/worktree/SKILL.md` using branch `<b>`
 - File absent → fall through to the preferences default (below)
 
 ---
@@ -76,7 +76,7 @@ Use the first that applies:
 Use the `AskUserQuestion` tool with options [Yes, No]:
 "Should this task use a git worktree (isolated working directory)?"
 
-- **Yes** → ask for the base branch (default: auto-detected default branch), write `worktree=yes branch=<base>`, load `skills/shared/worktree/SKILL.md`
+- **Yes** → ask for the base branch (default: auto-detected default branch), write `worktree=yes branch=<base>`, load `.dev-team-agents/skills/shared/worktree/SKILL.md`
 - **No** → ask for a new branch name (suggest `<context>/<brief-title>`), run `git checkout -b <branch-name>`, write `worktree=no branch=<branch-name>`
 
 ---
