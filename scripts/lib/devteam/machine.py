@@ -11,10 +11,15 @@ import os
 import shutil
 import tempfile
 
-from . import jsonio, lock, paths, registry
+from . import jsonio, lock, paths, project, registry
 from .errors import ConflictError, EnvError, UsageError
 
 SESSION_FILE = "account-session.json"
+
+#: Never taken from another subtree: a credential means nothing outside the host that set it
+#: (ADR-0010), and an audit trail must not hold two hosts' reads. Casefolded basenames.
+_NEVER_COPIED = ("qa-sessions", "audit.log")
+_NEVER_COPIED_PREFIX = "credentials.local.json"
 
 
 def _project_count(subtree):
@@ -140,8 +145,7 @@ def merge(source, apply=False):
         _refuse_self(value, current)
         with lock.store_lock("registry"):
             plan = _plan(subtree, current)
-            for project_id in plan["folders"]:
-                _copy_folder(subtree / "projects" / project_id, paths.machine_project_dir(project_id, current))
+            _copy_folders(subtree, current, plan)
             if plan["entries"]:
                 data = registry.load()
                 for project_id, entry in plan["entries"].items():
@@ -149,6 +153,71 @@ def merge(source, apply=False):
                 data["schema"] = registry.SCHEMA
                 registry.save(data)
     return _merge_payload(value, current, plan, applied=True)
+
+
+def _copy_folders(subtree, current, plan):
+    """Copy the planned folders. One that fails is reported and takes only its own entry with it."""
+    for project_id in list(plan["folders"]):
+        try:
+            _copy_folder(subtree / "projects" / project_id, paths.machine_project_dir(project_id, current))
+        except (ConflictError, EnvError) as exc:
+            plan["folders"].remove(project_id)
+            plan["conflicts"].append(_conflict(project_id, "folder", "could not be copied: {}".format(exc.message)))
+            if plan["entries"].pop(project_id, None) is not None:
+                plan["conflicts"].append(_conflict(project_id, "registry", "its folder could not be copied"))
+
+
+def _conflict(project_id, kind, reason):
+    return {"project_id": project_id, "kind": kind, "reason": reason}
+
+
+def _is_project_id(value):
+    return isinstance(value, str) and bool(project._UUID_RE.fullmatch(value))
+
+
+def _identity_problem(project_id, path):
+    """Why ``path`` is not this machine's checkout of ``project_id``, or None when it is.
+
+    The path was recorded by another record set: `sync --all` would bind whatever folder sits
+    there now, so only the folder's own ``project.json`` can vouch for it.
+    """
+    if not os.path.isabs(path) or not os.path.isdir(path):
+        return "{} does not exist on this machine".format(path)
+    try:
+        data = project.load(path)
+    except (EnvError, OSError) as exc:
+        return "the project.json in {} cannot be read: {}".format(path, getattr(exc, "message", exc))
+    if data is None:
+        return "{} has no {}/{}".format(path, project.PROJECT_DIR, project.PROJECT_FILE)
+    if data["project_id"] != project_id:
+        return "{} belongs to project {}".format(path, data["project_id"])
+    return None
+
+
+def _with_own_worktrees(project_id, entry, conflicts):
+    """``entry`` without the recorded worktrees its repository does not vouch for."""
+    if "worktrees" not in entry and "worktree_versions" not in entry:
+        return entry
+    recorded = entry.get("worktrees")
+    kept = []
+    for worktree in recorded if isinstance(recorded, list) else []:
+        if isinstance(worktree, str) and os.path.isabs(worktree) and project.is_worktree_of(entry["path"], worktree):
+            kept.append(worktree)
+        else:
+            conflicts.append(
+                _conflict(project_id, "worktree", "{} is not a worktree of {}".format(worktree, entry["path"]))
+            )
+    cleaned = dict(entry)
+    if "worktrees" in entry:
+        cleaned["worktrees"] = kept
+    if "worktree_versions" in entry:
+        versions = entry["worktree_versions"]
+        cleaned["worktree_versions"] = {
+            worktree: version
+            for worktree, version in (versions.items() if isinstance(versions, dict) else ())
+            if worktree in kept
+        }
+    return cleaned
 
 
 def _refuse_self(value, current):
@@ -190,25 +259,36 @@ def _plan(subtree, current):
     entries, folders, conflicts = {}, [], []
 
     def conflict(project_id, kind, reason):
-        conflicts.append({"project_id": project_id, "kind": kind, "reason": reason})
+        conflicts.append(_conflict(project_id, kind, reason))
 
     for project_id, entry in sorted(source.items()):
         path = entry.get("path") if isinstance(entry, dict) else None
-        if project_id in mine:
+        if not _is_project_id(project_id):
+            conflict(project_id, "registry", "the key is not a project id")
+        elif project_id in mine:
             conflict(project_id, "registry", "already registered on this machine")
         elif not isinstance(path, str) or not path:
             conflict(project_id, "registry", "the entry has no usable path")
+        elif entry.get("mode") not in registry.VALID_MODES:
+            conflict(project_id, "registry", "unknown bind mode: {!r}".format(entry.get("mode")))
         elif path in taken:
             conflict(project_id, "registry", "{} is already registered as {}".format(path, taken[path]))
         else:
-            entries[project_id] = entry
-            taken[path] = project_id
+            problem = _identity_problem(project_id, path)
+            if problem:
+                conflict(project_id, "registry", problem)
+            else:
+                entries[project_id] = _with_own_worktrees(project_id, entry, conflicts)
+                taken[path] = project_id
 
     projects = subtree / "projects"
     names = sorted(os.listdir(str(projects))) if projects.is_dir() and not paths.is_link(projects) else []
     for project_id in names:
         folder = projects / project_id
-        if project_id.startswith(".") or paths.is_link(folder) or not folder.is_dir():
+        if paths.is_link(folder) or not folder.is_dir():
+            continue
+        if not _is_project_id(project_id):
+            conflict(project_id, "folder", "the folder name is not a project id")
             continue
         theirs, ours = source.get(project_id), mine.get(project_id)
         if current is not None and os.path.lexists(str(paths.machine_project_dir(project_id, current))):
@@ -229,20 +309,24 @@ def _same_path(theirs, ours):
     return bool(ours.get("path")) and theirs.get("path") == ours.get("path")
 
 
-def _skip_links_and_locks(directory, names):
+def _skipped_names(directory, names):
     return [
         name for name in names
-        if name.endswith(".lock") or paths.is_link(os.path.join(directory, name))
+        if name.endswith(".lock")
+        or name.casefold() in _NEVER_COPIED
+        or name.casefold().startswith(_NEVER_COPIED_PREFIX)
+        or paths.is_link(os.path.join(directory, name))
     ]
 
 
 def _copy_folder(source, target):
     """Copy into a staging sibling, then rename: the folder appears whole or not at all."""
-    jsonio.ensure_dir(target.parent)
-    staging = tempfile.mkdtemp(prefix=".incoming-", dir=str(target.parent))
+    staging = None
     try:
+        jsonio.ensure_dir(target.parent)
+        staging = tempfile.mkdtemp(prefix=".incoming-", dir=str(target.parent))
         copied = os.path.join(staging, "folder")
-        shutil.copytree(str(source), copied, ignore=_skip_links_and_locks)
+        shutil.copytree(str(source), copied, ignore=_skipped_names)
         if os.path.lexists(str(target)):
             raise ConflictError(
                 "{} appeared while copying".format(target),
@@ -252,7 +336,13 @@ def _copy_folder(source, target):
     except (OSError, shutil.Error) as exc:
         raise EnvError("cannot copy {} to {}: {}".format(source, target, exc)) from exc
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def _is_earlier_identity(value):
+    _, _, history = paths.read_machine_record(paths.machine_id_file())
+    return any(str(entry.get("id")) == value for entry in history)
 
 
 def _merge_payload(value, current, plan, applied):
@@ -262,6 +352,7 @@ def _merge_payload(value, current, plan, applied):
     return {
         "machine_id": current,
         "source_machine_id": value,
+        "source_is_earlier_identity": _is_earlier_identity(value),
         "machine_dir": str(paths.machines_dir() / current) if current else None,
         "source_dir": str(paths.machines_dir() / value),
         "applied": applied,
@@ -274,7 +365,12 @@ def _merge_payload(value, current, plan, applied):
 
 def merge_human(payload):
     applied = payload["applied"]
-    lines = []
+    lines = [
+        "{} is {} earlier identity of this machine".format(
+            payload["source_machine_id"],
+            "an" if payload["source_is_earlier_identity"] else "not a recorded",
+        )
+    ]
     if not payload["entries"] and not payload["folders"]:
         lines.append("nothing to copy from {}".format(payload["source_machine_id"]))
     else:

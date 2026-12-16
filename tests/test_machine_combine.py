@@ -5,17 +5,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import unittest
 from unittest import mock
 
 from devteam_support import StoreTestCase
 
-from devteam import compat, doctor, jsonio, lock, machine, paths, registry
+from devteam import compat, doctor, jsonio, lock, machine, paths, project, registry
 from devteam.errors import ConflictError, EnvError, UsageError
 
 SOURCE = "11111111-2222-3333-4444-555555555555"
 ONLY_THERE = "aaaaaaaa-0000-4000-8000-000000000001"
 ON_BOTH = "aaaaaaaa-0000-4000-8000-000000000002"
+THIRD = "aaaaaaaa-0000-4000-8000-000000000003"
 
 
 class CombineTestCase(StoreTestCase):
@@ -26,8 +29,12 @@ class CombineTestCase(StoreTestCase):
         self.source = paths.machines_dir() / SOURCE
         jsonio.ensure_dir(self.source)
 
-    def entry(self, name):
-        return {"path": str(self.tmp / name), "providers": ["claude"], "mode": "link", "pin": None}
+    def entry(self, name, project_id=ONLY_THERE):
+        root = (self.tmp / name).resolve()
+        root.mkdir(exist_ok=True)
+        if project_id is not None and not project.project_file(root).exists():
+            project.ensure(root, project_id=project_id)
+        return {"path": str(root), "providers": ["claude"], "mode": "link", "pin": None}
 
     def add(self, machine_id, project_id, entry=None, files=None):
         subtree = paths.machines_dir() / machine_id
@@ -72,7 +79,7 @@ class CopyTest(CombineTestCase):
         self.assertEqual(sorted(os.listdir(str(paths.machine_projects_dir()))), [ONLY_THERE])
 
     def test_entries_already_here_are_kept_beside_the_copied_ones(self):
-        mine = self.entry("mine")
+        mine = self.entry("mine", ON_BOTH)
         self.add(self.current, ON_BOTH, mine)
         self.add(SOURCE, ONLY_THERE, self.entry("alpha"))
 
@@ -82,13 +89,36 @@ class CopyTest(CombineTestCase):
         self.assertEqual(registry.get(ON_BOTH), mine)
 
     def test_a_folder_with_no_registry_entry_is_copied(self):
-        self.add(SOURCE, ONLY_THERE, files={"audit.log": "line\n"})
+        self.add(SOURCE, ONLY_THERE, files={"state.json": "{}"})
 
         result = machine.merge(SOURCE, apply=True)
 
         self.assertEqual(result["entries"], [])
         self.assertEqual(result["folders"], [ONLY_THERE])
         self.assertFalse(paths.registry_file().exists())
+
+    def test_credentials_qa_sessions_and_the_audit_log_are_not_copied(self):
+        self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {
+            "state.json": "{}",
+            "audit.log": "line\n",
+            "credentials.local.json": "{}",
+            "credentials.local.json.bak": "{}",
+            "qa-sessions/admin.json": "{}",
+            "nested/Audit.log": "line\n",
+            "nested/Credentials.local.json": "{}",
+            "nested/qa-sessions/user.json": "{}",
+            "nested/kept.json": "{}",
+        })
+        before = self.snapshot(self.source)
+
+        result = machine.merge(SOURCE, apply=True)
+
+        self.assertEqual(result["folders"], [ONLY_THERE])
+        self.assertEqual(
+            sorted(self.snapshot(paths.machine_project_dir(ONLY_THERE))),
+            sorted(["state.json", "nested", os.path.join("nested", "kept.json")]),
+        )
+        self.assertEqual(self.snapshot(self.source), before)
 
     def test_lock_files_are_not_copied(self):
         self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}", "held.lock": "1"})
@@ -114,11 +144,38 @@ class CopyTest(CombineTestCase):
         self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}"})
 
         with mock.patch("shutil.copytree", side_effect=OSError("disk full")):
-            with self.assertRaises(EnvError):
-                machine.merge(SOURCE, apply=True)
+            result = machine.merge(SOURCE, apply=True)
 
+        self.assertFalse(result["changed"])
+        self.assertEqual(result["entries"], [])
+        self.assertEqual(result["folders"], [])
+        self.assertEqual([c["kind"] for c in result["conflicts"]], ["folder", "registry"])
+        self.assertIn("disk full", result["conflicts"][0]["reason"])
         self.assertIsNone(registry.get(ONLY_THERE))
         self.assertEqual(os.listdir(str(paths.machine_projects_dir())), [])
+
+    def test_a_failed_copy_does_not_stop_the_other_projects(self):
+        self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}"})
+        self.add(SOURCE, ON_BOTH, self.entry("beta", ON_BOTH), {"state.json": "{}"})
+        self.add(SOURCE, THIRD, self.entry("gamma", THIRD))
+        real = shutil.copytree
+
+        def failing(source, target, **kwargs):
+            if os.path.basename(source) == ONLY_THERE:
+                raise OSError("disk full")
+            return real(source, target, **kwargs)
+
+        with mock.patch("shutil.copytree", failing):
+            result = machine.merge(SOURCE, apply=True)
+
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["folders"], [ON_BOTH])
+        self.assertEqual([e["project_id"] for e in result["entries"]], [ON_BOTH, THIRD])
+        self.assertEqual(sorted(registry.entries()), [ON_BOTH, THIRD])
+        self.assertEqual(
+            [(c["project_id"], c["kind"]) for c in result["conflicts"]],
+            [(ONLY_THERE, "folder"), (ONLY_THERE, "registry")],
+        )
 
 
 class ConflictTest(CombineTestCase):
@@ -152,8 +209,8 @@ class ConflictTest(CombineTestCase):
         self.assertEqual(kept.read_text(encoding="utf-8"), "mine")
 
     def test_a_path_registered_here_under_another_id_is_not_registered_twice(self):
-        self.add(self.current, ON_BOTH, self.entry("same"))
-        self.add(SOURCE, ONLY_THERE, self.entry("same"), {"state.json": "{}"})
+        self.add(self.current, ON_BOTH, self.entry("same", ON_BOTH))
+        self.add(SOURCE, ONLY_THERE, self.entry("same", ON_BOTH), {"state.json": "{}"})
 
         result = machine.merge(SOURCE, apply=True)
 
@@ -163,8 +220,8 @@ class ConflictTest(CombineTestCase):
         self.assertIn(ON_BOTH, result["conflicts"][0]["reason"])
 
     def test_the_folder_of_an_entry_registered_here_at_the_same_path_is_copied(self):
-        self.add(self.current, ON_BOTH, self.entry("same"))
-        self.add(SOURCE, ON_BOTH, self.entry("same"), {"state.json": "{}"})
+        self.add(self.current, ON_BOTH, self.entry("same", ON_BOTH))
+        self.add(SOURCE, ON_BOTH, self.entry("same", ON_BOTH), {"state.json": "{}"})
 
         result = machine.merge(SOURCE, apply=True)
 
@@ -178,6 +235,140 @@ class ConflictTest(CombineTestCase):
 
         self.assertEqual(result["entries"], [])
         self.assertEqual([c["kind"] for c in result["conflicts"]], ["registry"])
+
+
+class UntrustedRecordTest(CombineTestCase):
+    def assert_refused(self, entry, reason):
+        self.add(SOURCE, ONLY_THERE, entry, {"state.json": "{}"})
+        for apply in (False, True):
+            with self.subTest(apply=apply):
+                result = machine.merge(SOURCE, apply=apply)
+                self.assertFalse(result["changed"])
+                self.assertEqual(result["entries"], [])
+                self.assertEqual(result["folders"], [])
+                self.assertEqual([c["kind"] for c in result["conflicts"]], ["registry", "folder"])
+                self.assertIn(reason, result["conflicts"][0]["reason"])
+                self.assertIsNone(registry.get(ONLY_THERE))
+                self.assertFalse(paths.machine_project_dir(ONLY_THERE).exists())
+
+    def test_an_unrelated_folder_with_no_project_json(self):
+        self.assert_refused(self.entry("unrelated", None), "has no .dev-team-agents/project.json")
+
+    def test_a_folder_whose_project_json_holds_another_id(self):
+        self.assert_refused(self.entry("other", THIRD), "belongs to project " + THIRD)
+
+    def test_a_folder_whose_project_json_cannot_be_read(self):
+        entry = self.entry("broken", None)
+        target = project.project_file(entry["path"])
+        target.parent.mkdir()
+        target.write_text("{not json", encoding="utf-8")
+        self.assert_refused(entry, "cannot be read")
+
+    def test_a_missing_path(self):
+        entry = dict(self.entry("alpha"), path=str(self.tmp / "gone"))
+        self.assert_refused(entry, "does not exist on this machine")
+
+    def test_a_relative_path(self):
+        self.assert_refused(dict(self.entry("alpha"), path="."), "does not exist on this machine")
+
+    def test_an_unknown_mode(self):
+        for mode in ("auto", "", None, ["link"]):
+            with self.subTest(mode=mode):
+                self.assert_refused(dict(self.entry("alpha"), mode=mode), "unknown bind mode")
+
+    def test_a_key_that_is_not_a_project_id(self):
+        for key in ("../../escape", "laptop", ONLY_THERE.upper(), ONLY_THERE + "\n"):
+            with self.subTest(key=key):
+                jsonio.write_json_atomic(
+                    self.source / "registry.json", {"schema": 1, "projects": {key: self.entry("alpha")}}
+                )
+                result = machine.merge(SOURCE, apply=True)
+                self.assertFalse(result["changed"])
+                self.assertEqual(
+                    result["conflicts"],
+                    [{"project_id": key, "kind": "registry", "reason": "the key is not a project id"}],
+                )
+                self.assertNotIn(key, registry.entries())
+
+    def test_a_folder_name_that_is_not_a_project_id(self):
+        for name in ("notes", ".incoming-abc123"):
+            self.add(SOURCE, name, files={"state.json": "{}"})
+
+        result = machine.merge(SOURCE, apply=True)
+
+        self.assertFalse(result["changed"])
+        self.assertEqual(result["folders"], [])
+        self.assertEqual(
+            sorted((c["project_id"], c["kind"]) for c in result["conflicts"]),
+            [(".incoming-abc123", "folder"), ("notes", "folder")],
+        )
+
+
+@unittest.skipIf(shutil.which("git") is None, "needs git")
+class WorktreeTest(CombineTestCase):
+    def git(self, root, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+        subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"] + list(args),
+            env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+
+    def repository(self, root):
+        self.git(root, "init", "-q")
+        self.git(root, "commit", "-q", "--allow-empty", "-m", "first")
+
+    def test_only_the_worktrees_of_the_entry_are_copied(self):
+        entry = self.entry("alpha")
+        self.repository(entry["path"])
+        base = self.tmp.resolve()
+        own = str(base / "alpha-wt")
+        self.git(entry["path"], "worktree", "add", "-q", "--detach", own)
+        other = base / "other-repo"
+        other.mkdir()
+        self.repository(other)
+        foreign = str(base / "other-wt")
+        self.git(other, "worktree", "add", "-q", "--detach", foreign)
+        gone = str(base / "gone-wt")
+        self.add(SOURCE, ONLY_THERE, dict(
+            entry,
+            worktrees=[own, foreign, gone],
+            worktree_versions={own: "3.0.0", foreign: "3.0.0", gone: "3.0.0"},
+        ))
+
+        result = machine.merge(SOURCE, apply=True)
+
+        copied = registry.get(ONLY_THERE)
+        self.assertEqual(copied["worktrees"], [own])
+        self.assertEqual(copied["worktree_versions"], {own: "3.0.0"})
+        self.assertEqual(
+            result["conflicts"],
+            [
+                {"project_id": ONLY_THERE, "kind": "worktree",
+                 "reason": "{} is not a worktree of {}".format(path, entry["path"])}
+                for path in (foreign, gone)
+            ],
+        )
+
+
+class EarlierIdentityTest(CombineTestCase):
+    def test_a_recorded_earlier_identity_is_reported(self):
+        jsonio.write_json_atomic(paths.machine_id_file(), {
+            "id": self.current,
+            "created_on": paths.machine_host(),
+            "previous": [paths.replaced_entry(SOURCE, "old-host")],
+        })
+        for apply in (False, True):
+            with self.subTest(apply=apply):
+                result = machine.merge(SOURCE, apply=apply)
+                self.assertIs(result["source_is_earlier_identity"], True)
+                self.assertIn("is an earlier identity of this machine", machine.merge_human(result))
+
+    def test_any_other_record_set_is_reported_as_not_one(self):
+        result = machine.merge(SOURCE)
+
+        self.assertIs(result["source_is_earlier_identity"], False)
+        self.assertIn("is not a recorded earlier identity of this machine", machine.merge_human(result))
 
 
 class DryRunTest(CombineTestCase):
@@ -279,7 +470,7 @@ class CommandLineTest(CombineTestCase):
     def test_json_dry_run_then_apply(self):
         self.add(SOURCE, ONLY_THERE, self.entry("alpha"), {"state.json": "{}"})
         keys = {
-            "ok", "machine_id", "source_machine_id", "machine_dir", "source_dir",
+            "ok", "machine_id", "source_machine_id", "source_is_earlier_identity", "machine_dir", "source_dir",
             "applied", "changed", "entries", "folders", "conflicts",
         }
 
