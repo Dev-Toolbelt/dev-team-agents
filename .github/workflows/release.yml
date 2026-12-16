@@ -120,9 +120,32 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --workflow ci.yml --branch main \
             --timeout-minutes 90
 
+  # A CLI whose store shapes the published desktop app does not declare puts that app in
+  # read-only mode, so nothing of a `v*` tag is published until the app has shipped them.
+  # What counts as published, and the comparison, live in helpers/store-shape-gate.py
+  # (tests/test_store_shape_gate.py). Full history: the script reads the app tag's source.
+  store-shape:
+    name: The published desktop app supports this CLI's store shapes
+    needs: ci-passed
+    if: ${{ !startsWith(github.ref_name, 'app-v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare store shapes with the last published app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 helpers/store-shape-gate.py
+
   bump-homebrew-formula:
     name: Compute release sha256 and update the Homebrew formula
-    needs: ci-passed
+    needs: [ci-passed, store-shape]
     if: ${{ !startsWith(github.ref_name, 'app-v') }}
     # Read-only: this job computes and rewrites in its own workspace and hands the
     # result on as an artifact, which the verify and publish jobs consume.
@@ -434,7 +457,7 @@ jobs:
   # (without attaching), so a broken installer shows up before a tag is pushed.
   windows-cli-installer:
     name: Build, smoke-test and attach the Windows CLI installers
-    needs: ci-passed
+    needs: [ci-passed, store-shape]
     if: ${{ !startsWith(github.ref_name, 'app-v') }}
     permissions:
       contents: write

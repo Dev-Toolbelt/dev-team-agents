@@ -143,6 +143,16 @@ git diff $(git describe --tags --abbrev=0)..HEAD --name-only | grep "\.md$"
 
 ---
 
+## Step 8 — Published App Supports the Store Shapes
+
+```bash
+python3 helpers/store-shape-gate.py
+```
+
+Needs `gh` signed in and the `app-v*` tags fetched. Exit 1 lists the store keys or numbers the last published desktop app does not declare: publish an app version that declares them before tagging, or that app goes read-only. Exit 2 means the comparison did not run; fix the cause, do not skip it. `release.yml` runs the same check, but only after the tag is already public.
+
+---
+
 ## Step 9 — Create the Tag
 
 After all checks pass:
