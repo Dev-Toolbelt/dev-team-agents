@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.57.0] - 2026-12-15
+
 ### Added
 
 - **`devteam doctor` warns about an enabled plugin whose required tool is missing.** The warning names
@@ -2849,7 +2853,8 @@ Large refactor/performance release focused on reducing per-session and per-spawn
 - `templates/plan-template.md`
 - `CLAUDE.md` authoring standards
 
-[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.56.0...HEAD
+[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.57.0...HEAD
+[2.57.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.56.0...v2.57.0
 [2.56.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.2...v2.56.0
 [2.55.2]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.1...v2.55.2
 [2.55.1]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.0...v2.55.1
