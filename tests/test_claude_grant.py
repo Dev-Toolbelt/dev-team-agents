@@ -188,6 +188,26 @@ class BindGrantTest(Base):
         self.assert_no_grant()
         self.assertTrue(any("deny rule" in str(call) for call in emitter.warn.call_args_list))
 
+    def track_settings(self):
+        subprocess.run(["git", "add", "-f", "--", SETTINGS], cwd=str(self.root), check=True)
+
+    def test_no_grant_when_git_tracks_the_settings_file(self):
+        path = self.write_settings({"env": {"TEAM": "1"}})
+        self.track_settings()
+        before = path.read_bytes()
+        emitter = mock.Mock()
+        result = bind.bind(self.root, provider_names=["claude"], mode="link", emitter=emitter)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertNotIn(claude_grant.MANIFEST_KEY, bind.read_manifest(result["project_id"]))
+        self.assertTrue(any("tracked by git" in str(call) for call in emitter.warn.call_args_list))
+
+    def test_an_owned_grant_is_withdrawn_once_git_tracks_the_settings_file(self):
+        result = self.bind()
+        self.track_settings()
+        bind.sync_project(result["project_id"])
+        self.assert_no_grant()
+        self.assertNotIn(claude_grant.MANIFEST_KEY, bind.read_manifest(result["project_id"]))
+
     def test_no_grant_when_only_one_spelling_can_be_denied(self):
         real = headless._rule_path
         calls = []

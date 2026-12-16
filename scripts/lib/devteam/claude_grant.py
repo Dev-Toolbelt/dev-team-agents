@@ -13,6 +13,7 @@ that was already there belongs to the user and is never claimed or removed.
 from __future__ import annotations
 
 import stat
+import subprocess
 from pathlib import Path
 
 from . import jsonio, paths, project
@@ -28,6 +29,22 @@ _PARENT = "permissions"
 def wanted(selected, mode):
     """Only a link bind reaches outside the project; copy and vendored binds hold real files."""
     return mode == "link" and "claude" in selected
+
+
+def _tracked(root):
+    """Whether git tracks the settings file. The grant names this machine's paths, and a tracked
+    file would carry them into a commit whatever the ignore rules say."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "--", SETTINGS_FILE],
+            cwd=str(root),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
 
 
 def desired_entries():
@@ -123,14 +140,22 @@ def apply(project_root, previous, selected, mode, emitter=None):
     key = str(Path(project_root).resolve())
     desired = None
     if wanted(selected, mode):
-        try:
-            desired = desired_entries()
-        except ValueError as exc:
+        if _tracked(project_root):
             if emitter:
                 emitter.warn(
-                    "Claude Code was not granted read access to devteam's skills: the Edit deny rule "
-                    "that must come with it cannot be written ({})".format(exc)
+                    "Claude Code was not granted read access to devteam's skills: {0} is tracked by git, "
+                    "and the grant holds paths of this machine. Untrack it and sync again: "
+                    "git rm --cached {0}".format(SETTINGS_FILE)
                 )
+        else:
+            try:
+                desired = desired_entries()
+            except ValueError as exc:
+                if emitter:
+                    emitter.warn(
+                        "Claude Code was not granted read access to devteam's skills: the Edit deny rule "
+                        "that must come with it cannot be written ({})".format(exc)
+                    )
     try:
         record = reconcile(project_root, records.get(key), desired)
     except (OSError, DevteamError) as exc:
