@@ -290,7 +290,7 @@
     },
     {
       "id": "prototype-state-only-url",
-      "pattern": "\\?state=(?:<|`|$)",
+      "pattern": "\\?state=(?:<|`|\\[|$)",
       "allow": [
         "\\?screen="
       ],

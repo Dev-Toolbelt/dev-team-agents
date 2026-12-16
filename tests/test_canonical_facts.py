@@ -88,6 +88,11 @@ class CanonicalFactsTest(unittest.TestCase):
         result = run_lint(self.tree("Use rich results for FAQ pages.\n"))
         self.assertEqual(result.returncode, 1, result.stdout)
 
+    def test_prototype_state_only_url_with_bracket_placeholders_is_caught(self):
+        result = run_lint(self.tree("Open each state at [file]?state=[state].\n"))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("[prototype-state-only-url]", result.stdout)
+
     def test_crawl_delay_google_claim_naming_bing_is_still_caught(self):
         for line in ("Bing and Google both honour Crawl-delay.", "Set a crawl delay of 10 for Googlebot."):
             result = run_lint(self.tree(line + "\n"))
