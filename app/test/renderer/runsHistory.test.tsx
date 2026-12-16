@@ -18,6 +18,7 @@ import { fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapsh
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -40,7 +41,8 @@ function Shell() {
 const tool = workflowDefinition({ name: 'logo-kit', kind: 'tool', title: 'Logo Kit', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, kind: 'command' }] });
 const FEATURES = ['history', 'outputs', 'run-ref', 'label', 'origin', 'stop-cause'];
 
-const now = Math.floor(Date.now() / 1000);
+// Local noon: day grouping uses the process time zone, and noon keeps every offset below on its intended day, DST included.
+const now = new Date(2026, 5, 17, 12).getTime() / 1000;
 const entry = (id: string, overrides: Partial<WorkflowHistoryEntry> = {}): WorkflowHistoryEntry => ({
   run_id: id,
   workflow: 'logo-kit',
@@ -78,6 +80,8 @@ function bridge(history: ReturnType<typeof vi.fn>, features: readonly string[] =
 
 describe('the history by day', () => {
   it('[spec:app-run-center#S15][spec:app-run-center#S30] groups the rows under Today, Yesterday and a short date, newest first, with each run as a row', async () => {
+    // Only Date is faked: waitFor and testing-library need real timers.
+    vi.useFakeTimers({ toFake: ['Date'], now: now * 1000 });
     const day = 86_400;
     bridge(
       vi.fn(() =>
