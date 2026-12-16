@@ -16,6 +16,8 @@ Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, conc
 - `security-specialist` — vulnerability analysis, OWASP, threat modeling, LGPD/GDPR compliance. Its spawn prompt names `.dev-team-agents/skills/security/owasp-top-10/SKILL.md` and `.dev-team-agents/skills/security/security-checklist/SKILL.md` as its first reads, whatever the size of the change
 - `software-architect` — architectural security implications and design mitigations
 
+**Tracker** (only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter, per `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): a finding the user wants tracked is filed only by this command, through the `security_finding` event of § Events. Every spawn prompt says not to write to the tracker and to report the findings as the event inputs. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
 ---
 
 **PLAN GATE — mandatory for every spawned agent (see FULL AUDIT MODE below):**

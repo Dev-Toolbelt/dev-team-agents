@@ -93,7 +93,7 @@ Ask all relevant questions in a single message:
 
 **Maintenance only:** issue tracker (see tracker MCP table in the loaded setup-scan skill)
 
-**GitHub as tracker or backlog:** do not hand the user the repository setup. Follow the setup-scan skill's § GitHub Repository Provisioning — it creates the remote, wires `origin` and enables Issues, each remote step behind its own confirmation, the push included. Run it after the Step 4 plan is approved, and list it in that plan.
+**GitHub as tracker or backlog:** do not hand the user the repository setup. Follow the setup-scan skill's § GitHub Repository Provisioning — it creates the remote, wires `origin`, enables Issues and, for a GitHub Issues backlog, runs `.dev-team-agents/skills/integrations/github-issues/SKILL.md` § Setup, each remote step behind its own confirmation, the push included. Run it after the Step 4 plan is approved, and list it in that plan.
 
 **Language preference (FIRST_RUN only, or REFRESH if the field is absent):** ask which language agents should converse in (documents and technical output stay English) only when `.dev-team-agents/resolved/preferences.json` has no `language` field. Follow `.dev-team-agents/skills/shared/user-preferences/SKILL.md` for the schema, the language policy, and how to seed or backfill the file from `.dev-team-agents/scripts/lib/preferences-defaults.json` without overwriting existing values.
 

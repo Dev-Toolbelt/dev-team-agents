@@ -9,6 +9,8 @@ Load `.dev-team-agents/skills/shared/spawn-classifier/SKILL.md` and apply its de
 
 If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TASK-NNN`), load `.dev-team-agents/skills/shared/spec-gate/SKILL.md` and resolve it per § Task Resolution before anything else — a `draft` spec stops here per § Spec Status; a resolved task is marked `[~] In progress` when its agents are spawned. Every spawned agent below treats the resolved scenarios as the implementation boundary and asks rather than assumes when something isn't covered.
 
+**Tracker** (only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter, per `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): when the task carries a tracker key — named in $ARGUMENTS, or the resolved task's `**Issue**` — before the first spawn this command decides the branch per the `start` row of § Events (the active non-base branch `current-context` resolved, otherwise a new branch named from the key per § Conventions), passes it as `BRANCH` in every spawn prompt, and runs the remote part of the `start` event, whose Start comment records that branch; the local status is written above. Every spawn prompt says not to write to the tracker and to report the event inputs instead. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
 **Agent base path:** `.claude/agents/dev-team/` — the agents named below all live there, one file per agent name; spawn each by name with the Task tool.
 
 **MANDATORY:** Use the Task tool to spawn the agents below. Do NOT write code directly in the main context — always delegate. The only exception is if the user explicitly asks not to use agents.

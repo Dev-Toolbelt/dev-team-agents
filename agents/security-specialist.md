@@ -50,6 +50,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | `wp-config.php`, `wp-content/`, a `Plugin Name:` header, or a theme's `functions.php` | `.dev-team-agents/skills/integrations/wordpress/SKILL.md` |
 | `CPANEL_HOST` / `CPANEL_TOKEN`, `Authorization: cpanel`, `/execute/<Module>/<function>`, `.cpanel.yml`, or `uapi --user=` | `.dev-team-agents/skills/integrations/cpanel/SKILL.md` |
 | Cloudflare in front of the app (`wrangler.toml`, proxied DNS, `CLOUDFLARE_API_TOKEN`) — audit WAF rules, SSL/TLS settings and IP rules through read-only calls | `.dev-team-agents/skills/integrations/cloudflare-api/SKILL.md` |
+| `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter | `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` — never write to the tracker: report confirmed findings as the `security_finding` event inputs, the command runs the event |
 | A Jira issue key (`PROJ-123`), a request to track findings in Jira, or findings that should be logged as Jira bugs | `.dev-team-agents/skills/integrations/jira/SKILL.md` — see § Jira below |
 | Task close | The Task Closure Rule in `.dev-team-agents/skills/shared/docs-sync/SKILL.md` |
 

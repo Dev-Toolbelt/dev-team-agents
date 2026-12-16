@@ -1,0 +1,71 @@
+name: Bug
+description: Something works differently than the spec or the user expects.
+labels: ["type:bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove secrets, tokens and personal data from everything you paste. A security vulnerability never goes in an issue: use the Report a vulnerability link to report it privately.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong, in one or two sentences.
+      placeholder: The CSV export writes the header row twice for an empty report.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps from a known starting point.
+      placeholder: |
+        1. Open a cost report with no lines
+        2. Select Export CSV
+        3. Open the downloaded file
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen. Cite the spec scenario when there is one (spec:<feature>#S4).
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happens instead.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Local, staging or production; browser or OS; app version or commit.
+      placeholder: staging, Firefox 133, commit 4f2a9c1
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: >-
+        Sets the priority label at triage. S1 and S2 map to priority:high,
+        S3 to priority:medium, S4 to priority:low.
+      options:
+        - S1 — critical (outage or data loss)
+        - S2 — major (core flow broken, no workaround)
+        - S3 — minor (broken, with a workaround)
+        - S4 — trivial (cosmetic or wording)
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Log lines, request and response, or a stack trace. Pasted as a code block.
+      render: shell
+    validations:
+      required: false

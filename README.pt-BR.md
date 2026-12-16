@@ -268,6 +268,8 @@ No app desktop, abra **Projeto → Integrações → GitHub** e escolha **Salvar
 
 O app desktop também tem uma aba **Credentials** (Credenciais) em cada tela de projeto para criar e editar `.dev-team-agents/credentials.local.json` como uma árvore livre, com segredos por campo, flag de produção por grupo, busca, duplicação de grupos e ordenação por arrastar e soltar — ou use `devteam cred local init`, `show` e `patch` da CLI. Um segredo digitado ali vai para o cofre de segredos da máquina (Keychain, DPAPI) e o arquivo guarda só uma referência; `devteam cred local secure --apply` tira do arquivo os segredos que ainda estão em texto puro.
 
+**Trackers de backlog** (sprints, épicos e tarefas em GitHub Issues, e o protocolo para outras ferramentas): [docs/tracker-protocol.pt-BR.md](docs/tracker-protocol.pt-BR.md).
+
 ---
 
 ## Primeiros Passos
