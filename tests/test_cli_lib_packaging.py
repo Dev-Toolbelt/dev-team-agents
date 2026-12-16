@@ -30,6 +30,22 @@ SIBLING_READS = (
 RELEASE_GENERATED_READS = {"cli-version.json"}
 
 
+SIBLING_IMPORT = re.compile(r"^\s*(?:import|from) (\w+)", re.MULTILINE)
+
+
+def _sibling_imports():
+    """scripts/lib modules the package imports, directly or through another of them."""
+    names = set()
+    pending = sorted((LIB / "devteam").rglob("*.py"))
+    while pending:
+        for module in SIBLING_IMPORT.findall(pending.pop().read_text(encoding="utf-8")):
+            source = LIB / (module + ".py")
+            if source.is_file() and source.name not in names:
+                names.add(source.name)
+                pending.append(source)
+    return names
+
+
 def _sibling_reads():
     names = set()
     for source in SOURCES:
@@ -81,6 +97,17 @@ class CliLibPackagingTest(unittest.TestCase):
         ):
             with self.subTest(installer=installer):
                 self.assertEqual(sorted((reads - RELEASE_GENERATED_READS) - shipped), [], "add these to " + installer)
+
+    def test_every_installer_ships_every_sibling_import(self):
+        imports = _sibling_imports()
+        self.assertTrue({"docs_root.py", "index_lint.py", "design_flows.py", "recall.py"} <= imports)
+        for installer, shipped in (
+            ("packaging/windows-cli/build.py", _windows_list()),
+            ("packaging/homebrew/devteam.rb", _homebrew_list()),
+            ("scripts/install-cli.sh", _install_cli_list()),
+        ):
+            with self.subTest(installer=installer):
+                self.assertEqual(sorted(imports - shipped), [], "add these to " + installer)
 
     def test_the_three_installers_ship_the_same_list(self):
         self.assertEqual(sorted(_windows_list()), sorted(_homebrew_list()))

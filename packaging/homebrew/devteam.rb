@@ -105,12 +105,14 @@ class Devteam < Formula
     (libexec/"scripts/lib/devteam/workflows").install Dir["scripts/lib/devteam/workflows/*.json"]
     # The compiled account identity; entitlement.py resolves it as a sibling of the package.
     (libexec/"scripts/lib").install "scripts/lib/auth-config.json"
-    # Modules and data `devteam check` imports as top-level siblings of the package
-    # (check.py appends its own parent to sys.path): the docs layout resolver, its
-    # layout map, and the index lint's ADR filename rule.
+    # Modules the package imports as top-level siblings (it appends its own parent to
+    # sys.path): the docs layout resolver, the index lint, the design flow parsers and
+    # prompt recall, plus the layout map they read.
     (libexec/"scripts/lib").install "scripts/lib/docs_root.py"
     (libexec/"scripts/lib").install "scripts/lib/index_lint.py"
     (libexec/"scripts/lib").install "scripts/lib/doc-layouts.json"
+    (libexec/"scripts/lib").install "scripts/lib/design_flows.py"
+    (libexec/"scripts/lib").install "scripts/lib/recall.py"
     # Data files the package reads as its own siblings (detect, start, the command
     # catalog, skills install, cred local).
     (libexec/"scripts/lib").install "scripts/lib/command-map.json"

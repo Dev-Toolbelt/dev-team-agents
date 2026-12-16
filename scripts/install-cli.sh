@@ -103,10 +103,12 @@ main() {
     if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         printf '{"version":"%s"}\n' "${version#v}" > "$stage/lib/cli-version.json"
     fi
-    # Top-level siblings of the package that `devteam check` imports (docs layout resolver,
-    # its layout map, and the index lint's ADR filename rule).
+    # Top-level siblings the package imports, and the layout map they read. An older tree may
+    # not have the last two modules.
     cp "$source/scripts/lib/docs_root.py" "$source/scripts/lib/index_lint.py" \
         "$source/scripts/lib/doc-layouts.json" "$stage/lib/"
+    [ ! -f "$source/scripts/lib/design_flows.py" ] || cp "$source/scripts/lib/design_flows.py" "$stage/lib/"
+    [ ! -f "$source/scripts/lib/recall.py" ] || cp "$source/scripts/lib/recall.py" "$stage/lib/"
     # Data files the package reads as its own siblings (detect, start, the command catalog,
     # skills install, cred local). Keep in step with CLI_LIB_FILES in
     # packaging/windows-cli/build.py and the Homebrew formula.
