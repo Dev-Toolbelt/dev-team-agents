@@ -15,7 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the plugin and the missing binary and points to the install command or to disabling the plugin. It is
   one extra finding in the existing `findings` list, the same for every bound provider; no new JSON key.
 
+- **A "Copy path" button on the desktop app's plugin PATH notice.** When a plugin's tools folder still
+  has to be added to `PATH`, the notice names the folder and the button copies its full path. If the
+  clipboard is refused, the path is shown so it can be copied by hand.
+
 ### Fixed
+
+- **A `CLAUDE.md` or `AGENTS.md` that is not valid UTF-8 no longer aborts `devteam bind` or
+  `devteam sync`.** The file is left byte for byte as it is and reported by name, and the other files
+  and steps continue. `plugin enable`/`disable` and `unbind` report it the same way, and so does
+  `doctor` when a plugin with an instruction block is enabled. The installers do not append to or
+  rewrite such a file.
 
 - **The run-records guard catches more spellings of a record path.** A path that names the run records
   is refused before any project lookup runs, so a lookup that fails cannot let it through. A record

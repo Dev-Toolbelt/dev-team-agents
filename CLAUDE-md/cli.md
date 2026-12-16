@@ -1023,9 +1023,9 @@ and it refuses a populated destination before copying anything. See
 `{path, action}` with `action` `inserted` (the rule was absent) or `migrated` (the shipped legacy block was
 replaced); `skipped` lists `{path, reason}` (`preserved`) for a file that already carries the rule or holds
 an override devteam leaves alone; `problems` lists `{path, error}` for a file that cannot be written (a
-symlink, `rejected`; a file that changed while it was being written, `changed`; or an I/O error). Those
-problems are reported per file and the remaining files are still processed. A file that is not valid UTF-8
-is not one of them: its decode error is not caught and stops the pass.
+symlink, `rejected`; a file that changed while it was being written, `changed`; a file that is not valid
+UTF-8, which is never decoded with replacement characters or re-encoded; or an I/O error). A problem in one
+file never stops the others.
 
 `.dev-team-agents/state-dir` holds the absolute path of the state directory so `scripts/lib/state.sh`
 resolves it in one file read — a CLI call would put a python subprocess inside every hook. It names
