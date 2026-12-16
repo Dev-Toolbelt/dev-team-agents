@@ -296,7 +296,7 @@ Codex remote-v2 first attempts one bounded auxiliary Codex generation from redac
 with tools, hooks, MCP servers and web search disabled. The extra call fails open; an unavailable or
 invalid result falls back to native capture and may remain incomplete rather than claiming success.
 
-**At the end of any session where files were created or modified**, write a new entry at the top of the session summary file. Read `.dev-team-agents/memory-dir` (a one-line pointer) to find the absolute path; on layout 1 it resolves to `.dev-team-agents/user-data/session-summary.md`, and on layout 2 to `data/projects/<project_id>/session-summary.md` in the global store. Write the entry in the format:
+**At the end of any session where files were created or modified**, record it with `devteam memory add` (JSON on stdin: `title` required, plus `done`, `decisions`, `next`, optional `agent`). The CLI adds the date, branch and anchor. Fallback: edit the file at `.dev-team-agents/memory-dir` per `skills/shared/project-context/references/session-summary-write-rules.md`. Entry format:
 
 ```
 ## YYYY-MM-DD HH:MM:SS | [brief task title]
@@ -338,7 +338,7 @@ invalid result falls back to native capture and may remain incomplete rather tha
 
 If no entry exists for today yet, create one with the agent name as the first sub-heading.
 
-**Rotation**: after writing a new entry, trim entries older than 30 days from the file. Keep the file under 30 entries total.
+**Rotation**: runs on every write (CLI or hand edit) and deletes past the limits; agents never trim by hand. Incomplete compaction stubs sit outside the cap.
 
 ### ADR Trigger Rule
 

@@ -77,7 +77,7 @@ episodic layer is injected per prompt; the agent calls the search when it needs 
 ### 5. Transcript links keep machine paths out of portable memory
 
 A new entry and a new checkpoint carry one anchor comment:
-`<!-- devteam-session: provider=<provider> session=<session-id> -->`. No path, host or user name is
+`<!-- devteam-session: [provider=<provider> session=<session-id>] [branch=<token>] -->`, with the branch token added by D-011 (see Implementation notes). No path, host or user name is
 stored. `devteam memory transcript <id> [--turns N]` (L3) finds the transcript on the current
 machine at read time and returns at most N turns (default 6), each capped at 2,000 characters and
 passed through `tasks.redact`. An anchor from another machine, or an unreadable transcript, is
@@ -91,9 +91,10 @@ reported as such.
 
 The locations are the ones `mining.py` already reads (ADR-0050); the resolver reuses them, one
 reader per provider in `ALL_PROVIDERS`. Entries written through `devteam memory add` are recorded as
-pending in a dot-prefixed file in the machine-local state dir, keyed by checkout path; the `Stop`
-hook stamps the anchor from its payload on pending entries of its checkout. When more than one
-session could own an entry, no anchor is written. Entries written before this decision keep no
+pending in the dot-prefixed `.memory-pending-anchors.json` in the machine-local state dir, guarded by
+`lock.Lock` (not the store lock), keyed by checkout path; the `Stop` hook stamps the anchor from its
+payload on pending entries of its checkout. A pending item is stamped only when it falls within 6
+hours; otherwise it is dropped. When more than one session could own an entry, no anchor is written. Entries written before this decision keep no
 anchor.
 
 ### 6. One cold-start pointer, through the hints channel
@@ -148,6 +149,16 @@ while still letting the machine that ran the session read the original turns.
 **Risks**
 - Transcript turns can carry secrets or untrusted text. Mitigation: redaction, turn and character caps, and data framing, the same treatment as recall and hint lines.
 - A mis-parsed hand-edited file could lose content. Mitigation: unparsed blocks are kept verbatim, and rotation removes only whole dated blocks.
+
+## Implementation notes (2026-12-15)
+
+Recorded while the decision was still unmerged, so the text matches the shipped code. The anchor
+carries a `branch=<token>` field (D-011): CLI-written entries record their branch, and `latest()`
+matches on the branch from the checkpoint marker or the anchor, with no any-branch fallback. The
+pending-anchor file is guarded by `lock.Lock` in the state dir, not the store lock, and the 6-hour
+window is the ambiguity rule in § 5. The lock taken by `devteam memory` writes is only
+`.session-summary.lock`, through `memory.commit()` (D-006). The recall cache is keyed as ADR-0048
+describes (amended by D-007).
 
 ## Amendments to other ADRs
 

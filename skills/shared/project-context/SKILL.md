@@ -116,8 +116,8 @@ Before starting any task, load context in this order (read what exists — skip 
 2. CLAUDE.md                              ← Claude-specific rules (highest precedence)
 3. docs/project.md               ← synthesized project overview; if present, use it to
                                              orient fast before reading individual dev files
-4. <memory-dir>/session-summary.md        ← last session's decisions and next steps; read the
-                                             most recent entry (top of file). See `layout` below
+4. Last session on this branch            ← the `[DEVTEAM:HINT]` pointer; run `devteam memory show --latest`
+                                             (bounded). Do not read the summary file. See `layout` below
 5. ADR directory (README.md)     ← ADR retrieval index; grep it for the task's keywords —
                                              directory resolved by `new-adr.sh --dir`
 6. AGENTS.md                             ← agent-specific instructions for this project
@@ -163,7 +163,7 @@ After reading `project.md`, find its freshness date: the canonical form is `<!--
 
 > ⚠️ `project.md` may be stale (last updated: YYYY-MM-DD — or "no date found"). Consider running `setup-assistant` in REFRESH mode to bring it up to date.
 
-**When `<memory-dir>/session-summary.md` exists**, ask `scripts/hooks/lib/session-summary-checkpoint.py latest` for the current cwd and use its JSON result. It decodes the safe branch token deterministically, reports an incomplete current compact, and returns the newest complete checkpoint on that same branch. Never silently use another branch or session as current context. Legacy entries without a branch are still readable as history. A complete checkpoint captures the objective, where work stopped, files, changes and decisions, failures and next step — use it to avoid re-asking questions that were already resolved.
+**When the session-start `[DEVTEAM:HINT]` names a last session**, run `devteam memory show --latest` (bounded; use `search` for older history and `transcript` only when exact past commands are needed). Use `scripts/hooks/lib/session-summary-checkpoint.py latest` for the compaction checkpoint, for the current cwd, and use its JSON result. It decodes the safe branch token deterministically, reports an incomplete current compact, and returns the newest complete checkpoint on that same branch. Never silently use another branch or session as current context. Legacy entries without a branch are still readable as history. A complete checkpoint captures the objective, where work stopped, files, changes and decisions, failures and next step — use it to avoid re-asking questions that were already resolved.
 
 **When the ADR directory exists** (`docs/development/adrs/`, or `docs/adr/` in a project that uses it — `new-adr.sh --dir` resolves it), read its `README.md` index and match the task's keywords against the **Keywords** column, exactly as for the wiki below; open the ADRs that hit and skip rows whose status is `Superseded` unless the task is about the superseded behavior. With no index — and for any ADR file the index has no row for — fall back to listing the files and reading any ADR whose title is relevant. This prevents contradicting or duplicating past architectural decisions. The index format is `skills/shared/adr/SKILL.md` § ADR Index.
 
