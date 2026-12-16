@@ -45,54 +45,17 @@ def project(data):
 
 
 def storage_root(cwd):
-    """Find the nearest project, mapping a linked worktree to its main checkout."""
-    def configured(path, pointers_only=False):
-        config = path / ".dev-team-agents"
-        pointers = (config / "state-dir").is_file() and (config / "memory-dir").is_file()
-        return config.is_dir() and (pointers if pointers_only else (pointers or (config / "project.json").is_file() or (config / "user-data").is_dir()))
+    """The checkout holding the project's memory; one resolver shared with the CLI."""
+    return memory.storage_root(cwd)
 
-    def nearest(path, stop=None, pointers_only=False):
-        while path != stop and path.parent != path:
-            if configured(path, pointers_only):
-                return path
-            path = path.parent
-        return path if configured(path, pointers_only) else None
 
+def resolve(root):
+    """``(state, memory_dir)`` from the recorded layout, never from committed pointers; None when refused."""
     try:
-        top = Path(subprocess.check_output(
-            ("git", "-C", str(cwd), "rev-parse", "--show-toplevel"), text=True, stderr=subprocess.DEVNULL,
-        ).strip())
-        common = subprocess.check_output(
-            ("git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--git-common-dir"),
-            text=True, stderr=subprocess.DEVNULL,
-        ).strip()
-        common_dir = Path(common)
-        if common_dir.name == ".git":
-            # A committed project.json alone is common in a linked worktree; it
-            # identifies topology but cannot point at machine-local storage.
-            direct = nearest(cwd, top, pointers_only=True)
-            if direct:
-                return direct
-            mapped = common_dir.parent / cwd.relative_to(top)
-            return nearest(mapped, common_dir.parent) or mapped
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return nearest(cwd) or cwd
-
-
-def directory(root, pointer):
-    source = root / ".dev-team-agents" / pointer
-    if source.is_symlink():
-        return None
-    if source.is_file():
-        try:
-            found = source.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            return None
-        if found:
-            result = Path(found)
-            return None if result.is_symlink() else result
-    return root / ".dev-team-agents" / "user-data"
+        _, memory_dir, state = memory.locate(root)
+    except Exception:  # noqa: BLE001 — fail open: an unresolvable project is skipped, not an error
+        return None, None
+    return state, memory_dir
 
 
 def provider_signal(data):
@@ -122,13 +85,12 @@ def branch(root):
 
 
 def paths(root, selected_provider, session):
-    store = storage_root(root)
-    state, memory = directory(store, "state-dir"), directory(store, "memory-dir")
-    if state is None or memory is None:
+    state, memory_dir = resolve(root)
+    if state is None:
         return None, None, None
     key = hashlib.sha256((selected_provider + "\0" + session).encode()).hexdigest()[:32]
     pending = state / ".compact-checkpoints" / (key + ".json")
-    return pending, memory / "session-summary.md", state / ".compact-checkpoints.lock"
+    return pending, memory_dir / "session-summary.md", state / ".compact-checkpoints.lock"
 
 
 def settle_paths(root, data, session):
@@ -137,9 +99,8 @@ def settle_paths(root, data, session):
     if selected_provider:
         return paths(root, selected_provider, session)
 
-    store = storage_root(root)
-    state, memory = directory(store, "state-dir"), directory(store, "memory-dir")
-    if state is None or memory is None:
+    state, memory_dir = resolve(root)
+    if state is None:
         return None, None, None
     guard = state / ".compact-checkpoints.lock"
     matches = []
@@ -151,7 +112,7 @@ def settle_paths(root, data, session):
             matches.append(pending)
     if len(matches) != 1:
         return None, None, None
-    return matches[0], memory / "session-summary.md", guard
+    return matches[0], memory_dir / "session-summary.md", guard
 
 
 def read_json(path, default):

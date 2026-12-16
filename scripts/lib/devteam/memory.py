@@ -495,22 +495,54 @@ def commit(summary, build, *, store, state, base, now=None) -> dict:
 # -- locating the memory of a checkout ------------------------------------------------------------
 
 
-def storage_root(root) -> Path:
-    """The checkout holding ``.dev-team-agents``: a linked worktree maps to its main checkout."""
-    root = Path(root).resolve()
-    if (root / ".dev-team-agents" / "project.json").is_file() or (root / ".dev-team-agents" / "memory-dir").is_file():
-        return root
+def _git_dirs(root):
+    """``(top, git_dir, common_dir)`` of the checkout holding ``root``, or None outside git."""
     try:
-        common = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        found = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--git-dir", "--git-common-dir"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return root
-    if common.returncode == 0:
-        found = Path(common.stdout.decode("utf-8", "replace").strip())
-        if found.name == ".git" and (found.parent / ".dev-team-agents").is_dir():
-            return found.parent
+        return None
+    lines = found.stdout.decode("utf-8", "replace").splitlines()
+    if found.returncode != 0 or len(lines) != 3:
+        return None
+    return tuple(Path(line.strip()).resolve() for line in lines)
+
+
+def _holds_project(path) -> bool:
+    config = path / ".dev-team-agents"
+    return (config / "project.json").is_file() or (config / "memory-dir").is_file()
+
+
+def storage_root(root) -> Path:
+    """The checkout holding ``.dev-team-agents``: a linked worktree always maps to its main checkout.
+
+    ``project.json`` is committed, so a linked worktree carries one too; it identifies topology and
+    never makes the worktree the home of machine-local memory. The mapping uses git's common dir,
+    the same one ``scripts/hooks/lib/session-summary-detect.sh`` takes.
+    """
+    root = Path(root).resolve()
+    dirs = _git_dirs(root)
+    if dirs is not None:
+        top, git_dir, common = dirs
+        main = common.parent
+        if common.name == ".git" and (main / ".dev-team-agents").is_dir():
+            if git_dir != common:
+                try:
+                    walk = main / root.relative_to(top)
+                except ValueError:
+                    walk = main
+                while True:
+                    if _holds_project(walk):
+                        return walk
+                    if walk == main or walk.parent == walk:
+                        return main
+                    walk = walk.parent
+            if _holds_project(root):
+                return root
+            return main
     return root
 
 

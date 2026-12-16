@@ -490,3 +490,26 @@ class HardeningTest(CliCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinkedWorktreeTest(CliCase):
+    def test_add_from_a_linked_worktree_writes_the_main_checkout_summary(self):
+        git = ["git", "-C", str(self.root), "-c", "user.email=t@example.invalid", "-c", "user.name=T"]
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        (self.root / ".gitignore").write_text(".dev-team-agents/user-data/\n", encoding="utf-8")
+        subprocess.run(git + ["add", ".gitignore", ".dev-team-agents/project.json"], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        linked = self.tmp / "linked"
+        subprocess.run(git + ["worktree", "add", "-qb", "feat/linked", str(linked)], check=True)
+        self.addCleanup(lambda: subprocess.run(git + ["worktree", "remove", "--force", str(linked)], capture_output=True, check=False))
+        self.assertTrue((linked / ".dev-team-agents" / "project.json").is_file())
+        code, out, err = self.run_cli("memory", "add", "--path", str(linked), "--json",
+                                      input_text=json.dumps({"title": "from linked", "done": "x"}))
+        self.assertEqual(code, 0, err)
+        self.assertIn("from linked", self.summary.read_text(encoding="utf-8"))
+        self.assertFalse((linked / ".dev-team-agents" / "user-data" / "session-summary.md").exists())
+        for checkout in (self.root, linked):
+            code, out, err = self.run_cli("memory", "show", "--latest", "--branch", "feat/linked",
+                                          "--path", str(checkout), "--json")
+            self.assertEqual(code, 0, err)
+            self.assertIn("from linked", out)
