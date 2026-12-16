@@ -167,6 +167,6 @@ describes (amended by D-007).
 ## Amendments to other ADRs
 
 - **ADR-0048:** the shown-set is cleared at compaction, recall adds language-neutral signals and an
-  overflow line. Recorded in that ADR.
+  overflow line naming the index grep to run (amendment items 1 to 3). Recorded in that ADR.
 - **ADR-0099:** incomplete stubs are collapsed outside the entry cap, and checkpoints carry the
   transcript anchor. Recorded in that ADR.

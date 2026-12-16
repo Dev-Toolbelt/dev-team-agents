@@ -199,6 +199,13 @@ class MemoryHooksTest(StoreTestCase):
         self.assertNotIn(secret, line)
         self.assertLessEqual(len(line), 200)
 
+    def test_a_long_pointer_keeps_its_closing_quote_and_id(self):
+        entry_id = self.add_pending("T" * 200, datetime.now(), branch="main")
+        self.start("claude", "startup")
+        line = self.queue("claude").read_text(encoding="utf-8").strip()
+        self.assertLessEqual(len(line), 200)
+        self.assertTrue(line.endswith('" (devteam memory show {})'.format(entry_id)), line)
+
     def test_stop_stamps_the_anchor_on_the_pending_entry(self):
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
@@ -212,13 +219,16 @@ class MemoryHooksTest(StoreTestCase):
                 self.assertEqual(memory.pending_count(self.mem, self.repo.resolve()), 0)
                 self.assertIsInstance(anchored, list)
 
-    def test_an_ambiguous_pending_set_is_dropped_without_a_stamp(self):
+    def test_an_expired_pending_item_is_dropped_and_the_fresh_one_stamped(self):
         now = datetime.now()
         self.add_pending("Morning work", now - timedelta(hours=10))
         self.add_pending("Evening work", now)
         result = self.stop("claude")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("devteam-session:", self.summary.read_text(encoding="utf-8"))
+        text = self.summary.read_text(encoding="utf-8")
+        self.assertEqual(text.count("devteam-session:"), 1)
+        self.assertLess(text.index("Evening work"), text.index("devteam-session:"))
+        self.assertLess(text.index("devteam-session:"), text.index("Morning work"))
         self.assertEqual(memory.pending_count(self.mem, self.repo.resolve()), 0)
 
     def test_the_claim_runs_even_when_the_dispatcher_reports_no_changes(self):

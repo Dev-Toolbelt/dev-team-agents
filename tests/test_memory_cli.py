@@ -322,6 +322,16 @@ class PendingTest(CliCase):
         self.assertEqual(self.summary.read_text(), before)
         self.assertEqual(memory.pending_count(self.mem, "/c"), 0)
 
+    def test_an_expired_item_does_not_block_a_fresh_one(self):
+        self.seed(entry_text("old", "a", "2026-12-10 01:00:00") + entry_text("new", "b", "2026-12-15 01:00:00"))
+        first, second = memory.parse(self.summary.read_text())
+        memory.record_pending(self.mem, first.id, "/c", NOW - timedelta(days=5))
+        memory.record_pending(self.mem, second.id, "/c", NOW - timedelta(minutes=5))
+        result = memory.claim_pending(self.mem, self.summary, "/c", "claude", SESSION,
+                                      store=self.root, base=self.root, now=NOW)
+        self.assertEqual(result, {"claimed": 1, "dropped": 1})
+        self.assertEqual(self.summary.read_text().count("provider=claude session=" + SESSION), 1)
+
     def test_bad_session_drops_without_stamping(self):
         self.cli("memory", "add", "--title", "one")
         before = self.summary.read_text()

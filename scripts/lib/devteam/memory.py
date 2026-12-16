@@ -431,7 +431,7 @@ def _append_regular(path, line) -> None:
     """Append ``line`` to ``path`` without following a symlink; anything but a regular file is refused."""
     if paths.is_link(path):
         return
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     descriptor = os.open(str(path), flags, 0o600)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
@@ -621,8 +621,9 @@ def claim_pending(state_dir, summary, checkout, provider, session, *, store, bas
     parsed = [(i, _parse_stamp(i.get("created_at"))) for i in items]
     if not items or any(stamp is None for _i, stamp in parsed):
         return {"claimed": 0, "dropped": total}
-    stamps = [stamp for _i, stamp in parsed]
-    items = [i for i, stamp in parsed if now - stamp <= PENDING_WINDOW]
+    live = [(i, stamp) for i, stamp in parsed if now - stamp <= PENDING_WINDOW]
+    items = [i for i, _stamp in live]
+    stamps = [stamp for _i, stamp in live]
     if not items or max(stamps) - min(stamps) > PENDING_WINDOW:
         return {"claimed": 0, "dropped": total}
     try:
