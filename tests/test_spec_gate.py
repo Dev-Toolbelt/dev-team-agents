@@ -446,7 +446,7 @@ class DefinitionOfReadyTest(_SpecRepo):
 
 @requires_bash()
 class DesignFlowStandardTest(_SpecRepo):
-    """ADR-0097: pins, screen IDs, gaps and design drift — gated layout only, never an exit-code change."""
+    """ADR-0117: pins, screen IDs, gaps and design drift — gated layout only, never an exit-code change."""
 
     def lint(self):
         result = subprocess.run(["bash", str(LINT)], cwd=str(self.repo), stdout=subprocess.PIPE, stderr=subprocess.PIPE)

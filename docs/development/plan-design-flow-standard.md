@@ -36,7 +36,7 @@ The gated layout (ADR-0045) defines `design-prototypes`, `design-screens` and `d
 ### Steps
 | # | Action | Files / Areas Affected | Complexity | Par. |
 |---|---|---|---|---|
-| 1 | ADR-0097: one pinned prototype version per feature (pin in the flow, bump resets states to draft), stable screen IDs, screen map as owner doc, design slice derived not stored, consumption rule. `**Applies to:**` globs and the ADR index row | `docs/development/adrs/0097-*.md`, `docs/development/adrs/README.md` | Medium | A |
+| 1 | ADR-0117: one pinned prototype version per feature (pin in the flow, bump resets states to draft), stable screen IDs, screen map as owner doc, design slice derived not stored, consumption rule. `**Applies to:**` globs and the ADR index row | `docs/development/adrs/0117-*.md`, `docs/development/adrs/README.md` | Medium | A |
 | 2 | Map key `design-map` (gated `design/screen-map.md`, development `null`, owner `ui-ux-designer`, not read-only); mirror in the process template's key table and stage 2b row | `scripts/lib/doc-layouts.json`, `templates/process-template.md`, `tests/test_doc_layouts.py` | Low | A |
 | 3 | `templates/screen-map-template.md`: Roles · Entry points · Global navigation · Screen inventory (`<feature>/<screen>` ID, route, roles, flow link; no sprint order) · Journeys · Gaps (`G<n>`, affected screen IDs, `open`/`closed`, closing source) · Amendment Log | `templates/screen-map-template.md` | Low | A |
 | 4 | Flow template: frontmatter `prototype: <feature>/<YYYY-MM-DD>` pin; `**Screen ID:**` per screen; Prototype line as `?screen=<screen>&state=<state>` relative to the pin; Elements `Component` column; PNG naming `--<state>[@<breakpoint>].png` | `templates/design-flow-template.md` | Low | A |
@@ -62,7 +62,7 @@ All effects are provider-agnostic content (skills, templates, agent text — sym
 - Depends on ADR-0045 and ADR-0096 staying as they are.
 
 ### Definition of Done
-- [ ] ADR-0097 is Accepted and indexed with `Applies to`
+- [ ] ADR-0117 is Accepted and indexed with `Applies to`
 - [ ] A gated fixture project (two prototype versions, a pinned flow, a screen map with an open gap, a task with `Screens`) produces the expected `[NOT-READY]` and `[DESIGN-DRIFT]` lines, and `design slice --json` returns only that task's screens
 - [ ] Lints and size limits pass; scoped tests pass
 - [ ] README and README.pt-BR in sync; CHANGELOG updated

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Screen map and a per-task design slice for gated projects (ADR-0097).** A screen map template and the `design-map` doc key (`design/screen-map.md`). The flow template gains a prototype pin, a Screen ID, a Component column and `@<breakpoint>` PNG naming. Frontend tasks list their screens in a `**Screens**:` field. doc-flow gains § Canonical Version and § Design Consumption. `devteam design slice TASK-NNN [--json]` prints one task's screens, states, pinned prototype links, PNG paths, open design gaps and components. spec-lint gains design checks.
+- **Screen map and a per-task design slice for gated projects (ADR-0117).** A screen map template and the `design-map` doc key (`design/screen-map.md`). The flow template gains a prototype pin, a Screen ID, a Component column and `@<breakpoint>` PNG naming. Frontend tasks list their screens in a `**Screens**:` field. doc-flow gains § Canonical Version and § Design Consumption. `devteam design slice TASK-NNN [--json]` prints one task's screens, states, pinned prototype links, PNG paths, open design gaps and components. spec-lint gains design checks.
 
 ### Changed
 - Existing gated projects see new `[NOT-READY]` and WARN lines (`[DESIGN-DRIFT]` among them) for frontend tasks until each flow carries a `prototype:` pin and tasks list `**Screens**:`. These lines never change the lint exit code. See `skills/shared/doc-flow/references/migration.md`, "Adopting pins in a project already on `gated`".

@@ -1,4 +1,4 @@
-"""`devteam design slice` — a gated task's design slice, derived read-only (ADR-0097)."""
+"""`devteam design slice` — a gated task's design slice, derived read-only (ADR-0117)."""
 
 from __future__ import annotations
 

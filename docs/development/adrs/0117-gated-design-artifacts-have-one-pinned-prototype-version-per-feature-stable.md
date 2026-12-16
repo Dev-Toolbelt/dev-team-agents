@@ -1,4 +1,4 @@
-# ADR-0097: Gated design artifacts have one pinned prototype version per feature, stable screen IDs and a derived per-task slice
+# ADR-0117: Gated design artifacts have one pinned prototype version per feature, stable screen IDs and a derived per-task slice
 
 **Date:** 2026-12-09  
 **Status:** Accepted  

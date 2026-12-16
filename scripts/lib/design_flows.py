@@ -1,6 +1,6 @@
 """Readers of the gated design documents — one parser for `spec_lint.py` and `devteam design slice`.
 
-ADR-0097: the flow (`design-flows`, `<feature>.md`) pins one prototype version in its frontmatter and
+ADR-0117: the flow (`design-flows`, `<feature>.md`) pins one prototype version in its frontmatter and
 holds one `## Screen:` section per screen; the screen map (`design-map`) lists the screen inventory and
 the design gaps `G<n>`; a gated sprint task names its screens in `**Screens**:`. Nothing here writes,
 and every path it opens must resolve inside the repository (no `..`, no symlinked parent leading out)

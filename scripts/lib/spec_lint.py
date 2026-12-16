@@ -30,7 +30,7 @@ repository (no `..`, no symlinked parent leading out) and is read with a 1 MiB c
   header names `State`, `Frame / PNG` and `Status` columns; every row needs Status `approved`
   and its `Frame / PNG` cell must name an existing `.png` inside the `design-screens` doc's
   `<feature>/` folder (a bare file name is read relative to that folder).
-  ADR-0097 adds, parsed by scripts/lib/design_flows.py: the task lists `**Screens**:` (`none — <reason>`
+  ADR-0117 adds, parsed by scripts/lib/design_flows.py: the task lists `**Screens**:` (`none — <reason>`
   skips the design checks); with IDs, the state check covers only those screens, each ID must be a
   `**Screen ID:**` in its feature's flow, the flow's frontmatter `prototype:` pin must name an existing
   `design-prototypes` folder, and no open `G<n>` of the `design-map` doc may touch a listed screen.
@@ -283,7 +283,7 @@ def pin_reasons(root, protos, feature, text):
 
 
 def design_reasons(root, task, linked, specs):
-    """The design rows of the Definition of Ready (doc-flow § Definition of Ready, ADR-0097).
+    """The design rows of the Definition of Ready (doc-flow § Definition of Ready, ADR-0117).
 
     A task lists its screens in `**Screens**:`. Absent, the whole flow of each frontend spec it links is
     checked as before and the missing field is reported; `none — <reason>` skips the design checks; IDs

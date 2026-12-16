@@ -1,4 +1,4 @@
-"""A gated project with design artifacts (ADR-0097), shared by the spec-lint and `devteam design slice` tests.
+"""A gated project with design artifacts (ADR-0117), shared by the spec-lint and `devteam design slice` tests.
 
 Two prototype versions exist for the `checkout` feature; its flow pins the older one. The screen map has
 one open gap on `checkout/pay` and one closed gap on `checkout/receipt`. TASK-001 lists `checkout/pay`,

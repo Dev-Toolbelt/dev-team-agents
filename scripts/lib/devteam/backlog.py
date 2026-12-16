@@ -224,7 +224,7 @@ def parse(text):
                 # Read from the raw field, before any truncation: spec-lint checks each one exists.
                 "spec_refs": _SPEC_REF.findall(fields.get("spec", "")),
                 # The `**Screens**:` value as written, None when the field is absent; the gated design
-                # checks parse it (`scripts/lib/design_flows.py`, ADR-0097).
+                # checks parse it (`scripts/lib/design_flows.py`, ADR-0117).
                 "screens": _safe(fields["screens"], 600) if "screens" in fields else None,
                 "depends_on": depends,
                 "external_note": note,

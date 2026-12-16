@@ -1,4 +1,4 @@
-"""`devteam design slice TASK-NNN` — a gated task's design slice, derived on demand (ADR-0097).
+"""`devteam design slice TASK-NNN` — a gated task's design slice, derived on demand (ADR-0117).
 
 Read-only: it reads the sprint files, the spec's flow, the screen map and the pinned prototype folder
 and writes nothing, in the store or in the project. The parsers are `scripts/lib/design_flows.py`, the
