@@ -17,13 +17,15 @@ import math
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import jsonio, lock, providers, tasks
+from . import jsonio, lock, paths, providers, tasks
 
 SUMMARY = "session-summary.md"
 ARCHIVE = "session-summary.archive.md"
@@ -100,9 +102,18 @@ def format_anchor(provider: str = "", session: str = "", branch: str = "") -> st
     return "<!-- {}: {} -->".format(ANCHOR_MARKER, " ".join(parts))
 
 
+def _header_lines(text: str) -> list[str]:
+    """The lines a marker may sit on: lines 2 and 3 of an entry block, or all of a bare marker text.
+
+    Body text is agent-written, so a marker anywhere else in a block is never trusted.
+    """
+    lines = text.split("\n")
+    return lines[1:3] if _HEADING.match(lines[0].rstrip("\r")) else lines
+
+
 def parse_anchor_fields(text: str) -> dict:
     """``provider``, ``session`` and ``branch`` of the first anchor in ``text``; an absent or invalid field is ``""``."""
-    found = _ANCHOR.search(text or "")
+    found = _ANCHOR.search("\n".join(_header_lines(text or "")))
     fields = dict(re.findall(r"(\w+)=(\S+)", found.group(1))) if found else {}
     provider, session = fields.get("provider", ""), fields.get("session", "")
     if provider not in providers.ALL_PROVIDERS or not session:
@@ -134,7 +145,7 @@ def parse_block(raw: str) -> Entry:
         datetime.strptime(found.group(1), "%Y-%m-%d")
     except ValueError:
         return Entry(raw=raw, parsed=False)
-    marker = _CHECKPOINT.search(raw)
+    marker = _CHECKPOINT.search("\n".join(_header_lines(raw)[:1]))
     anchor = parse_anchor_fields(raw)
     return Entry(
         raw=raw, parsed=True, date=found.group(1), time=found.group(2) or "",
@@ -165,7 +176,7 @@ def iter_entries(content: str):
 def read_text(path) -> str:
     """Text of a regular, non-symlinked file, else empty."""
     p = Path(path)
-    if p.is_symlink() or not p.is_file():
+    if paths.is_link(p) or not p.is_file():
         return ""
     try:
         return p.read_text(encoding="utf-8", errors="replace")
@@ -193,13 +204,18 @@ def latest(entries, branch=None):
     return (max(same, key=lambda e: e.key, default=None), True)
 
 
+def _neutral(text: str) -> str:
+    """No ``<!`` survives, so agent text can never open an HTML comment marker (one pass is stable)."""
+    return re.sub(r"<(?=!)", "&lt;", text)
+
+
 def _text(value, limit=MAX_FIELD_TEXT) -> str:
     if not isinstance(value, str):
         return ""
     lines = []
     for line in value.splitlines():
         flat = tasks.clean_line(line, limit) or ""
-        flat = flat.replace("<!--", "<!-")
+        flat = _neutral(flat)
         if re.match(r"^#{2}\s+\d{4}-\d{2}-\d{2}", flat):
             flat = " " + flat
         lines.append(flat)
@@ -225,7 +241,7 @@ def _stamp(now) -> str:
 
 
 def new_entry_text(fields, now, provider=None, session=None, branch=None) -> str:
-    title = tasks.clean_line(fields.get("title") or "", 200)
+    title = _neutral(tasks.clean_line(fields.get("title") or "", 200) or "")
     if not title:
         raise MemoryWriteError("title is required")
     lines = ["## {} | {}".format(_stamp(now), title)]
@@ -265,7 +281,7 @@ def insert_block(content: str, text: str) -> str:
 
 def add_entry(content: str, fields, now, provider=None, session=None, branch=None):
     """``(content, entry_id)`` after adding ``fields`` as a new entry, or as an agent contribution."""
-    title = tasks.clean_line(fields.get("title") or "", 200)
+    title = _neutral(tasks.clean_line(fields.get("title") or "", 200) or "")
     if not title:
         raise MemoryWriteError("title is required")
     agent = _agent_name(fields)
@@ -297,7 +313,7 @@ def stamp_anchor(content: str, target_id: str, provider: str, session: str) -> s
         if parse_anchor(block):
             return content
         lines = block.split("\n")
-        held = next((i for i, ln in enumerate(lines) if _ANCHOR.search(ln)), None)
+        held = next((i for i in (1, 2) if i < len(lines) and _ANCHOR.search(lines[i])), None)
         if held is not None:
             lines[held] = format_anchor(provider, session, parse_anchor_fields(lines[held])["branch"])
         else:
@@ -320,7 +336,7 @@ def retention(store) -> tuple[int, int]:
 
 def _read_prefs(path) -> dict:
     p = Path(path)
-    if p.is_symlink() or not p.is_file():
+    if paths.is_link(p) or not p.is_file():
         return {}
     try:
         result = jsonio.read_json(p, default={})
@@ -411,14 +427,28 @@ def _index_candidates(base):
     return [(row[2], row[3]) for row in rows]
 
 
+def _append_regular(path, line) -> None:
+    """Append ``line`` to ``path`` without following a symlink; anything but a regular file is refused."""
+    if paths.is_link(path):
+        return
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(str(path), flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return
+        os.write(descriptor, line.encode("utf-8"))
+    finally:
+        os.close(descriptor)
+
+
 def queue_warning(state, store, message) -> None:
     """Append one Promotion Guard notification to the machine-local queue."""
     state = Path(state)
-    if state.is_symlink():
+    if paths.is_link(state):
         return
     config = Path(store) / ".dev-team-agents" / "project.json"
     try:
-        project_data = jsonio.read_json(config, default={}) if config.is_file() and not config.is_symlink() else {}
+        project_data = jsonio.read_json(config, default={}) if config.is_file() and not paths.is_link(config) else {}
     except Exception:  # noqa: BLE001
         project_data = {}
     digest = "h" + hashlib.sha256(message.encode("utf-8", errors="replace")).hexdigest()
@@ -429,8 +459,7 @@ def queue_warning(state, store, message) -> None:
     try:
         state.mkdir(parents=True, exist_ok=True)
         with lock.Lock(str(state / ".session-summary-notifications.lock"), timeout=2.0, stale_after=30.0):
-            with (state / "notifications.jsonl").open("a", encoding="utf-8") as queue:
-                queue.write(json.dumps(record, ensure_ascii=False) + "\n")
+            _append_regular(state / "notifications.jsonl", json.dumps(record, ensure_ascii=False) + "\n")
     except OSError:
         return
 
@@ -443,12 +472,13 @@ def commit(summary, build, *, store, state, base, now=None) -> dict:
     checkout whose ADR and wiki indexes the Promotion Guard reads.
     """
     summary = Path(summary)
-    if summary.is_symlink():
+    if paths.is_link(summary):
         raise MemoryWriteError("refusing a symlinked summary")
     now = now or datetime.now()
     days, entries = retention(store)
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
+    summary.parent.mkdir(parents=True, exist_ok=True)
     with lock.Lock(str(state / LOCK_NAME), timeout=5.0, stale_after=30.0):
         content = read_text(summary) if summary.is_file() else ""
         built = build(content, now)
@@ -468,7 +498,7 @@ def commit(summary, build, *, store, state, base, now=None) -> dict:
 def storage_root(root) -> Path:
     """The checkout holding ``.dev-team-agents``: a linked worktree maps to its main checkout."""
     root = Path(root).resolve()
-    if (root / ".dev-team-agents" / "memory-dir").is_file():
+    if (root / ".dev-team-agents" / "project.json").is_file() or (root / ".dev-team-agents" / "memory-dir").is_file():
         return root
     try:
         common = subprocess.run(
@@ -484,27 +514,23 @@ def storage_root(root) -> Path:
     return root
 
 
-def _pointer(store, name):
-    source = Path(store) / ".dev-team-agents" / name
-    if source.is_symlink():
-        return None
-    if source.is_file():
-        try:
-            found = source.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            return None
-        if found and not Path(found).is_symlink():
-            return Path(found)
-    return Path(store) / ".dev-team-agents" / "user-data"
-
-
 def locate(root):
-    """``(store, memory_dir, state_dir)`` for the checkout ``root``, resolved as the hooks resolve them."""
+    """``(store, memory_dir, state_dir)`` for the checkout ``root``.
+
+    Both directories come from the project's recorded layout and identity (``project.memory_dir`` and
+    ``project.state_dir``), never from the committed pointer files, which a repository controls. A
+    layout-1 directory must sit inside the checkout and must not be a link.
+    """
+    from . import bind, project  # noqa: PLC0415
+
     store = storage_root(root)
-    memory_dir = _pointer(store, "memory-dir")
-    state_dir = _pointer(store, "state-dir")
-    if memory_dir is None or state_dir is None:
-        raise MemoryWriteError("refusing a symlinked memory or state pointer")
+    memory_dir = Path(project.memory_dir(store))
+    state_dir = Path(project.state_dir(store))
+    if project.layout(store) < project.LAYOUT_MEMORY_IN_STORE:
+        bind.require_inside(memory_dir, store, "the memory directory")
+    for held in (memory_dir, state_dir):
+        if paths.is_link(held):
+            raise MemoryWriteError("refusing a linked memory or state directory")
     return store, memory_dir, state_dir
 
 
@@ -512,8 +538,7 @@ def locate(root):
 
 PENDING_NAME = ".memory-pending-anchors.json"
 PENDING_LOCK = ".memory-pending-anchors.lock"
-#: Pending entries of one checkout belong to one session only when they were all created within
-#: this window; a wider spread could be several sessions, so nothing is stamped (fail-open).
+#: A pending entry older than this when it is claimed is expired and never stamped (fail-open).
 PENDING_WINDOW = timedelta(hours=6)
 PENDING_TTL = timedelta(days=7)
 PENDING_MAX = 50
@@ -521,7 +546,7 @@ PENDING_MAX = 50
 
 def _pending_read(state_dir) -> dict:
     path = Path(state_dir) / PENDING_NAME
-    if path.is_symlink() or not path.is_file():
+    if paths.is_link(path) or not path.is_file():
         return {}
     try:
         data = jsonio.read_json(path, default={})
@@ -539,7 +564,7 @@ def _pending_write(state_dir, data) -> None:
     path = Path(state_dir) / PENDING_NAME
     if data:
         jsonio.write_json_atomic(path, data)
-    elif path.is_file() and not path.is_symlink():
+    elif path.is_file() and not paths.is_link(path):
         path.unlink()
 
 
@@ -573,13 +598,16 @@ def pending_count(state_dir, checkout) -> int:
     return len(_pending_items(_pending_read(state_dir), str(checkout)))
 
 
-def claim_pending(state_dir, summary, checkout, provider, session, *, store, base) -> dict:
+def claim_pending(state_dir, summary, checkout, provider, session, *, store, base, now=None) -> dict:
     """Anchor this checkout's pending entries with ``provider``/``session`` and forget them.
 
-    The pending items are removed first, so a crash loses an anchor and never repeats a stamp. When
-    their ``created_at`` spread exceeds ``PENDING_WINDOW`` they may belong to several sessions:
-    none is stamped and all are dropped.
+    The pending items are removed first, so a crash loses an anchor and never repeats a stamp. A
+    ``created_at`` spread wider than ``PENDING_WINDOW`` may be several sessions: nothing is stamped.
+    An item older than ``PENDING_WINDOW`` at claim time is expired: dropped, never stamped, because
+    the session that wrote it is over. Two live sessions in one checkout inside the window are a
+    known limitation: the first Stop to run claims the entries.
     """
+    now = now or datetime.now()
     state_dir = Path(state_dir)
     key = str(checkout)
     with _pending_lock(state_dir):
@@ -589,13 +617,18 @@ def claim_pending(state_dir, summary, checkout, provider, session, *, store, bas
         items = _pending_items(data, key)
         data.pop(key)
         _pending_write(state_dir, data)
-    stamps = [s for s in (_parse_stamp(i.get("created_at")) for i in items) if s]
-    if not items or len(stamps) != len(items) or max(stamps) - min(stamps) > PENDING_WINDOW:
-        return {"claimed": 0, "dropped": len(items)}
+    total = len(items)
+    parsed = [(i, _parse_stamp(i.get("created_at"))) for i in items]
+    if not items or any(stamp is None for _i, stamp in parsed):
+        return {"claimed": 0, "dropped": total}
+    stamps = [stamp for _i, stamp in parsed]
+    items = [i for i, stamp in parsed if now - stamp <= PENDING_WINDOW]
+    if not items or max(stamps) - min(stamps) > PENDING_WINDOW:
+        return {"claimed": 0, "dropped": total}
     try:
         format_anchor(provider, session)
     except MemoryWriteError:
-        return {"claimed": 0, "dropped": len(items)}
+        return {"claimed": 0, "dropped": total}
     ids = [i["entry_id"] for i in items]
 
     def build(content, _now):
@@ -608,7 +641,7 @@ def claim_pending(state_dir, summary, checkout, provider, session, *, store, bas
         written = commit(summary, build, store=store, state=state_dir, base=base)["written"]
     except (MemoryWriteError, OSError):
         written = False
-    return {"claimed": len(ids) if written else 0, "dropped": 0 if written else len(ids)}
+    return {"claimed": len(ids) if written else 0, "dropped": total - len(ids) if written else total}
 
 
 # -- reading: status, search, show -----------------------------------------------------------------
@@ -683,9 +716,18 @@ def status(root) -> dict:
         "bytes": len(content.encode("utf-8")),
         "incomplete_stubs": len(entries) - len(counted), "out_of_order": disorder,
         "over_cap": len(counted) > cap,
-        "archive": {"present": archive_file.is_file() and not archive_file.is_symlink(), "entries": len(archive)},
+        "archive": {"present": archive_file.is_file() and not paths.is_link(archive_file), "entries": len(archive)},
         "pending_anchors": pending_count(state_dir, Path(root).resolve()),
     }
+
+
+def _fold(text) -> str:
+    """``text`` without diacritics, so "migracao" finds "migração"."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def _stems(text):
+    return recall_stems(_fold(text))
 
 
 def search(memory_dir, query, limit=5) -> dict:
@@ -698,10 +740,10 @@ def search(memory_dir, query, limit=5) -> dict:
                 continue
             seen.add(entry.id)
             body = "\n".join(_body_lines(entry.raw))
-            docs.append((entry, source, body, recall_stems(entry.title + "\n" + body)))
-    terms = list(dict.fromkeys(recall_stems(query)))
+            docs.append((entry, source, body, _stems(entry.title + "\n" + body)))
+    terms = list(dict.fromkeys(_stems(query)))
     if not terms or not docs:
-        return {"query": query, "total": len(docs), "results": []}
+        return {"query": query, "total": 0, "corpus": len(docs), "results": []}
     average = sum(len(d[3]) for d in docs) / len(docs) or 1.0
     frequency = {t: sum(1 for d in docs if t in d[3]) for t in terms}
     rows = []
@@ -717,14 +759,15 @@ def search(memory_dir, query, limit=5) -> dict:
             rows.append((total, entry, source, body))
     rows.sort(key=lambda r: r[1].key, reverse=True)
     rows.sort(key=lambda r: r[0], reverse=True)
+    matched = len(rows)
     results = []
     for total, entry, source, body in rows[:max(1, limit)]:
         lines = [ln for ln in body.split("\n") if not ln.startswith("#")] or [entry.title]
-        pick = next((ln for ln in lines if set(terms) & set(recall_stems(ln))), lines[0])
+        pick = next((ln for ln in lines if set(terms) & set(_stems(ln))), lines[0])
         results.append({"id": entry.id, "date": entry.date, "title": tasks.clean_line(entry.title, 200) or "",
                         "snippet": tasks.clean_line(pick, SNIPPET) or "", "source": source,
                         "score": round(total, 4)})
-    return {"query": query, "total": len(docs), "results": results}
+    return {"query": query, "total": matched, "corpus": len(docs), "results": results}
 
 
 def find(memory_dir, target):
@@ -743,7 +786,8 @@ TRANSCRIPT_TURNS = 6
 TRANSCRIPT_MAX_TURNS = 50
 TURN_CHARS = 2000
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_NOISE = ("<environment_context", "<user_instructions", "<permissions", "<system-reminder")
+_NOISE = ("<environment_context", "<user_instructions", "<permissions", "<system-reminder",
+          "<bash-stdout", "<local-command-stdout")
 
 
 class TranscriptUnreadable(Exception):
@@ -771,7 +815,7 @@ def _claude_turns(session, roots, home):
     for name in names:
         if name in slugs or any(name.startswith(s + "--worktrees-") for s in slugs):
             candidate = base / name / (session + ".jsonl")
-            if candidate.is_file() and not candidate.is_symlink():
+            if candidate.is_file() and not paths.is_link(candidate):
                 path = candidate
                 break
     if path is None:
@@ -799,12 +843,14 @@ def _codex_turns(session, roots, home):
     for dirpath, _dirs, names in os.walk(base):
         files += [os.path.join(dirpath, n) for n in names if n.startswith("rollout-") and n.endswith(".jsonl")]
     files = [f for f in files if not os.path.islink(f)]
-    named = [f for f in files if session in os.path.basename(f)]
+    named = mining._newest([f for f in files if session in os.path.basename(f)])
     ordered = named + mining._newest([f for f in files if f not in named])
     for path in ordered:
         first = next(iter(mining._lines(path)), None)
         payload = first.get("payload") if isinstance(first, dict) and isinstance(first.get("payload"), dict) else {}
         if not first or first.get("type") != "session_meta" or payload.get("id") != session:
+            continue
+        if not mining._under(payload.get("cwd"), roots):
             continue
         if os.path.getsize(path) > mining.MAX_FILE_BYTES:
             raise TranscriptUnreadable("transcript too large")
@@ -829,14 +875,15 @@ def _opencode_turns(session, roots, home):
     from . import mining  # noqa: PLC0415
 
     db = mining._opencode_base(home) / "opencode.db"
-    if not db.is_file() or db.is_symlink():
+    if not db.is_file() or paths.is_link(db):
         return None
     try:
-        conn = sqlite3.connect("file:{}?mode=ro".format(db), uri=True, timeout=2)
+        conn = sqlite3.connect("{}?mode=ro".format(Path(os.path.abspath(db)).as_uri()), uri=True, timeout=2)
     except sqlite3.Error as error:
         raise TranscriptUnreadable("database unreadable") from error
     try:
-        if conn.execute("SELECT 1 FROM session WHERE id = ?", (session,)).fetchone() is None:
+        owner = conn.execute("SELECT directory FROM session WHERE id = ?", (session,)).fetchone()
+        if owner is None or not mining._under(owner[0], roots):
             return None
         rows = conn.execute(
             "SELECT m.id, json_extract(m.data, '$.role'), p.data FROM message m "

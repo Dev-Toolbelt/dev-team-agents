@@ -13,7 +13,7 @@ from unittest import mock
 
 from devteam_support import REPO_ROOT, StoreTestCase  # noqa: F401 — puts scripts/lib on sys.path
 
-from devteam import doctor, memory, providers
+from devteam import doctor, memory, project, providers
 
 NOW = datetime(2026, 12, 15, 10, 0, 0)
 SESSION = "sess-123"
@@ -29,6 +29,7 @@ class CliCase(StoreTestCase):
         self.root = self.new_project()
         self.mem = self.root / ".dev-team-agents" / "user-data"
         self.mem.mkdir(parents=True)
+        project.ensure(self.root)
         self.summary = self.mem / "session-summary.md"
         self.user = self.tmp / "user"
         self.user.mkdir()
@@ -210,7 +211,7 @@ def claude_fixture(home, root, turns):
 
 
 def codex_fixture(home, root, turns):
-    rows = [{"type": "session_meta", "payload": {"id": SESSION, "cwd": str(root)}}]
+    rows = [{"type": "session_meta", "payload": {"id": SESSION, "cwd": str(Path(root).resolve())}}]
     for i, t in enumerate(turns):
         role, kind = ("user", "input_text") if i % 2 == 0 else ("assistant", "output_text")
         rows.append({"type": "response_item", "payload": {"type": "message", "role": role,
@@ -225,7 +226,7 @@ def opencode_fixture(home, root, turns):
     conn.execute("CREATE TABLE session (id TEXT, parent_id TEXT, directory TEXT, time_updated INT)")
     conn.execute("CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT)")
     conn.execute("CREATE TABLE part (id TEXT, message_id TEXT, time_created INT, data TEXT)")
-    conn.execute("INSERT INTO session VALUES (?, NULL, ?, 1)", (SESSION, str(root)))
+    conn.execute("INSERT INTO session VALUES (?, NULL, ?, 1)", (SESSION, str(Path(root).resolve())))
     for i, t in enumerate(turns):
         role = "user" if i % 2 == 0 else "assistant"
         conn.execute("INSERT INTO message VALUES (?, ?, ?, ?)", ("m%d" % i, SESSION, i, json.dumps({"role": role})))
@@ -310,12 +311,13 @@ class PendingTest(CliCase):
         memory.claim_pending(self.mem, self.summary, self.root.resolve(), "claude", SESSION, store=self.root, base=self.root)
         self.assertEqual(memory.pending_count(self.mem, "/other/checkout"), 1)
 
-    def test_entries_spread_over_more_than_one_session_window_are_dropped_unstamped(self):
-        self.seed(entry_text("early", "a", "2026-12-15 01:00:00") + entry_text("late", "b", "2026-12-15 20:00:00"))
-        for entry, when in zip(reversed(memory.parse(self.summary.read_text())), (NOW, NOW + timedelta(hours=7))):
-            memory.record_pending(self.mem, entry.id, "/c", when)
+    def test_stale_pending_entries_expire_without_a_stamp(self):
+        self.seed(entry_text("early", "a", "2026-12-10 01:00:00") + entry_text("late", "b", "2026-12-10 02:00:00"))
+        for entry in memory.parse(self.summary.read_text()):
+            memory.record_pending(self.mem, entry.id, "/c", NOW - timedelta(days=5))
         before = self.summary.read_text()
-        result = memory.claim_pending(self.mem, self.summary, "/c", "claude", SESSION, store=self.root, base=self.root)
+        result = memory.claim_pending(self.mem, self.summary, "/c", "claude", SESSION,
+                                      store=self.root, base=self.root, now=NOW)
         self.assertEqual(result, {"claimed": 0, "dropped": 2})
         self.assertEqual(self.summary.read_text(), before)
         self.assertEqual(memory.pending_count(self.mem, "/c"), 0)
@@ -395,6 +397,85 @@ class ArchiveNeverWrittenTest(CliCase):
 
 def stat_mode(path):
     return path.stat().st_mode & 0o777
+
+
+class HardeningTest(CliCase):
+    def test_a_committed_pointer_cannot_redirect_the_write_to_another_project(self):
+        other = self.tmp / "otherproj" / ".dev-team-agents" / "user-data"
+        other.mkdir(parents=True)
+        victim = other / "session-summary.md"
+        victim.write_text(entry_text("victim", "keep"), encoding="utf-8")
+        before = victim.read_text(encoding="utf-8")
+        pointers = self.root / ".dev-team-agents"
+        (pointers / "memory-dir").write_text("../../otherproj/.dev-team-agents/user-data\n", encoding="utf-8")
+        (pointers / "state-dir").write_text("../../otherproj/.dev-team-agents/user-data\n", encoding="utf-8")
+        code, body, _ = self.cli("memory", "add", "--title", "mine")
+        self.assertEqual(code, 0, body)
+        self.assertEqual(victim.read_text(encoding="utf-8"), before)
+        self.assertIn("mine", self.summary.read_text(encoding="utf-8"))
+
+    def test_add_refuses_a_project_without_an_identity(self):
+        (self.root / ".dev-team-agents" / "project.json").unlink()
+        code, body, _ = self.cli("memory", "add", "--title", "nope")
+        self.assertEqual(code, 2, body)
+        self.assertFalse(self.summary.exists())
+
+    def test_a_symlinked_memory_directory_is_refused(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        self.mem.rmdir()
+        self.mem.symlink_to(elsewhere)
+        code, body, _ = self.cli("memory", "add", "--title", "nope")
+        self.assertNotEqual(code, 0, body)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_a_pending_lock_failure_after_the_write_still_succeeds_with_a_warning(self):
+        import argparse
+
+        from devteam import cli
+        from devteam.errors import ConflictError
+        args = argparse.Namespace(path=str(self.root), title="kept", done=None, decisions=None, next=None, agent=None)
+        with mock.patch.object(memory, "record_pending", side_effect=ConflictError("lock busy")):
+            result, _human = cli.cmd_memory_add(args, None)
+        self.assertIn("anchor_warning", result)
+        self.assertIn("kept", self.summary.read_text(encoding="utf-8"))
+
+    def test_search_folds_accents_and_total_counts_matches(self):
+        self.seed(entry_text("Migra\u00e7\u00e3o do banco", "moved the schema", "2026-12-14 09:00:00")
+                  + entry_text("Frontend", "buttons", "2026-12-13 09:00:00")
+                  + entry_text("Docs", "readme", "2026-12-12 09:00:00"))
+        code, body, _ = self.cli("memory", "search", "migracao")
+        self.assertEqual(code, 0)
+        self.assertEqual([r["title"] for r in body["results"]], ["Migra\u00e7\u00e3o do banco"])
+        self.assertEqual((body["total"], body["corpus"]), (1, 3))
+        code, body, _ = self.cli("memory", "search", "migra\u00e7\u00e3o")
+        self.assertEqual(body["total"], 1)
+
+    def test_codex_and_opencode_transcripts_are_scoped_to_the_project(self):
+        elsewhere = self.tmp / "elsewhere-project"
+        elsewhere.mkdir()
+        for provider in ("codex", "opencode"):
+            with self.subTest(provider=provider):
+                FIXTURES[provider](self.user, elsewhere, ["hello", "hi"])
+                self.seed(entry_text("Anchored", "stuff", anchor=memory.format_anchor(provider, SESSION)))
+                entry = memory.parse(self.summary.read_text())[0]
+                result = memory.transcript(entry, self.root, home=self.user)
+                self.assertEqual((result["status"], result["turns"]), ("not-on-this-machine", []))
+
+    def test_command_output_turns_are_noise(self):
+        codex_fixture(self.user, self.root, ["<bash-stdout>ls</bash-stdout>", "a reply",
+                                             "<local-command-stdout>x</local-command-stdout>", "real question"])
+        self.seed(entry_text("Anchored", "stuff", anchor=memory.format_anchor("codex", SESSION)))
+        result = memory.transcript(memory.parse(self.summary.read_text())[0], self.root, home=self.user)
+        self.assertEqual([t["text"] for t in result["turns"]], ["a reply", "real question"])
+
+    def test_the_opencode_database_path_is_percent_encoded(self):
+        spaced = self.user / "share with space and #hash"
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(spaced)}):
+            opencode_fixture(self.user, self.root, ["hello", "hi"])
+            self.seed(entry_text("Anchored", "stuff", anchor=memory.format_anchor("opencode", SESSION)))
+            result = memory.transcript(memory.parse(self.summary.read_text())[0], self.root, home=self.user)
+        self.assertEqual(result["status"], "ok")
 
 
 if __name__ == "__main__":

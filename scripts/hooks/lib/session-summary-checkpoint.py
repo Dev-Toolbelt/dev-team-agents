@@ -14,6 +14,7 @@ from pathlib import Path
 LIB = Path(__file__).resolve().parents[2] / "lib"
 sys.path.insert(0, str(LIB))
 from devteam import jsonio, lock, memory, tasks  # noqa: E402
+from devteam.errors import ConflictError  # noqa: E402
 
 FIELDS = ("Objective", "Stopped at", "Files involved", "What changed", "Failures and why", "Next step")
 PROVIDERS = ("claude", "codex", "opencode")
@@ -366,7 +367,7 @@ def settle(public=False, data=None):
 
         try:
             memory.commit(summary, build, store=storage_root(root), state=guard.parent, base=root)
-        except (OSError, memory.MemoryWriteError):
+        except (OSError, memory.MemoryWriteError, ConflictError):
             return
         record["settled"] = True
         record["incomplete"] = fields is None

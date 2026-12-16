@@ -709,8 +709,8 @@ def cmd_memory_add(args, emitter):
     fields = _memory_payload(args)
     if not isinstance(fields.get("title"), str) or not fields["title"].strip():
         raise UsageError("a title is required", hint="Pass --title, or a JSON object with a title on stdin.")
-    if not (store / project.PROJECT_DIR).is_dir():
-        raise UsageError("{} has no .dev-team-agents directory".format(store), hint="Run `devteam bind` first.")
+    if not (store / project.PROJECT_DIR).is_dir() or project.load(store) is None:
+        raise UsageError("{} is not a bound project".format(store), hint="Run `devteam bind` first.")
     captured = {}
     current = _current_branch(root)
     named = None if current in ("detached", "unknown") else current
@@ -723,9 +723,12 @@ def cmd_memory_add(args, emitter):
         written = memory_module.commit(memory_dir / memory_module.SUMMARY, build, store=store, state=state_dir, base=root)
     except (memory_module.MemoryWriteError, OSError) as error:
         raise EnvError("could not write the session summary: {}".format(error))
-    memory_module.record_pending(state_dir, captured["id"], Path(root).resolve())
     result = {"id": captured["id"], "written": written["written"], "rotated": written["dropped"],
-              "warnings": written["warnings"]}
+              "warnings": list(written["warnings"])}
+    try:
+        memory_module.record_pending(state_dir, captured["id"], Path(root).resolve())
+    except (ConflictError, OSError) as error:
+        result["anchor_warning"] = "the session anchor was not recorded: {}".format(error)
     return result, "added entry {}".format(captured["id"])
 
 
