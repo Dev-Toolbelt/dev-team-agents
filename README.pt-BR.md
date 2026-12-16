@@ -616,6 +616,20 @@ Sem o app, as notificações e registros de tarefas esperam na fila: `devteam no
 
 **Windows: `devteam update` falha com FileNotFoundError em um caminho longo** — o `tarfile` do Python não consegue gravar um caminho com mais de 260 caracteres dentro de `%TEMP%` no Windows, e as versões 2.50.0 a 2.54.0 incluíram um arquivo cujo caminho atingiu esse limite. Execute isto em um shell MSYS2 ou Git Bash para apontar a pasta temporária para um diretório curto: `mkdir -p /c/t && TMPDIR='C:\t' TEMP='C:\t' TMP='C:\t' devteam update`. Como alternativa, defina `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled` como `1` como administrador e depois abra um novo shell; isso só funciona com um Python compatível com caminhos longos, como as builds do python.org. Detalhes: `docs/wiki/windows/python-tarfile-hits-max-path.md`.
 
+**Meus projetos sumiram do app desktop ou do `devteam list`** — ids de máquina criados antes da CLI 2.55.2 podiam ser emitidos de novo sempre que o app e o terminal resolviam o nome do computador de formas diferentes. Assim, um mesmo computador pode ter vários conjuntos de registros (`data/machines/<id>/`), cada um com alguns dos seus projetos. Nada foi perdido; os registros estão sob outros ids. Para recuperar:
+
+1. Faça um backup do store antes: `devteam export --all --to <caminho>`. Rode `devteam path` para ver a localização do store.
+2. Rode `devteam doctor` para listar os conjuntos de registros e quantos projetos cada um tem.
+3. Rode `devteam machine adopt <id>` para o conjunto que contém a maior parte dos seus projetos.
+4. Para cada outro conjunto, rode `devteam machine merge <id>`. Isso é uma simulação e não grava nada. Leia o plano e depois rode `devteam machine merge <id> --apply` para copiar. O merge nunca apaga, move nem sobrescreve; um registro em conflito é informado e ignorado.
+5. Rode `devteam sync --all`. Os projetos copiados mantêm ponteiros para o conjunto antigo até o sync rodar.
+
+Referência: `CLAUDE-md/cli.md`, os comandos `machine`.
+
+**Uma pasta chamada `.dev-team-agents` foi vinculada como projeto** — a pasta do harness não é a raiz de um projeto. Desvincule pelo id, porque a forma por caminho recusa essa pasta: rode `devteam list` para achar o id e depois `devteam unbind --project-id <id>`. Vincular uma pasta `.dev-team-agents` agora vincula a pasta pai. O vínculo é recusado quando esse pai é a sua pasta pessoal ou a raiz do sistema de arquivos.
+
+**O app desktop não consegue verificar atualizações, ou está somente leitura (Windows)** — a verificação pode falhar com uma mensagem de limite de requisições do GitHub quando muitas requisições saem da mesma rede. As mensagens de erro e de somente leitura do app incluem um link para a página de releases. Baixe o instalador do novo app nessa página e execute-o. Builds sem assinatura são publicadas como pré-releases, e o app verifica a trilha de pré-releases para elas.
+
 ---
 
 ## Telemetria Anônima (BETA)

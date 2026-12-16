@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.58.0] - Unreleased
+
+### Added
+- **`devteam machine merge <id> [--apply]`.** Copies the projects another machine record set holds and this machine lacks: its registry entries and `projects/<id>/` folders. A dry run is the default. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped. `doctor` suggests `adopt` or `merge` for an extra record set. Recovery steps are in the README troubleshooting section.
+- **Store-shape release gate (ADR-0118).** A CLI version ships only after the published desktop app declares every store shape the CLI writes. `helpers/store-shape-gate.py` runs in `release.yml`, and `repo-release-prep` checks it before a tag.
+
+### Changed
+- `devteam unbind --project-id <id>` removes a project by id. A path that is, or sits inside, a `.dev-team-agents` folder is refused for unbind.
+
+### Fixed
+- **Installers import `devteam` on the embedded Python.** The Windows CLI ignores `PYTHONPATH` (its `._pth` file overrides it). The installers for Claude Code, opencode and Codex now pass the library path as an argument, so `migrate` no longer exits 3 with `No module named 'devteam'`. The Windows CI job binds a project with every provider on the embedded Python.
+- **A `.dev-team-agents` folder never becomes a project root.** `bind`, `migrate` and the root resolution resolve it to its parent. The bind is refused when that parent is the home folder or a filesystem root.
+- **Packaged CLI includes the missing modules.** The `design_flows` and `recall` modules ship with the CLI in the Homebrew formula, the Windows CLI build and `install-cli.sh`.
+- **`spec_lint` runs on the embedded Python.** It imports its sibling modules, so it no longer fails with `ModuleNotFoundError`.
+
+### Desktop app 0.13.0
+
+- **A picked `.dev-team-agents` folder resolves to its project.** Choosing that folder, or one inside it, in the project picker binds the parent folder, and the suggested name comes from it.
+- **Update errors link to the releases page.** Every update error carries a link to the releases page. A GitHub rate-limit response shows its own message instead of a bare 403.
+- **Unsigned builds follow the pre-release track.** An unsigned build is offered newer pre-release versions, so it no longer hides them.
+- **Read-only banner links to the updated app.** The compatibility banner offers a download link when the app is read-only.
+
+---
+
 ## [Unreleased]
 
 ### Added

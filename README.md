@@ -611,6 +611,20 @@ Without the app, notifications and task records wait in the queue: `devteam noti
 
 **Windows: `devteam update` fails with FileNotFoundError on a long path** — Python's `tarfile` cannot write a path longer than 260 characters under `%TEMP%` on Windows, and versions 2.50.0 to 2.54.0 shipped a file whose path reached that limit. Run this from an MSYS2 or Git Bash shell to point the temp folder at a short directory: `mkdir -p /c/t && TMPDIR='C:\t' TEMP='C:\t' TMP='C:\t' devteam update`. Alternatively, set `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled` to `1` as administrator, then open a new shell; this works only with a long-path-aware Python, such as a python.org build. Details: `docs/wiki/windows/python-tarfile-hits-max-path.md`.
 
+**My projects disappeared from the desktop app or `devteam list`** — machine ids created before CLI 2.55.2 could be issued again each time the app and the terminal resolved the computer's host name differently. One computer can then have several machine record sets (`data/machines/<id>/`), each holding some of your projects. Nothing is lost; the records sit under other ids. To recover:
+
+1. Back up the store first: `devteam export --all --to <path>`. Run `devteam path` to see the store location.
+2. Run `devteam doctor` to list the record sets and how many projects each one holds.
+3. Run `devteam machine adopt <id>` for the record set that holds most of your projects.
+4. For each other record set, run `devteam machine merge <id>`. This is a dry run and writes nothing. Read the plan, then run `devteam machine merge <id> --apply` to copy. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped.
+5. Run `devteam sync --all`. Copied projects keep pointers into the old record set until sync runs.
+
+Reference: `CLAUDE-md/cli.md`, the `machine` commands.
+
+**A folder named `.dev-team-agents` was bound as a project** — the harness folder is not a project root. Unbind it by id, because the path form refuses it: run `devteam list` to find the id, then `devteam unbind --project-id <id>`. Binding a `.dev-team-agents` folder now binds its parent instead. The bind is refused when that parent is your home folder or a filesystem root.
+
+**The desktop app cannot check for updates, or it is read-only (Windows)** — an update check can fail with a GitHub rate-limit message when many requests come from one network. The app's error and read-only messages include a link to the releases page. Download the new app installer from that page and run it. Unsigned builds are published as pre-releases, and the app checks the pre-release track for them.
+
 ---
 
 ## Anonymous Telemetry (BETA)
