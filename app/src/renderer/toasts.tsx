@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { storeTranslator } from './i18n/languageStore.js';
@@ -19,7 +20,7 @@ const NOTICE_MS = 12_000;
  * goes unread. A success that carried a stderr `notice` keeps that notice verbatim — see
  * `Notice` in `WriteButton.tsx` for why it matters.
  */
-export function toastResult(result: OperationResult<unknown>, success: string, id?: string): void {
+export function toastResult(result: OperationResult<unknown>, success: string, id?: string, action?: ToastAction): void {
   if (!result.ok) {
     toastFailure(result, id);
     return;
@@ -27,13 +28,33 @@ export function toastResult(result: OperationResult<unknown>, success: string, i
   if (result.notice !== undefined) {
     toast.warning(storeTranslator()('shell.toast.reportedThis', { success }), {
       ...idOf(id),
+      ...keptAction(action),
       description: <p className="whitespace-pre-wrap font-mono text-xs">{result.notice}</p>,
-      duration: NOTICE_MS,
+      duration: action === undefined ? NOTICE_MS : Infinity,
       closeButton: true,
     });
     return;
   }
+  if (action !== undefined) {
+    // No timer on a toast with a button: it would take the control away before it is reached (WCAG 2.2.1).
+    toast.success(success, { ...idOf(id), ...keptAction(action), duration: Infinity, closeButton: true });
+    return;
+  }
   toast.success(success, { ...idOf(id), duration: SUCCESS_MS });
+}
+
+/** A toast button that leaves its toast up: Sonner dismisses it on a click unless the event is cancelled. */
+function keptAction(action: ToastAction | undefined) {
+  if (action === undefined) return {};
+  return {
+    action: {
+      label: action.label,
+      onClick: (event: { preventDefault: () => void }) => {
+        event.preventDefault();
+        action.onClick();
+      },
+    },
+  };
 }
 
 /**
@@ -83,7 +104,7 @@ export function toastAnswer(
 }
 
 /** A request the main process declined, kept until closed like every failure. */
-export function toastRefusal(title: string, message: string, id?: string, action?: ToastAction): void {
+export function toastRefusal(title: string, message: ReactNode, id?: string, action?: ToastAction): void {
   toast.error(title, { ...idOf(id), ...(action !== undefined ? { action } : {}), description: <p>{message}</p>, duration: Infinity, closeButton: true });
 }
 

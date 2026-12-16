@@ -57,6 +57,63 @@ it('keeps the PATH notice after a global install outside PATH', async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
+describe('the Copy path button of a global install outside PATH', () => {
+  async function openNotice(language?: AppLanguageState) {
+    const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: { ...report('installed'), on_path: false } }));
+    installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true))), installGlobalPlugin: installer }));
+    const screenNode = <GlobalPlugins environment={environment()} />;
+    render(language === undefined ? screenNode : <LanguageProvider initial={language} subscribe={() => () => undefined}>{screenNode}</LanguageProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /RTK/ }));
+    await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const button = await dialog.findByRole('button', { name: language === undefined ? 'Copy path' : 'Copiar caminho' });
+    return { user, dialog, button };
+  }
+  const announced = (dialog: { getAllByRole: (role: string) => HTMLElement[] }, text: string) =>
+    waitFor(() => expect(dialog.getAllByRole('status').some((node) => node.textContent?.includes(text))).toBe(true));
+
+  it('copies the full path from the keyboard and announces it', async () => {
+    const { user, dialog, button } = await openNotice();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    button.focus();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(writeText).toHaveBeenCalledWith('/home/u/.local/bin');
+    await announced(dialog, 'Path copied');
+    expect(dialog.queryByText('/home/u/.local/bin')).not.toBeInTheDocument();
+  });
+
+  it('says so and shows the path to copy by hand when the clipboard is refused', async () => {
+    const { user, dialog, button } = await openNotice();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    await user.click(button);
+    await announced(dialog, 'Copy failed: clipboard unavailable');
+    expect(dialog.getByText('/home/u/.local/bin').closest('[role="status"]')).not.toBeNull();
+  });
+
+  it.each(['copied', 'failed'] as const)('empties the live region before a repeated %s outcome, so it is announced again', async (outcome) => {
+    const { user, dialog, button } = await openNotice();
+    const text = outcome === 'copied' ? 'Path copied' : 'Copy failed: clipboard unavailable';
+    const second = deferred<void>();
+    const settle = () => (outcome === 'copied' ? Promise.resolve() : Promise.reject(new Error('denied')));
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementationOnce(settle).mockImplementationOnce(() => second.promise.then(settle));
+    await user.click(button);
+    await announced(dialog, text);
+    await user.click(button);
+    expect(dialog.queryByText(text)).not.toBeInTheDocument();
+    second.resolve();
+    await announced(dialog, text);
+  });
+
+  it('is worded in Portuguese', async () => {
+    const { user, dialog, button } = await openNotice(pt);
+    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await user.click(button);
+    await announced(dialog, 'Caminho copiado');
+  });
+});
+
 it('retries a failed global install and clears the failure once it succeeds', async () => {
   const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true)));
   const installer = vi.fn()

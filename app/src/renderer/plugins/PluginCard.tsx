@@ -18,9 +18,10 @@ import type {
   ProjectRecord,
 } from '../../shared/api.js';
 import { createTranslator, type Translate } from '../../shared/i18n/index.js';
-import { addToPathText, offPathBinDir, pathNoticeCount } from '../../shared/toolsSummary.js';
+import { offPathBinDir, pathNoticeCount } from '../../shared/toolsSummary.js';
 import { Slot } from '../git/Slot.js';
 import { translatedLinkLabel } from './linkLabel.js';
+import { PathNotice } from './PathNotice.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
@@ -533,12 +534,7 @@ export function PluginCard({
           <p ref={readyStatus} tabIndex={-1} role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
         ) : null}
 
-        {offPath !== null ? (
-          <div role="status" className="flex items-center gap-2 rounded-md border border-amber-500/60 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{addToPathText(t, offPath.dir, offPath.count)}</span>
-          </div>
-        ) : null}
+        {offPath !== null ? <PathNotice dir={offPath.dir} count={offPath.count} /> : null}
 
         {plugin.status !== null ? (
           <div className="space-y-2">

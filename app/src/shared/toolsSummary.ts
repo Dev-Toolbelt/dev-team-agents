@@ -12,7 +12,8 @@ import { createTranslator, type Translate } from './i18n/index.js';
 export type ToolsOutcome =
   /** Nothing was missing, or the install was switched off: nothing worth a toast. */
   | { readonly kind: 'quiet' }
-  | { readonly kind: 'installed'; readonly title: string }
+  /** `binDir` is present only when the title carries the PATH notice: the full directory, for copying. */
+  | { readonly kind: 'installed'; readonly title: string; readonly binDir?: string }
   | { readonly kind: 'problem'; readonly title: string; readonly detail: string };
 
 function names(tools: readonly ToolRecord[]): string {
@@ -21,7 +22,7 @@ function names(tools: readonly ToolRecord[]): string {
 
 /** The bin directory the user still has to add to PATH, or `null` when it is there or unknown. */
 export function offPathBinDir(report: ToolsReport): string | null {
-  return report.on_path === false ? report.bin_dir : null;
+  return report.on_path === false && report.bin_dir !== '' ? report.bin_dir : null;
 }
 
 /** The last segment of a directory, either separator, trailing ones ignored; the whole text when it has none. */
@@ -60,7 +61,11 @@ export function summarizeTools(report: ToolsReport, t: Translate = createTransla
   if (installed.length > 0) {
     const dir = offPathBinDir(report);
     const onPath = dir === null ? '' : ` ${addToPathText(t, dir, installed.length)}`;
-    return { kind: 'installed', title: `${t('shell.tools.installed', { names: names(installed) })}${onPath}` };
+    return {
+      kind: 'installed',
+      title: `${t('shell.tools.installed', { names: names(installed) })}${onPath}`,
+      ...(dir === null ? {} : { binDir: dir }),
+    };
   }
   return { kind: 'quiet' };
 }

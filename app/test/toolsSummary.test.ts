@@ -78,12 +78,17 @@ describe('the PATH notice', () => {
     expect(addToPathText(en, '/home/u/.local/bin', 2)).not.toContain('.local');
   });
 
+  it.each([null, ''])('carries no notice and no directory to copy when bin_dir is %j', (bin_dir) => {
+    expect(summarizeTools(report([tool('jq', 'installed')], { on_path: false, bin_dir }))).toEqual({ kind: 'installed', title: 'Installed helper tools: jq.' });
+  });
+
   it('counts what the install put in the bin directory, at least one', () => {
     expect(pathNoticeCount(report([tool('jq', 'installed'), tool('rg', 'present'), tool('x', 'failed')]))).toBe(2);
     expect(pathNoticeCount(report([]))).toBe(1);
     expect(summarizeTools(report([tool('jq', 'installed'), tool('rg', 'installed')], { on_path: false }))).toEqual({
       kind: 'installed',
       title: 'Installed helper tools: jq, rg. Add the b folder to your PATH to use these tools.',
+      binDir: '/b',
     });
   });
 });

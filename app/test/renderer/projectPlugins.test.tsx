@@ -379,6 +379,14 @@ describe('the plugin catalog', () => {
     },
   );
 
+  it('copies the full bin directory from the PATH notice and announces it', async () => {
+    const { user } = await installRequirement(offPath(installation('installed')));
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await user.click(within(card()).getByRole('button', { name: 'Copy path' }));
+    expect(writeText).toHaveBeenCalledWith('/tools/bin');
+    await hasStatus('Path copied');
+  });
+
   it.each([
     ['the bin directory is on PATH', { on_path: true }],
     ['PATH was not checked', { on_path: null }],
@@ -387,6 +395,7 @@ describe('the plugin catalog', () => {
     await installRequirement({ ...installation('installed'), ...overrides });
     await hasStatus('codegraph is ready.');
     expect(within(card()).queryByText(/to your PATH/)).not.toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: 'Copy path' })).not.toBeInTheDocument();
   });
 
   it.each([
