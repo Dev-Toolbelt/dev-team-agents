@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -117,6 +118,51 @@ class ResolveRootTest(_Base):
         folder = Path(os.path.realpath(str(paths.data_dir()))) / "outputs" / "tool" / "run"
         folder.mkdir(parents=True)
         self.assertEqual(project.resolve_root(folder), folder)
+
+
+@unittest.skipIf(shutil.which("git") is None, "needs git")
+class CheckoutKeptInsideTheFolderTest(_Base):
+    def setUp(self):
+        super().setUp()
+        project.ensure(self.root)
+        self.checkout = self.harness / "scratch" / "app"
+        self.checkout.mkdir(parents=True)
+
+    def _git_init(self, folder):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(folder)], env=env, check=True)
+
+    def test_a_bound_git_top_level_resolves_to_itself(self):
+        self._git_init(self.checkout)
+        project.ensure(self.checkout)
+        self.assertEqual(project.resolve_root(self.checkout), self.checkout)
+        self.assertFalse(project.is_inside_project_dir(self.checkout))
+
+    def test_a_subdirectory_and_its_own_harness_folder_resolve_to_it(self):
+        self._git_init(self.checkout)
+        project.ensure(self.checkout)
+        nested = self.checkout / "src"
+        nested.mkdir()
+        self.assertEqual(project.resolve_root(nested), self.checkout)
+        self.assertEqual(project.resolve_root(self.checkout / project.PROJECT_DIR), self.checkout)
+        self.assertTrue(project.is_inside_project_dir(self.checkout / project.PROJECT_DIR))
+
+    def test_a_git_top_level_without_an_identity_resolves_to_the_outer_project(self):
+        self._git_init(self.checkout)
+        self.assertEqual(project.resolve_root(self.checkout), self.root)
+
+    def test_an_identity_without_a_git_top_level_resolves_to_the_outer_project(self):
+        project.ensure(self.checkout)
+        self.assertEqual(project.resolve_root(self.checkout), self.root)
+
+    def test_a_link_to_a_bound_checkout_elsewhere_resolves_to_the_outer_project(self):
+        elsewhere = self.tmp.resolve() / "elsewhere"
+        elsewhere.mkdir()
+        self._git_init(elsewhere)
+        project.ensure(elsewhere)
+        link = self.harness / "linked"
+        self._symlink(link, elsewhere)
+        self.assertEqual(project.resolve_root(link), self.root)
 
 
 class BindTest(_Base):

@@ -95,7 +95,8 @@ def outside_project_dir(path):
 
     ``path`` must be absolute. Components that belong to the data store's own location are
     not looked at: with ``$DEVTEAM_HOME`` inside a folder of that name, a run folder
-    (ADR-0092) is still its own root.
+    (ADR-0092) is still its own root. Neither are the components of a git top level that
+    carries its own ``project.json``: it is a project wherever it is kept.
     """
     from . import paths
 
@@ -106,10 +107,39 @@ def outside_project_dir(path):
         if path == store or store in path.parents:
             floor = len(store.parts)
             break
+    floor = max(floor, _own_checkout_depth(path))
     for index in range(floor, len(path.parts)):
         if path.parts[index].casefold() == PROJECT_DIR:
             return Path(*path.parts[:index])
     return path
+
+
+def _own_checkout_depth(path):
+    """Component count of the innermost bound git top level below a :data:`PROJECT_DIR` folder, or 0.
+
+    The walk stops at a link: what a link inside that folder leads to is not kept there.
+    """
+    from . import paths
+
+    names = [part.casefold() for part in path.parts]
+    if PROJECT_DIR not in names:
+        return 0
+    depth = 0
+    for index in range(names.index(PROJECT_DIR) + 1, len(names)):
+        candidate = Path(*path.parts[: index + 1])
+        if paths.is_link(candidate):
+            break
+        if names[index] == PROJECT_DIR or not project_file(candidate).is_file():
+            continue
+        if not os.path.lexists(str(candidate / ".git")):
+            continue
+        top = git_lines(candidate, "rev-parse", "--show-toplevel")
+        try:
+            if top and os.path.samefile(top[0].strip(), str(candidate)):
+                depth = index + 1
+        except OSError:
+            continue
+    return depth
 
 
 def is_inside_project_dir(start=None):
