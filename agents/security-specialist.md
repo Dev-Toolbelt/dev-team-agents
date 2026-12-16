@@ -22,7 +22,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 
 ## Loads
 
-**Always** — mandatory for every review:
+**Always** — read these before any code, on every review, however small the change or narrow the spawn prompt:
 
 | Skill | Why |
 |-------|-----|
