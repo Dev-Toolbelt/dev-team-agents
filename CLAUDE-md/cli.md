@@ -172,7 +172,7 @@ filesystem that can make neither a symlink nor a junction **fails** instead of s
 **Claude read grant.** Claude Code judges a Read by a link's target, so a `link` bind with Claude
 selected adds `core/versions` (nothing else) to `permissions.additionalDirectories` in the checkout's
 `.claude/settings.local.json`, and an `Edit` deny on the same directory in the same atomic write. No
-deny rule, no grant. `claude_grant.py` is the only writer: it records what it added per checkout in
+deny rule, no grant, and none while git tracks that file. `claude_grant.py` is the only writer: it records what it added per checkout in
 the bind manifest (`claude_read_grant`), never claims an entry that was already there, and removes
 its own entries on `unbind`, on a mode other than `link` and when Claude is deselected. Run folders
 (`workspace`), opencode and Codex get none. Measured on Claude Code 2.1.347: the deny stops Write,
