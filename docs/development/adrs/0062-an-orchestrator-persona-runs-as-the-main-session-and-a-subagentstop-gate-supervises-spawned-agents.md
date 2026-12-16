@@ -1,7 +1,7 @@
 # ADR-0062: An orchestrator persona runs as the main session and a SubagentStop gate supervises spawned agents
 
 **Date:** 2026-11-02  
-**Status:** Accepted  
+**Status:** Accepted; amended by ADR-0113 (decision 4: no run banner criterion)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0033](0033-structured-user-choices-on-delegated-providers.md) (question fallback), [ADR-0035](0035-planning-sequence-owned-by-the-main-conversation-per-scope-backlog-and-routing-in-every-provider-s-instruction-file.md) (the main conversation orchestrates), [ADR-0018](0018-the-task-board-is-captured-by-hooks-into-a-machine-local-per-session-record.md) (SubagentStop capture)  
 **Applies to:** `agents/orchestrator.md`, `commands/orchestrate.md`, `scripts/hooks/subagent-supervise.sh`, `scripts/hooks/subagent-stop/00-supervision.sh`, `scripts/hooks/lib/subagent-supervision.sh`

@@ -1,7 +1,7 @@
 # ADR-0104: Authoring standards live in a lazily loaded companion with a CLAUDE.md size ratchet
 
 **Date:** 2026-12-14
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0112 (size ratchet)
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `CLAUDE.md`, `AGENTS.md`, `CLAUDE-md/authoring-standards.md`, `CLAUDE-md/commands.md`, `helpers/size-limits.sh`, `helpers/orphan-skill-scan.sh`
 
