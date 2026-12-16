@@ -123,7 +123,7 @@ Every coding agent (`backend-developer`, `frontend-developer`, `mobile-developer
   .dev-team-agents/scripts/spec-lint.sh` reports a failing task as `[NOT-READY]`. A Not Ready task is
   refused: write no code, name the unmet items, and hand it back to the owner of each (doc-flow §
   Owner Rule). The `development` layout has no Ready check. A frontend task reads its design
-  artifacts per `skills/shared/doc-flow/SKILL.md` § Design Consumption.
+  artifacts per `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Design Consumption.
 
 <HARD-GATE>
 A feature is never marked implemented or `done` while an open assumption remains. Every assumption

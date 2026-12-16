@@ -3,7 +3,7 @@ CANONICAL SCREEN MAP FORMAT. Installed at .dev-team-agents/templates/screen-map-
 use that path when referencing this file from an agent, skill, or command; a bare
 `templates/…` path resolves only inside the dev-team-agents repository.
 Written by ui-ux-designer at the `design-map` doc (docs/design/screen-map.md in the gated
-layout), stage 2b of skills/shared/doc-flow/SKILL.md. Link, never copy: this map never states a
+layout), stage 2b of .dev-team-agents/skills/shared/doc-flow/SKILL.md. Link, never copy: this map never states a
 prototype version, a screen count or a sprint order — the flow owns the pin
 (docs/design/flows/<feature>.md), the backlog owns order. Screen IDs are `<feature>/<screen>`,
 kebab-case; `<feature>` is the spec filename = flow filename = prototype and screens folder name.
@@ -50,4 +50,4 @@ kebab-case; `<feature>` is the spec filename = flow filename = prototype and scr
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.
 One line per change: `- YYYY-MM-DD | agent | what changed | why` — the reason is mandatory
-(skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
+(.dev-team-agents/skills/shared/spec-gate/SKILL.md § Living Spec — Amendment Protocol). -->
