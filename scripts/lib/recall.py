@@ -116,8 +116,8 @@ CACHE_NAME = ".recall-applies-to.json"
 _APPLIES_LINE = re.compile(r"^\*\*Applies to(?::\*\*|\*\*:)")
 MAX_PATTERNS, MAX_PATTERN_LEN, HEADER_BYTES = 50, 200, 16384
 TERM_RE = re.compile(r"[^\w .-]")
-#: What to run for the entries an overflow line left out, by the kind of entry (an index grep otherwise).
-LOOKUP = {"memory": 'devteam memory search "{terms}"'}
+#: Hostile-index bounds: ADR globs come from repo text, so glob work is capped in total.
+GLOB_STEP_BUDGET, MAX_PROMPT_PATHS = 150000, 20
 
 
 def _norm(token):
@@ -161,11 +161,19 @@ def signals(prompt):
     return numbers, paths, names, idents
 
 
-def glob_match(pattern, text):
-    """`*` any run (also `/`), `?` one character, anything else literal; linear-time backtracking."""
+def glob_match(pattern, text, budget=None):
+    """`*` any run (also `/`), `?` one character, anything else literal.
+
+    Greedy backtracking, worst case O(len(pattern) * len(text)). `budget` is a one-element list of
+    remaining steps shared across calls; when it runs out the match fails closed (returns False).
+    """
     p = t = 0
     star = mark = -1
     while t < len(text):
+        if budget is not None:
+            budget[0] -= 1
+            if budget[0] < 0:
+                return False
         if p < len(pattern) and pattern[p] == "*":
             star, mark = p, t
             p += 1
@@ -252,9 +260,12 @@ def applies_map(root, directory, accepted, state_dir):
     return mapping
 
 
-def signal_rank(meta, keywords, sig):
+def signal_rank(meta, keywords, sig, budget=None):
     """(rank, terms) from the exact, language-neutral signals; 0 when none applies."""
     numbers, paths, names, idents = sig
+    if budget is None:
+        budget = [GLOB_STEP_BUDGET]
+    paths = sorted(paths)[:MAX_PROMPT_PATHS]
     rank, terms = 0, []
     if meta.get("number") is not None and meta["number"] in numbers:
         rank += SIGNAL_NUMBER
@@ -262,7 +273,7 @@ def signal_rank(meta, keywords, sig):
     for glob in meta.get("globs", ()):
         last = glob.rsplit("/", 1)[-1]
         literal = "*" not in last and "?" not in last
-        if any(glob_match(glob, p) for p in paths) or (literal and last in names):
+        if any(glob_match(glob, p, budget) for p in paths if budget[0] > 0) or (literal and last in names):
             rank += SIGNAL_APPLIES
             terms.append(glob)
             break
@@ -325,10 +336,14 @@ def reuse_candidates(root, docs, state_dir=""):
         yield "{}#{}".format(rel, name), "reuse rule", keywords, stems(name_words), clip(rule, READ_WHEN_MAX), {"index": rel}
 
 
-#: Control and invisible format characters (bidi overrides, zero-width, line/paragraph separators); the
-#: same set as devteam.tasks._INVISIBLE, mirrored because this script runs standalone. Index text
-#: becomes model context, so it is stripped from every emitted line.
-INVISIBLE = re.compile("[\u0000-\u001f\u007f-\u009f­؜᠎​-‏ -‮⁠-⁤⁦-⁯﻿]")
+#: Control and invisible format characters (bidi overrides, zero-width, line/paragraph separators, tag
+#: characters, variation selectors); mirrors devteam.tasks._INVISIBLE, kept as escapes because this script
+#: runs standalone and must stay free of raw bidi characters. Index text becomes model context, so it is
+#: stripped from every emitted line.
+INVISIBLE = re.compile(
+    "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e"
+    "\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f]"
+)
 
 
 def overflow_line(left):
@@ -342,11 +357,8 @@ def overflow_line(left):
     terms = terms[:3]
     joined = " ".join(terms)
     lookups = []
-    for kind, index, _found in left:
-        if kind in LOOKUP:
-            command = LOOKUP[kind].format(terms=joined)
-        else:
-            command = 'grep -i "{}" {}'.format(terms[0] if terms else "<terms>", index)
+    for _kind, index, _found in left:
+        command = 'grep -i -e "{}" {}'.format(terms[0] if terms else "<terms>", index)
         if command not in lookups:
             lookups.append(command)
     return "{} +{} more matched, not shown: {}".format(PREFIX, len(left), " or ".join(lookups[:2]))
@@ -368,6 +380,7 @@ def main(argv):
     prompt_stems = stems(prompt)
     sig = signals(prompt)
     ranked = []
+    budget = [GLOB_STEP_BUDGET]
     for source in (adr_candidates, wiki_candidates, reuse_candidates):
         for pointer, kind, keywords, title, read_when, meta in source(root, docs, state_dir):
             key = "recall:" + pointer
@@ -375,7 +388,7 @@ def main(argv):
                 continue
             keywords = [k.strip() for k in keywords if k.strip()]
             rank = score(prompt_stems, keywords, set(title))
-            extra, extra_terms = signal_rank(meta, keywords, sig)
+            extra, extra_terms = signal_rank(meta, keywords, sig, budget)
             if rank or extra:
                 found = matched_terms(prompt_stems, keywords) + extra_terms
                 line = "{} {} ({}) — {}".format(PREFIX, pointer, kind, clip(read_when, READ_WHEN_MAX))

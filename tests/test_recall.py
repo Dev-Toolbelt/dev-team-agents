@@ -10,6 +10,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 import unittest
 
 from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_bash
@@ -374,7 +375,7 @@ class RecallOverflowTest(_Recall):
         self.assertEqual(len(lines), 5)
         self.assertEqual(sum(1 for line in lines if "(ADR)" in line), 4)
         self.assertIn("+4 more matched, not shown", lines[-1])
-        self.assertIn('grep -i "', lines[-1])
+        self.assertIn('grep -i -e "', lines[-1])
         self.assertIn("docs/development/adrs/README.md", lines[-1])
 
     def test_overflow_respects_the_character_cap(self):
@@ -427,6 +428,45 @@ class PreCompactShownSetTest(_Recall):
         self.assertEqual(self.recall(PROMPT, shown=shown)[1], "")
         self.run_hook({"session_id": "s1"})
         self.assertNotEqual(self.recall(PROMPT, shown=shown)[1], "")
+
+
+class RecallHardeningTest(unittest.TestCase):
+    """Hostile index text: invisible characters, glob work and option-like terms stay bounded."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(RECALL.parent))
+        import recall
+
+        cls.recall = recall
+
+    def test_the_source_holds_no_raw_invisible_or_non_ascii_control_characters(self):
+        text = RECALL.read_bytes().decode("utf-8")
+        raw = [hex(ord(c)) for c in text if self.recall.INVISIBLE.match(c) and c not in "\n"]
+        self.assertEqual(raw, [])
+
+    def test_tag_characters_variation_selectors_and_bidi_are_stripped(self):
+        dirty = "a\u202eb\U000e0041c\ufe0fd\u2028e\x00f"
+        self.assertEqual(self.recall.INVISIBLE.sub("", dirty), "abcdef")
+
+    def test_the_glob_step_budget_caps_a_hostile_index(self):
+        hostile = "*a" * 50 + "b"
+        paths = {"a" * 190 + str(i) for i in range(200)}
+        meta = {"globs": [hostile] * 500}
+        budget = [self.recall.GLOB_STEP_BUDGET]
+        started = time.monotonic()
+        self.recall.signal_rank(meta, [], (set(), paths, set(), set()), budget)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertLessEqual(self.recall.GLOB_STEP_BUDGET - budget[0], self.recall.GLOB_STEP_BUDGET + 1)
+        self.assertLess(budget[0], 1)
+
+    def test_a_spent_budget_fails_closed(self):
+        self.assertFalse(self.recall.glob_match("*x", "aaaa", [0]))
+        self.assertTrue(self.recall.glob_match("*a", "aaaa", [100]))
+
+    def test_an_overflow_term_cannot_parse_as_a_grep_option(self):
+        line = self.recall.overflow_line([("ADR", "docs/a/README.md", ["-rf"])])
+        self.assertIn('grep -i -e "', line)
 
 
 if __name__ == "__main__":
