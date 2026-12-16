@@ -65,6 +65,8 @@ Ask via `AskUserQuestion`:
 
 **First, run the Step 4 learn-nudge check while the working branch is still checked out** (inside the worktree when one is used), so the learn commits land on the working branch and ride into `<target>` with the merge. Then follow exactly what was confirmed in Step 2. For any path that includes rebase or merge conflicts, stop and hand resolution to the user — never force-resolve conflicts silently. For the worktree-teardown path, the dirty-worktree guard in `.dev-team-agents/skills/shared/worktree/SKILL.md` is mandatory: if `git status --porcelain` inside the worktree is non-empty after the merge, abort teardown and ask the user (commit / discard / keep) instead of proceeding.
 
+After the merge succeeds, only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection), this command runs the `done` event of § Events for the task keys of the merged branch. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
 ---
 
 ## Step 4 — Nudge `/devteam:learn` if not run this session

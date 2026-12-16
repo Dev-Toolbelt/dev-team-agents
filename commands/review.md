@@ -54,7 +54,7 @@ Task: $ARGUMENTS
 
 ## Step 8 — PR comment or approval (PR/MR targets only)
 
-After all spawned agents complete and return their findings, present all findings to the user, merged across agents, in the `review-result` skill § Findings Presentation. If the target is a pull/merge request, run `.dev-team-agents/skills/shared/pr-review/SKILL.md` § PR Comment Gate on those findings before Step 9.
+After all spawned agents complete and return their findings, present all findings to the user, merged across agents, in the `review-result` skill § Findings Presentation. If the target is a pull/merge request, run `.dev-team-agents/skills/shared/pr-review/SKILL.md` § PR Comment Gate on those findings before Step 9. Then, only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection), this command runs the `review` event of § Events for the task keys of the reviewed change; each reviewer's spawn prompt says not to write to the tracker, so its findings are the event inputs. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
 
 ---
 
