@@ -1,7 +1,7 @@
 # ADR-0044: The sprint backlog is read as a graph by the CLI, with machine-local expiring claims and a post-compaction prime
 
 **Date:** 2026-10-20  
-**Status:** Accepted  
+**Status:** Accepted; amended by ADR-0116 (decision 1: the sprint file status also follows the backlog tracker at reconciliation)  
 **Deciders:** dev-team-agents maintainers  
 **Applies to:** `scripts/lib/devteam/backlog.py`, `scripts/lib/spec_lint.py`, `scripts/hooks/backlog-prime.sh`, `scripts/hooks/session-start.sh`, `opencode/plugin/dev-team-agents.ts`, `commands/sprint.md`  
 **Relates to:** [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md) (machine-local records), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (`--json` contract), [ADR-0035](0035-planning-sequence-owned-by-the-main-conversation-per-scope-backlog-and-routing-in-every-provider-s-instruction-file.md) (per-scope backlog, `/devteam:sprint`), [ADR-0037](0037-spec-status-scenario-ids-and-a-mechanical-spec-lint-close-the-spec-driven-loop.md) (spec-lint)
