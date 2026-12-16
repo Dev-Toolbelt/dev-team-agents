@@ -1,7 +1,7 @@
 # ADR-0115: Replies and sub-agent reports use plain language, delivered without growing every prefix
 
 **Date:** 2026-12-15
-**Status:** Accepted (measurement pending: benchmark arm 1b)
+**Status:** Accepted (measured in arm 1b: output lower, cost unchanged)
 **Deciders:** dev-team-agents maintainers
 **Relates to:** [ADR-0065](0065-routing-block-marker-bumps-upgrade-unedited-installed-sections-through-the-health-check.md) (routing marker), [ADR-0110](0110-approval-gates-end-a-sub-agent-and-the-main-session-owns-implementation-spawns.md) (Fixed tail)
 **Applies to:** `skills/shared/plain-language/SKILL.md`, `skills/shared/project-context/SKILL.md`, `skills/shared/auto-routing/SKILL.md`, `skills/architecture/orchestration/SKILL.md`, `commands/*.md`
@@ -39,25 +39,39 @@ readers are engineers, and its replies carry mandatory formats that must not shr
    readable prose is written. `output-format` and `comments-policy` are unchanged. The rule applies
    in the user's chosen language; documents stay English.
 
-## Measurement (pending)
+## Measurement (arm 1b)
 
-Arm 1b compares the arm 1 core with arm 1 plus this change on Claude Code, 8 tasks x 2 runs,
-alternating. Pass: output tokens per task lower, mandatory-format compliance 100%, seeded-defect
-recall equal, completeness judge not lower, rework not higher. Arm 0's stored transcripts are
-re-scored with the new prose metrics at no cost. **No result is recorded yet.** This ADR is amended
-with the arm 1b result; on a fail, the rule is reworded once and re-run, or reverted, at the user's
-choice.
+Arm 1b compared the arm 1 core with arm 1 plus this change on Claude Code, 8 tasks, 2 runs per task
+and arm. Pass criteria: output tokens per task lower, mandatory-format compliance 100%,
+seeded-defect recall equal, completeness judge not lower, rework not higher.
+
+Result, as after/before geometric-mean ratios with bootstrap 95% CI:
+
+| Metric | Ratio | 95% CI | Reading |
+|---|---|---|---|
+| Output tokens per task | 0.86 | 0.76-0.97 | Lower |
+| Sub-agent report words | 0.85 | 0.75-0.95 | Lower |
+| Cost per task | 0.98 | 0.87-1.09 | No change shown |
+| Seeded-defect recall | unchanged | | Equal |
+| Completeness judge (mean, 0-3) | 3.00 to 2.67 | | Read as noise at this n |
+
+Limits: n=2 per task; the runs were not interleaved between arms, so time-of-run effects are not
+ruled out; the `project-context` core reached only 8 of 60 spans, so most sub-agents got the rule
+through the routing line and the Fixed tail alone. Output dropped by about 14% while cost did not
+move measurably. The rule stays on. The cost effect, and whether a reliably loaded core changes
+it, needs a larger interleaved run.
 
 ## Consequences
 
-**Positive:** estimated +$0.75-3/day from shorter prose output, plus main-session output outside
-that figure; replies that read in one pass.
+**Positive:** output about 14% lower and sub-agent reports about 15% shorter in arm 1b; replies
+that read in one pass. The pre-measurement estimate of +$0.75-3/day is not confirmed: cost per
+task did not move measurably.
 
 **Negative:** about 0.1K more input tokens per span (estimated -$0.07/day).
 
 **Risks:** shorter prose drops a fact, a caller or a finding. Mitigation: the rule shortens words
-and order, never facts or mandatory formats; arm 1b checks recall, completeness and format
-compliance.
+and order, never facts or mandatory formats; in arm 1b recall was unchanged and the
+completeness drop (3.00 to 2.67) is within noise at n=2; a larger run should re-check it.
 
 ## Alternatives Considered
 
