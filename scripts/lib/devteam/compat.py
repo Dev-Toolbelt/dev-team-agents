@@ -415,6 +415,7 @@ MUTATING = {
     ("update",): "installs a version, moves `current`, and syncs every unpinned project",
     ("migrate",): "converts a v2 install: writes identity, quarantines the vendored tree. "
     "Previews without --apply, but the classification is per command, not per flag",
+    ("memory", "add"): "writes session-summary.md under its lock, rotates it and records a pending anchor",
     ("prefs", "set"): "writes a preference layer and re-materialises resolved/preferences.json",
     ("prefs", "unset"): "drops a key from a layer and re-materialises the same file",
     ("plugin", "enable"): "writes plugin-settings/<name>.json, and may run a config-output "
@@ -567,6 +568,10 @@ READ_ONLY = {
     ("check",): "reads git and the ADR and reuse sources on the base branch; writes nothing",
     ("mine", "sessions"): "reads this project's local provider transcripts; writes nothing, no network",
     ("mine", "reviews"): "reads merged-PR review threads through the GitHub integration or `gh`; writes nothing",
+    ("memory", "search"): "reads session-summary.md and its archive; writes nothing",
+    ("memory", "show"): "reads one session-summary entry; writes nothing",
+    ("memory", "transcript"): "reads one local provider transcript, redacted; writes nothing",
+    ("memory", "status"): "reads the summary's size, counts and the machine-local pending record; writes nothing",
     ("detect",): "reads a folder, `git` and `PATH`; writes nothing and creates no identity",
     ("catalog",): "read-only browse — asserted to create nothing, machine id included",
     ("catalog", "agents"): "read-only browse",

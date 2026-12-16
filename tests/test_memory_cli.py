@@ -1,0 +1,335 @@
+"""`devteam memory add|search|show|transcript|status`, the pending-anchor record and the doctor block."""
+
+import json
+import os
+import re
+import sqlite3
+import time
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from devteam_support import REPO_ROOT, StoreTestCase  # noqa: F401 — puts scripts/lib on sys.path
+
+from devteam import doctor, memory, providers
+
+NOW = datetime(2026, 12, 15, 10, 0, 0)
+SESSION = "sess-123"
+
+
+def entry_text(title, body, stamp="2026-12-14 09:00:00", anchor=""):
+    return "## {} | {}\n{}**Done**: {}\n\n---\n\n".format(stamp, title, anchor + "\n" if anchor else "", body)
+
+
+class CliCase(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.new_project()
+        self.mem = self.root / ".dev-team-agents" / "user-data"
+        self.mem.mkdir(parents=True)
+        self.summary = self.mem / "session-summary.md"
+        self.user = self.tmp / "user"
+        self.user.mkdir()
+        self.env = {"HOME": str(self.user), "CODEX_HOME": str(self.user / ".codex"),
+                    "XDG_DATA_HOME": str(self.user / "share")}
+        patcher = mock.patch.dict(os.environ, self.env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def cli(self, *args, **kw):
+        code, out, err = self.run_cli(*args, "--path", str(self.root), "--json", **kw)
+        return code, (json.loads(out) if out.strip() else {}), err
+
+    def seed(self, text):
+        self.summary.write_text(text, encoding="utf-8")
+
+
+class AddTest(CliCase):
+    def test_add_via_stdin_writes_entry_and_records_pending(self):
+        payload = json.dumps({"title": "Ship recall", "done": "built it", "decisions": "bm25", "next": "docs"})
+        code, body, _ = self.cli("memory", "add", input_text=payload)
+        self.assertEqual(code, 0, body)
+        text = self.summary.read_text(encoding="utf-8")
+        self.assertRegex(text, r"## \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \| Ship recall")
+        self.assertIn("**Decisions**: bm25", text)
+        state = self.mem  # no state-dir pointer: legacy layout keeps state beside memory
+        self.assertEqual(memory.pending_count(state, self.root.resolve()), 1)
+        self.assertEqual(body["id"], memory.parse(text)[0].id)
+
+    def test_add_via_flags_is_equivalent(self):
+        code, body, _ = self.cli("memory", "add", "--title", "Flag entry", "--done", "x", "--agent", "backend-developer")
+        self.assertEqual(code, 0, body)
+        text = self.summary.read_text(encoding="utf-8")
+        self.assertIn("| Flag entry", text)
+        self.assertIn("### backend-developer", text)
+
+    def test_title_is_required(self):
+        code, body, _ = self.cli("memory", "add", input_text=json.dumps({"done": "no title"}))
+        self.assertEqual(code, 2)
+        self.assertFalse(body["ok"])
+        self.assertFalse(self.summary.exists())
+
+    def test_invalid_stdin_is_a_usage_error(self):
+        code, _body, _ = self.cli("memory", "add", input_text="not json")
+        self.assertEqual(code, 2)
+
+    def test_add_never_touches_the_checkpoint_lock(self):
+        self.cli("memory", "add", "--title", "t")
+        self.assertFalse((self.mem / ".compact-checkpoints.lock").exists())
+
+
+class SearchShowTest(CliCase):
+    def setUp(self):
+        super().setUp()
+        self.seed(
+            entry_text("Database migration", "moved the postgres schema and indexes", "2026-12-14 09:00:00")
+            + entry_text("Frontend polish", "tweaked button colors", "2026-12-13 09:00:00")
+            + entry_text("Migration rollback", "postgres migration rolled back twice", "2026-12-12 09:00:00")
+        )
+        self.archive = self.mem / "session-summary.archive.md"
+        self.archive.write_text(entry_text("Old kafka work", "kafka consumers rebalanced", "2025-01-02 09:00:00"),
+                                encoding="utf-8")
+
+    def test_search_ranks_and_limits(self):
+        code, body, _ = self.cli("memory", "search", "postgres migration")
+        self.assertEqual(code, 0)
+        titles = [r["title"] for r in body["results"]]
+        self.assertEqual(titles[:2], ["Migration rollback", "Database migration"])
+        self.assertNotIn("Frontend polish", titles)
+        row = body["results"][0]
+        self.assertEqual(set(row), {"id", "date", "title", "snippet", "source", "score"})
+        self.assertLessEqual(len(row["snippet"]), 200)
+        _code, limited, _ = self.cli("memory", "search", "postgres migration", "--limit", "1")
+        self.assertEqual(len(limited["results"]), 1)
+
+    def test_search_reads_archive_without_touching_it(self):
+        before = (self.archive.read_bytes(), self.archive.stat().st_mtime_ns)
+        time.sleep(0.01)
+        _code, body, _ = self.cli("memory", "search", "kafka")
+        self.assertEqual([(r["title"], r["source"]) for r in body["results"]], [("Old kafka work", "archive")])
+        self.assertEqual((self.archive.read_bytes(), self.archive.stat().st_mtime_ns), before)
+
+    def test_add_never_rewrites_the_archive(self):
+        before = (self.archive.read_bytes(), self.archive.stat().st_mtime_ns)
+        self.cli("memory", "add", "--title", "another")
+        self.assertEqual((self.archive.read_bytes(), self.archive.stat().st_mtime_ns), before)
+
+    def test_search_with_no_summary_is_empty_not_an_error(self):
+        self.summary.unlink()
+        self.archive.unlink()
+        code, body, _ = self.cli("memory", "search", "anything")
+        self.assertEqual((code, body["results"]), (0, []))
+
+    def test_show_by_id_gives_text_fields_and_anchor(self):
+        anchor = memory.format_anchor("claude", SESSION)
+        self.seed(entry_text("Anchored", "did things", anchor=anchor))
+        ident = memory.parse(self.summary.read_text())[0].id
+        code, body, _ = self.cli("memory", "show", ident)
+        self.assertEqual(code, 0)
+        self.assertEqual(body["entry"]["anchor"], {"provider": "claude", "session": SESSION})
+        self.assertEqual(body["entry"]["fields"]["done"], "did things")
+        self.assertIn("Anchored", body["entry"]["text"])
+
+    def test_show_unknown_id_fails(self):
+        code, _body, _ = self.cli("memory", "show", "enope")
+        self.assertEqual(code, 2)
+
+    def test_show_latest_on_branch_and_detached(self):
+        old = memory.checkpoint_text if hasattr(memory, "checkpoint_text") else None
+        self.assertIsNone(old)
+        main = ("## 2026-12-14 08:00:00 | Compaction checkpoint\n"
+                "<!-- devteam-session-checkpoint: id=a complete branch={} -->\n**What changed**: main work\n\n---\n\n"
+                ).format(memory.branch_token("main"))
+        other = ("## 2026-12-15 08:00:00 | Compaction checkpoint\n"
+                 "<!-- devteam-session-checkpoint: id=b complete branch={} -->\n**What changed**: feature work\n\n---\n\n"
+                 ).format(memory.branch_token("feature/x"))
+        self.seed(other + main)
+        _c, known, _ = self.cli("memory", "show", "--latest", "--branch", "main")
+        self.assertTrue(known["found"] and known["branch_known"])
+        self.assertEqual(known["branch"], "main")
+        self.assertIn("main work", known["entry"]["text"])
+        _c, detached, _ = self.cli("memory", "show", "--latest", "--branch", "detached")
+        self.assertFalse(detached["branch_known"])
+        self.assertIsNone(detached["branch"])
+        self.assertIn("feature work", detached["entry"]["text"])
+
+    def test_show_needs_an_id_or_latest(self):
+        code, _body, _ = self.cli("memory", "show")
+        self.assertEqual(code, 2)
+
+
+def write_jsonl(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+
+def claude_fixture(home, root, turns):
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(root).resolve()))
+    rows = [{"type": "user", "cwd": str(root), "message": {"content": t}} if i % 2 == 0
+            else {"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}
+            for i, t in enumerate(turns)]
+    write_jsonl(home / ".claude" / "projects" / slug / (SESSION + ".jsonl"), rows)
+
+
+def codex_fixture(home, root, turns):
+    rows = [{"type": "session_meta", "payload": {"id": SESSION, "cwd": str(root)}}]
+    for i, t in enumerate(turns):
+        role, kind = ("user", "input_text") if i % 2 == 0 else ("assistant", "output_text")
+        rows.append({"type": "response_item", "payload": {"type": "message", "role": role,
+                                                          "content": [{"type": kind, "text": t}]}})
+    write_jsonl(Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "12" / "15" / ("rollout-x-" + SESSION + ".jsonl"), rows)
+
+
+def opencode_fixture(home, root, turns):
+    base = Path(os.environ["XDG_DATA_HOME"]) / "opencode"
+    base.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(base / "opencode.db"))
+    conn.execute("CREATE TABLE session (id TEXT, parent_id TEXT, directory TEXT, time_updated INT)")
+    conn.execute("CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT)")
+    conn.execute("CREATE TABLE part (id TEXT, message_id TEXT, time_created INT, data TEXT)")
+    conn.execute("INSERT INTO session VALUES (?, NULL, ?, 1)", (SESSION, str(root)))
+    for i, t in enumerate(turns):
+        role = "user" if i % 2 == 0 else "assistant"
+        conn.execute("INSERT INTO message VALUES (?, ?, ?, ?)", ("m%d" % i, SESSION, i, json.dumps({"role": role})))
+        conn.execute("INSERT INTO part VALUES (?, ?, ?, ?)", ("p%d" % i, "m%d" % i, i, json.dumps({"type": "text", "text": t})))
+    conn.commit()
+    conn.close()
+
+
+FIXTURES = {"claude": claude_fixture, "codex": codex_fixture, "opencode": opencode_fixture}
+
+
+class TranscriptTest(CliCase):
+    def anchored(self, provider):
+        self.seed(entry_text("Anchored work", "stuff", anchor=memory.format_anchor(provider, SESSION)))
+        return memory.parse(self.summary.read_text())[0]
+
+    def test_every_provider_has_a_reader_and_a_fixture(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.assertIn(provider, memory.TRANSCRIPT_READERS, provider)
+            self.assertIn(provider, FIXTURES, provider)
+
+    def test_each_provider_transcript_is_located_capped_and_redacted(self):
+        secret = "sk-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4"
+        turns = ["first question"] + ["turn {}".format(n) for n in range(1, 9)] + ["token {} end".format(secret), "x" * 3000]
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                FIXTURES[provider](self.user, self.root, turns)
+                entry = self.anchored(provider)
+                result = memory.transcript(entry, self.root, 6, home=self.user)
+                self.assertEqual((result["status"], result["located"], result["provider"]), ("ok", True, provider))
+                self.assertEqual(len(result["turns"]), 6)
+                self.assertEqual(result["total_turns"], len(turns))
+                self.assertTrue(all(len(t["text"]) <= 2000 for t in result["turns"]))
+                self.assertNotIn(secret, json.dumps(result))
+                self.assertEqual(result["turns"][-1]["text"][:5], "xxxxx")
+                self.assertNotIn(str(self.user), json.dumps(result))
+
+    def test_turn_count_is_clamped(self):
+        claude_fixture(self.user, self.root, ["t{}".format(n) for n in range(10)])
+        result = memory.transcript(self.anchored("claude"), self.root, 2, home=self.user)
+        self.assertEqual([t["text"] for t in result["turns"]], ["t8", "t9"])
+
+    def test_statuses(self):
+        self.assertEqual(memory.transcript(memory.parse(entry_text("plain", "x"))[0], self.root)["status"], "no-anchor")
+        missing = memory.transcript(self.anchored("claude"), self.root, home=self.user)
+        self.assertEqual((missing["status"], missing["located"]), ("not-on-this-machine", False))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertEqual(memory.transcript(self.anchored(provider), self.root, home=self.user)["status"],
+                                 "not-on-this-machine")
+        base = Path(os.environ["XDG_DATA_HOME"]) / "opencode"
+        base.mkdir(parents=True)
+        (base / "opencode.db").write_bytes(b"this is not a database")
+        self.assertEqual(memory.transcript(self.anchored("opencode"), self.root, home=self.user)["status"], "unreadable")
+
+    def test_cli_hides_the_transcript_path(self):
+        claude_fixture(self.user, self.root, ["hello", "hi there"])
+        ident = self.anchored("claude").id
+        code, body, _ = self.cli("memory", "transcript", ident, "--turns", "1")
+        self.assertEqual((code, body["status"], len(body["turns"])), (0, "ok", 1))
+        self.assertNotIn(str(self.user), json.dumps(body))
+        code, out, _err = self.run_cli("memory", "transcript", ident, "--path", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertIn("claude {}".format(SESSION), out)
+        self.assertNotIn(str(self.user), out)
+
+
+class PendingTest(CliCase):
+    def test_claim_stamps_pending_and_clears_them(self):
+        self.cli("memory", "add", "--title", "one")
+        self.cli("memory", "add", "--title", "two")
+        self.assertEqual(memory.pending_count(self.mem, self.root.resolve()), 2)
+        result = memory.claim_pending(self.mem, self.summary, self.root.resolve(), "codex", SESSION,
+                                      store=self.root, base=self.root)
+        self.assertEqual(result, {"claimed": 2, "dropped": 0})
+        self.assertEqual(self.summary.read_text().count("provider=codex session=" + SESSION), 2)
+        self.assertEqual(memory.pending_count(self.mem, self.root.resolve()), 0)
+
+    def test_claim_is_scoped_to_one_checkout(self):
+        memory.record_pending(self.mem, "eabc", "/other/checkout", NOW)
+        self.cli("memory", "add", "--title", "mine")
+        memory.claim_pending(self.mem, self.summary, self.root.resolve(), "claude", SESSION, store=self.root, base=self.root)
+        self.assertEqual(memory.pending_count(self.mem, "/other/checkout"), 1)
+
+    def test_entries_spread_over_more_than_one_session_window_are_dropped_unstamped(self):
+        self.seed(entry_text("early", "a", "2026-12-15 01:00:00") + entry_text("late", "b", "2026-12-15 20:00:00"))
+        for entry, when in zip(reversed(memory.parse(self.summary.read_text())), (NOW, NOW + timedelta(hours=7))):
+            memory.record_pending(self.mem, entry.id, "/c", when)
+        before = self.summary.read_text()
+        result = memory.claim_pending(self.mem, self.summary, "/c", "claude", SESSION, store=self.root, base=self.root)
+        self.assertEqual(result, {"claimed": 0, "dropped": 2})
+        self.assertEqual(self.summary.read_text(), before)
+        self.assertEqual(memory.pending_count(self.mem, "/c"), 0)
+
+    def test_bad_session_drops_without_stamping(self):
+        self.cli("memory", "add", "--title", "one")
+        before = self.summary.read_text()
+        result = memory.claim_pending(self.mem, self.summary, self.root.resolve(), "claude", "", store=self.root, base=self.root)
+        self.assertEqual((result["claimed"], result["dropped"]), (0, 1))
+        self.assertEqual(self.summary.read_text(), before)
+
+    def test_nothing_pending_is_a_no_op(self):
+        self.assertEqual(memory.claim_pending(self.mem, self.summary, "/c", "claude", SESSION, store=self.root, base=self.root),
+                         {"claimed": 0, "dropped": 0})
+
+    def test_pending_file_is_machine_local(self):
+        from devteam import paths
+        self.assertTrue(paths.is_machine_local_record(memory.PENDING_NAME))
+
+
+class StatusDoctorTest(CliCase):
+    def test_status_counts(self):
+        out_of_order = entry_text("older first", "a", "2026-12-01 09:00:00") + entry_text("newer second", "b", "2026-12-02 09:00:00")
+        stub = ("## 2026-12-03 08:00:00 | Compaction occurrence\n"
+                "<!-- devteam-session-checkpoint: id=s incomplete branch={} -->\n\n---\n\n").format(memory.branch_token("main"))
+        self.seed(stub + out_of_order)
+        (self.mem / "session-summary.archive.md").write_text(entry_text("archived", "z", "2025-01-01 09:00:00"), encoding="utf-8")
+        code, body, _ = self.cli("memory", "status")
+        self.assertEqual(code, 0)
+        self.assertEqual((body["entries"], body["incomplete_stubs"], body["out_of_order"]), (2, 1, 1))
+        self.assertEqual((body["cap"], body["archive"]), (30, {"present": True, "entries": 1}))
+        self.assertGreater(body["bytes"], 0)
+        self.assertEqual(body["pending_anchors"], 0)
+
+    def test_status_without_files_is_zero(self):
+        code, body, _ = self.cli("memory", "status")
+        self.assertEqual((code, body["entries"], body["archive"]["present"]), (0, 0, False))
+
+    def test_doctor_reports_a_warning_never_a_failure(self):
+        self.seed(entry_text("older first", "a", "2026-12-01 09:00:00") + entry_text("newer second", "b", "2026-12-02 09:00:00"))
+        report, findings = doctor.check_memory(self.root)
+        self.assertEqual(report["out_of_order"], 1)
+        self.assertEqual([f["level"] for f in findings], [doctor.WARN])
+        self.seed("".join(entry_text("e{}".format(n), "x", (datetime(2026, 12, 14, 9) - timedelta(days=n)).strftime("%Y-%m-%d %H:%M:%S"))
+                          for n in range(31)))
+        self.assertTrue(doctor.check_memory(self.root)[0]["over_cap"])
+        self.assertTrue(all(f["level"] == doctor.WARN for f in doctor.check_memory(self.root)[1]))
+
+    def test_doctor_without_a_project_has_no_memory_block(self):
+        self.assertIsNone(doctor.run(project_root=None)["memory"])
+
+
+if __name__ == "__main__":
+    unittest.main()

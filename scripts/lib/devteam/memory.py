@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
+import sqlite3
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -425,3 +428,439 @@ def commit(summary, build, *, store, state, base, now=None) -> dict:
     for message in warnings:
         queue_warning(state, store, message)
     return {"written": True, "dropped": len(dropped), "warnings": warnings}
+
+
+# -- locating the memory of a checkout ------------------------------------------------------------
+
+
+def storage_root(root) -> Path:
+    """The checkout holding ``.dev-team-agents``: a linked worktree maps to its main checkout."""
+    root = Path(root).resolve()
+    if (root / ".dev-team-agents" / "memory-dir").is_file():
+        return root
+    try:
+        common = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return root
+    if common.returncode == 0:
+        found = Path(common.stdout.decode("utf-8", "replace").strip())
+        if found.name == ".git" and (found.parent / ".dev-team-agents").is_dir():
+            return found.parent
+    return root
+
+
+def _pointer(store, name):
+    source = Path(store) / ".dev-team-agents" / name
+    if source.is_symlink():
+        return None
+    if source.is_file():
+        try:
+            found = source.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if found and not Path(found).is_symlink():
+            return Path(found)
+    return Path(store) / ".dev-team-agents" / "user-data"
+
+
+def locate(root):
+    """``(store, memory_dir, state_dir)`` for the checkout ``root``, resolved as the hooks resolve them."""
+    store = storage_root(root)
+    memory_dir = _pointer(store, "memory-dir")
+    state_dir = _pointer(store, "state-dir")
+    if memory_dir is None or state_dir is None:
+        raise MemoryWriteError("refusing a symlinked memory or state pointer")
+    return store, memory_dir, state_dir
+
+
+# -- pending anchors (written by ``devteam memory add``, claimed by the Stop hook) ----------------
+
+PENDING_NAME = ".memory-pending-anchors.json"
+PENDING_LOCK = ".memory-pending-anchors.lock"
+#: Pending entries of one checkout belong to one session only when they were all created within
+#: this window; a wider spread could be several sessions, so nothing is stamped (fail-open).
+PENDING_WINDOW = timedelta(hours=6)
+PENDING_TTL = timedelta(days=7)
+PENDING_MAX = 50
+
+
+def _pending_read(state_dir) -> dict:
+    path = Path(state_dir) / PENDING_NAME
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        data = jsonio.read_json(path, default={})
+    except Exception:  # noqa: BLE001 — a damaged record is a lost hint, not a failure
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _pending_items(data, checkout):
+    items = data.get(str(checkout))
+    return [i for i in items if isinstance(i, dict) and i.get("entry_id")] if isinstance(items, list) else []
+
+
+def _pending_write(state_dir, data) -> None:
+    path = Path(state_dir) / PENDING_NAME
+    if data:
+        jsonio.write_json_atomic(path, data)
+    elif path.is_file() and not path.is_symlink():
+        path.unlink()
+
+
+def _pending_lock(state_dir):
+    return lock.Lock(str(Path(state_dir) / PENDING_LOCK), timeout=3.0, stale_after=30.0)
+
+
+def _parse_stamp(value):
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def record_pending(state_dir, entry_id, checkout, now=None) -> None:
+    """Remember an entry written without an anchor so the Stop hook can anchor it later."""
+    now = now or datetime.now()
+    state_dir = Path(state_dir)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    key = str(checkout)
+    with _pending_lock(state_dir):
+        data = _pending_read(state_dir)
+        items = [i for i in _pending_items(data, key)
+                 if i["entry_id"] != entry_id and (_parse_stamp(i.get("created_at")) or now) > now - PENDING_TTL]
+        items.append({"entry_id": entry_id, "checkout": key, "created_at": now.isoformat(timespec="seconds")})
+        data[key] = items[-PENDING_MAX:]
+        _pending_write(state_dir, data)
+
+
+def pending_count(state_dir, checkout) -> int:
+    return len(_pending_items(_pending_read(state_dir), str(checkout)))
+
+
+def claim_pending(state_dir, summary, checkout, provider, session, *, store, base) -> dict:
+    """Anchor this checkout's pending entries with ``provider``/``session`` and forget them.
+
+    The pending items are removed first, so a crash loses an anchor and never repeats a stamp. When
+    their ``created_at`` spread exceeds ``PENDING_WINDOW`` they may belong to several sessions:
+    none is stamped and all are dropped.
+    """
+    state_dir = Path(state_dir)
+    key = str(checkout)
+    with _pending_lock(state_dir):
+        data = _pending_read(state_dir)
+        if key not in data:
+            return {"claimed": 0, "dropped": 0}
+        items = _pending_items(data, key)
+        data.pop(key)
+        _pending_write(state_dir, data)
+    stamps = [s for s in (_parse_stamp(i.get("created_at")) for i in items) if s]
+    if not items or len(stamps) != len(items) or max(stamps) - min(stamps) > PENDING_WINDOW:
+        return {"claimed": 0, "dropped": len(items)}
+    try:
+        format_anchor(provider, session)
+    except MemoryWriteError:
+        return {"claimed": 0, "dropped": len(items)}
+    ids = [i["entry_id"] for i in items]
+
+    def build(content, _now):
+        text = content
+        for target in ids:
+            text = stamp_anchor(text, target, provider, session)
+        return None if text == content else text
+
+    try:
+        written = commit(summary, build, store=store, state=state_dir, base=base)["written"]
+    except (MemoryWriteError, OSError):
+        written = False
+    return {"claimed": len(ids) if written else 0, "dropped": 0 if written else len(ids)}
+
+
+# -- reading: status, search, show -----------------------------------------------------------------
+
+SNIPPET = 200
+BM25_K1 = 1.2
+BM25_B = 0.75
+_COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
+_LABEL = re.compile(r"^\*\*([^*:]+)\*\*:\s*(.*)$")
+
+
+def _body_lines(raw):
+    lines = raw.split("\n")[1:]
+    return [ln for ln in lines if ln.strip() and not _COMMENT.match(ln) and ln.strip() != "---"]
+
+
+def _branch_name(token):
+    if token.startswith("b"):
+        try:
+            return bytes.fromhex(token[1:]).decode("utf-8")
+        except ValueError:
+            return token
+    return token
+
+
+def _fields(raw):
+    found, label = {}, None
+    for line in _body_lines(raw):
+        match = _LABEL.match(line)
+        if match:
+            label = re.sub(r"[^a-z0-9]+", "_", match.group(1).lower()).strip("_")
+            found[label] = match.group(2).strip()
+        elif label and not line.startswith("#"):
+            found[label] += "\n" + line
+    return found
+
+
+def entry_view(entry, source="summary", full=True) -> dict:
+    anchor = parse_anchor(entry.raw)
+    view = {
+        "id": entry.id, "date": entry.date, "time": entry.time, "title": entry.title,
+        "kind": entry.kind, "status": entry.status, "source": source,
+        "branch": _branch_name(entry.branch) if entry.branch else None,
+        "anchor": {"provider": anchor[0], "session": anchor[1]} if anchor else None,
+    }
+    if full:
+        view["fields"] = _fields(entry.raw)
+        view["text"] = entry.raw.rstrip().removesuffix("---").rstrip()
+    return view
+
+
+def load(memory_dir):
+    """``(summary_entries, archive_entries)``; a missing file is an empty list, never an error."""
+    memory_dir = Path(memory_dir)
+    return list(iter_entries(read_text(memory_dir / SUMMARY))), read_archive(memory_dir)
+
+
+def status(root) -> dict:
+    store, memory_dir, state_dir = locate(root)
+    summary = memory_dir / SUMMARY
+    content = read_text(summary)
+    entries = list(iter_entries(content))
+    archive = read_archive(memory_dir)
+    days, cap = retention(store)
+    counted = [e for e in entries if not e.stub]
+    disorder = sum(1 for a, b in zip(entries, entries[1:]) if a.key < b.key)
+    archive_file = memory_dir / ARCHIVE
+    return {
+        "present": bool(content), "entries": len(counted), "cap": cap, "days": days,
+        "bytes": len(content.encode("utf-8")),
+        "incomplete_stubs": len(entries) - len(counted), "out_of_order": disorder,
+        "over_cap": len(counted) > cap,
+        "archive": {"present": archive_file.is_file() and not archive_file.is_symlink(), "entries": len(archive)},
+        "pending_anchors": pending_count(state_dir, Path(root).resolve()),
+    }
+
+
+def search(memory_dir, query, limit=5) -> dict:
+    """BM25 over summary then archive entries (the archive is read, never written)."""
+    summary, archive = load(memory_dir)
+    seen, docs = set(), []
+    for source, group in (("summary", summary), ("archive", archive)):
+        for entry in group:
+            if entry.stub or entry.id in seen:
+                continue
+            seen.add(entry.id)
+            body = "\n".join(_body_lines(entry.raw))
+            docs.append((entry, source, body, recall_stems(entry.title + "\n" + body)))
+    terms = list(dict.fromkeys(recall_stems(query)))
+    if not terms or not docs:
+        return {"query": query, "total": len(docs), "results": []}
+    average = sum(len(d[3]) for d in docs) / len(docs) or 1.0
+    frequency = {t: sum(1 for d in docs if t in d[3]) for t in terms}
+    rows = []
+    for entry, source, body, tokens in docs:
+        total = 0.0
+        for term in terms:
+            n = tokens.count(term)
+            if not n:
+                continue
+            idf = math.log(1 + (len(docs) - frequency[term] + 0.5) / (frequency[term] + 0.5))
+            total += idf * n * (BM25_K1 + 1) / (n + BM25_K1 * (1 - BM25_B + BM25_B * len(tokens) / average))
+        if total > 0:
+            rows.append((total, entry, source, body))
+    rows.sort(key=lambda r: r[1].key, reverse=True)
+    rows.sort(key=lambda r: r[0], reverse=True)
+    results = []
+    for total, entry, source, body in rows[:max(1, limit)]:
+        lines = [ln for ln in body.split("\n") if not ln.startswith("#")] or [entry.title]
+        pick = next((ln for ln in lines if set(terms) & set(recall_stems(ln))), lines[0])
+        results.append({"id": entry.id, "date": entry.date, "title": entry.title,
+                        "snippet": tasks.clean_line(pick, SNIPPET) or "", "source": source,
+                        "score": round(total, 4)})
+    return {"query": query, "total": len(docs), "results": results}
+
+
+def find(memory_dir, target):
+    """``(entry, source)`` of the entry with this id, or ``(None, None)``."""
+    summary, archive = load(memory_dir)
+    for source, group in (("summary", summary), ("archive", archive)):
+        for entry in group:
+            if entry.id == target:
+                return entry, source
+    return None, None
+
+
+# -- L3: the transcript of the session an entry is anchored to -------------------------------------
+
+TRANSCRIPT_TURNS = 6
+TRANSCRIPT_MAX_TURNS = 50
+TURN_CHARS = 2000
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_NOISE = ("<environment_context", "<user_instructions", "<permissions", "<system-reminder")
+
+
+class TranscriptUnreadable(Exception):
+    """A transcript that was located but cannot be read."""
+
+
+def _turn(role, text):
+    if not isinstance(text, str) or role not in ("user", "assistant"):
+        return None
+    if text.lstrip().startswith(_NOISE) or not text.strip():
+        return None
+    return {"role": role, "text": text}
+
+
+def _claude_turns(session, roots, home):
+    from . import mining  # noqa: PLC0415
+
+    base = Path(home or Path.home()) / ".claude" / "projects"
+    slugs = {re.sub(r"[^A-Za-z0-9]", "-", str(r)) for r in roots}
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    path = None
+    for name in names:
+        if name in slugs or any(name.startswith(s + "--worktrees-") for s in slugs):
+            candidate = base / name / (session + ".jsonl")
+            if candidate.is_file() and not candidate.is_symlink():
+                path = candidate
+                break
+    if path is None:
+        return None
+    if path.stat().st_size > mining.MAX_FILE_BYTES:
+        raise TranscriptUnreadable("transcript too large")
+    turns = []
+    for obj in mining._lines(path):
+        if obj.get("type") not in ("user", "assistant") or obj.get("isSidechain") or obj.get("isMeta"):
+            continue
+        content = (obj.get("message") or {}).get("content")
+        if isinstance(content, list):
+            content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        item = _turn(obj["type"], content)
+        if item:
+            turns.append(item)
+    return turns
+
+
+def _codex_turns(session, roots, home):
+    from . import mining  # noqa: PLC0415
+
+    base = Path(os.environ.get("CODEX_HOME") or Path(home or Path.home()) / ".codex") / "sessions"
+    files = []
+    for dirpath, _dirs, names in os.walk(base):
+        files += [os.path.join(dirpath, n) for n in names if n.startswith("rollout-") and n.endswith(".jsonl")]
+    files = [f for f in files if not os.path.islink(f)]
+    named = [f for f in files if session in os.path.basename(f)]
+    ordered = named + mining._newest([f for f in files if f not in named])
+    for path in ordered:
+        first = next(iter(mining._lines(path)), None)
+        payload = first.get("payload") if isinstance(first, dict) and isinstance(first.get("payload"), dict) else {}
+        if not first or first.get("type") != "session_meta" or payload.get("id") != session:
+            continue
+        if os.path.getsize(path) > mining.MAX_FILE_BYTES:
+            raise TranscriptUnreadable("transcript too large")
+        turns = []
+        for obj in mining._lines(path):
+            body = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+            if obj.get("type") != "response_item" or body.get("type") != "message":
+                continue
+            blocks = body.get("content")
+            if not isinstance(blocks, list):
+                continue
+            text = "\n".join(b.get("text", "") for b in blocks
+                             if isinstance(b, dict) and b.get("type") in ("input_text", "output_text"))
+            item = _turn(body.get("role"), text)
+            if item:
+                turns.append(item)
+        return turns
+    return None
+
+
+def _opencode_turns(session, roots, home):
+    from . import mining  # noqa: PLC0415
+
+    db = mining._opencode_base(home) / "opencode.db"
+    if not db.is_file() or db.is_symlink():
+        return None
+    try:
+        conn = sqlite3.connect("file:{}?mode=ro".format(db), uri=True, timeout=2)
+    except sqlite3.Error as error:
+        raise TranscriptUnreadable("database unreadable") from error
+    try:
+        if conn.execute("SELECT 1 FROM session WHERE id = ?", (session,)).fetchone() is None:
+            return None
+        rows = conn.execute(
+            "SELECT m.id, json_extract(m.data, '$.role'), p.data FROM message m "
+            "JOIN part p ON p.message_id = m.id WHERE m.session_id = ? "
+            "ORDER BY m.time_created, m.id, p.time_created, p.id", (session,)).fetchall()
+    except sqlite3.Error as error:
+        raise TranscriptUnreadable("database unreadable") from error
+    finally:
+        conn.close()
+    grouped, order = {}, []
+    for message, role, data in rows:
+        try:
+            part = json.loads(data)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(part, dict) or part.get("type") != "text" or part.get("synthetic"):
+            continue
+        if message not in grouped:
+            grouped[message] = (role, [])
+            order.append(message)
+        grouped[message][1].append(part.get("text") if isinstance(part.get("text"), str) else "")
+    turns = []
+    for message in order:
+        item = _turn(grouped[message][0], "\n".join(grouped[message][1]))
+        if item:
+            turns.append(item)
+    return turns
+
+
+#: One reader per provider in ``ALL_PROVIDERS``; ``tests/test_memory_cli.py`` fails on a gap.
+TRANSCRIPT_READERS = {"claude": _claude_turns, "codex": _codex_turns, "opencode": _opencode_turns}
+
+
+def transcript(entry, root, turns=TRANSCRIPT_TURNS, home=None) -> dict:
+    """The last ``turns`` turns of the entry's anchored session on this machine; never a path."""
+    turns = max(1, min(int(turns), TRANSCRIPT_MAX_TURNS))
+    anchor = parse_anchor(entry.raw)
+    result = {"id": entry.id, "status": "no-anchor", "provider": None, "session": None,
+              "located": False, "turns": [], "total_turns": 0}
+    if not anchor:
+        return result
+    provider, session = anchor
+    result.update(provider=provider, session=session, status="not-on-this-machine")
+    if not _SAFE_ID.match(session):
+        return result
+    from . import mining  # noqa: PLC0415
+
+    try:
+        found = TRANSCRIPT_READERS[provider](session, mining._roots(root), home)
+    except (TranscriptUnreadable, OSError, sqlite3.Error):
+        result.update(status="unreadable", located=True)
+        return result
+    if found is None:
+        return result
+    kept = []
+    for item in found[-turns:]:
+        text = tasks.clean_block(item["text"], TURN_CHARS)
+        if text:
+            kept.append({"role": item["role"], "text": text})
+    result.update(status="ok", located=True, turns=kept, total_turns=len(found))
+    return result

@@ -22,6 +22,7 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
@@ -678,6 +679,112 @@ def cmd_mine_sessions(args, emitter):
 def cmd_mine_reviews(args, emitter):
     result = mining.reviews(project.resolve_root(args.path))
     return result, mining.render_reviews(result)
+
+
+MEMORY_STDIN_TIMEOUT = 2.0
+
+
+def _memory_context(args):
+    root = project.resolve_root(args.path)
+    store, memory_dir, state_dir = memory_module.locate(root)
+    return root, store, memory_dir, state_dir
+
+
+def _memory_payload(args):
+    fields = {k: getattr(args, k) for k in ("title", "done", "decisions", "next", "agent") if getattr(args, k, None)}
+    if fields:
+        return fields
+    try:
+        raw = "" if sys.stdin is None or sys.stdin.isatty() else _read_hook_stdin(MEMORY_STDIN_TIMEOUT)
+        data = json.loads(raw) if raw.strip() else {}
+    except (OSError, ValueError, RecursionError):
+        raise UsageError("stdin is not valid JSON", hint='Pipe {"title": ..., "done": ..., "decisions": ..., "next": ...}.')
+    if not isinstance(data, dict):
+        raise UsageError("stdin must be a JSON object")
+    return data
+
+
+def cmd_memory_add(args, emitter):
+    root, store, memory_dir, state_dir = _memory_context(args)
+    fields = _memory_payload(args)
+    if not isinstance(fields.get("title"), str) or not fields["title"].strip():
+        raise UsageError("a title is required", hint="Pass --title, or a JSON object with a title on stdin.")
+    if not (store / project.PROJECT_DIR).is_dir():
+        raise UsageError("{} has no .dev-team-agents directory".format(store), hint="Run `devteam bind` first.")
+    captured = {}
+
+    def build(content, now):
+        text, captured["id"] = memory_module.add_entry(content, fields, now)
+        return text
+
+    try:
+        written = memory_module.commit(memory_dir / memory_module.SUMMARY, build, store=store, state=state_dir, base=root)
+    except (memory_module.MemoryWriteError, OSError) as error:
+        raise EnvError("could not write the session summary: {}".format(error))
+    memory_module.record_pending(state_dir, captured["id"], Path(root).resolve())
+    result = {"id": captured["id"], "written": written["written"], "rotated": written["dropped"],
+              "warnings": written["warnings"]}
+    return result, "added entry {}".format(captured["id"])
+
+
+def cmd_memory_search(args, emitter):
+    _root, _store, memory_dir, _state = _memory_context(args)
+    result = memory_module.search(memory_dir, args.query, max(1, args.limit))
+
+    def human():
+        rows = ["{}  {}  {}  [{}]  {}".format(r["id"], r["date"], r["title"], r["source"], r["snippet"])
+                for r in result["results"]]
+        return "\n".join(rows) or "no matching entry"
+
+    return result, human
+
+
+def _current_branch(root):
+    lines = project.git_lines(root, "branch", "--show-current")
+    return (lines[0] if lines else "") or "detached"
+
+
+def cmd_memory_show(args, emitter):
+    root, _store, memory_dir, _state = _memory_context(args)
+    if args.id:
+        entry, source = memory_module.find(memory_dir, args.id)
+        if entry is None:
+            raise UsageError("no memory entry {}".format(args.id), hint="List ids with `devteam memory search`.")
+        result = {"found": True, "branch_known": True, "entry": memory_module.entry_view(entry, source)}
+    elif args.latest:
+        wanted = args.branch or _current_branch(root)
+        summary, _archive = memory_module.load(memory_dir)
+        entry, known = memory_module.latest(summary, wanted)
+        result = {"found": entry is not None, "branch": wanted if known else None, "branch_known": known,
+                  "entry": memory_module.entry_view(entry) if entry else None}
+    else:
+        raise UsageError("pass an entry id or --latest")
+    return result, (result["entry"] or {}).get("text") or "no entry"
+
+
+def cmd_memory_transcript(args, emitter):
+    root, _store, memory_dir, _state = _memory_context(args)
+    entry, _source = memory_module.find(memory_dir, args.id)
+    if entry is None:
+        raise UsageError("no memory entry {}".format(args.id), hint="List ids with `devteam memory search`.")
+    result = memory_module.transcript(entry, root, args.turns)
+
+    def human():
+        head = "transcript {}: {}".format(result["id"], result["status"])
+        if result["provider"]:
+            head += " ({} {})".format(result["provider"], result["session"])
+        return "\n\n".join([head] + ["[{}] {}".format(t["role"], t["text"]) for t in result["turns"]])
+
+    return result, human
+
+
+def cmd_memory_status(args, emitter):
+    root = project.resolve_root(args.path)
+    result = memory_module.status(root)
+    human = "{} entries (cap {}), {} bytes, {} incomplete, {} out of order, archive {}, {} pending anchor(s)".format(
+        result["entries"], result["cap"], result["bytes"], result["incomplete_stubs"], result["out_of_order"],
+        result["archive"]["entries"] if result["archive"]["present"] else "absent", result["pending_anchors"])
+    return result, human
 
 
 def cmd_start(args, emitter):
@@ -3779,6 +3886,34 @@ def build_parser():
     mine_reviews = leaf(mine_parser, "reviews", help="resolved or outdated review threads of the last 50 merged PRs")
     mine_reviews.add_argument("--path", help="project directory (default: the current one)")
     mine_reviews.set_defaults(func=cmd_mine_reviews)
+
+    memory_parser = leaf(
+        sub, "memory", help="write and search this project's episodic memory (session-summary.md)"
+    ).add_subparsers(dest="memory_cmd")
+    memory_add = leaf(memory_parser, "add", help="add a session-summary entry (JSON on stdin, or flags)")
+    for flag in ("title", "done", "decisions", "next", "agent"):
+        memory_add.add_argument("--" + flag, help="entry {}".format(flag))
+    memory_add.add_argument("--path", help="project directory (default: the current one)")
+    memory_add.set_defaults(func=cmd_memory_add)
+    memory_search = leaf(memory_parser, "search", help="rank entries and the archive against a query")
+    memory_search.add_argument("query", help="words to look for")
+    memory_search.add_argument("--limit", type=int, default=5, help="rows to return (default: 5)")
+    memory_search.add_argument("--path", help="project directory (default: the current one)")
+    memory_search.set_defaults(func=cmd_memory_search)
+    memory_show = leaf(memory_parser, "show", help="one entry in full, by id or the latest")
+    memory_show.add_argument("id", nargs="?", help="entry id from `memory search`")
+    memory_show.add_argument("--latest", action="store_true", help="the newest complete entry")
+    memory_show.add_argument("--branch", help="with --latest: the branch (default: the current one)")
+    memory_show.add_argument("--path", help="project directory (default: the current one)")
+    memory_show.set_defaults(func=cmd_memory_show)
+    memory_transcript = leaf(memory_parser, "transcript", help="the last turns of the session an entry is anchored to")
+    memory_transcript.add_argument("id", help="entry id")
+    memory_transcript.add_argument("--turns", type=int, default=memory_module.TRANSCRIPT_TURNS, help="turns to return")
+    memory_transcript.add_argument("--path", help="project directory (default: the current one)")
+    memory_transcript.set_defaults(func=cmd_memory_transcript)
+    memory_status = leaf(memory_parser, "status", help="entry count, cap, size and pending anchors")
+    memory_status.add_argument("--path", help="project directory (default: the current one)")
+    memory_status.set_defaults(func=cmd_memory_status)
 
     start_parser = leaf(sub, "start", help="set a folder up and suggest a first, read-only task")
     start_parser.add_argument("--path", help="project directory (default: the current one)")
