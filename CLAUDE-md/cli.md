@@ -174,7 +174,7 @@ selected adds `core/versions` (nothing else) to `permissions.additionalDirectori
 `.claude/settings.local.json`, and an `Edit` deny on the same directory in the same atomic write. No
 deny rule, no grant, and none while git tracks that file. `claude_grant.py` is the only writer: it records what it added per checkout in
 the bind manifest (`claude_read_grant`), never claims an entry that was already there, and removes
-its own entries on `unbind`, on a mode other than `link` and when Claude is deselected. Run folders
+its own entries on that checkout's `unbind`, on a mode other than `link` and when Claude is deselected. Run folders
 (`workspace`), opencode and Codex get none. Measured on Claude Code 2.1.347: the deny stops Write,
 Edit, a Write through a project link, a Write under `bypassPermissions`, a shell redirect and
 `touch`. **It is not a sandbox**: with Bash allowed, an interpreter command such as

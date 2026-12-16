@@ -40,7 +40,7 @@ Claude Code judges a Read by a link's target. In a `link` bind the skills resolv
    `permissions.additionalDirectories` in the checkout's `.claude/settings.local.json`, and an `Edit`
    deny on the same directory, in one atomic write. No deny rule, no grant, and none while git tracks that file. `claude_grant.py` is the
    only writer; it records its own entries in the bind manifest (`claude_read_grant`), never claims
-   an entry it did not add, and removes its entries on `unbind`, on a change to a mode other than
+   an entry it did not add, and removes its entries on that checkout's `unbind`, on a change to a mode other than
    `link`, and when Claude is deselected. Run folders, opencode and Codex get no grant.
 
 ### The Edit deny is not a sandbox
