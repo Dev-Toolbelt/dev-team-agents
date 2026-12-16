@@ -1053,11 +1053,12 @@ _DTA_COMPACT_TEMPLATE="$INSTALL_DIR/templates/instruction-blocks/pre-compact-aut
 if [ ! -f "$_DTA_COMPACT_TEMPLATE" ]; then
     echo "→ NOTE: canonical pre-compact checkpoint template is unavailable (skipped)." >&2
 elif command -v python3 >/dev/null 2>&1; then
-    _DTA_COMPACT_RESULT="$(PYTHONPATH="$INSTALL_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
+    _DTA_COMPACT_RESULT="$(python3 - "$INSTALL_DIR/scripts/lib" "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 
-print(sync_compact_rule(sys.argv[1], sys.argv[2], sys.argv[3]))
+print(sync_compact_rule(sys.argv[2], sys.argv[3], sys.argv[4]))
 PYEOF
 )"
     case "$_DTA_COMPACT_RESULT" in

@@ -366,7 +366,7 @@ class OpencodeInstallerTest(sections._InstallerSection, _Assertions):
     preamble = "set -euo pipefail\nPROJECT_ROOT=$1\nSOURCE_DIR=$2\nDRY_RUN=0\n"
     section = (
         "install-opencode.sh",
-        'if [[ $DRY_RUN -eq 0 ]]; then\n  PYTHONPATH="$SOURCE_DIR/scripts/lib',
+        'if [[ $DRY_RUN -eq 0 ]]; then\n  python3 - "$SOURCE_DIR/scripts/lib"',
         'if [[ $DRY_RUN -eq 0 && -z "$OWNED_FILE" ]]',
     )
 

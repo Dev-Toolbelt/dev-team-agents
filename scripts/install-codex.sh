@@ -267,9 +267,10 @@ except UnicodeDecodeError:
   elif [[ $dta_agents_state == unchecked ]]; then
     echo "  + skipped AGENTS.md: it could not be read and checked for UTF-8; left as it is. Check its permissions and run the install again" >&2
   elif ! grep -qF "$DTA_CODEX_BANNER_MARKER" "$TARGET_AGENTS_MD" 2>/dev/null; then
-    PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import sys
+    python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
 from devteam.plugin_instructions import append_to_file
-append_to_file(sys.argv[1], sys.stdin.buffer.read().decode("utf-8"))' "$(po_native_path "$TARGET_AGENTS_MD")" <<'AGENTSEOF'
+append_to_file(sys.argv[2], sys.stdin.buffer.read().decode("utf-8"))' "$(po_native_path "$SOURCE_DIR/scripts/lib")" "$(po_native_path "$TARGET_AGENTS_MD")" <<'AGENTSEOF'
 
 <!-- dev-team-agents: codex-session-banner -->
 ## Codex Session Banner
@@ -303,11 +304,12 @@ PYEOF
     echo "  + Codex session-banner echo rule already present in AGENTS.md"
   fi
   if [[ $dta_agents_state == valid ]]; then
-    PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$TARGET_AGENTS_MD" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
+    python3 - "$SOURCE_DIR/scripts/lib" "$PROJECT_ROOT" "$TARGET_AGENTS_MD" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 
-result = sync_compact_rule(*sys.argv[1:])
+result = sync_compact_rule(*sys.argv[2:])
 if result == "not-utf8":
     sys.stderr.write("  + skipped AGENTS.md: it is not valid UTF-8; left as it is. Save it as UTF-8 and run the install again\n")
 elif result == "kept-legacy":

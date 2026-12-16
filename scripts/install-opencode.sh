@@ -294,11 +294,12 @@ if [[ $DRY_RUN -eq 0 && -f "$SOURCE_DIR/VERSION" && ! -f "$PROJECT_ROOT/.dev-tea
 fi
 
 if [[ $DRY_RUN -eq 0 ]]; then
-  PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$PROJECT_ROOT/AGENTS.md" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
+  python3 - "$SOURCE_DIR/scripts/lib" "$PROJECT_ROOT" "$PROJECT_ROOT/AGENTS.md" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
 import sys
+sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 
-result = sync_compact_rule(*sys.argv[1:])
+result = sync_compact_rule(*sys.argv[2:])
 if result == "not-utf8":
     sys.stderr.write("  + skipped AGENTS.md: it is not valid UTF-8; left as it is. Save it as UTF-8 and run the install again\n")
 elif result == "kept-legacy":
