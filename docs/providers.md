@@ -28,9 +28,9 @@ Every agent and command declares one of four tiers. Each tier maps to an **order
 
 | tier | role | claude (primary) | opencode (primary) | codex (primary) |
 | --- | --- | --- | --- | --- |
-| `reasoning` | architecture, planning, big refactors (Plan Mode) | `opus` (effort: none — banner shows `session-default`) | `opencode/deepseek-v4.1-flash-free` (effort: high) | `openai/gpt-6.2-sol` (effort: high) |
-| `backend-exec` | backend implementation, review, database, devops, qa, mobile, backend tests (Build Mode) | `sonnet` (effort: none — banner shows `session-default`) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
-| `frontend` | frontend implementation, review, design, frontend tests (Build Mode) | `sonnet` (effort: none — banner shows `session-default`) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
+| `reasoning` | architecture, planning, big refactors (Plan Mode) | `opus` (effort: none) | `opencode/deepseek-v4.1-flash-free` (effort: high) | `openai/gpt-6.2-sol` (effort: high) |
+| `backend-exec` | backend implementation, review, database, devops, qa, mobile, backend tests (Build Mode) | `sonnet` (effort: none) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
+| `frontend` | frontend implementation, review, design, frontend tests (Build Mode) | `sonnet` (effort: none) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
 | `repetitive` | docs, changelogs, release notes, high-volume low-judgment | `haiku` (effort: low) | `opencode/hy4-flash-free` (effort: low) | `openai/gpt-6-luna` (effort: low) |
 
 `resolve_model()` walks the list and picks the **first model the provider's local catalog reports as available**. A single string stays valid and means a one-item list.
@@ -60,7 +60,7 @@ The per-agent level exists because effort tracks how much a role needs to *reaso
 
 The `claude` column holds **aliases**, not pinned model ids: Claude Code resolves `opus` / `sonnet` / `haiku` to the current model of that family, so the column does not go stale when a new model ships. It previously held pinned ids (`claude-opus-4-7`, `claude-sonnet-4-6`) and had drifted a generation behind. As of 2026-11-03 the aliases resolve to Claude Opus 5.5 ($4/$20 per MTok), Claude Sonnet 5.5 ($2/$10) and Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts), all with a 1M context window (Claude Haiku 4.5, the previous haiku, had 200K).
 
-**`tier:` is the single source of truth.** `scripts/lib/tiers.json` maps it to a model priority list per provider. Agents also carry a `model:` frontmatter key, but it is a *checked mirror* of `tiers.json[<tier>].claude[0]` (index 0), not an independent value — see the claude row below for why it has to exist. To change a model, edit `tiers.json` and update the mirror; `helpers/agent-lint.sh` fails on any divergence between the three copies (`tiers.json[].claude[0]`, `model:`, run-banner row).
+**`tier:` is the single source of truth.** `scripts/lib/tiers.json` maps it to a model priority list per provider. Agents also carry a `model:` frontmatter key, but it is a *checked mirror* of `tiers.json[<tier>].claude[0]` (index 0), not an independent value — see the claude row below for why it has to exist. To change a model, edit `tiers.json` and update the mirror; `helpers/agent-lint.sh` fails on any divergence between the two copies (`tiers.json[].claude[0]` and `model:`).
 
 How the resolved id reaches the CLI differs by provider:
 
@@ -68,20 +68,16 @@ How the resolved id reaches the CLI differs by provider:
 - **codex command skills** — the generated command skills under `.codex/skills/devteam-*/SKILL.md` are orchestration only. They do **not** carry runtime model or reasoning configuration; those settings apply only to the spawned custom agents in `.codex/agents/*.toml`.
 - **claude** — the render is the identity case: `agents/*.md` is emitted byte-identical to source, and `install.sh` symlinks `agents/` into `.claude/agents/dev-team/` rather than rendering into it. Nothing can be injected at install time, so the model has to already be in the source file — hence the `model:` key. Claude Code reads it and runs the subagent on that model; without it, every subagent would silently fall back to the session's default model and the whole tier system would be inert on Claude Code, which is what happened before this was wired up.
 
-### Run banner
+### Which model actually ran
 
-Every agent prints an agent/tier/model/effort table twice — opening its first response and closing its final summary — on all three providers. The format lives in `skills/shared/model-identity/SKILL.md`; the per-agent values live in a `<!-- run-banner -->` block in the agent body.
+Agents print no run banner (ADR-0113). The model a spawned agent ran on is recorded in its trace span (ADR-0041): the Claude hook payload's `agent_model`, the Codex rollout, or the opencode transcript usage. Read it in the app or with `devteam trace`; the tier comes from the agent's `tier:` frontmatter.
 
-The repeat is deliberate. A subagent works in its own context and returns only its summary, so the opening banner reaches the main conversation only while the agent runs in the foreground. Claude Code runs subagents in the background by default from v2.1.198 on, which turns the opening banner into something visible only inside the agent's transcript (`/tasks`, or `~/.claude/projects/{project}/{sessionId}/subagents/`). Emitting it again in the summary is what keeps the model visible where the user is reading. The source copy carries Claude's values (identity case), and `render_run_banner()` rewrites the **Model** and **Effort** cells for opencode and Codex — the Agent and Tier cells are provider-agnostic and pass through untouched.
-
-Resolving this at render time is deliberate. The alternative — having each agent read `tiers.json` and detect the active provider at runtime — costs a tool call on every invocation and misreports the model in any project with more than one provider installed, which `install-codex.sh` / `install-opencode.sh` explicitly support.
-
-**The banner states configured intent, not what the runtime actually chose.** On Claude Code the frontmatter `model:` is only the third source consulted, and two things can override it without the banner knowing:
+**Frontmatter states configured intent, not what the runtime chose.** On Claude Code the frontmatter `model:` is only the third source consulted, and two things can override it:
 
 1. `CLAUDE_CODE_SUBAGENT_MODEL` — an environment variable set to an alias or model id wins over the frontmatter for every subagent.
 2. A per-invocation `model` parameter passed when the subagent is spawned.
 
-There is also a silent-fallback case: if the org restricts models via an `availableModels` allowlist, Claude Code **skips** an excluded value and runs the subagent on the inherited model instead — no error, and the banner still prints the configured model. If a banner ever disagrees with observed cost or behavior, check the environment variable and the allowlist before suspecting `tiers.json`.
+There is also a silent-fallback case: if the org restricts models via an `availableModels` allowlist, Claude Code **skips** an excluded value and runs the subagent on the inherited model instead, with no error. If the trace disagrees with `tiers.json`, check the environment variable and the allowlist first.
 
 ---
 
@@ -373,7 +369,7 @@ session instead.
 - **Skill-loading idiom differs per provider.** Agent bodies were authored for Claude Code (e.g., `Load skills/shared/plan-mode/SKILL.md`). In opencode, the model should invoke the `skill` tool with the skill's folder name (e.g., `skill({ name: 'plan-mode' })`). In Codex, the model reads the file at `.codex/skills/dev-team-agents/<category>/<name>/SKILL.md`, the project's linked (or, in a vendored bind, vendored) skill tree. The renderer prepends a per-provider preamble that explains this to each provider's agent — no body rewrite occurs.
 - **Codex UX divergence.** Claude Code and opencode preserve the canonical `/devteam:<name>` UX, but Codex's project-local path is `$devteam-<name>`.
 - **Codex standardizes on skills.** The Codex port treats generated `.codex/skills/devteam-*/SKILL.md` entrypoints as the official command path.
-- **The orchestrator persona is a default only on Claude Code** ([ADR-0062](development/adrs/0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md)). With `orchestrator_default` on, Claude Code starts every session as `orchestrator` (`"agent"` in the git-ignored `.claude/settings.local.json`). opencode's `default_agent` lives only in committed or global config, and devteam does not write Codex `config.toml`, so there the persona is picked per session: the agent switcher (opencode renders it `mode: primary`) or `/devteam:orchestrate` / `$devteam-orchestrate`. The SubagentStop supervision gate runs on Claude Code and Codex; opencode has no such event, so there the persona checks banners itself.
+- **The orchestrator persona is a default only on Claude Code** ([ADR-0062](development/adrs/0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md)). With `orchestrator_default` on, Claude Code starts every session as `orchestrator` (`"agent"` in the git-ignored `.claude/settings.local.json`). opencode's `default_agent` lives only in committed or global config, and devteam does not write Codex `config.toml`, so there the persona is picked per session: the agent switcher (opencode renders it `mode: primary`) or `/devteam:orchestrate` / `$devteam-orchestrate`. The SubagentStop supervision gate runs on Claude Code and Codex; opencode has no such event, so there the persona checks each spawn result itself.
 - **opencode command registration.** Commands must be declared as **inline entries** in `opencode.json` under the `command` key (e.g., `"devteam:plan": {…}`). File-based `.opencode/commands/` files produce commands without the `devteam:` prefix (e.g., `/backend` instead of `/devteam:backend`). The renderer (`render_provider.py`) emits inline entries automatically; if `.opencode/commands/` files exist from an older install, remove them and re-render, or manually add the `command` block to `opencode.json`.
 
 ## Troubleshooting

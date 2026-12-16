@@ -135,7 +135,7 @@ Commands are subject to the same authoring discipline as agents: **max ~200 line
 
 ### Machine-Local Records
 
-`scripts/lib/devteam/paths.py:MACHINE_LOCAL_RECORDS` is the single source of truth for what a project's state belongs in the machine-local subtree. When adding a machine-local record, add its **basename** to that tuple and update every mirror in the same commit. When a record should be machine-local but is not listed (for example `repair-ledger.json`), add it the same way. `credentials.local.json` is machine-local by classification but lives in the project tree, never in the store. The full set, the mirror table and the `global-plugin-settings/` and `sprint-orchestrations/` rules are in [`CLAUDE-md/machine-local-records.md`](CLAUDE-md/machine-local-records.md).
+`scripts/lib/devteam/paths.py:MACHINE_LOCAL_RECORDS` is the single source of truth for what a project's state belongs in the machine-local subtree. When adding a machine-local record, add its **basename** to that tuple and update every mirror in the same commit. When a review finds a record that should be machine-local but is not listed, add it the same way. `credentials.local.json` is machine-local by classification but lives in the project tree, never in the store. The full set, the mirror table and the `global-plugin-settings/` and `sprint-orchestrations/` rules are in [`CLAUDE-md/machine-local-records.md`](CLAUDE-md/machine-local-records.md).
 
 ---
 

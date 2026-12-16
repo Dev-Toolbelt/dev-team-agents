@@ -2,7 +2,7 @@
   "$schema": "internal://tiers.json",
   "_comment": "Canonical tier -> provider ordered model priority list. Index 0 is the primary model; subsequent entries define the fallback chain in priority order.",
   "_priority_note": "resolve_model() picks the first model in the list that the provider's local catalog reports as available. 'Available' means listed by `opencode models` / `codex debug models`, or one of the known Claude aliases — not a guarantee of auth or quota. A single string stays valid and means a one-item priority list. When no entry is available, or the catalog probe fails, the renderer uses index 0 and emits a warning (fail-open); runtime fallback remains the provider's own concern.",
-  "_claude_note": "The `claude` column holds ordered Claude Code model ALIASES (opus/sonnet/haiku) so pinned IDs never go stale on model launches. Index 0 is rendered into each agent's `model:` frontmatter key and run-banner row.",
+  "_claude_note": "The `claude` column holds ordered Claude Code model ALIASES (opus/sonnet/haiku) so pinned IDs never go stale on model launches. Index 0 is rendered into each agent's `model:` frontmatter key.",
   "_claude_resolves_to": "As of 2026-11-03: opus -> Claude Opus 5.5 ($4/$20 per MTok) | sonnet -> Claude Sonnet 5.5 ($2/$10) | haiku -> Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts). All three have a 1M context window.",
   "tiers": {
     "reasoning": {

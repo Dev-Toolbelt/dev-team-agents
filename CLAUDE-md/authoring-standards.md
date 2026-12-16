@@ -31,7 +31,7 @@ The test for adding an agent there is recorded in `tiers.json` (`_why_qa_special
 
 > `repetitive` is the only tier on Haiku, the smallest model of the three (its context window is 1M since Claude Haiku 5.5; Claude Haiku 4.5 had 200K). Keep that tier for work that is genuinely low-judgment and bounded — it currently holds `technical-writer` alone. Test authoring is **not** low-judgment: `backend-test-specialist` sits in `backend-exec`, matching `frontend-test-specialist` in `frontend`. Do not move a test agent to `repetitive`.
 
-- Every agent must include: **Foundational Rule** (load context first) + an **Immutability Warning** pointer to `project-context` (the warning text has one home, not one per agent), and no `## Model Identity` or `## Before You Finish` section (see *No run banner* below)
+- Every agent must include: **Foundational Rule** (load context first), which loads `project-context`, the one home of the Immutability Warning (no per-agent warning section), and no `## Model Identity` or `## Before You Finish` section (see *No run banner* below)
 - Stack-agnostic: no hardcoded framework, language, or tool references in agent core behavior
 - No plain-text `(yes/no)` prompts in the body — `agent-lint.sh` fails on them; use `AskUserQuestion` (see the Quiz-first Rule below)
 - Max ~200 lines of content per agent; move reference material to skills. `helpers/size-limits.sh` enforces 200. Do not raise that ceiling to make a long agent fit.

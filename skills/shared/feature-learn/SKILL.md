@@ -87,7 +87,7 @@ It asks the user nothing, so the guards below stand in for the approval it skips
 | No questions | Never calls `AskUserQuestion` nor tells a spawned agent to; anything that would need one becomes a returned suggestion |
 | Reuse rules | No reuse-rule pass; candidates are returned as `/devteam:rule …` suggestions |
 | ADRs | Written with status `Proposed`, listed in the suggestions for the user to accept |
-| Output | Prints nothing — no plan, no "Nothing to capture", no summary. Still checks each spawned agent returned its run banner (`.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity), without echoing it |
+| Output | Prints nothing — no plan, no "Nothing to capture", no summary. Still checks each spawned agent returned a spawn result (`.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity, check 3); no result is `NOT RUN` |
 | Return | Only the written paths (`PATCHED` / `ADR created` lines) and the suggestions list |
 | Marker | Never written by learn — the caller writes it after its commits |
 

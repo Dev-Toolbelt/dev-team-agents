@@ -38,7 +38,13 @@ Step 16 planned a **render-time per-provider default** in `scripts/render-provid
 arm 2. This ADR ships **no render default and no render change**: with arm 2 not approved there is
 no measurement to set a default from, and a render switch that is off everywhere adds code that
 does nothing. The user-visible difference: switching the ladder on is a line the project owner adds
-by hand, not a devteam setting. If arm 2 runs and supports a provider default, a new ADR records it
+by hand, not a devteam setting.
+
+The plan also named one-line pointers to the ladder in `backend-developer`, `frontend-developer`,
+`mobile-developer`, `backend-test-specialist` and `frontend-test-specialist`. **They were not
+added.** With the ladder off, a pointer in every agent body would cost tokens on every span for a
+rule that does not apply. The switch line names the reference file directly, so an enabled project
+reaches it without them. If arm 2 runs and supports a provider default, a new ADR records it
 and adds the render or bind write.
 
 ## Consequences

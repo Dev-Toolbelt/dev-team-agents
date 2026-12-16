@@ -25,6 +25,11 @@ as a short summary with a `→ See` pointer; the detail moves verbatim into a `C
 The ratchet in `helpers/size-limits.sh` moves to **warn at 330, fail at 350 lines** (baseline 307
 lines / 22,665 bytes). `AGENTS.md` stays pointer-only and no longer quotes a size.
 
+**The plan's target of at most 20K characters was missed and the result is accepted.** The file
+ends at about 22.6K bytes. Getting below 20K would mean moving rules whose force has to stay in the
+always-loaded file (the Provider Parity Rule, the Scoped Review table, the Commit Rule and the
+pre-compact block, which hooks and markers depend on). The ratchet holds the result where it is.
+
 ADR-0104's other decisions hold: companions load by trigger, rules are never restated, and the
 two user-invocable tables consumed by `orphan-skill-scan.sh` stay inline.
 
