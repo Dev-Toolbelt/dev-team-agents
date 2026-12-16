@@ -1834,9 +1834,9 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
             problems.append({"path": item["file"], "error": item["error"]})
 
     if not keep_artifacts and manifest.get(claude_grant.MANIFEST_KEY):
-        left, cleaned, grant_problems = claude_grant.remove_all(project_id, manifest)
+        left, cleaned, grant_problems = claude_grant.remove(project_id, manifest, project_root)
         problems.extend(grant_problems)
-        if str(Path(project_root).resolve()) in cleaned:
+        if cleaned:
             unlinked.append("{} (read grant)".format(claude_grant.SETTINGS_FILE))
         # A record that outlived its entries would claim the same entries if the user added them later.
         remaining = dict(manifest, **{claude_grant.MANIFEST_KEY: left})

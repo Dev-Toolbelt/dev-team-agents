@@ -169,28 +169,27 @@ def apply(project_root, previous, selected, mode, emitter=None):
     return records
 
 
-def remove_all(project_id, manifest):
-    """Remove the owned entries from every recorded checkout of ``project_id``.
+def remove(project_id, manifest, project_root):
+    """Remove the owned entries from the checkout being unbound, and from no other.
 
-    Returns ``(records left, roots changed, problems)``; a checkout that could not be cleaned keeps
-    its record.
+    An unbind takes away one checkout's links; the others keep theirs and still need their grant.
+    Returns ``(records left, cleaned, problems)``; a checkout that could not be cleaned keeps its
+    record.
     """
-    left, changed, problems = {}, [], []
-    for key, record in (manifest.get(MANIFEST_KEY) or {}).items():
-        root = Path(key)
-        if not root.is_dir():
-            # An unmounted volume comes back with its settings file; keep what is owned there.
-            left[key] = record
-            continue
-        try:
-            identity = project.load(root)
-            # The path may hold another project by now; its settings are not ours to edit.
-            if identity is not None and identity.get("project_id") != project_id:
-                continue
-            reconcile(root, record, None)
-        except (OSError, DevteamError) as exc:
-            left[key] = record
-            problems.append({"path": str(root / SETTINGS_FILE), "error": str(exc)})
-        else:
-            changed.append(key)
-    return left, changed, problems
+    left = dict(manifest.get(MANIFEST_KEY) or {})
+    root = Path(project_root).resolve()
+    key = str(root)
+    # An absent root may be an unmounted volume, which comes back with its settings file.
+    if key not in left or not root.is_dir():
+        return left, False, []
+    try:
+        identity = project.load(root)
+        # The path may hold another project by now; its settings are not ours to edit.
+        if identity is not None and identity.get("project_id") != project_id:
+            del left[key]
+            return left, False, []
+        reconcile(root, left[key], None)
+    except (OSError, DevteamError) as exc:
+        return left, False, [{"path": str(root / SETTINGS_FILE), "error": str(exc)}]
+    del left[key]
+    return left, True, []

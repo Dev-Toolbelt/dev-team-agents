@@ -259,7 +259,7 @@ class BindGrantTest(Base):
         self.assertEqual(records, {})
         self.assertEqual(outside.read_text(encoding="utf-8"), "{}")
 
-    def test_records_are_per_checkout_and_unbind_cleans_each(self):
+    def bind_with_worktree(self):
         result = self.bind()
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         subprocess.run(["git", "add", "-f", ".dev-team-agents/project.json"], cwd=str(self.root), check=True)
@@ -273,17 +273,39 @@ class BindGrantTest(Base):
             cwd=str(self.root), check=True,
         )
         bind.bind(worktree, provider_names=["claude"], mode="link")
-        records = bind.read_manifest(result["project_id"])[claude_grant.MANIFEST_KEY]
-        self.assertEqual(set(records), {str(self.root.resolve()), str(worktree.resolve())})
+        self.assertEqual(self.recorded(result), {str(self.root.resolve()), str(worktree.resolve())})
+        return result, worktree
+
+    def recorded(self, result):
+        return set(bind.read_manifest(result["project_id"]).get(claude_grant.MANIFEST_KEY, {}))
+
+    def test_unbinding_a_worktree_leaves_the_grant_of_the_main_checkout(self):
+        result, worktree = self.bind_with_worktree()
+        before = (self.root / SETTINGS).read_bytes()
+        bind.unbind(worktree)
+        self.assert_no_grant(worktree)
+        self.assertEqual((self.root / SETTINGS).read_bytes(), before)
+        self.assertEqual(self.recorded(result), {str(self.root.resolve())})
         bind.unbind(self.root)
         self.assert_no_grant()
+        self.assertEqual(self.recorded(result), set())
+
+    def test_unbinding_the_main_checkout_leaves_the_grant_of_a_worktree(self):
+        result, worktree = self.bind_with_worktree()
+        before = (worktree / SETTINGS).read_bytes()
+        bind.unbind(self.root)
+        self.assert_no_grant()
+        self.assertEqual((worktree / SETTINGS).read_bytes(), before)
+        self.assertEqual(self.recorded(result), {str(worktree.resolve())})
+        bind.unbind(worktree)
         self.assert_no_grant(worktree)
+        self.assertEqual(self.recorded(result), set())
 
     def test_a_checkout_that_is_away_keeps_its_record(self):
         record = {"deny": ["Edit(///x/**)"]}
-        key = str(self.tmp / "unmounted")
-        left, changed, problems = claude_grant.remove_all("id", {claude_grant.MANIFEST_KEY: {key: record}})
-        self.assertEqual((left, changed, problems), ({key: record}, [], []))
+        away = self.tmp.resolve() / "unmounted"
+        manifest = {claude_grant.MANIFEST_KEY: {str(away): record}}
+        self.assertEqual(claude_grant.remove("id", manifest, away), ({str(away): record}, False, []))
 
 
 @requires_bash()
