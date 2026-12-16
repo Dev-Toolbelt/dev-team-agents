@@ -226,6 +226,8 @@ Rodando de um clone no Windows, chame o CLI como `py -3 scripts\cli\devteam …`
 
 `devteam bind` usa `--mode=auto` por padrão, que resolve para **`link`** (symlinks para o store, ou junctions NTFS no Windows sem o Modo de Desenvolvedor) em qualquer sistema de arquivos que suporte um dos dois — o modo recomendado, já que um `devteam update` posterior chega a todo projeto vinculado assim sem nenhum passo extra. `copy` (o fallback para um sistema de arquivos sem symlinks e sem junctions) e o modo opcional `vendored` precisam de um `devteam sync` explícito por projeto após cada atualização para captar a mudança. Se um link sumir — um `git rebase` para um commit que ainda tinha `.dev-team-agents/scripts` vendorizado o remove — o próximo hook refaz o bind do projeto sozinho através do pointer `.dev-team-agents/core-dir`, no Claude Code, no Codex e no opencode.
 
+Caminhos de skills como `.dev-team-agents/skills/<categoria>/<nome>/SKILL.md` só resolvem em um projeto vinculado depois que ele roda `devteam sync` uma vez nesta versão. Um projeto vinculado antes disso não tem uma pasta de skills em `.dev-team-agents/` até esse sync. `devteam doctor` avisa sobre qualquer caminho de skill que ainda não resolve.
+
 Um bind em `link` para o Claude Code também dá ao Claude acesso de leitura ao diretório `core/versions` do store, onde ficam as skills linkadas, junto com uma regra deny de `Edit` no mesmo diretório. As duas entram no `.claude/settings.local.json` do projeto; suas próprias entradas são mantidas, o `devteam unbind` remove o que o bind adicionou, e nada é concedido se a regra deny não puder ser escrita. opencode e Codex não recebem essa entrada. **A regra deny não é um sandbox.** Ela bloqueia as ferramentas de arquivo do Claude e as escritas via shell que o Claude Code reconhece, mas um comando de interpretador que você permitir, como `python3 -c "open(path, 'w')"`, ainda consegue escrever nesse diretório, que todo projeto vinculado em `link` carrega.
 
 Clientes que ainda não suportam os schemas do store podem usar `devteam backlog status` (somente leitura) e
@@ -388,6 +390,8 @@ As conversas recebem o nome da sprint e ficam agrupadas na barra lateral. O modo
 ## Agentes
 
 O time tem **18 agentes** cobrindo todo o ciclo de vida. Detalhes completos na [Referência de Agentes](docs/agents.md).
+
+Os agentes respondem em linguagem simples: a resposta vem primeiro, com palavras comuns e sem narração passo a passo. Agentes e comandos não imprimem mais o run banner. O modelo vê apenas um conjunto permitido de skills na listagem; as demais skills continuam carregando pelo caminho. No opencode, a mudança na listagem ainda não foi confirmada em tempo de execução.
 
 **Planejamento & arquitetura**
 
