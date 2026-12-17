@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, CircleAlert, FileText, FolderGit2, Image, Loader2, MessageCircleQuestion, Plug, SlidersHorizontal } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useCopy } from './copy.js';
 import type { SectionState } from './intakeModel.js';
 
-export type SectionIcon = 'document' | 'image' | 'folder' | 'tool' | 'options';
+export type SectionIcon = 'document' | 'image' | 'folder' | 'tool' | 'options' | 'questions';
 
 const ICONS = {
   document: FileText,
@@ -13,6 +13,7 @@ const ICONS = {
   folder: FolderGit2,
   tool: Plug,
   options: SlidersHorizontal,
+  questions: MessageCircleQuestion,
 } as const;
 
 /**
