@@ -3,7 +3,7 @@
 **Date:** 2026-12-01  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
-**Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (several live runs per project, `start` bound to the caller's session by a guard-stamped claim, run resolution; see section 18)  
+**Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (several live runs per project, `start` bound to the caller's session by a guard-stamped claim, run resolution; see section 18); [ADR-0116](0116-backlog-trackers-implement-one-tool-agnostic-protocol-and-github-issues-is-its-first-adapter.md) (sections 2, 3 and 4: listed tracker writes are deferred, not parked; see its section 5 and section 23 here)  
 **Relates to:** [ADR-0026](0026-on-windows-shell-scripts-run-only-under-an-absolute-git-bash-with-a-resolved-python.md) (Windows process tree: `taskkill /T` does not reach Git Bash children), [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md), [ADR-0080](0080-a-session-waiting-for-its-user-raises-a-notice-from-each-provider-s-ask-events.md), [ADR-0064](0064-execution-agents-look-in-the-project-documents-before-asking-and-the-orchestrator-answers-what-a-document-settles.md), [ADR-0062](0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md)  
 **Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/lib/shell-text.sh`, `scripts/hooks/pre-tool-use.sh`, `scripts/lib/devteam/shellwords.py`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/hooks/stop.sh`, `scripts/hooks/session-waiting.sh`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`, `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`, `commands/backend.md`, `commands/frontend.md`, `commands/mobile.md`
 
@@ -750,6 +750,30 @@ The orchestration parent has its own exact-session Stop/prime path. It continues
 immediately ready frontier or terminal reconciliation, lets the parent stop while children are
 active, and caps both total and repeated no-progress continuations. It never resolves through a
 child's worktree or the ordinary single-live-child fallback.
+
+### 23. Tracker writes deferred, and new class C guard rules (2026-12-16)
+
+**What changed.** Two parts.
+
+- **Deferred tracker writes.** ADR-0116 section 5 amends sections 2, 3 and 4: a short list of GitHub tracker
+  writes (`gh issue`, `gh label` and `gh project` item writes, and the matching GitHub MCP issue, label and sub-issue
+  tools) is refused and logged by the guard as a class B `action` entry, `Tracker write deferred: <label> — <command
+  brief>`, and the agent continues without parking. Every writing `gh api` call still parks.
+- **New class C rules.** The guard also denies and parks: `$'…'` and `$"…"` quoting (ANSI-C and locale quoting build
+  words from escapes, so they count as substitutions in a git, gh, package or deploy command); `gh alias set|import`
+  (an alias can hide any command); `gh extension install|exec` (foreign code); `gh pr` writes other than the draft-pr
+  wrapper's (create, comment, edit, close, reopen, review, ready, lock); and more GitHub MCP write tools in `MCP_WORDS`
+  (sub-issue removal, project item deletion, project writes, pull request update, review and comment tools); and a
+  write to the GitHub API by `curl`, `wget` or httpie (`http`, `https`, `xh`), so a direct HTTP call is no way around
+  the `gh api` rule.
+  A write to the GitHub API by `curl`, `wget` or httpie (`http`, `https`, `xh`) parks too, so a direct HTTP call is
+  no way around the `gh api` rule.
+
+**Why.** Parking a task over a comment or a label stopped every step after it. Narrowing the deferral to fixed
+command shapes kept the rest of the GitHub surface parked, and the new rules close shapes that could have smuggled a
+write past the narrower lists.
+
+**Sections touched.** Sections 2 (classes), 3 (park) and 4 (the guard).
 
 ## Consequences
 

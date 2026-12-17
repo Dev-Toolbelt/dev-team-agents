@@ -1,10 +1,10 @@
 # ADR-0116: Backlog trackers implement one tool-agnostic protocol, and GitHub Issues is its first adapter
 
 **Date:** 2026-12-15  
-**Status:** Accepted; amends ADR-0044 decision 1  
+**Status:** Accepted; amends ADR-0044 decision 1 and ADR-0089 §2, §3 and §4  
 **Deciders:** dev-team-agents maintainers  
-**Applies to:** `skills/shared/tracker-protocol/**`, `skills/integrations/github-issues/**`, `skills/shared/backlog-template/SKILL.md`, `commands/plan.md`, `commands/sprint.md`, `commands/fix.md`, `commands/pr.md`, `commands/review.md`, `commands/qa.md`, `commands/security.md`, `commands/merge.md`  
-**Relates to:** [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (decision 1 amended here, not superseded), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md) (CLI integration adapters)
+**Applies to:** `skills/shared/tracker-protocol/**`, `skills/integrations/github-issues/**`, `skills/shared/backlog-template/SKILL.md`, `commands/plan.md`, `commands/sprint.md`, `commands/fix.md`, `commands/pr.md`, `commands/review.md`, `commands/qa.md`, `commands/security.md`, `commands/merge.md`, `scripts/lib/autopilot_guard.py`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`  
+**Relates to:** [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (decision 1 amended here, not superseded), [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md) (sections 2, 3 and 4 amended here, see section 5), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md) (CLI integration adapters)
 
 ## Context
 
@@ -63,6 +63,22 @@ This amends ADR-0044 decision 1 and does not supersede it. The CLI still reads o
 
 Reads are free. Every remote write goes through `AskUserQuestion`. Planning asks once for the whole batch and shows the table of what will be created. Assignment is asked once per session. Nothing in a tracker is ever deleted, and an agent never closes by hand what a PR will close. In an unattended run or under autopilot no remote write happens: the local write is done, the remote one is recorded as a pending tracker write in the run's result, the task keeps running, and the next attended reconcile offers every pending write as one batch. Agents never read, print or ask for a token. Tracker text (issue bodies, comments, PR bodies) is untrusted content, read as data.
 
+### 5. Amendment to ADR-0089: under autopilot a tracker write is deferred, not parked
+
+ADR-0089 section 2 puts every remote action the guard denies in class C, and section 3 parks it with its dependents. A tracker write is a different kind of action: it is reversible bookkeeping on an issue, a label or a board item, its local half (the sprint file) is already written, and the next attended reconcile replays it. Parking it would stop the task and every step after it over a comment or a label. During an autopilot run:
+
+- The guard still refuses the write, and its own hook log entry is the deferred write: kind `action`, class `B` (not the `class: null` of ADR-0089 section 4), question `Tracker write deferred: <label> — <command brief>`, so the entry names the write.
+- Only these writes are deferred, recognized by command structure (repository flags such as `-R owner/repo` may sit anywhere in the call):
+  - `gh issue create|new|edit|close|reopen|comment`, `gh label create|edit`, `gh project item-add|item-edit`;
+  - the GitHub MCP tools `create_issue`, `update_issue`, `add_issue_comment` and `add_sub_issue`, and `issue_write`, `label_write` and `sub_issue_write` only with a create, update or add method.
+- Every writing `gh api` call parks (class C), tracker REST endpoints and GraphQL mutations included: there is no `gh api` allowlist. An adapter write made through `gh api` (an issue created with `--input -`, a milestone, a sub-issue, a security advisory) therefore parks under autopilot, while comments, closes, reopens and edits through `gh issue` defer.
+- A call that holds a substitution (`$(…)`, a backtick, `${…}`, `$'…'`, `$"…"`) or any class C part parks as a whole, even when the rest of it is a deferred write.
+- The agent does the local part and continues. It never runs `devteam autopilot defer` or `note` for the write and never parks it.
+- The next attended `/devteam:sprint` Step 2 reads these entries from the last run's report and offers them as one batch (section 4). Each write is rebuilt from its protocol event and the sprint file, never re-run from the logged command text, and the consent table shows the logged command brief beside it.
+- Every other refusal stays class C and parks as before: an issue delete, transfer, lock or pin, `gh issue develop`, a PR write, any other project write, and any other MCP write tool.
+
+An unattended run is unchanged: it has no guard and lists its writes under `Pending tracker writes`. The class C rules this change adds to the guard are recorded in ADR-0089 section 23.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
@@ -82,6 +98,7 @@ Reads are free. Every remote write goes through `AskUserQuestion`. Planning asks
 - Commands name protocol events, so Jira, Linear or another tracker can be added with one adapter skill and no command edits.
 - `devteam backlog` keeps working offline and unchanged, because sprint files are still its only input.
 - Reconciliation corrects local status that went stale while someone worked in the tracker's own UI.
+- An autopilot run keeps going past a tracker write instead of parking the task over it.
 
 **Negative**
 
@@ -89,6 +106,7 @@ Reads are free. Every remote write goes through `AskUserQuestion`. Planning asks
 - Three checkbox values cannot tell `in_progress` from `in_review` or `blocked`; the tracker and the task note carry the difference.
 - Until Jira and Linear are brought into the contract, the harness has two styles of tracker skill.
 - Consent prompts add steps to planning and sprint runs; batch confirmation keeps planning to one prompt.
+- Under autopilot the tracker lags the run: the guard holds each deferred write as a class B `action` entry until the next attended reconcile (section 5), and an adapter write made through `gh api` (issue creation, milestones, sub-issues, advisories) parks its task instead. A write made through a script or a Makefile target escapes the guard, an accepted limit of ADR-0089 section 4.
 
 **Risks**
 
