@@ -12,6 +12,7 @@
 - **Shipped inline python** (heredocs in the installers): the opencode installer crashed decoding its own command snippet. `scripts/lib/python.sh` exports `PYTHONUTF8=1` **on Windows only** (when not already set), which turns on UTF-8 mode for every python those scripts start.
 - **The CLI and the render engine** pass `encoding="utf-8"` explicitly, and the renderer writes with `newline="\n"`.
 - **Tests:** read with `encoding="utf-8"`, and write fixtures that are compared byte for byte with `write_bytes(text.encode("utf-8"))`. `Path.write_text` has no `newline=` before Python 3.10, and the floor is 3.9.
+- **Line endings on reads:** the guarded `backlog.read_text` (design, spec lint, flows) normalizes CRLF to LF, so a checkout with `autocrlf` parses like an LF one. The sprint graph's internal reads stay on raw bytes on purpose, because the review digest depends on them.
 
 ## Other portable-test traps found in the same runs
 
