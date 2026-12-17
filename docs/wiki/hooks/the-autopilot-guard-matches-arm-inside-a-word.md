@@ -27,11 +27,11 @@ The first coarse test (`_NAMES_CLI` plus `_HOOK_VERB`, which uses `(?<![\w-])…
 ## Gotchas
 - Accepted limit: a verb cut out of a longer word by slicing or a string method (`'xarm'[1:]`, `.replace`, `.strip`, `.removesuffix`) passes, like a concatenated verb (`'ar'+'m'`). The guard is best-effort, not a boundary.
 - Accepted false positive: a whole-word `arm` between hyphens in a path, such as `dashboard-arm-fix`, on a python line that names devteam is still refused. Hyphens separate words, so it is a real `arm` word to the guard.
-- Tests: `AlwaysOnGuardTest` in `tests/test_autopilot_hooks.py` (`PY_WORDS_PASS`, `PY_WORDS_REFUSED`) covers every provider and shell shape.
+- Tests: `AlwaysOnGuardTest` in `tests/test_autopilot_hooks_always_on.py` (`PY_WORDS_PASS`, `PY_WORDS_REFUSED`) covers every provider and shell shape.
 - Workaround for the remaining case: write the script with the Write tool and pass the path through a glob such as `*wilbur*`, so the shell line no longer contains the word.
 
 ## References
 - `scripts/lib/autopilot_guard.py` (`_PY_LINE`, `_PY_VERB`, `_NAMES_CLI`, `_coarse_hook_only`)
 - `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`
-- `tests/test_autopilot_hooks.py` (`AlwaysOnGuardTest`)
+- `tests/test_autopilot_hooks_always_on.py` (`AlwaysOnGuardTest`)
 - `docs/wiki/hooks/the-autopilot-guard-matches-heredocs-and-the-word-release.md` (the other text-matching false positives of the same guard)

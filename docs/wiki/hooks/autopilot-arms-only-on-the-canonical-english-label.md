@@ -39,4 +39,4 @@ The autopilot consent hook arms a session when the user answers a question tool 
 - `docs/development/adrs/0043-hook-launcher-refuses-hooks-from-a-nested-checkout-outside-the-project-repository.md` (amendment of 2026-12-05)
 - `scripts/lib/devteam/autopilot.py` (`CHOSEN_LABELS`, `CONSENT_ROUTES`, `unrouted_question_tools`)
 - `scripts/lib/devteam/hooks.py` (`MATCHERS`)
-- `tests/test_autopilot_hooks.py` (`LinkedWorktreeConsentTest`, `WiringTest`)
+- `tests/test_autopilot_hooks_run.py` (`LinkedWorktreeConsentTest`, `WiringTest`)

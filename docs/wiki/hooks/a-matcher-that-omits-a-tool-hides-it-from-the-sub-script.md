@@ -29,5 +29,5 @@ The 2026-12-05 case: `AskUserQuestion` was added to `hooks.MATCHERS`, but the co
 - `docs/wiki/hooks/autopilot-arms-only-on-the-canonical-english-label.md` (the symptom entry)
 - `scripts/lib/devteam/hooks.py` (`MATCHERS`, `post_tool_use_matchers`)
 - `scripts/lib/devteam/autopilot.py` (`CONSENT_ROUTES`, `unrouted_question_tools`)
-- `tests/test_autopilot_hooks.py` (`WiringTest`, `LinkedWorktreeConsentTest`)
+- `tests/test_autopilot_hooks_run.py` (`WiringTest`, `LinkedWorktreeConsentTest`)
 - `docs/development/adrs/0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md`

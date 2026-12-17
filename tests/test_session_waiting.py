@@ -294,7 +294,7 @@ class WiringTest(unittest.TestCase):
         self.assertIn('_inject_hook "Notification" "$SESSION_WAITING_HOOK"', installer)
 
     def test_the_script_raises_nothing_while_an_autopilot_run_is_active(self):
-        # ADR-0080 amended by ADR-0089; the behavior is run end to end in test_autopilot_hooks.py.
+        # ADR-0080 amended by ADR-0089; the behavior is run end to end in test_autopilot_hooks_*.py.
         script = (HOOKS / "session-waiting.sh").read_text(encoding="utf-8")
         self.assertIn("devteam_autopilot_guard active", script)
         self.assertLess(script.index("devteam_autopilot_guard active"), script.index("devteam_task_board_init"))
