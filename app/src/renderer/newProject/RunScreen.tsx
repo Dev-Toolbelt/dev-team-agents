@@ -20,6 +20,7 @@ import { endToneOf } from '../runs/runsModel.js';
 import { toastAnswer, toastInfo, toastRefusal } from '../toasts.js';
 import { useToolsCopy } from '../tools/copy.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
+import { hasPreRunAnswers, PreRunAnswers } from './PreRunAnswers.js';
 import { StepCard } from './StepCard.js';
 import { StepStatus } from './stepStatus.js';
 import { useCopy } from './copy.js';
@@ -463,6 +464,8 @@ export function RunScreen({
                 ))}
               </ol>
             </section>
+
+            {isTool && hasPreRunAnswers(record?.clarification) ? <PreRunAnswers clarification={record.clarification} /> : null}
           </div>
 
           <aside className="mt-5 space-y-5 lg:mt-0">

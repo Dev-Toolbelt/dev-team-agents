@@ -262,3 +262,86 @@ describe('a tool run that is waiting for the user', () => {
     expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument();
   });
 });
+
+describe('Answers before the run', () => {
+  type Clarification = NonNullable<WorkflowRunRecord['clarification']>;
+  const withCheck = (clarification: Clarification | null): WorkflowRunRecord => ({ ...record(), clarification });
+  const items: Clarification['items'] = [
+    { id: 'q1', question: 'Who is the audience?', recommended: 'Small studios', answer: 'Architects & **designers**\nin Lisbon', source: 'answered' },
+    { id: 'q2', question: 'Which tone?', recommended: 'Warm and direct', answer: null, source: 'recommendation' },
+    { id: 'q3', question: 'Any colour to avoid?', recommended: null, answer: null, source: 'none' },
+  ];
+  const renderWith = (clarification: Clarification | null, extra: Partial<Parameters<typeof RunScreen>[0]> = {}) => {
+    bridge();
+    return render(<RunScreen {...common} snapshot={finished} record={withCheck(clarification)} {...extra} />);
+  };
+
+  it('[spec:app-run-center#S62] shows a folded section under Activity, with the checks line and a numbered question and answer for each item', async () => {
+    const user = userEvent.setup();
+    renderWith({ rounds: 2, outcome: 'clear', items });
+    const heading = screen.getByRole('heading', { level: 3, name: 'Answers before the run' });
+    const activity = screen.getByRole('heading', { level: 3, name: 'Activity' });
+    expect(activity.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const section = heading.closest('section')!;
+    expect(within(section).getByText('Checked 2 times before running.')).toBeInTheDocument();
+    const toggle = within(section).getByRole('button', { name: 'Show answers' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(section).queryByRole('list')).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(within(section).getByRole('button', { name: 'Hide answers' })).toHaveAttribute('aria-expanded', 'true');
+    const list = within(section).getByRole('list', { name: 'Answers before the run' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Who is the audience?');
+    expect(rows[1]).toHaveTextContent('Which tone?');
+    expect(rows[2]).toHaveTextContent('Any colour to avoid?');
+  });
+
+  it('[spec:app-run-center#S62] says Checked 1 time for one round', () => {
+    renderWith({ rounds: 1, outcome: 'clear', items });
+    expect(screen.getByText('Checked 1 time before running.')).toBeInTheDocument();
+  });
+
+  it('[spec:app-run-center#S62] shows the answered text as plain text, the used recommendation marked as such, and No answer when there was neither', async () => {
+    const user = userEvent.setup();
+    renderWith({ rounds: 1, outcome: 'clear', items });
+    await user.click(screen.getByRole('button', { name: 'Show answers' }));
+    const rows = within(screen.getByRole('list', { name: 'Answers before the run' })).getAllByRole('listitem');
+    expect(rows[0]!.textContent).toContain('Architects & **designers**\nin Lisbon');
+    expect(rows[0]!.querySelector('strong')).toBeNull();
+    expect(within(rows[0]!).queryByText('Recommendation used')).not.toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Recommendation used')).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent('Warm and direct');
+    expect(within(rows[2]!).getByText('No answer')).toBeInTheDocument();
+    expect(within(rows[2]!).queryByText('Recommendation used')).not.toBeInTheDocument();
+  });
+
+  it('[spec:app-run-center#S62] says Ran with open questions when the user ran anyway at the cap, and lists the items', async () => {
+    const user = userEvent.setup();
+    renderWith({ rounds: 3, outcome: 'cap-reached', items: [{ id: 'q2', question: 'Which tone?', recommended: 'Warm and direct', answer: null, source: 'recommendation' }] });
+    expect(screen.getByText('Ran with open questions.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show answers' }));
+    expect(within(screen.getByRole('list', { name: 'Answers before the run' })).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('[spec:app-run-center#S62] says Ran without checking for a skipped check and shows no list and no toggle', () => {
+    renderWith({ rounds: 0, outcome: 'skipped', items: [] });
+    expect(screen.getByRole('heading', { level: 3, name: 'Answers before the run' })).toBeInTheDocument();
+    expect(screen.getByText('Ran without checking.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /answers/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Answers before the run' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:app-run-center#S62] shows no section for a record with no check, or a check that cleared with no questions', () => {
+    const { unmount } = renderWith(null);
+    expect(screen.queryByRole('heading', { name: 'Answers before the run' })).not.toBeInTheDocument();
+    unmount();
+    renderWith({ rounds: 1, outcome: 'clear', items: [] });
+    expect(screen.queryByRole('heading', { name: 'Answers before the run' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:app-run-center#S62] shows the section on a past run read from its record', () => {
+    renderWith({ rounds: 1, outcome: 'clear', items }, { past: { runId: 'r1', entry: null } });
+    expect(screen.getByRole('heading', { level: 3, name: 'Answers before the run' })).toBeInTheDocument();
+  });
+});

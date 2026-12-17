@@ -264,6 +264,11 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - When the user opens its detail or its Histórico row
 - Then that file shows **Não encontrado** (en **Not found**) and keeps **Abrir** and **Mostrar na pasta** visible but disabled, and **Baixar .zip** and **Mostrar na pasta** of a missing run folder are unavailable with a line saying the folder is gone; nothing else in the detail changes
 
+**Scenario S62: Answers before the run**
+- Given a tool run whose record holds the pre-run check (ADR-0120): at least one question, or a run that skipped the check
+- When the user opens its detail, live or past
+- Then below **Atividade** it shows a section **Respostas antes da execução** (en **Answers before the run**), folded behind **Ver respostas** / **Ocultar respostas** and announced as expanded or collapsed; a line under its title says **Verificada N vezes antes de executar** (en "Checked N times before running") when the check cleared, **Executada com dúvidas em aberto** (en "Ran with open questions") when the user ran anyway at the cap, or **Executada sem verificar** (en "Ran without checking") when the check was skipped, and a skipped run shows no list; each question is a numbered list item followed by the answer the run used, which is the user's own text, or the recommendation marked **Recomendação usada** (en **Recommendation used**) when the question took it, or **Sem resposta** (en **No answer**) when it had neither; everything is shown as plain text, with no Markdown rendering; a run with no recorded check, or a check that cleared with no questions, shows no such section
+
 #### Biblioteca tab
 
 **Scenario S47: The tab shows when the project has outputs**
@@ -369,6 +374,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - 2026-12-05 | product-analyst | S33, S44: **Retomar** applies only to resumable runs in a project; a run with no project never offers it and offers **Executar novamente** instead | consistency with app-tools S20 and ADR-0092
 - 2026-12-05 | product-analyst | S46 (and S49 to match): a **Não encontrado** file keeps **Abrir** and **Mostrar na pasta** visible but disabled | user approved the prototype showing them disabled
 - 2026-12-17 | qa-specialist | S44: a waiting tool run with no project now carries **Executar novamente** inside its waiting alert, with text saying a tool run cannot be resumed and to run it again | the old text said Retomar with no action, which a run with no project never offers (ADR-0092 § 4)
+- 2026-12-17 | frontend-developer | run detail shows the pre-run answers (ADR-0120) | approved plan plan-tool-pre-run-clarification.md step 13
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.
