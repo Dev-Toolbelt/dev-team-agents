@@ -1493,8 +1493,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         if (await lacks(read, 'clarify')) return fail(tx('dialog.clarify.unsupported'));
         const unlisted = await toolListed(read, request.workflow);
         if (unlisted !== null) return fail(unlisted);
-        // `compat.READ_ONLY` (ADR-0120): a declared client is never refused it, so no gate stands in front of it.
-        const ctx = read;
+        // `compat.MUTATING` (ADR-0120 § 11): the check binds a throwaway workspace, so a client the gate withheld degrades
+        // to "Run without checking" instead of triggering those writes.
+        const ctx = await deps.gatedContext('workflow clarify');
+        if (ctx === null) return fail(tx('dialog.clarify.withheld'));
         const invocation = await toolInvocationFor(ctx, request, folder);
         if (typeof invocation === 'string') return fail(invocation);
         const unusable = await answersProblem(ctx, request.workflow, request.answers);
@@ -1534,7 +1536,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         return fail(String(error));
       } finally {
         checks.delete(checkId);
-        if (file !== null) void removeAnswersFile(file);
+        // Awaited, so the outcome never resolves while the answers file is still on disk (ADR-0120: gone by then).
+        if (file !== null) await removeAnswersFile(file);
       }
     },
 

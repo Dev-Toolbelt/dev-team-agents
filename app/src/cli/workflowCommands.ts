@@ -2,12 +2,13 @@
  * The project-workflow commands this app may run (ADR-0073), kept apart from `operations.ts`
  * for the reason `onboardingCommands.ts` is.
  *
- * `list`, `preflight`, `status` and `artifact` only read; `export` is store-neutral (below); `run` creates a folder's repository,
- * binds it and runs provider commands, and `answer` records a decision in the run record; the framework
- * classifies both in `compat.MUTATING`, so they join `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
+ * `list`, `preflight`, `status`, `artifact`, `history` and `outputs` only read; `export` is store-neutral (below); `run` creates a folder's repository,
+ * binds it and runs provider commands, `answer` records a decision in the run record and `clarify` binds a throwaway
+ * workspace; the framework classifies all three in `compat.MUTATING`, so they join `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
  *
  * `run` never completes on its own; it goes through `streamDevteam`, which consults the same shapes
- * (`workflowOperations.ts`). So does `clarify` (ADR-0120), the tool's pre-run check, which is `compat.READ_ONLY`.
+ * (`workflowOperations.ts`). So does `clarify` (ADR-0120), the tool's pre-run check, which is `compat.MUTATING` (§ 11)
+ * and therefore gated too.
  */
 
 export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze([
@@ -18,9 +19,6 @@ export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Objec
   // ADR-0094: the machine's run history and the outputs of a bound project.
   ['workflow', 'history'],
   ['workflow', 'outputs'],
-  // ADR-0120: the pre-run check. It runs a read-only provider session in a throwaway folder of the store, removed when it
-  // ends, and writes nothing in a project: `compat.READ_ONLY`.
-  ['workflow', 'clarify'],
 ]);
 
 /**
@@ -34,6 +32,9 @@ export const WORKFLOW_GATED_COMMANDS: readonly (readonly string[])[] = Object.fr
   ['workflow', 'run'],
   // ADR-0086: records the user's decision at an approval step in the run record (`compat.MUTATING`).
   ['workflow', 'answer'],
+  // ADR-0120 § 11: the pre-run check binds a throwaway workspace and writes, then removes, declared store shapes
+  // (`compat.MUTATING`), so a client the gate marked incompatible is never let trigger it.
+  ['workflow', 'clarify'],
 ]);
 
 type Shape = {

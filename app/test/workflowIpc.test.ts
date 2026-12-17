@@ -12,10 +12,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { handled } = vi.hoisted(() => ({ handled: new Map<string, (...args: never[]) => unknown>() }));
+const { handled, removal } = vi.hoisted(() => ({ handled: new Map<string, (...args: never[]) => unknown>(), removal: { delayMs: 0 } }));
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, listener: (...args: never[]) => unknown) => handled.set(channel, listener) },
 }));
+// Stands for a slow disk: the answers file's removal takes `removal.delayMs` longer than it does on a quiet machine.
+vi.mock('../src/main/clarifyAnswers.js', async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown> & { removeAnswersFile: (path: string) => Promise<void> }>();
+  return {
+    ...original,
+    removeAnswersFile: async (path: string): Promise<void> => {
+      if (removal.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, removal.delayMs));
+      await original.removeAnswersFile(path);
+    },
+  };
+});
 
 import type { CliContext } from '../src/cli/operations.js';
 import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
@@ -1710,6 +1721,7 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
   const spawnedChecks = async (argvs: () => Promise<string[][]>): Promise<number> => (await argvs()).filter((argv) => argv[1] === 'clarify').length;
   const running: Array<() => void> = [];
   afterEach(() => {
+    removal.delayMs = 0;
     for (const stop of running.splice(0)) stop();
   });
   const arm = (handlers: { stopClarifyChecks: () => void }) => {
@@ -1753,6 +1765,21 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
 
     // Assert
     expect(outcome).toMatchObject({ status: 'questions', round: 1, questions: [{ n: 1, id: 'logo-kit.q1', recommended: 'Blue' }] });
+    expect(await readdir(answersDir)).toEqual([]);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 the outcome does not resolve before the answers file is removed, however slow the disk is', async () => {
+    // Arrange
+    removal.delayMs = 100;
+    const answersDir = join(root, 'clarify-answers');
+    const { handlers } = harness({ answersDir, env: checkEnv('questions') });
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST, { answers: answers() }));
+
+    // Assert
+    expect(outcome).toMatchObject({ status: 'questions' });
     expect(await readdir(answersDir)).toEqual([]);
   });
 
@@ -1857,6 +1884,23 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
     // Assert
     expect(outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('cannot check a tool') });
     expect(await spawnedChecks(argvs)).toBe(0);
+  });
+
+  // [spec:app-tools#S26] [spec:app-tools#S30]
+  it('S26 a check the compatibility gate withholds fails with a message that points at running without checking, and spawns nothing', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const { handlers, argvs, gated } = harness({ answersDir, env: checkEnv('questions') });
+    gated.mockResolvedValueOnce(null);
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST, { answers: answers() }));
+
+    // Assert
+    expect(gated).toHaveBeenCalledWith('workflow clarify');
+    expect(outcome).toMatchObject({ status: 'failed', signin: null, message: expect.stringMatching(/withheld.*without checking/) });
+    expect(await spawnedChecks(argvs)).toBe(0);
+    expect(existsSync(answersDir) ? await readdir(answersDir) : []).toEqual([]);
   });
 
   // [spec:app-tools#S22]

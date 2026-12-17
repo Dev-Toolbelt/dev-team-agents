@@ -860,6 +860,7 @@ describe('buildInfo reports write actions honestly', () => {
         'update',
         'upgrade',
         'workflow answer',
+        'workflow clarify',
         'workflow run',
       ].sort(),
     );
@@ -922,6 +923,7 @@ describe('environment withholds every gated command when the declaration could n
           'update',
           'upgrade',
           'workflow answer',
+          'workflow clarify',
           'workflow run',
         ].sort(),
       );

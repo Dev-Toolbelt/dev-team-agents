@@ -83,6 +83,7 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   start: ['start', '--path', '/p', '--provider', 'claude', '--type', 'new', '--no-tools'],
   'workflow run': ['workflow', 'run', 'static-site', '--path', '/p', '--provider', 'claude', '--repo', 'acme/site'],
   'workflow answer': ['workflow', 'answer', 'approve-layout', '--choice', 'layout-1', '--path', '/p'],
+  'workflow clarify': ['workflow', 'clarify', 'logo-kit', '--standalone', '--provider', 'claude'],
   'docker map': ['docker', 'map', '--apply', '--path', '/p', '--file', 'compose.yaml'],
 };
 

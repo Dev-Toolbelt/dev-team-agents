@@ -243,6 +243,8 @@ describe('what this slice is allowed to run', () => {
       'workflow run',
       // ADR-0086: records the user's decision at an approval step.
       'workflow answer',
+      // ADR-0120 § 11: the pre-run check binds a throwaway workspace and writes, then removes, declared store shapes.
+      'workflow clarify',
       // ADR-0085: writes the committed `docker.compose_files` key of project.json.
       'docker map',
     ]);
