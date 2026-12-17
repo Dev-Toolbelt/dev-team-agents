@@ -252,7 +252,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S44: The failed-run variant**
 - Given a run that **Falhou**
 - When the user opens its detail
-- Then the top says, in plain words, why it failed and at which step; that step shows as failed with an alert icon and the later steps as **Não executada**; the main action is **Executar novamente** with the same inputs (S43) for a tool run, or **Retomar** for a Static site run that can be resumed; a run that is **Aguardando você** in the Histórico opens with what it waits for at the top and, for a run in a project that can be resumed, **Retomar** as its main action with no **Executar novamente**; a run with no project never shows **Retomar** and shows **Executar novamente** (S43) instead; **Arquivos produzidos** lists only what was written before the failure and may be empty; **Atividade** shows open below
+- Then the top says, in plain words, why it failed and at which step; that step shows as failed with an alert icon and the later steps as **Não executada**; the main action is **Executar novamente** with the same inputs (S43) for a tool run, or **Retomar** for a Static site run that can be resumed; a run that is **Aguardando você** in the Histórico opens with what it waits for at the top and, for a run in a project that can be resumed, **Retomar** as its main action with no **Executar novamente**; a run with no project never shows **Retomar** and shows **Executar novamente** (S43) instead, and when such a run is **Aguardando você** its waiting alert at the top carries the text "Esta execução parou para pedir a sua aprovação, e uma execução de ferramenta não pode ser retomada. Execute de novo para recomeçar." (or, when it stopped on a decision, "Esta execução parou porque uma etapa pediu uma decisão, e uma execução de ferramenta não pode ser retomada. Execute de novo para recomeçar.") and **Executar novamente** (S43) as the alert's action, disabled with the S46 line when the run folder is gone; **Arquivos produzidos** lists only what was written before the failure and may be empty; **Atividade** shows open below
 
 **Scenario S45: Entradas usadas shows names only**
 - Given any run's detail
@@ -368,6 +368,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - 2026-12-05 | product-analyst | S51: files are added through the existing picker only; drag-and-drop moved to Out of Scope | user decision: drag-and-drop is out of scope
 - 2026-12-05 | product-analyst | S33, S44: **Retomar** applies only to resumable runs in a project; a run with no project never offers it and offers **Executar novamente** instead | consistency with app-tools S20 and ADR-0092
 - 2026-12-05 | product-analyst | S46 (and S49 to match): a **Não encontrado** file keeps **Abrir** and **Mostrar na pasta** visible but disabled | user approved the prototype showing them disabled
+- 2026-12-17 | qa-specialist | S44: a waiting tool run with no project now carries **Executar novamente** inside its waiting alert, with text saying a tool run cannot be resumed and to run it again | the old text said Retomar with no action, which a run with no project never offers (ADR-0092 § 4)
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.
