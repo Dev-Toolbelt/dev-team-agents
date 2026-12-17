@@ -66,8 +66,11 @@ export function clarifyKey(parts: ClarifyKeyParts): string {
   return JSON.stringify([parts.tool, parts.provider, options, inputs]);
 }
 
+/** Whether the user wrote nothing: an empty field and one holding only whitespace both leave the question open. */
+const isBlank = (answer: string): boolean => answer.trim() === '';
+
 function itemOf(field: ClarifyField): ToolClarifyItem {
-  return { id: field.id, step: field.step, question: field.text, recommended: field.recommended, answer: field.answer };
+  return { id: field.id, step: field.step, question: field.text, recommended: field.recommended, answer: isBlank(field.answer) ? '' : field.answer };
 }
 
 /** The empty state for these inputs, optionally holding the questions an earlier run recorded (Run again, S29). */
@@ -96,8 +99,13 @@ export function isChecking(state: ClarifyState): boolean {
   return state.phase === 'checking' || state.phase === 'rechecking';
 }
 
-/** Whether the state holds anything the user or a check produced: questions, answers or a cleared result. */
+/**
+ * Whether the state holds anything a check produced: questions, answers or a cleared result. The questions an earlier run
+ * recorded (Run again, S29) are not that until a check has run on them: they are the starting point of the first check, so a
+ * change of the inputs (a missing file added again, S43) keeps them.
+ */
 function hasContent(state: ClarifyState): boolean {
+  if (state.round === 0 && state.settled.length === 0 && (state.phase === 'idle' || state.phase === 'cancelled')) return false;
   return state.settled.length > 0 || state.fields.length > 0 || state.phase === 'clear';
 }
 
@@ -116,7 +124,7 @@ function fieldsOf(questions: readonly ToolClarifyQuestion[], earlier: readonly T
 /** What the next check, or the run after it, is handed: the settled items and the fields on screen. */
 function itemsOf(state: ClarifyState): readonly ToolClarifyItem[] {
   // Before the first check the fields are the earlier run's questions: an empty one is asked again, so it is not sent.
-  const shown = state.round === 0 ? state.fields.filter((field) => field.answer !== '') : state.fields;
+  const shown = state.round === 0 ? state.fields.filter((field) => !isBlank(field.answer)) : state.fields;
   return [...state.settled, ...shown.map(itemOf)];
 }
 
@@ -133,7 +141,7 @@ export function checkAnswers(state: ClarifyState): ToolClarifyAnswers | undefine
 export function runAnswers(state: ClarifyState): ToolClarifyAnswers | undefined {
   if (state.phase === 'cap-reached') {
     // An open question the user left empty is sent as `null`, which the CLI records as `cap-reached`; typed text stays.
-    const open = state.fields.map((field): ToolClarifyItem => ({ ...itemOf(field), answer: field.answer === '' ? null : field.answer }));
+    const open = state.fields.map((field): ToolClarifyItem => ({ ...itemOf(field), answer: isBlank(field.answer) ? null : field.answer }));
     return { round: state.round, items: [...state.settled, ...open] };
   }
   if (state.phase === 'clear') return { round: state.round, items: state.settled };

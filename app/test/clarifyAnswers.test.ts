@@ -50,17 +50,17 @@ describe('what main accepts as answers', () => {
     });
   });
 
-  // [spec:app-tools#S30]
-  it('S30 an answer with newlines passes; one with <!--, [DEVTEAM:, a tab or another control character is refused', () => {
+  // [spec:app-tools#S23]
+  it('S23 an answer with newlines passes; one with <!--, [DEVTEAM:, a tab, a lone surrogate or another control character is refused', () => {
     expect(parseClarifyAnswers(answers([entry({ answer: 'a\nb' })]))).not.toBeNull();
-    for (const answer of ['<!-- x', 'y [DEVTEAM:run]', 'a\tb', 'a\u0000b', 'a\rb', 'a‮b']) {
+    for (const answer of ['<!-- x', 'y [DEVTEAM:run]', 'a\tb', 'a\u0000b', 'a\rb', 'a‮b', 'a\ud800b']) {
       expect(parseClarifyAnswers(answers([entry({ answer })])), JSON.stringify(answer)).toBeNull();
     }
     expect(parseClarifyAnswers(answers([entry({ answer: 'x'.repeat(1001) })]))).toBeNull();
   });
 
-  // [spec:app-tools#S30]
-  it('S30 a malformed request is refused: round, ids, step, duplicates, size', () => {
+  // [spec:app-tools#S22]
+  it('S22 a malformed request is refused: round, ids, step, duplicates, size', () => {
     expect(parseClarifyAnswers('x')).toBeNull();
     expect(parseClarifyAnswers(answers([entry()], 4))).toBeNull();
     expect(parseClarifyAnswers(answers([entry()], 1.5))).toBeNull();
@@ -69,6 +69,17 @@ describe('what main accepts as answers', () => {
     expect(parseClarifyAnswers(answers([entry(), entry()]))).toBeNull();
     expect(parseClarifyAnswers(answers([entry({ question: 'bad\u0000' })]))).toBeNull();
     expect(parseClarifyAnswers(answers(Array.from({ length: 31 }, (_, index) => entry({ id: `logo-kit.q${index}` }))))).toBeNull();
+  });
+});
+
+describe('what main accepts as a question and a recommendation', () => {
+  // [spec:app-tools#S23]
+  it('S23 are one plain line: a line feed, a line separator, a marker or a lone surrogate is refused, as the CLI refuses them', () => {
+    for (const bad of ['two\nlines', 'two\u2028lines', 'see <!-- here', 'see [DEVTEAM:x]', 'lone\ud800', 'bidi\u202e']) {
+      expect(parseClarifyAnswers(answers([entry({ question: bad })])), `question ${JSON.stringify(bad)}`).toBeNull();
+      expect(parseClarifyAnswers(answers([entry({ recommended: bad })])), `recommended ${JSON.stringify(bad)}`).toBeNull();
+    }
+    expect(parseClarifyAnswers(answers([entry({ question: 'Which \u{1F600} blue?', recommended: null })]))).not.toBeNull();
   });
 });
 

@@ -69,7 +69,6 @@ export function buildToolsCopy(t: Translate) {
         runWithoutChecking: k('intake.clarify.runWithoutChecking'),
         runAnyway: k('intake.clarify.runAnyway'),
         cancel: k('intake.clarify.cancel'),
-        cancelling: k('intake.clarify.cancelling'),
         capReached: (cap: number) => k('intake.clarify.capReached', { cap }),
         cancelled: k('intake.clarify.cancelled'),
         stale: k('intake.clarify.stale'),

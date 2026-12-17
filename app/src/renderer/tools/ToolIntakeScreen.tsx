@@ -297,6 +297,8 @@ function ToolIntake({
   const [activity, setActivity] = useState<string | null>(null);
   const checkSeq = useRef(0);
   const checkIdRef = useRef<string | null>(null);
+  // A ref, not the state: a second call lands before React has re-rendered with the check running.
+  const checkRunning = useRef(false);
   const clarifyKeyNow = clarifyKey({ tool: definition.name, provider: draft.provider, options: chosenOptions, inputs: draft.inputs });
   const keyRef = useRef(clarifyKeyNow);
   keyRef.current = clarifyKeyNow;
@@ -354,7 +356,8 @@ function ToolIntake({
   }
 
   async function runCheck() {
-    if (request === null || starting || inFlight.current || isChecking(clarify)) return;
+    if (request === null || starting || inFlight.current || checkRunning.current || isChecking(clarify)) return;
+    checkRunning.current = true;
     const sent = checkAnswers(clarify);
     const askedFor = keyRef.current;
     const mine = ++checkSeq.current;
@@ -370,6 +373,7 @@ function ToolIntake({
     }
     // A cancel, a second check or a screen that is gone has answered for this one already.
     if (mine !== checkSeq.current) return;
+    checkRunning.current = false;
     checkIdRef.current = null;
     setActivity(null);
     clarifyDispatch({ type: 'outcome', outcome });
@@ -379,6 +383,7 @@ function ToolIntake({
 
   function cancelCheck() {
     checkSeq.current += 1;
+    checkRunning.current = false;
     const running = checkIdRef.current;
     checkIdRef.current = null;
     setActivity(null);
@@ -597,6 +602,7 @@ function ToolIntake({
                 onRetry={() => setDetectAttempt((attempt) => attempt + 1)}
                 value={draft.provider}
                 onChange={(provider) => setDraft((previous) => ({ ...previous, provider }))}
+                disabled={locked}
               />
             </div>
             <SectionProblems problems={tool.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />

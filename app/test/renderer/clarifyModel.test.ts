@@ -71,8 +71,8 @@ describe('the pre-run check state machine', () => {
     expect(clarifyReducer(checking, begin('k2'))).toBe(checking);
   });
 
-  // [spec:app-tools#S23]
-  it('S23 clear: a check with no question is cleared, keeps its round and Start then runs', () => {
+  // [spec:app-tools#S22]
+  it('S22 clear: a check with no question is cleared, keeps its round and Start then runs', () => {
     // Act
     const state = run(initialClarifyState('k1'), begin(), outcome({ status: 'clear', round: 1 }));
 
@@ -82,8 +82,8 @@ describe('the pre-run check state machine', () => {
     expect(onStart(state, 'k1')).toBe('run');
   });
 
-  // [spec:app-tools#S23]
-  it('S23 clear: a result for other inputs does not run; Start asks again', () => {
+  // [spec:app-tools#S22]
+  it('S22 clear: a result for other inputs does not run; Start asks again', () => {
     // Arrange
     const state = run(initialClarifyState('k1'), begin(), outcome({ status: 'clear', round: 1 }));
 
@@ -91,8 +91,8 @@ describe('the pre-run check state machine', () => {
     expect(onStart(state, 'k2')).toBe('check');
   });
 
-  // [spec:app-tools#S24]
-  it('S24 questions: a round with questions shows numbered fields with empty answers', () => {
+  // [spec:app-tools#S23]
+  it('S23 questions: a round with questions shows numbered fields with empty answers', () => {
     // Act
     const state = run(initialClarifyState('k1'), begin(), outcome(asked(1, 2)));
 
@@ -128,13 +128,32 @@ describe('the pre-run check state machine', () => {
     ]);
   });
 
-  // [spec:app-tools#S24]
-  it('S24 an empty answer is handed to the check as empty, not dropped, once a round has run', () => {
+  // [spec:app-tools#S23]
+  it('S23 an empty answer is handed to the check as empty, not dropped, once a round has run', () => {
     // Arrange
     const state = run(initialClarifyState('k1'), begin(), outcome(asked(1, 2)), edit('logo-kit.q1', 'Blue'));
 
     // Assert
     expect(checkAnswers(state)?.items.map((entry) => entry.answer)).toEqual(['Blue', '']);
+  });
+
+  // [spec:app-tools#S23]
+  it('S23 an answer of only spaces or line breaks is empty: not handed to the first check, null at the cap, empty in a later round', () => {
+    // Arrange
+    const prefilled = initialClarifyState('k1', [item(1, '  \n '), item(2, 'Teal')]);
+    const second = run(initialClarifyState('k1'), begin(), outcome(asked(1, 2)), edit('logo-kit.q1', ' \n '), edit('logo-kit.q2', 'Blue'));
+    const capped = run(initialClarifyState('k1'), begin(), outcome(asked(3, 2, 'cap-reached')), edit('logo-kit.q1', '   '), edit('logo-kit.q2', 'Blue'));
+
+    // Assert
+    expect(checkAnswers(prefilled)).toEqual({ round: 0, items: [item(2, 'Teal')] });
+    expect(checkAnswers(second)?.items.map((entry) => entry.answer)).toEqual(['', 'Blue']);
+    expect(runAnswers(capped)?.items.map((entry) => entry.answer)).toEqual([null, 'Blue']);
+  });
+
+  // [spec:app-tools#S23]
+  it('S23 a lone surrogate is removed from an answer, as the CLI refuses it', () => {
+    expect(plainAnswer('a\ud800b')).toBe('ab');
+    expect(plainAnswer('emoji \u{1F600}')).toBe('emoji \u{1F600}');
   });
 
   // [spec:app-tools#S25]
@@ -336,6 +355,24 @@ describe('the pre-run check state machine', () => {
   });
 
   // [spec:app-tools#S29]
+  it('S29 Run again: a change of the inputs before any check keeps the prefilled questions; once a check has run on them it drops them', () => {
+    // Arrange
+    const prefilled = initialClarifyState('k1', [item(1, 'Blue'), item(2, '')]);
+
+    // Act
+    const changed = clarifyReducer(prefilled, { type: 'keyChanged', key: 'k2' });
+    const cancelled = run(prefilled, begin(), { type: 'cancel' }, { type: 'keyChanged', key: 'k2' });
+    const checked = run(prefilled, begin(), outcome({ status: 'questions', round: 1, questions: [question(2)] }), { type: 'keyChanged', key: 'k2' });
+
+    // Assert
+    expect(changed).toMatchObject({ phase: 'idle', key: 'k2', notice: null });
+    expect(changed.fields.map((field) => field.answer)).toEqual(['Blue', '']);
+    expect(cancelled.fields.map((field) => field.answer)).toEqual(['Blue', '']);
+    expect(cancelled.phase).not.toBe('stale');
+    expect(checked).toMatchObject({ phase: 'stale', fields: [], settled: [] });
+  });
+
+  // [spec:app-tools#S29]
   it('S29 Run again: with nothing answered, the first check is handed nothing', () => {
     // Assert
     expect(checkAnswers(initialClarifyState('k1', [item(1, ''), item(2, '')]))).toBeUndefined();
@@ -354,8 +391,8 @@ describe('the pre-run check state machine', () => {
     expect(state.fields.map((field) => field.id)).toEqual(['logo-kit.q2']);
   });
 
-  // [spec:app-tools#S24]
-  it('Use the recommendation fills the field, and does nothing for a question with none', () => {
+  // [spec:app-tools#S23]
+  it('S23 Use the recommendation fills the field, and does nothing for a question with none', () => {
     // Arrange
     const state = run(
       initialClarifyState('k1'),
@@ -370,8 +407,8 @@ describe('the pre-run check state machine', () => {
     expect(used.fields.map((field) => field.answer)).toEqual(['Recommended 1', '']);
   });
 
-  // [spec:app-tools#S24]
-  it('answers and recommendations cannot change while a check runs or once the run is cleared', () => {
+  // [spec:app-tools#S23]
+  it('S23 answers and recommendations cannot change while a check runs or once the run is cleared', () => {
     // Arrange
     const questions = run(initialClarifyState('k1'), begin(), outcome(asked(1, 1)));
     const checking = clarifyReducer(questions, begin());
@@ -383,8 +420,8 @@ describe('the pre-run check state machine', () => {
 });
 
 describe('what an answer may hold', () => {
-  // [spec:app-tools#S30]
-  it('S30 newlines are kept in an answer, in the model and in what the run is handed', () => {
+  // [spec:app-tools#S23]
+  it('S23 newlines are kept in an answer, in the model and in what the run is handed', () => {
     // Arrange
     const state = run(initialClarifyState('k1'), begin(), outcome(asked(3, 1, 'cap-reached')), edit('logo-kit.q1', 'Line one\r\nLine two\rLine three'));
 
@@ -394,8 +431,8 @@ describe('what an answer may hold', () => {
     expect(plainAnswer('a b c')).toBe('a\nb\nc');
   });
 
-  // [spec:app-tools#S30]
-  it('S30 control characters other than newline and tab are removed, and a tab becomes a space', () => {
+  // [spec:app-tools#S23]
+  it('S23 control characters other than newline and tab are removed, and a tab becomes a space', () => {
     // Assert
     expect(plainAnswer('a\u0000b\u0007c\u001bd\u007fe')).toBe('abcde');
     expect(plainAnswer('a\tb')).toBe('a b');
@@ -403,14 +440,14 @@ describe('what an answer may hold', () => {
     expect(plainAnswer('keep\nthis')).toBe('keep\nthis');
   });
 
-  // [spec:app-tools#S30]
-  it('S30 an answer is cut at the limit', () => {
+  // [spec:app-tools#S23]
+  it('S23 an answer is cut at the limit', () => {
     // Assert
     expect(plainAnswer('x'.repeat(CLARIFY_ANSWER_MAX + 50))).toHaveLength(CLARIFY_ANSWER_MAX);
   });
 
-  // [spec:app-tools#S30]
-  it('S30 an answer holding <!-- or [DEVTEAM: is refused: flagged, and Start and Check again wait', () => {
+  // [spec:app-tools#S23]
+  it('S23 an answer holding <!-- or [DEVTEAM: is refused: flagged, and Start and Check again wait', () => {
     // Assert
     expect(hasMarker('see <!-- this')).toBe(true);
     expect(hasMarker('[devteam: x]')).toBe(true);

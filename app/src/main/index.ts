@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell, webContents } from 'electron';
 import { autoUpdater } from 'electron-updater';
 
 import { APP_ID, DISPLAY_NAME, type AboutFacts } from './about.js';
@@ -988,10 +988,10 @@ function onReady(): void {
     openInSystem: (path) => shell.openPath(path),
     writeClipboard: (text) => clipboard.writeText(text),
     answersDir: join(app.getPath('userData'), CLARIFY_ANSWERS_DIR),
-    emitClarify: (activity) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) window.webContents.send(CHANNELS.toolClarifyActivity, activity);
-      }
+    // Only the renderer that started the check hears its activity.
+    emitClarify: (activity, owner) => {
+      const target = owner === undefined ? undefined : webContents.fromId(owner);
+      if (target !== undefined && !target.isDestroyed()) target.send(CHANNELS.toolClarifyActivity, activity);
     },
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });

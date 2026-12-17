@@ -16,9 +16,14 @@ export const CLARIFY_ITEM_ID = /^[a-z][a-z0-9_-]{0,63}\.[a-z0-9][a-z0-9-]{0,31}$
 /** The renderer's name for one check, used only to cancel it. */
 export const CLARIFY_CHECK_ID = /^[A-Za-z0-9-]{8,64}$/;
 
-/** Control (a line feed excepted, where an answer may have one), format (bidi included) and private-use characters: none may reach a file the model reads. */
-const UNSAFE_CHARACTER = /[^\P{Cc}\n]|[\p{Cf}\p{Co}]/gu;
-/** What the CLI refuses in an answer: it would read as a marker of the harness, never as the user's words. */
+/**
+ * Control, format (bidi included), private-use and surrogate characters, a line feed excepted: none may reach a file the model
+ * reads. Only an answer may hold a line feed (`plainAnswer`); a question and a recommendation are one line (`isPlainText`).
+ */
+const UNSAFE_CHARACTER = /[^\P{Cc}\n]|[\p{Cf}\p{Co}\p{Cs}]/gu;
+/** The same class with every line break refused, the Unicode line and paragraph separators too: what a question or a recommendation may not hold. */
+const UNSAFE_IN_LINE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/u;
+/** What the CLI refuses in any text it writes into a file: it would read as a marker of the harness, never as the user's words. */
 const MARKER = /<!--|\[DEVTEAM:/i;
 
 /**
@@ -39,9 +44,10 @@ export function hasMarker(answer: string): boolean {
   return MARKER.test(answer);
 }
 
-/** Whether text read from the CLI (a question, a recommendation) is plain and within `max`; nothing else is shown. */
+/**
+ * Whether text read from the CLI or sent by the renderer (a question, a recommendation) is one plain line within `max`, with
+ * no marker; nothing else is shown or handed on. A line feed is refused here: only an answer may have one.
+ */
 export function isPlainText(value: unknown, max: number): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > max) return false;
-  UNSAFE_CHARACTER.lastIndex = 0;
-  return !UNSAFE_CHARACTER.test(value);
+  return typeof value === 'string' && value.length > 0 && value.length <= max && !UNSAFE_IN_LINE.test(value) && !MARKER.test(value);
 }

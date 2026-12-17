@@ -50,14 +50,21 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
   const checking = isChecking(state);
   const showFields = state.fields.length > 0;
   const firstField = useRef<HTMLTextAreaElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
+  const heading = useRef<HTMLHeadingElement | null>(null);
 
-  // Focus goes to the first field when a check brings questions: a keyboard user lands on the first thing to answer.
-  const before = useRef(state.phase);
+  // Focus follows the check, so a keyboard user is never left on a button that went away: Cancel while it runs, the first
+  // field when it brings questions, and this section's heading after a cancel or a failure.
+  const wasChecking = useRef(false);
   useEffect(() => {
-    const wasChecking = before.current === 'checking' || before.current === 'rechecking';
-    before.current = state.phase;
-    if (wasChecking && (state.phase === 'questions' || state.phase === 'cap-reached')) firstField.current?.focus();
-  }, [state.phase]);
+    const was = wasChecking.current;
+    wasChecking.current = checking;
+    if (checking && !was) cancelButton.current?.focus();
+    else if (!checking && was) {
+      if (state.notice === 'cancelled' || state.phase === 'failed' || state.phase === 'cancelled') heading.current?.focus();
+      else if (state.phase === 'questions' || state.phase === 'cap-reached') firstField.current?.focus();
+    }
+  }, [checking, state.phase, state.notice]);
 
   const status =
     state.phase === 'checking'
@@ -97,7 +104,7 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
   return (
     <section aria-labelledby={headingId} aria-busy={checking} className="space-y-4 rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-3">
-        <SectionTitle id={headingId} icon="questions" state={sectionState(state)}>
+        <SectionTitle id={headingId} icon="questions" state={sectionState(state)} headingRef={heading}>
           {COPY.title}
         </SectionTitle>
         {state.round > 0 && (state.phase === 'questions' || state.phase === 'cap-reached' || checking) ? (
@@ -116,7 +123,7 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
         <div className="flex flex-wrap items-center gap-3">
           <Loader2 className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
           {activity !== null ? <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{activity}</span> : <span className="flex-1" />}
-          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          <Button ref={cancelButton} type="button" variant="outline" size="sm" onClick={onCancel}>
             <X aria-hidden="true" />
             {COPY.cancel}
           </Button>
@@ -191,12 +198,12 @@ function Question({
   return (
     <li className="space-y-1.5">
       {/* The question is the CLI's own text, drawn as text. */}
-      <Label htmlFor={fieldId} className="leading-snug">
+      <Label htmlFor={fieldId} className="break-words leading-snug">
         {COPY.question(field.n, field.text)}
       </Label>
       {field.recommended !== null ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p id={hintId} className="min-w-0 flex-1 text-xs text-muted-foreground">
+          <p id={hintId} className="min-w-0 flex-1 break-words text-xs text-muted-foreground">
             {COPY.recommended(field.recommended)}
           </p>
           <Button type="button" variant="outline" size="xs" disabled={disabled} aria-label={COPY.useRecommendationFor(field.n)} onClick={onUseRecommendation}>
@@ -217,7 +224,7 @@ function Question({
       />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {refused ? (
-          <p id={errorId} className="text-destructive">
+          <p id={errorId} role="alert" className="text-destructive">
             {COPY.answerMarker}
           </p>
         ) : (

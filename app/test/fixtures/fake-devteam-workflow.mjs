@@ -18,6 +18,13 @@
  * `--standalone` it is `FAKE_WORKFLOW_RUN_FOLDER` and `destination` is `standalone`; with `--path` it is that
  * path and `destination` is `project`. `--standalone` with `FAKE_WORKFLOW_MODE=wait` holds the run after the line.
  * `FAKE_WORKFLOW_ANSWERS_LOG` records, per call that carries `--answers-file`, whether that file existed at start.
+ * `workflow clarify <tool>` is the pre-run check (ADR-0120); `FAKE_WORKFLOW_CLARIFY` picks how it ends (the default is `questions`):
+ *   questions — one numbered question for the tool's step, `clarify-end` status `questions`, exit 0.
+ *   clear     — `clarify-end` status `clear`, exit 0.
+ *   failed    — `clarify-end` status `failed` with a message and a sign-in command, exit 0.
+ *   wait      — starts and waits for stdin to close, then answers `clarify-end` status `stdin-closed` like the CLI.
+ *   die       — the start line and an exit 1 with no `clarify-end`.
+ * Every kind prints `clarify-start` and one `activity` line first.
  * `workflow export --written --to` answers the CLI's `{to, files, bytes, archive, skipped}`.
  */
 
@@ -205,6 +212,26 @@ switch (args[1]) {
     const delay = Number(process.env.FAKE_WORKFLOW_EXPORT_DELAY_MS ?? 0);
     if (delay > 0) setTimeout(respond, delay);
     else respond();
+    break;
+  }
+  case 'clarify': {
+    const kind = process.env.FAKE_WORKFLOW_CLARIFY ?? 'questions';
+    const ended = (fields) => out({ event: 'clarify-end', questions: [], message: null, signin: null, ...fields });
+    out({ event: 'clarify-start', tool: args[2], round: 1, cap: 3 });
+    out({ event: 'activity', message: 'Reading the client files' });
+    if (kind === 'wait') {
+      process.stdin.resume();
+      process.stdin.on('end', () => {
+        ended({ status: 'stdin-closed', round: 0 });
+        process.exit(0);
+      });
+      break;
+    }
+    if (kind === 'die') process.exit(1);
+    if (kind === 'clear') ended({ status: 'clear', round: 1 });
+    else if (kind === 'failed') ended({ status: 'failed', round: 0, message: 'Not signed in', signin: 'claude login' });
+    else ended({ status: 'questions', round: 1, questions: [{ n: 1, id: 'logo-kit.q1', step: 'logo-kit', text: 'Which colors?', recommended: 'Blue' }] });
+    process.exit(0);
     break;
   }
   case 'run': {

@@ -3,6 +3,7 @@
  * client file is held and re-checked, and which artifact paths it will hand to the OS. The CLI is
  * `fixtures/fake-devteam-workflow.mjs`, spawned for real.
  */
+import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +19,7 @@ import {
   createWorkflowHandlers,
   parseToolRequest,
   parseWorkflowRequest,
+  watchClarifyOwner,
   type OpenDialogOptions,
   type SaveDialogOptions,
   type WorkflowIpcDeps,
@@ -100,6 +102,8 @@ function harness(
     systemAnswer?: string;
     /** Where main writes the pre-run answers files; absent, a run that carries answers cannot start. */
     answersDir?: string;
+    /** Where a running check's activity line goes, with the id of the renderer that asked. */
+    emitClarify?: WorkflowIpcDeps['emitClarify'];
   } = {},
 ) {
   const calls: Calls = { dialogs: [], revealed: [], opened: [], previewed: [], handedToSystem: [], clipboard: [], saves: [] };
@@ -136,6 +140,7 @@ function harness(
       return Promise.resolve({ canceled: next.length === 0, filePaths: next });
     },
     ...(options.answersDir !== undefined ? { answersDir: options.answersDir } : {}),
+    ...(options.emitClarify !== undefined ? { emitClarify: options.emitClarify } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.runFolderLimit !== undefined ? { runFolderLimit: options.runFolderLimit } : {}),
     showSaveDialog: (saveOptions) => {
@@ -1684,5 +1689,264 @@ describe.skipIf(skip)('what a request label and an output the CLI says is missin
     expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toMatchObject({ ok: false });
     expect(await handlers.workflowOutputPreview(project, 'docs/brief.md')).toEqual({ ok: false });
     expect(calls.revealed).toEqual([]);
+  });
+});
+
+describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
+  const FIRST = 'check-0000-0001';
+  const SECOND = 'check-0000-0002';
+  const asked = (checkId: string, extra: Record<string, unknown> = {}) => ({ ...toolRequest({ destination: 'standalone' }), checkId, ...extra });
+  const checkEnv = (kind: string, features = 'clarify') => ({ FAKE_WORKFLOW_FEATURES: features, FAKE_WORKFLOW_CLARIFY: kind });
+  const answers = (overrides: Record<string, unknown> = {}) => ({
+    round: 1,
+    items: [{ id: 'logo-kit.q1', step: 'logo-kit', question: 'Which blue?', recommended: 'Navy', answer: 'Navy', ...overrides }],
+  });
+  const spawnedChecks = async (argvs: () => Promise<string[][]>): Promise<number> => (await argvs()).filter((argv) => argv[1] === 'clarify').length;
+  const running: Array<() => void> = [];
+  afterEach(() => {
+    for (const stop of running.splice(0)) stop();
+  });
+  const arm = (handlers: { stopClarifyChecks: () => void }) => {
+    running.push(() => handlers.stopClarifyChecks());
+  };
+
+  // [spec:app-tools#S22]
+  it('S22 hands the CLI the answers file, removes it at the first line while the check runs, and leaves none after', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const answersLog = join(root, 'answers.log');
+    const { handlers, argvs } = harness({ answersDir, env: { ...checkEnv('wait'), FAKE_WORKFLOW_ANSWERS_LOG: answersLog } });
+    arm(handlers);
+
+    // Act
+    const check = handlers.toolClarify(asked(FIRST, { answers: answers() }));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(1));
+
+    // Assert: the CLI saw the file, and main removed it once the CLI's first line arrived, with the check still running
+    const argv = (await argvs()).find((entry) => entry[1] === 'clarify') ?? [];
+    expect(argv[argv.indexOf('--answers-file') + 1]?.startsWith(answersDir)).toBe(true);
+    await vi.waitFor(async () => expect(await readdir(answersDir)).toEqual([]));
+    expect((await readFile(answersLog, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { existed: boolean; round: number })).toEqual([{ existed: true, round: 1 }]);
+
+    // Act
+    await handlers.toolClarifyCancel(FIRST);
+
+    // Assert
+    expect(await check).toEqual({ status: 'cancelled' });
+    expect(await readdir(answersDir)).toEqual([]);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 answers with the questions the CLI asked, and the answers file is gone by then', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const { handlers } = harness({ answersDir, env: checkEnv('questions') });
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST, { answers: answers() }));
+
+    // Assert
+    expect(outcome).toMatchObject({ status: 'questions', round: 1, questions: [{ n: 1, id: 'logo-kit.q1', recommended: 'Blue' }] });
+    expect(await readdir(answersDir)).toEqual([]);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 a check starts no run: no run folder is recorded and the supervisor holds nothing', async () => {
+    // Arrange
+    const { handlers, supervisor } = harness({ env: checkEnv('clear') });
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST));
+
+    // Assert
+    expect(outcome).toEqual({ status: 'clear', round: 1 });
+    expect(supervisor.anyRunning()).toBe(false);
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 a cancel that arrives before the CLI is spawned ends the check as cancelled and spawns nothing', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('wait') });
+
+    // Act: the check has reserved its id before its first await, so the cancel reaches it while the CLI is still being found
+    const check = handlers.toolClarify(asked(FIRST));
+    await handlers.toolClarifyCancel(FIRST);
+
+    // Assert
+    expect(await check).toEqual({ status: 'cancelled' });
+    expect(await spawnedChecks(argvs)).toBe(0);
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 a cancel stops a running check, and a name that is not running is ignored', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('wait') });
+    arm(handlers);
+    const check = handlers.toolClarify(asked(FIRST));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(1));
+
+    // Act
+    await handlers.toolClarifyCancel('check-9999-9999');
+    await handlers.toolClarifyCancel(42);
+    await handlers.toolClarifyCancel(FIRST);
+
+    // Assert
+    expect(await check).toEqual({ status: 'cancelled' });
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 runs at most 4 checks at once, and a fifth is refused without spawning', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('wait') });
+    arm(handlers);
+    const ids = ['check-0000-000a', 'check-0000-000b', 'check-0000-000c', 'check-0000-000d'];
+    const first = ids.map((id) => handlers.toolClarify(asked(id)));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(4));
+
+    // Act
+    const fifth = await handlers.toolClarify(asked('check-0000-000e'));
+
+    // Assert
+    expect(fifth).toMatchObject({ status: 'failed', message: expect.stringContaining('Too many checks') });
+    expect(await spawnedChecks(argvs)).toBe(4);
+
+    // Act: one finishing frees a place
+    await handlers.toolClarifyCancel('check-0000-000a');
+    expect(await first[0]).toEqual({ status: 'cancelled' });
+    const next = handlers.toolClarify(asked('check-0000-000f'));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(5));
+    handlers.stopClarifyChecks();
+    expect(await next).toEqual({ status: 'cancelled' });
+    await Promise.all(first);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 refuses a check name that is already running, and one that is not a name, without spawning another', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('wait') });
+    arm(handlers);
+    const check = handlers.toolClarify(asked(FIRST));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(1));
+
+    // Act
+    const duplicate = await handlers.toolClarify(asked(FIRST));
+    const malformed = await handlers.toolClarify(asked('x'));
+    const missing = await handlers.toolClarify(toolRequest({ destination: 'standalone' }));
+
+    // Assert
+    for (const outcome of [duplicate, malformed, missing]) expect(outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('not valid') });
+    expect(await spawnedChecks(argvs)).toBe(1);
+    handlers.stopClarifyChecks();
+    expect(await check).toEqual({ status: 'cancelled' });
+  });
+
+  // [spec:app-tools#S30]
+  it('S30 an older CLI that does not list the check is refused with the update message, and nothing is spawned', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('questions', 'outputs') });
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST));
+
+    // Assert
+    expect(outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('cannot check a tool') });
+    expect(await spawnedChecks(argvs)).toBe(0);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 answers whose step is not a step of the tool are refused before anything is written or spawned', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const { handlers, argvs } = harness({ answersDir, env: checkEnv('questions') });
+
+    // Act
+    const outcome = await handlers.toolClarify(asked(FIRST, { answers: answers({ id: 'other-step.q1', step: 'other-step' }) }));
+
+    // Assert
+    expect(outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('cannot be sent') });
+    expect(await spawnedChecks(argvs)).toBe(0);
+    expect(existsSync(answersDir) ? await readdir(answersDir) : []).toEqual([]);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 answers that are not valid are refused by the request check', async () => {
+    const { handlers, argvs } = harness({ env: checkEnv('questions') });
+    expect(await handlers.toolClarify(asked(FIRST, { answers: answers({ question: 'bad\u0000' }) }))).toMatchObject({ status: 'failed' });
+    expect(await handlers.toolClarify(asked(FIRST, { answers: answers({ answer: '<!-- x' }) }))).toMatchObject({ status: 'failed' });
+    expect(await spawnedChecks(argvs)).toBe(0);
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 quitting the app stops every running check and leaves no answers file', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const { handlers, argvs } = harness({ answersDir, env: checkEnv('wait') });
+    arm(handlers);
+    const checks = [FIRST, SECOND].map((id) => handlers.toolClarify(asked(id, { answers: answers() })));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(2));
+
+    // Act
+    handlers.stopClarifyChecks();
+
+    // Assert
+    expect(await Promise.all(checks)).toEqual([{ status: 'cancelled' }, { status: 'cancelled' }]);
+    expect(await readdir(answersDir)).toEqual([]);
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 ends only the checks of the renderer that went away, and a cancel from another renderer is not obeyed', async () => {
+    // Arrange
+    const { handlers, argvs } = harness({ env: checkEnv('wait') });
+    arm(handlers);
+    const mine = handlers.toolClarify(asked(FIRST), 1);
+    const theirs = handlers.toolClarify(asked(SECOND), 2);
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(2));
+    let theirsSettled = false;
+    void theirs.then(() => {
+      theirsSettled = true;
+    });
+
+    // Act: renderer 2 names renderer 1's check, then renderer 1 goes away
+    await handlers.toolClarifyCancel(FIRST, 2);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    handlers.cancelClarifyChecksOf(1);
+
+    // Assert
+    expect(await mine).toEqual({ status: 'cancelled' });
+    expect(theirsSettled).toBe(false);
+    await handlers.toolClarifyCancel(SECOND, 2);
+    expect(await theirs).toEqual({ status: 'cancelled' });
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 sends a check\'s activity line only to the renderer that asked', async () => {
+    // Arrange
+    const heard: { checkId: string; message: string; owner: number | undefined }[] = [];
+    const { handlers } = harness({ env: checkEnv('questions'), emitClarify: (activity, owner) => heard.push({ ...activity, owner }) });
+
+    // Act
+    await handlers.toolClarify(asked(FIRST), 7);
+
+    // Assert
+    expect(heard).toEqual([{ checkId: FIRST, message: 'Reading the client files', owner: 7 }]);
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 watches a renderer once and cancels its checks when its page is reloaded or its window is closed', () => {
+    // Arrange
+    const sender = Object.assign(new EventEmitter(), { id: 5 });
+    const cancelled: number[] = [];
+    const watched = new WeakSet<object>();
+
+    // Act
+    watchClarifyOwner(sender, (owner) => cancelled.push(owner), watched);
+    watchClarifyOwner(sender, (owner) => cancelled.push(owner), watched);
+    sender.emit('did-navigate');
+    sender.emit('did-navigate');
+    sender.emit('destroyed');
+
+    // Assert
+    expect(sender.listenerCount('did-navigate')).toBe(1);
+    expect(cancelled).toEqual([5, 5, 5]);
   });
 });

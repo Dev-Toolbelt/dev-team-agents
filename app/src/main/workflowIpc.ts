@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-import { ipcMain } from 'electron';
+import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 
 import { currentMainTranslator } from './mainTranslator.js';
 import type { Translate } from '../shared/i18n/index.js';
@@ -187,8 +187,8 @@ export interface WorkflowIpcDeps {
    * a start or a check that carries answers is refused.
    */
   readonly answersDir?: string;
-  /** The latest activity line of a running pre-run check, for the intake that asked. */
-  readonly emitClarify?: (activity: ToolClarifyActivity) => void;
+  /** The latest activity line of a running pre-run check, for the one renderer that asked (`owner` is its web contents id). */
+  readonly emitClarify?: (activity: ToolClarifyActivity, owner: number | undefined) => void;
 }
 
 /** The translator of the language resolved now: every message below is built when it is refused, never at load. */
@@ -507,8 +507,12 @@ export interface WorkflowHandlers {
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly toolPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
   readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
-  readonly toolClarify: (request: unknown) => Promise<ToolClarifyOutcome>;
-  readonly toolClarifyCancel: (checkId: unknown) => Promise<void>;
+  /** `owner` is the web contents id of the renderer that asked; its checks end with it (`cancelClarifyChecksOf`). */
+  readonly toolClarify: (request: unknown, owner?: number) => Promise<ToolClarifyOutcome>;
+  /** Cancels a check; one that another renderer started is not reached. */
+  readonly toolClarifyCancel: (checkId: unknown, owner?: number) => Promise<void>;
+  /** Cancels every check one renderer started: its window closed or its page was reloaded, which skip the screen's own cleanup. */
+  readonly cancelClarifyChecksOf: (owner: number) => void;
   /** Stops every running check; the app is quitting. */
   readonly stopClarifyChecks: () => void;
   readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
@@ -584,6 +588,25 @@ export function clarifyOutcome(
   return failed(said ?? tx('dialog.clarify.noResult'));
 }
 
+/** What `watchClarifyOwner` needs of a renderer's web contents. */
+export interface ClarifySender {
+  readonly id: number;
+  once(event: 'destroyed', listener: () => void): unknown;
+  on(event: 'did-navigate', listener: () => void): unknown;
+}
+
+/**
+ * Ends a renderer's checks when it goes away without saying so: a closed window or a reload skips the screen's own cleanup,
+ * and the CLI child would run to its end with nobody to answer. Watched once per renderer, however many checks it starts.
+ */
+export function watchClarifyOwner(sender: ClarifySender, cancelOwned: (owner: number) => void, watched: WeakSet<object>): void {
+  if (watched.has(sender)) return;
+  watched.add(sender);
+  const { id } = sender;
+  sender.once('destroyed', () => cancelOwned(id));
+  sender.on('did-navigate', () => cancelOwned(id));
+}
+
 export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers {
   /** Folders `chooseWorkflowFolder` has handed back this session, by resolved path. */
   const offered = new Set<string>();
@@ -619,7 +642,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
   let toolDefinitions: readonly WorkflowDefinition[] | null = null;
   /** Pre-run checks in flight, by the renderer's name for them: what a cancel and a quit reach. */
-  const checks = new Map<string, { handle: StreamHandle | null; cancelled: boolean }>();
+  const checks = new Map<string, { handle: StreamHandle | null; cancelled: boolean; readonly owner: number | undefined }>();
   const thumbnailSlot = limiter(WORKFLOW_THUMBNAIL_CONCURRENCY, WORKFLOW_PREVIEW_MAX_QUEUED);
   const now = deps.now ?? Date.now;
   /** A step's artifact listing, shared by the previews of one gallery for a few seconds. Saves never read it. */
@@ -1451,7 +1474,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     },
 
     // The tool's pre-run check (ADR-0120): one read-only `workflow clarify` child, answered when its `clarify-end` line arrives.
-    toolClarify: async (raw): Promise<ToolClarifyOutcome> => {
+    toolClarify: async (raw, owner): Promise<ToolClarifyOutcome> => {
       const fail = (message: string): ToolClarifyOutcome => ({ status: 'failed', message, signin: null });
       const checkId = isRecord(raw) ? raw['checkId'] : undefined;
       if (typeof checkId !== 'string' || !CLARIFY_CHECK_ID.test(checkId) || checks.has(checkId)) return fail(tx('dialog.clarify.badRequest'));
@@ -1461,7 +1484,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
       if (request.destination === 'project' && folder === null) return fail(tx('dialog.workflow.notOffered'));
       // Reserved before the first await: a cancel that arrives while the CLI is being found still reaches this check.
-      const entry: { handle: StreamHandle | null; cancelled: boolean } = { handle: null, cancelled: false };
+      const entry: { handle: StreamHandle | null; cancelled: boolean; readonly owner: number | undefined } = { handle: null, cancelled: false, owner };
       checks.set(checkId, entry);
       let file: string | null = null;
       try {
@@ -1489,7 +1512,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           const spawned = startWorkflowClarify(ctx, handed, {
             onEvent: (event) => {
               if (file !== null) void removeAnswersFile(file);
-              if (event.event === 'activity') deps.emitClarify?.({ checkId, message: event.message });
+              if (event.event === 'activity') deps.emitClarify?.({ checkId, message: event.message }, owner);
               else if (event.event === 'clarify-end') ended = event;
             },
             onInvalid: () => {
@@ -1515,13 +1538,21 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       }
     },
 
-    toolClarifyCancel: (checkId): Promise<void> => {
+    toolClarifyCancel: (checkId, owner): Promise<void> => {
       const entry = typeof checkId === 'string' ? checks.get(checkId) : undefined;
-      if (entry !== undefined) {
+      if (entry !== undefined && entry.owner === owner) {
         entry.cancelled = true;
         entry.handle?.stop('cancel');
       }
       return Promise.resolve();
+    },
+
+    cancelClarifyChecksOf: (owner): void => {
+      for (const entry of checks.values()) {
+        if (entry.owner !== owner) continue;
+        entry.cancelled = true;
+        entry.handle?.stop('cancel');
+      }
     },
 
     stopClarifyChecks: (): void => {
@@ -1881,8 +1912,12 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
   handle(CHANNELS.toolPreflight, (_event, request: unknown) => handlers.toolPreflight(request));
   handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
-  handle(CHANNELS.toolClarify, (_event, request: unknown) => handlers.toolClarify(request));
-  handle(CHANNELS.toolClarifyCancel, (_event, checkId: unknown) => handlers.toolClarifyCancel(checkId));
+  const watched = new WeakSet<object>();
+  handle(CHANNELS.toolClarify, (event: IpcMainInvokeEvent, request: unknown) => {
+    watchClarifyOwner(event.sender, handlers.cancelClarifyChecksOf, watched);
+    return handlers.toolClarify(request, event.sender.id);
+  });
+  handle(CHANNELS.toolClarifyCancel, (event: IpcMainInvokeEvent, checkId: unknown) => handlers.toolClarifyCancel(checkId, event.sender.id));
   handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
   handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown) => handlers.workflowResume(path, workflow));

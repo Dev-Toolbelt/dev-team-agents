@@ -43,8 +43,8 @@ const view = (state: ClarifyState, props: Partial<PreRunQuestionsProps> = {}) =>
 };
 
 describe("the questions", () => {
-  // [spec:app-tools#S24]
-  it("S24 draws a numbered ordered list with one labelled field per question, the label carrying its number and text", () => {
+  // [spec:app-tools#S23]
+  it("S23 draws a numbered ordered list with one labelled field per question, the label carrying its number and text", () => {
     // Act
     view(asked(2));
 
@@ -56,8 +56,8 @@ describe("the questions", () => {
     expect(screen.getByRole("textbox", { name: "2. Which color for item 2?" })).toBeInTheDocument();
   });
 
-  // [spec:app-tools#S24]
-  it("S24 offers Use the recommendation only where the question has one, named by its number, and says what it recommends", async () => {
+  // [spec:app-tools#S23]
+  it("S23 offers Use the recommendation only where the question has one, named by its number, and says what it recommends", async () => {
     // Arrange
     const user = userEvent.setup();
     const { onUseRecommendation } = view(asked(2));
@@ -70,8 +70,8 @@ describe("the questions", () => {
     expect(screen.getByRole("textbox", { name: /1\./ })).toHaveAccessibleDescription(/Recommended: Blue/);
   });
 
-  // [spec:app-tools#S24]
-  it("S24 counts the characters of each answer out of 1000 and ties the count to the field", () => {
+  // [spec:app-tools#S23]
+  it("S23 counts the characters of each answer out of 1000 and ties the count to the field", () => {
     // Arrange
     const state = clarifyReducer(asked(1), { type: "edit", id: "logo-kit.q1", text: "Navy" });
 
@@ -84,8 +84,8 @@ describe("the questions", () => {
     expect(screen.getByRole("textbox", { name: /1\./ })).toHaveAccessibleDescription(/4 of 1000 characters/);
   });
 
-  // [spec:app-tools#S24]
-  it("S24 reports typing to the screen and shows a multi-line answer as it is", async () => {
+  // [spec:app-tools#S23]
+  it("S23 reports typing to the screen and shows a multi-line answer as it is", async () => {
     // Arrange
     const user = userEvent.setup();
     const { onEdit } = view(asked(1));
@@ -99,8 +99,8 @@ describe("the questions", () => {
     expect(screen.getAllByRole("textbox", { name: /1\./ }).at(-1)).toHaveValue("one\ntwo");
   });
 
-  // [spec:app-tools#S24]
-  it("S24 has a polite live region that is always there and announces the state", () => {
+  // [spec:app-tools#S22]
+  it("S22 has a polite live region that is always there and announces the state", () => {
     // Act
     const { rerender, ...given } = view(initialClarifyState("k1"));
     const region = () => document.querySelector("[aria-live='polite']")!;
@@ -110,16 +110,16 @@ describe("the questions", () => {
     rerender(<PreRunQuestions state={asked(2)} activity={null} disabled={false} {...given} />);
     expect(region()).toHaveTextContent("2 questions to answer.");
     rerender(<PreRunQuestions state={reach(begin, outcome({ status: "clear", round: 1 }))} activity={null} disabled={false} {...given} />);
-    expect(region()).toHaveTextContent(/no questions/);
+    expect(region()).toHaveTextContent(/No questions/);
   });
 
-  // [spec:app-tools#S24]
-  it("S24 moves focus to the first field when a check brings questions", () => {
+  // [spec:app-tools#S23]
+  it("S23 moves focus to the first field when a check brings questions", () => {
     // Arrange
     const given = handlers();
     const checking = reach(begin);
     const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
-    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
 
     // Act
     rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "questions", round: 1, questions: [question(1), question(2)] }))} activity={null} disabled={false} {...given} />);
@@ -128,8 +128,8 @@ describe("the questions", () => {
     expect(screen.getByRole("textbox", { name: /1\./ })).toHaveFocus();
   });
 
-  // [spec:app-tools#S24]
-  it("S24 does not take focus when the questions are only prefilled", () => {
+  // [spec:app-tools#S29]
+  it("S29 does not take focus when the questions are only prefilled", () => {
     // Act
     view(initialClarifyState("k1", [{ id: "logo-kit.q1", step: "logo-kit", question: "Earlier?", recommended: null, answer: "Yes" }]));
 
@@ -212,6 +212,77 @@ describe("while a check runs", () => {
     expect(live).toHaveTextContent("2 questions to answer.");
     expect(screen.getByRole("textbox", { name: /2\./ })).toHaveValue("Green");
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+});
+
+describe("where focus goes as a check starts and ends", () => {
+  const heading = () => screen.getByRole("heading", { name: /Tool questions/ });
+
+  // [spec:app-tools#S22]
+  it("S22 moves focus to Cancel when a check starts, so the keyboard is not left on a control that went away", () => {
+    // Arrange
+    const given = handlers();
+    const { rerender } = render(<PreRunQuestions state={asked(1)} activity={null} disabled={false} {...given} />);
+
+    // Act
+    rerender(<PreRunQuestions state={clarifyReducer(asked(1), begin)} activity={null} disabled={false} {...given} />);
+
+    // Assert
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  // [spec:app-tools#S27]
+  it("S27 moves focus to the section heading after a cancel, which is a place to land and not a tab stop", () => {
+    // Arrange
+    const given = handlers();
+    const checking = reach(begin);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+
+    // Act
+    rerender(<PreRunQuestions state={clarifyReducer(checking, { type: "cancel" })} activity={null} disabled={false} {...given} />);
+
+    // Assert
+    expect(heading()).toHaveFocus();
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+  });
+
+  // [spec:app-tools#S26]
+  it("S26 moves focus to the section heading when the check fails", () => {
+    // Arrange
+    const given = handlers();
+    const checking = reach(begin);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+
+    // Act
+    rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "failed", message: "Not signed in", signin: null }))} activity={null} disabled={false} {...given} />);
+
+    // Assert
+    expect(heading()).toHaveFocus();
+  });
+});
+
+describe("a question's text and the refusal of a marker", () => {
+  // [spec:app-tools#S23]
+  it("S23 a marker in an answer is announced as an alert, tied to the field", () => {
+    // Act
+    view(clarifyReducer(asked(1), { type: "edit", id: "logo-kit.q1", text: "see <!-- here" }));
+
+    // Assert
+    expect(screen.getByRole("alert")).toHaveTextContent(/cannot contain/);
+    expect(screen.getByRole("textbox", { name: /1\./ })).toHaveAccessibleDescription(/cannot contain/);
+  });
+
+  // [spec:app-tools#S23]
+  it("S23 lets a long question and a long recommendation without a space break, so they never push the screen wider", () => {
+    // Arrange
+    const state = reach(begin, outcome({ status: "questions", round: 1, questions: [question(1, { text: "x".repeat(300), recommended: "y".repeat(200) })] }));
+
+    // Act
+    view(state);
+
+    // Assert
+    expect(screen.getByText(/^1\. x+$/)).toHaveClass("break-words");
+    expect(screen.getByText(/^Recommended: y+$/)).toHaveClass("break-words");
   });
 });
 
@@ -298,8 +369,8 @@ describe("a stale result", () => {
 });
 
 describe("a question's text in the state of the screen", () => {
-  // [spec:app-tools#S24]
-  it("S24 edits made through the reducer show in the field (controlled input)", async () => {
+  // [spec:app-tools#S23]
+  it("S23 edits made through the reducer show in the field (controlled input)", async () => {
     // Arrange
     const user = userEvent.setup();
     function Harness() {

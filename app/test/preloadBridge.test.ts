@@ -9,11 +9,12 @@ import { parseToolRequest, parseWorkflowRequest } from '../src/main/workflowIpc.
 import { CHANNELS, type DevteamBridge, type WorkflowRequest } from '../src/shared/api.js';
 
 const invoke = vi.fn(() => Promise.resolve(undefined));
+const { listen, unlisten } = vi.hoisted(() => ({ listen: vi.fn(), unlisten: vi.fn() }));
 let exposed: DevteamBridge | null = null;
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
-  ipcRenderer: { invoke: (...args: unknown[]) => (invoke as (...a: unknown[]) => unknown)(...args), on: vi.fn(), removeListener: vi.fn() },
+  ipcRenderer: { invoke: (...args: unknown[]) => (invoke as (...a: unknown[]) => unknown)(...args), on: listen, removeListener: unlisten },
   contextBridge: {
     exposeInMainWorld: (_name: string, api: unknown) => {
       exposed = api as DevteamBridge;
@@ -188,5 +189,71 @@ describe('preload bridge — tools (ADR-0092)', () => {
       [CHANNELS.workflowStatus, '/tmp/acme-site', null, null],
     ]);
     expect(calls.find((args) => args[0] === CHANNELS.workflowArtifact)).toEqual([CHANNELS.workflowArtifact, '/tmp/acme-site', 'logo-kit', 'logo-kit', null]);
+  });
+});
+
+describe('preload bridge — the tools\' pre-run check (ADR-0120)', () => {
+  const tool = {
+    workflow: 'logo-kit',
+    destination: 'standalone',
+    path: undefined,
+    provider: 'claude',
+    inputs: { 'logo-reference': ['id-1'] },
+    options: {},
+  } as const;
+  const item = { id: 'logo-kit.q1', step: 'logo-kit', question: 'Which blue?', recommended: null, answer: 'Navy' };
+
+  // [spec:app-tools#S22]
+  it('S22 toolClarify sends the tool shape with the check name on its own channel, and main reads it as the same request', async () => {
+    invoke.mockClear();
+    await exposed!.toolClarify({ ...tool, checkId: 'check-0000-0001' } as never);
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.toolClarify)!;
+    expect(call[1]).toMatchObject({ workflow: 'logo-kit', destination: 'standalone', checkId: 'check-0000-0001' });
+    expect(call[1]).not.toHaveProperty('answers');
+    expect(parseToolRequest(call[1])).toMatchObject({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude' });
+  });
+
+  // [spec:app-tools#S24]
+  it('S24 copies the answers field by field: a field the bridge does not name never reaches main, and main accepts what is sent', async () => {
+    invoke.mockClear();
+    const sneaky = { ...item, extra: 'dropped', recommended: 7 };
+    await exposed!.toolClarify({ ...tool, checkId: 'check-0000-0001', answers: { round: 1, items: [sneaky], leak: 'dropped' } } as never);
+    await exposed!.toolStart({ ...tool, answers: { round: 1, items: [item] } } as never);
+    const calls = invoke.mock.calls as unknown[][];
+    const checked = calls.find((args) => args[0] === CHANNELS.toolClarify)![1] as { answers: unknown };
+    const started = calls.find((args) => args[0] === CHANNELS.toolStart)![1] as { answers: unknown };
+    expect(checked.answers).toEqual({ round: 1, items: [{ ...item, recommended: '7' }] });
+    expect(started.answers).toEqual({ round: 1, items: [item] });
+    expect(parseToolRequest(started)).toMatchObject({ answers: { round: 1, items: [item] } });
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 toolClarifyCancel sends the check name as text on its own channel', async () => {
+    invoke.mockClear();
+    await exposed!.toolClarifyCancel('check-0000-0001');
+    await exposed!.toolClarifyCancel(42 as never);
+    expect(invoke.mock.calls as unknown[][]).toEqual([
+      [CHANNELS.toolClarifyCancel, 'check-0000-0001'],
+      [CHANNELS.toolClarifyCancel, '42'],
+    ]);
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 onToolClarifyActivity listens on its channel, hands the listener the activity only, and the returned function removes that same listener', () => {
+    // Arrange
+    listen.mockClear();
+    unlisten.mockClear();
+    const listener = vi.fn();
+
+    // Act
+    const stop = exposed!.onToolClarifyActivity(listener);
+    const [channel, handler] = listen.mock.calls[0]!;
+    (handler as (event: unknown, activity: unknown) => void)({ sender: 'main' }, { checkId: 'check-0000-0001', message: 'Reading' });
+    stop();
+
+    // Assert
+    expect(channel).toBe(CHANNELS.toolClarifyActivity);
+    expect(listener).toHaveBeenCalledWith({ checkId: 'check-0000-0001', message: 'Reading' });
+    expect(unlisten).toHaveBeenCalledWith(CHANNELS.toolClarifyActivity, handler);
   });
 });

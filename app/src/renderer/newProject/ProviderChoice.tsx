@@ -44,12 +44,15 @@ export function ProviderChoice({
   onRetry,
   value,
   onChange,
+  disabled = false,
 }: {
   detect: DetectState;
   /** Look for the tools again after a failed attempt, without choosing the folder a second time. */
   onRetry: () => void;
   value: Provider | null;
   onChange: (provider: Provider) => void;
+  /** The whole group is held still, as while a tool's pre-run check runs. */
+  disabled?: boolean | undefined;
 }) {
   const COPY = useCopy();
   if (detect.phase === 'idle') return <p className="text-sm text-muted-foreground">{COPY.intake.provider.chooseFolderFirst}</p>;
@@ -77,6 +80,7 @@ export function ProviderChoice({
       <RadioGroup
         aria-label={COPY.intake.provider.label}
         value={value ?? ''}
+        disabled={disabled}
         onValueChange={(next) => {
           if (isProvider(next)) onChange(next);
         }}

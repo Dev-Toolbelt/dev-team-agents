@@ -9,8 +9,8 @@ const question = (overrides: Record<string, unknown> = {}) => ({ n: 1, id: 'logo
 const end = (overrides: Record<string, unknown> = {}) => ({ event: 'clarify-end', status: 'questions', round: 1, questions: [question()], ...overrides });
 
 describe('the clarify stream parser', () => {
-  // [spec:app-tools#S24]
-  it('S24 reads a round with its numbered questions', () => {
+  // [spec:app-tools#S23]
+  it('S23 reads a round with its numbered questions', () => {
     expect(parseClarifyEvent(end())).toMatchObject({ event: 'clarify-end', status: 'questions', round: 1, questions: [{ n: 1, id: 'logo-kit.q1', recommended: 'Blue' }] });
     expect(parseClarifyEvent(end({ questions: [question({ recommended: undefined })] }))).toMatchObject({ questions: [{ recommended: null }] });
   });
@@ -22,8 +22,8 @@ describe('the clarify stream parser', () => {
     expect(typeof parseClarifyEvent(end({ round: -1 }))).toBe('string');
   });
 
-  // [spec:app-tools#S24]
-  it('S24 a malformed question fails the whole result and nothing of it is shown', () => {
+  // [spec:app-tools#S26]
+  it('S26 a malformed question fails the whole result and nothing of it is shown', () => {
     const bad: Record<string, unknown>[] = [
       { text: '' },
       { text: 'x'.repeat(301) },
@@ -77,8 +77,8 @@ describe('how a check comes out', () => {
     expect(clarifyOutcome(parsed(end({ status: 'cap-reached', round: 3 })), false, false, exited, null)).toMatchObject({ status: 'cap-reached', round: 3, questions: [{ id: 'logo-kit.q1' }] });
   });
 
-  // [spec:app-tools#S24]
-  it('S24 a round that has questions and lists none fails instead of showing an empty list', () => {
+  // [spec:app-tools#S26]
+  it('S26 a round that has questions and lists none fails instead of showing an empty list', () => {
     expect(clarifyOutcome(parsed(end({ questions: [] })), false, false, exited, null)).toMatchObject({ status: 'failed' });
   });
 
