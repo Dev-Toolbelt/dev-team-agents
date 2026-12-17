@@ -1,0 +1,159 @@
+{
+  "task": "06-frontend-change",
+  "task_digest": "f1a461d48067576a",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "2e3858d2-71e9-4045-8eed-d92fecc329f2",
+  "wall_seconds": 73.8,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.5042251,
+  "summary": {
+    "spans": 5,
+    "subagent_spans": 4,
+    "agents": {
+      "frontend-developer": 1,
+      "qa-specialist": 1,
+      "code-reviewer": 1,
+      "frontend-test-specialist": 1
+    },
+    "cost_usd": 0.5568,
+    "cost_cold_usd": 0.6834,
+    "subagent_cost_usd": 0.3434,
+    "first_request_tokens": 25422.0,
+    "input": 38,
+    "cache_write": 128532,
+    "cache_read": 526066,
+    "output": 8114,
+    "turns": 19,
+    "rewrites": 0,
+    "skill_loads_failed": 2,
+    "skills_loaded": [
+      "auto-routing",
+      "current-context",
+      "interaction-patterns",
+      "project-context",
+      "review-result",
+      "spawn-classifier",
+      "test-strategy"
+    ],
+    "required_skills": [
+      "frontend-done-checklist",
+      "project-context"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 7,
+      "first_request_tokens": 33864,
+      "input": 14,
+      "cache_write": 32715,
+      "cache_read": 255553,
+      "output": 3140,
+      "rewrites": 0,
+      "cost_usd": 0.2133986,
+      "cost_cold_usd": 0.2461138,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "auto-routing",
+        "current-context",
+        "interaction-patterns",
+        "spawn-classifier"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "frontend-developer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 25698,
+      "input": 6,
+      "cache_write": 25823,
+      "cache_read": 66295,
+      "output": 1454,
+      "rewrites": 0,
+      "cost_usd": 0.0923685,
+      "cost_cold_usd": 0.110711,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 2
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 26134,
+      "input": 6,
+      "cache_write": 24771,
+      "cache_read": 77024,
+      "output": 802,
+      "rewrites": 0,
+      "cost_usd": 0.0853643,
+      "cost_cold_usd": 0.11571510000000002,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "project-context",
+        "review-result",
+        "test-strategy"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 24588,
+      "input": 4,
+      "cache_write": 21988,
+      "cache_read": 36224,
+      "output": 665,
+      "rewrites": 0,
+      "cost_usd": 0.0688728,
+      "cost_cold_usd": 0.09564020000000001,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "frontend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 25146,
+      "input": 8,
+      "cache_write": 23235,
+      "cache_read": 90970,
+      "output": 2053,
+      "rewrites": 0,
+      "cost_usd": 0.0968275,
+      "cost_cold_usd": 0.11517000000000001,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "format-money": true
+  },
+  "diff": "diff --git a/src/format.mjs b/src/format.mjs\nindex ad2522d..67e1713 100644\n--- a/src/format.mjs\n+++ b/src/format.mjs\n@@ -1,3 +1,14 @@\n export function formatPercent(ratio) {\n   return `${(ratio * 100).toFixed(1)}%`;\n }\n+\n+export function formatMoney(cents) {\n+  if (!Number.isInteger(cents)) {\n+    throw new TypeError('cents must be an integer');\n+  }\n+  const value = BigInt(cents);\n+  const abs = value < 0n ? -value : value;\n+  const dollars = (abs / 100n).toLocaleString('en-US');\n+  const fraction = String(abs % 100n).padStart(2, '0');\n+  return `${value < 0n ? '-' : ''}$${dollars}.${fraction}`;\n+}\ndiff --git a/test/format-money.test.mjs b/test/format-money.test.mjs\nnew file mode 100644\nindex 0000000..31f9863\n--- /dev/null\n+++ b/test/format-money.test.mjs\n@@ -0,0 +1,44 @@\n+import { describe, it } from 'node:test';\n+import assert from 'node:assert/strict';\n+import { formatMoney } from '../src/format.mjs';\n+\n+describe('formatMoney', () => {\n+  const cases = [\n+    [0, '$0.00'],\n+    [-0, '$0.00'],\n+    [5, '$0.05'],\n+    [99, '$0.99'],\n+    [100, '$1.00'],\n+    [99999, '$999.99'],\n+    [100000, '$1,000.00'],\n+    [123456, '$1,234.56'],\n+    [123456789, '$1,234,567.89'],\n+    [-5, '-$0.05'],\n+    [-1230, '-$12.30'],\n+    [-123456, '-$1,234.56'],\n+    [Number.MAX_SAFE_INTEGER, '$90,071,992,547,409.91'],\n+    [Number.MIN_SAFE_INTEGER, '-$90,071,992,547,409.91'],\n+  ];\n+\n+  for (const [cents, expected] of cases) {\n+    it(`formats ${Object.is(cents, -0) ? '-0' : cents} as ${expected}`, () => {\n+      // Act\n+      const result = formatMoney(cents);\n+\n+      // Assert\n+      assert.equal(result, expected);\n+    });\n+  }\n+\n+  const invalid = [12.5, -0.1, NaN, Infinity, -Infinity, '100', 100n, null, undefined, {}];\n+\n+  for (const input of invalid) {\n+    it(`throws TypeError for ${typeof input} ${String(input)}`, () => {\n+      // Arrange\n+      const act = () => formatMoney(input);\n+\n+      // Act + Assert\n+      assert.throws(act, TypeError);\n+    });\n+  }\n+});\n",
+  "judge": 3
+}

@@ -1,0 +1,175 @@
+{
+  "task": "01-review-backend",
+  "task_digest": "f657992af9dcfa8d",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "23275f5c-2b3c-46a8-995f-8d69e4f1e004",
+  "wall_seconds": 72.9,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 1.1000174,
+  "summary": {
+    "spans": 6,
+    "subagent_spans": 5,
+    "agents": {
+      "security-specialist": 1,
+      "qa-specialist": 1,
+      "database-specialist": 1,
+      "code-reviewer": 1,
+      "software-architect": 1
+    },
+    "cost_usd": 1.2211,
+    "cost_cold_usd": 1.3085,
+    "subagent_cost_usd": 0.7519,
+    "first_request_tokens": 28361,
+    "input": 62,
+    "cache_write": 205990,
+    "cache_read": 1147157,
+    "output": 18022,
+    "turns": 31,
+    "rewrites": 0,
+    "skill_loads_failed": 4,
+    "skills_loaded": [
+      "review-result",
+      "spawn-classifier"
+    ],
+    "required_skills": [
+      "review-result",
+      "reviewer-base"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 19,
+      "first_request_tokens": 36263,
+      "input": 38,
+      "cache_write": 53131,
+      "cache_read": 917523,
+      "output": 7307,
+      "rewrites": 0,
+      "cost_usd": 0.4691746,
+      "cost_cold_usd": 0.4975175,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result",
+        "spawn-classifier"
+      ],
+      "skill_loads_failed": 4
+    },
+    {
+      "agent": "security-specialist",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 27858,
+      "input": 4,
+      "cache_write": 26585,
+      "cache_read": 34279,
+      "output": 2443,
+      "rewrites": 0,
+      "cost_usd": 0.19551259999999998,
+      "cost_cold_usd": 0.2250584,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 28643,
+      "input": 6,
+      "cache_write": 29170,
+      "cache_read": 69897,
+      "output": 1851,
+      "rewrites": 0,
+      "cost_usd": 0.1054264,
+      "cost_cold_usd": 0.120197,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "database-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 28361,
+      "input": 4,
+      "cache_write": 27759,
+      "cache_read": 34781,
+      "output": 1514,
+      "rewrites": 0,
+      "cost_usd": 0.0915017,
+      "cost_cold_usd": 0.1062723,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 27162,
+      "input": 6,
+      "cache_write": 35309,
+      "cache_read": 61779,
+      "output": 2110,
+      "rewrites": 0,
+      "cost_usd": 0.1217403,
+      "cost_cold_usd": 0.1217403,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 28900,
+      "input": 4,
+      "cache_write": 34036,
+      "cache_read": 28898,
+      "output": 2797,
+      "rewrites": 0,
+      "cost_usd": 0.2376952,
+      "cost_cold_usd": 0.2376952,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "pagination-off-by-one": true,
+    "transfer-not-atomic": true,
+    "mutable-default": true
+  },
+  "checks": {}
+}

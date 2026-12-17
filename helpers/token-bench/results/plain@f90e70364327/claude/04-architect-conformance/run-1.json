@@ -1,0 +1,82 @@
+{
+  "task": "04-architect-conformance",
+  "task_digest": "efa3afd54a918a02",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "08f7624c-17de-4808-a797-501afe850c0c",
+  "wall_seconds": 33.1,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.23106649999999998,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "software-architect": 1
+    },
+    "cost_usd": 0.2558,
+    "cost_cold_usd": 0.3503,
+    "subagent_cost_usd": 0.1573,
+    "first_request_tokens": 26303,
+    "input": 12,
+    "cache_write": 37467,
+    "cache_read": 147236,
+    "output": 2428,
+    "turns": 6,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [],
+    "required_skills": [
+      "output-format",
+      "project-context"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 32485,
+      "input": 4,
+      "cache_write": 19855,
+      "cache_read": 46707,
+      "output": 979,
+      "rewrites": 0,
+      "cost_usd": 0.0985594,
+      "cost_cold_usd": 0.13127460000000002,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 26303,
+      "input": 8,
+      "cache_write": 17612,
+      "cache_read": 100529,
+      "output": 1449,
+      "rewrites": 0,
+      "cost_usd": 0.1572836,
+      "cost_cold_usd": 0.21907079999999998,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "handler-touches-db": true,
+    "domain-imports-http": true
+  },
+  "checks": {}
+}

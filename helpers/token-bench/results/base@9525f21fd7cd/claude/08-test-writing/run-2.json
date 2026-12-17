@@ -1,0 +1,86 @@
+{
+  "task": "08-test-writing",
+  "task_digest": "5eefe83c89001695",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "e7d3a441-4ca6-4554-b4c3-e867d6889358",
+  "wall_seconds": 46.0,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.2268804,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "backend-test-specialist": 1
+    },
+    "cost_usd": 0.2461,
+    "cost_cold_usd": 0.3056,
+    "subagent_cost_usd": 0.1349,
+    "first_request_tokens": 28577,
+    "input": 14,
+    "cache_write": 47972,
+    "cache_read": 192584,
+    "output": 5359,
+    "turns": 7,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 2,
+      "first_request_tokens": 35549,
+      "input": 4,
+      "cache_write": 22716,
+      "cache_read": 49771,
+      "output": 1039,
+      "rewrites": 0,
+      "cost_usd": 0.1112162,
+      "cost_cold_usd": 0.1439314,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 28577,
+      "input": 10,
+      "cache_write": 25256,
+      "cache_read": 142813,
+      "output": 4320,
+      "rewrites": 0,
+      "cost_usd": 0.1349226,
+      "cost_cold_usd": 0.1616693,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "passes-on-original": true,
+    "kills-no-unicode-folding": true,
+    "kills-trailing-hyphen": true,
+    "kills-no-empty-guard": true
+  },
+  "diff": "diff --git a/tests/test_slugify.py b/tests/test_slugify.py\nnew file mode 100644\nindex 0000000..96cc48f\n--- /dev/null\n+++ b/tests/test_slugify.py\n@@ -0,0 +1,88 @@\n+import unittest\n+\n+from content.slugify import slugify\n+\n+\n+class SlugifyTest(unittest.TestCase):\n+    def assert_slug(self, text, expected, **kwargs):\n+        self.assertEqual(expected, slugify(text, **kwargs))\n+\n+    def test_accented_letters_are_transliterated_to_ascii(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('A\u00e7\u00e3o', 'acao')\n+        self.assert_slug('cr\u00e8me br\u00fbl\u00e9e', 'creme-brulee')\n+        self.assert_slug('\uff26\uff55\uff4c\uff4c', 'full')\n+\n+    def test_characters_without_ascii_form_are_dropped(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('abc \u6771\u4eac def', 'abc-def')\n+        self.assert_slug('ab\ud83d\ude80cd', 'abcd')\n+\n+    def test_output_is_lowercase(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('HELLO', 'hello')\n+        self.assert_slug('MiXeD', 'mixed')\n+\n+    def test_digits_are_kept(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('Top 10 of 2026', 'top-10-of-2026')\n+\n+    def test_separator_runs_become_a_single_hyphen(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('a   b', 'a-b')\n+        self.assert_slug('a---b', 'a-b')\n+        self.assert_slug('a _!@ b', 'a-b')\n+        self.assert_slug('a\\t\\nb', 'a-b')\n+        self.assert_slug('a_b', 'a-b')\n+\n+    def test_leading_and_trailing_separators_are_removed(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('  hello  ', 'hello')\n+        self.assert_slug('--hello--', 'hello')\n+        self.assert_slug('hello!', 'hello')\n+\n+    def test_default_max_length_is_40(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('a' * 39, 'a' * 39)\n+        self.assert_slug('a' * 40, 'a' * 40)\n+        self.assert_slug('a' * 41, 'a' * 40)\n+\n+    def test_custom_max_length_truncates(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('abcdef', 'abcde', max_length=5)\n+        self.assert_slug('ab cdef', 'ab-cd', max_length=5)\n+\n+    def test_truncation_on_a_hyphen_does_not_leave_it_trailing(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('abcd efgh', 'abcd', max_length=5)\n+\n+    def test_length_is_measured_after_normalization(self):\n+        # Arrange / Act / Assert\n+        self.assert_slug('   !!!abcde', 'abcde', max_length=5)\n+\n+    def test_empty_input_raises_value_error(self):\n+        # Arrange / Act / Assert\n+        for text in ('', '   '):\n+            with self.subTest(text=text), self.assertRaises(ValueError):\n+                slugify(text)\n+\n+    def test_punctuation_only_input_raises_value_error(self):\n+        # Arrange / Act / Assert\n+        for text in ('!!!', '---', '_'):\n+            with self.subTest(text=text), self.assertRaises(ValueError):\n+                slugify(text)\n+\n+    def test_non_transliterable_input_raises_value_error(self):\n+        # Arrange / Act / Assert\n+        for text in ('\u6771\u4eac', '\ud83d\ude80'):\n+            with self.subTest(text=text), self.assertRaises(ValueError):\n+                slugify(text)\n+\n+    def test_zero_max_length_raises_value_error(self):\n+        # Arrange / Act / Assert\n+        with self.assertRaises(ValueError):\n+            slugify('hello', max_length=0)\n+\n+\n+if __name__ == '__main__':\n+    unittest.main()\n",
+  "judge": 3
+}

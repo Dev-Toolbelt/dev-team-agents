@@ -1,0 +1,88 @@
+{
+  "task": "04-architect-conformance",
+  "task_digest": "efa3afd54a918a02",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "75c0cd12-1e63-4bff-a1c4-375147b95110",
+  "wall_seconds": 40.0,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.3643673,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "software-architect": 1
+    },
+    "cost_usd": 0.3973,
+    "cost_cold_usd": 0.4929,
+    "subagent_cost_usd": 0.1994,
+    "first_request_tokens": 30577,
+    "input": 14,
+    "cache_write": 61541,
+    "cache_read": 216101,
+    "output": 4021,
+    "turns": 7,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns"
+    ],
+    "required_skills": [
+      "output-format",
+      "project-context"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 36410,
+      "input": 6,
+      "cache_write": 40191,
+      "cache_read": 102709,
+      "output": 1656,
+      "rewrites": 0,
+      "cost_usd": 0.19787780000000002,
+      "cost_cold_usd": 0.230593,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 30577,
+      "input": 8,
+      "cache_write": 21350,
+      "cache_read": 113392,
+      "output": 2365,
+      "rewrites": 0,
+      "cost_usd": 0.1994388,
+      "cost_cold_usd": 0.2622978,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "handler-touches-db": true,
+    "domain-imports-http": true
+  },
+  "checks": {}
+}

@@ -1,0 +1,145 @@
+{
+  "task": "05-backend-fix",
+  "task_digest": "38a3089bd9c99dde",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "0ea1e611-95f6-4940-a586-80f4551772dd",
+  "wall_seconds": 62.9,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.5587918000000002,
+  "summary": {
+    "spans": 5,
+    "subagent_spans": 4,
+    "agents": {
+      "code-reviewer": 1,
+      "backend-test-specialist": 1,
+      "backend-developer": 1,
+      "qa-specialist": 1
+    },
+    "cost_usd": 0.6165,
+    "cost_cold_usd": 0.7043,
+    "subagent_cost_usd": 0.378,
+    "first_request_tokens": 29390.0,
+    "input": 40,
+    "cache_write": 146156,
+    "cache_read": 577448,
+    "output": 8371,
+    "turns": 20,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "feature-learn"
+    ],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 8,
+      "first_request_tokens": 37470,
+      "input": 16,
+      "cache_write": 34578,
+      "cache_read": 303044,
+      "output": 3961,
+      "rewrites": 0,
+      "cost_usd": 0.23856280000000002,
+      "cost_cold_usd": 0.271278,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "feature-learn"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 28744,
+      "input": 6,
+      "cache_write": 25664,
+      "cache_read": 69751,
+      "output": 1292,
+      "rewrites": 0,
+      "cost_usd": 0.0910422,
+      "cost_cold_usd": 0.1093847,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 28445,
+      "input": 6,
+      "cache_write": 24216,
+      "cache_read": 68257,
+      "output": 691,
+      "rewrites": 0,
+      "cost_usd": 0.0811134,
+      "cost_cold_usd": 0.09945589999999999,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-developer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 30036,
+      "input": 6,
+      "cache_write": 34271,
+      "cache_read": 63637,
+      "output": 994,
+      "rewrites": 0,
+      "cost_usd": 0.1083569,
+      "cost_cold_usd": 0.1083569,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 30213,
+      "input": 6,
+      "cache_write": 27427,
+      "cache_read": 72759,
+      "output": 1433,
+      "rewrites": 0,
+      "cost_usd": 0.0974613,
+      "cost_cold_usd": 0.1158038,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "combined-and-garbage": true,
+    "existing-tests": true
+  },
+  "diff": "diff --git a/jobs/timeouts.py b/jobs/timeouts.py\nindex f58a53c..70010ec 100644\n--- a/jobs/timeouts.py\n+++ b/jobs/timeouts.py\n@@ -5,7 +5,6 @@ _UNITS = {'h': 3600, 'm': 60, 's': 1}\n \n def parse_duration(text):\n     \"\"\"Seconds in a duration such as '45s', '10m' or '1h30m'.\"\"\"\n-    match = re.match(r'(\\d+)([hms])', text)\n-    if not match:\n+    if not re.fullmatch(r'(?:\\d+[hms])+', text):\n         raise ValueError(text)\n-    return int(match.group(1)) * _UNITS[match.group(2)]\n+    return sum(int(value) * _UNITS[unit] for value, unit in re.findall(r'(\\d+)([hms])', text))\ndiff --git a/tests/test_timeouts.py b/tests/test_timeouts.py\nindex d2ebdba..ddfa7de 100644\n--- a/tests/test_timeouts.py\n+++ b/tests/test_timeouts.py\n@@ -7,3 +7,12 @@ class ParseDuration(unittest.TestCase):\n     def test_single_units(self):\n         self.assertEqual(parse_duration('45s'), 45)\n         self.assertEqual(parse_duration('10m'), 600)\n+\n+    def test_combined_units_add_up(self):\n+        # Act / Assert\n+        self.assertEqual(parse_duration('1h30m'), 5400)\n+\n+    def test_trailing_garbage_raises(self):\n+        # Act / Assert\n+        with self.assertRaises(ValueError):\n+            parse_duration('10mxyz')\n",
+  "judge": 3
+}

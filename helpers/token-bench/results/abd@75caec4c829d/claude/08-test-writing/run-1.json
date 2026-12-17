@@ -1,0 +1,92 @@
+{
+  "task": "08-test-writing",
+  "task_digest": "5eefe83c89001695",
+  "arm": "abd",
+  "commit": "75caec4c829dc3f02d2db8d88516a39e90b26176",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "459ae2d2-912b-44bd-9bcd-fab1a6cc55fc",
+  "wall_seconds": 50.3,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.2263729,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "backend-test-specialist": 1
+    },
+    "cost_usd": 0.2486,
+    "cost_cold_usd": 0.3079,
+    "subagent_cost_usd": 0.091,
+    "first_request_tokens": 24572,
+    "input": 16,
+    "cache_write": 46946,
+    "cache_read": 221814,
+    "output": 4605,
+    "turns": 8,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns"
+    ],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 31566,
+      "input": 10,
+      "cache_write": 27163,
+      "cache_read": 157550,
+      "output": 1736,
+      "rewrites": 0,
+      "cost_usd": 0.157542,
+      "cost_cold_usd": 0.19025720000000002,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24572,
+      "input": 6,
+      "cache_write": 19783,
+      "cache_read": 64264,
+      "output": 2869,
+      "rewrites": 0,
+      "cost_usd": 0.09101229999999999,
+      "cost_cold_usd": 0.11765319999999999,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "passes-on-original": true,
+    "kills-no-unicode-folding": true,
+    "kills-trailing-hyphen": true,
+    "kills-no-empty-guard": true
+  },
+  "diff": "diff --git a/tests/test_slugify.py b/tests/test_slugify.py\nnew file mode 100644\nindex 0000000..70d8db3\n--- /dev/null\n+++ b/tests/test_slugify.py\n@@ -0,0 +1,111 @@\n+import unittest\n+\n+from content.slugify import slugify\n+\n+\n+class SlugifyTestCase(unittest.TestCase):\n+    def assert_slugs(self, cases, **kwargs):\n+        for text, expected in cases:\n+            with self.subTest(text=text, **kwargs):\n+                # Arrange / Act\n+                result = slugify(text, **kwargs)\n+\n+                # Assert\n+                self.assertEqual(result, expected)\n+\n+\n+class AsciiOutputTest(SlugifyTestCase):\n+    def test_folds_accents_through_nfkd(self):\n+        self.assert_slugs([\n+            (\"a\u00e7\u00e3o\", \"acao\"),\n+            (\"Cr\u00e8me Br\u00fbl\u00e9e\", \"creme-brulee\"),\n+            (\"cafe\u0301\", \"cafe\"),\n+        ])\n+\n+    def test_folds_compatibility_characters(self):\n+        self.assert_slugs([(\"\ufb01le\", \"file\"), (\"\uff21\uff11\", \"a1\"), (\"x\u00b2\", \"x2\")])\n+\n+    def test_drops_non_ascii_without_equivalent(self):\n+        self.assert_slugs([\n+            (\"stra\u00dfe\", \"strae\"),\n+            (\"go\u6771lang\", \"golang\"),\n+            (\"hello \\U0001f680 world\", \"hello-world\"),\n+        ])\n+\n+\n+class LowercaseTest(SlugifyTestCase):\n+    def test_lowercases_letters(self):\n+        self.assert_slugs([(\"HELLO\", \"hello\"), (\"MiXeD\", \"mixed\"), (\"\u00c9COLE\", \"ecole\")])\n+\n+\n+class WordJoiningTest(SlugifyTestCase):\n+    def test_joins_words_with_a_hyphen(self):\n+        self.assert_slugs([(\"hello world\", \"hello-world\"), (\"release 2 final\", \"release-2-final\")])\n+\n+    def test_collapses_separator_runs_into_a_single_hyphen(self):\n+        self.assert_slugs([\n+            (\"a   b\", \"a-b\"),\n+            (\"a---b\", \"a-b\"),\n+            (\"a _!? b\", \"a-b\"),\n+            (\"a\\t\\nb\", \"a-b\"),\n+        ])\n+\n+    def test_strips_leading_separators(self):\n+        self.assert_slugs([(\"  --hello\", \"hello\"), (\"!hello\", \"hello\")])\n+\n+\n+class MaxLengthTest(SlugifyTestCase):\n+    def test_default_keeps_39_characters(self):\n+        self.assert_slugs([(\"a\" * 39, \"a\" * 39)])\n+\n+    def test_default_keeps_40_characters(self):\n+        self.assert_slugs([(\"a\" * 40, \"a\" * 40)])\n+\n+    def test_default_truncates_41_characters(self):\n+        self.assert_slugs([(\"a\" * 41, \"a\" * 40)])\n+\n+    def test_custom_below_at_and_above_limit(self):\n+        self.assert_slugs(\n+            [(\"abcd\", \"abcd\"), (\"abcde\", \"abcde\"), (\"abcdef\", \"abcde\")], max_length=5\n+        )\n+\n+    def test_custom_limit_above_default(self):\n+        self.assert_slugs([(\"a\" * 61, \"a\" * 60)], max_length=60)\n+\n+    def test_limit_of_one(self):\n+        self.assert_slugs([(\"abc\", \"a\")], max_length=1)\n+\n+    def test_limit_counts_joining_hyphens(self):\n+        self.assert_slugs([(\"ab cd ef\", \"ab-cd\")], max_length=5)\n+\n+    def test_limit_applies_after_normalization(self):\n+        self.assert_slugs([(\"!!!\ufb01le\", \"fil\")], max_length=3)\n+\n+\n+class TrailingHyphenTest(SlugifyTestCase):\n+    def test_strips_trailing_separators(self):\n+        self.assert_slugs([(\"hello--  \", \"hello\"), (\"hello!\", \"hello\"), (\"hello \u6771\", \"hello\")])\n+\n+    def test_truncation_landing_on_a_hyphen(self):\n+        self.assert_slugs([(\"abcd efgh\", \"abcd\")], max_length=5)\n+\n+    def test_truncation_landing_on_a_hyphen_at_default_limit(self):\n+        self.assert_slugs([(\"a\" * 39 + \" b\", \"a\" * 39)])\n+\n+\n+class NothingUsableTest(unittest.TestCase):\n+    def test_raises_value_error(self):\n+        for text in [\"\", \"   \", \"---\", \"!?.,\", \"\u6771\u4eac\", \"\\U0001f680\", \"\u0301\"]:\n+            with self.subTest(text=text):\n+                # Arrange / Act / Assert\n+                with self.assertRaises(ValueError):\n+                    slugify(text)\n+\n+    def test_raises_value_error_when_max_length_is_zero(self):\n+        # Arrange / Act / Assert\n+        with self.assertRaises(ValueError):\n+            slugify(\"abc\", max_length=0)\n+\n+\n+if __name__ == \"__main__\":\n+    unittest.main()\n",
+  "judge": 3
+}

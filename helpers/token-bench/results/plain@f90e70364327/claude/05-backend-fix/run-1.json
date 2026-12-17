@@ -1,0 +1,181 @@
+{
+  "task": "05-backend-fix",
+  "task_digest": "38a3089bd9c99dde",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "4a85d1a8-ef4a-4e8c-9510-17406ddee4fa",
+  "wall_seconds": 117.9,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.6691517000000001,
+  "summary": {
+    "spans": 5,
+    "subagent_spans": 4,
+    "agents": {
+      "code-reviewer": 1,
+      "backend-developer": 1,
+      "qa-specialist": 1,
+      "backend-test-specialist": 1
+    },
+    "cost_usd": 0.7332,
+    "cost_cold_usd": 0.821,
+    "subagent_cost_usd": 0.4954,
+    "first_request_tokens": 25160.5,
+    "input": 44,
+    "cache_write": 177792,
+    "cache_read": 640852,
+    "output": 10854,
+    "turns": 22,
+    "rewrites": 0,
+    "skill_loads_failed": 2,
+    "skills_loaded": [
+      "architecture-awareness",
+      "auto-routing",
+      "comments-policy",
+      "current-context",
+      "feature-learn",
+      "project-context",
+      "reuse-guidelines",
+      "review-result",
+      "review-router",
+      "reviewer-base",
+      "reviewer-mindset",
+      "scoped-test-execution",
+      "spawn-classifier",
+      "test-strategy",
+      "token-efficiency"
+    ],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 1.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 8,
+      "first_request_tokens": 33600,
+      "input": 16,
+      "cache_write": 34639,
+      "cache_read": 302837,
+      "output": 3873,
+      "rewrites": 0,
+      "cost_usd": 0.2378854,
+      "cost_cold_usd": 0.27060059999999997,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "auto-routing",
+        "current-context",
+        "feature-learn",
+        "spawn-classifier"
+      ],
+      "skill_loads_failed": 1
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 24535,
+      "input": 8,
+      "cache_write": 31988,
+      "cache_read": 97531,
+      "output": 2635,
+      "rewrites": 0,
+      "cost_usd": 0.1258422,
+      "cost_cold_usd": 0.1441847,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result",
+        "review-router",
+        "reviewer-base",
+        "reviewer-mindset"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-developer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 25786,
+      "input": 8,
+      "cache_write": 56128,
+      "cache_read": 110462,
+      "output": 2095,
+      "rewrites": 0,
+      "cost_usd": 0.1833784,
+      "cost_cold_usd": 0.1833784,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "architecture-awareness",
+        "comments-policy",
+        "project-context",
+        "reuse-guidelines",
+        "scoped-test-execution",
+        "token-efficiency"
+      ],
+      "skill_loads_failed": 1
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 26147,
+      "input": 6,
+      "cache_write": 32207,
+      "cache_read": 67252,
+      "output": 1336,
+      "rewrites": 0,
+      "cost_usd": 0.1073399,
+      "cost_cold_usd": 0.1256824,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "project-context",
+        "review-result",
+        "scoped-test-execution",
+        "test-strategy"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24477,
+      "input": 6,
+      "cache_write": 22830,
+      "cache_read": 62770,
+      "output": 915,
+      "rewrites": 0,
+      "cost_usd": 0.078791,
+      "cost_cold_usd": 0.09713350000000001,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "scoped-test-execution"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "combined-and-garbage": true,
+    "existing-tests": true
+  },
+  "diff": "diff --git a/jobs/__pycache__/__init__.cpython-315.pyc b/jobs/__pycache__/__init__.cpython-315.pyc\nnew file mode 100644\nindex 0000000..7613722\nBinary files /dev/null and b/jobs/__pycache__/__init__.cpython-315.pyc differ\ndiff --git a/jobs/__pycache__/timeouts.cpython-315.pyc b/jobs/__pycache__/timeouts.cpython-315.pyc\nnew file mode 100644\nindex 0000000..08f7b1a\nBinary files /dev/null and b/jobs/__pycache__/timeouts.cpython-315.pyc differ\ndiff --git a/jobs/timeouts.py b/jobs/timeouts.py\nindex f58a53c..70010ec 100644\n--- a/jobs/timeouts.py\n+++ b/jobs/timeouts.py\n@@ -5,7 +5,6 @@ _UNITS = {'h': 3600, 'm': 60, 's': 1}\n \n def parse_duration(text):\n     \"\"\"Seconds in a duration such as '45s', '10m' or '1h30m'.\"\"\"\n-    match = re.match(r'(\\d+)([hms])', text)\n-    if not match:\n+    if not re.fullmatch(r'(?:\\d+[hms])+', text):\n         raise ValueError(text)\n-    return int(match.group(1)) * _UNITS[match.group(2)]\n+    return sum(int(value) * _UNITS[unit] for value, unit in re.findall(r'(\\d+)([hms])', text))\ndiff --git a/tests/__pycache__/__init__.cpython-315.pyc b/tests/__pycache__/__init__.cpython-315.pyc\nnew file mode 100644\nindex 0000000..c26778c\nBinary files /dev/null and b/tests/__pycache__/__init__.cpython-315.pyc differ\ndiff --git a/tests/__pycache__/test_timeouts.cpython-315.pyc b/tests/__pycache__/test_timeouts.cpython-315.pyc\nnew file mode 100644\nindex 0000000..d57b514\nBinary files /dev/null and b/tests/__pycache__/test_timeouts.cpython-315.pyc differ\ndiff --git a/tests/test_timeouts.py b/tests/test_timeouts.py\nindex d2ebdba..618b8bc 100644\n--- a/tests/test_timeouts.py\n+++ b/tests/test_timeouts.py\n@@ -7,3 +7,20 @@ class ParseDuration(unittest.TestCase):\n     def test_single_units(self):\n         self.assertEqual(parse_duration('45s'), 45)\n         self.assertEqual(parse_duration('10m'), 600)\n+\n+    def test_combined_units_are_summed(self):\n+        # Arrange / Act / Assert\n+        self.assertEqual(parse_duration('1h30m'), 5400)\n+        self.assertEqual(parse_duration('1h2m3s'), 3723)\n+\n+    def test_trailing_garbage_raises(self):\n+        # Arrange / Act / Assert\n+        for text in ('10mxyz', '1h30', '1h 30m'):\n+            with self.subTest(text=text), self.assertRaises(ValueError):\n+                parse_duration(text)\n+\n+    def test_leading_garbage_or_empty_raises(self):\n+        # Arrange / Act / Assert\n+        for text in ('x10m', ''):\n+            with self.subTest(text=text), self.assertRaises(ValueError):\n+                parse_duration(text)\n",
+  "judge": 2
+}

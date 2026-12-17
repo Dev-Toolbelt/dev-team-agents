@@ -1,0 +1,95 @@
+{
+  "task": "08-test-writing",
+  "task_digest": "5eefe83c89001695",
+  "arm": "abd",
+  "commit": "75caec4c829dc3f02d2db8d88516a39e90b26176",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "4cb7d4f3-25ea-4d2b-aa71-ce0841d0b23b",
+  "wall_seconds": 55.8,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.22363270000000002,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "backend-test-specialist": 1
+    },
+    "cost_usd": 0.2456,
+    "cost_cold_usd": 0.3049,
+    "subagent_cost_usd": 0.0869,
+    "first_request_tokens": 24613,
+    "input": 16,
+    "cache_write": 45391,
+    "cache_read": 219262,
+    "output": 4959,
+    "turns": 8,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns",
+      "scoped-test-execution"
+    ],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 31568,
+      "input": 10,
+      "cache_write": 25738,
+      "cache_read": 153706,
+      "output": 2497,
+      "rewrites": 0,
+      "cost_usd": 0.1586832,
+      "cost_cold_usd": 0.1913984,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24613,
+      "input": 6,
+      "cache_write": 19653,
+      "cache_read": 65556,
+      "output": 2462,
+      "rewrites": 0,
+      "cost_usd": 0.0868757,
+      "cost_cold_usd": 0.1135166,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "scoped-test-execution"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "passes-on-original": true,
+    "kills-no-unicode-folding": true,
+    "kills-trailing-hyphen": true,
+    "kills-no-empty-guard": true
+  },
+  "diff": "diff --git a/tests/test_slugify.py b/tests/test_slugify.py\nnew file mode 100644\nindex 0000000..97508d3\n--- /dev/null\n+++ b/tests/test_slugify.py\n@@ -0,0 +1,122 @@\n+import unittest\n+\n+from content.slugify import slugify\n+\n+\n+class SlugifyTest(unittest.TestCase):\n+    def assert_slugs(self, cases):\n+        for text, expected in cases:\n+            with self.subTest(text=text):\n+                # Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(expected, result)\n+\n+    def test_folds_accents_to_ascii(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([\n+            ('a\u00e7\u00e3o', 'acao'),\n+            ('Cr\u00e8me br\u00fbl\u00e9e', 'creme-brulee'),\n+            ('e\u0301clair', 'eclair'),\n+            ('\uff46\uff55\uff4c\uff4c', 'full'),\n+        ])\n+\n+    def test_drops_non_ascii_without_ascii_equivalent(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([\n+            ('hello \u4e16\u754c', 'hello'),\n+            ('rock \ud83c\udfb8 roll', 'rock-roll'),\n+            ('stra\u00dfe', 'strae'),\n+        ])\n+\n+    def test_lowercases(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([('HeLLo WORLD', 'hello-world'), ('\u00c9COLE', 'ecole')])\n+\n+    def test_keeps_digits(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([('Top 10 of 2026', 'top-10-of-2026')])\n+\n+    def test_joins_words_with_single_hyphens(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([\n+            ('a   b', 'a-b'),\n+            ('a---b', 'a-b'),\n+            ('a_b.c/d', 'a-b-c-d'),\n+            ('a \\t\\n - ! b', 'a-b'),\n+        ])\n+\n+    def test_strips_leading_and_trailing_separators(self):\n+        # Arrange / Act / Assert\n+        self.assert_slugs([('  --hello--  ', 'hello'), ('hello!', 'hello')])\n+\n+    def test_default_max_length_is_40(self):\n+        for length, expected_length in [(39, 39), (40, 40), (41, 40)]:\n+            with self.subTest(length=length):\n+                # Arrange\n+                text = 'a' * length\n+                # Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual('a' * expected_length, result)\n+\n+    def test_truncates_to_custom_max_length(self):\n+        for max_length, expected in [(1, 'h'), (3, 'hel'), (8, 'hello-wo'), (99, 'hello-world')]:\n+            with self.subTest(max_length=max_length):\n+                # Arrange\n+                text = 'hello world'\n+                # Act\n+                result = slugify(text, max_length=max_length)\n+                # Assert\n+                self.assertEqual(expected, result)\n+\n+    def test_truncation_landing_on_hyphen_drops_the_hyphen(self):\n+        # Arrange\n+        text = 'hello world'\n+        # Act\n+        result = slugify(text, max_length=6)\n+        # Assert\n+        self.assertEqual('hello', result)\n+\n+    def test_default_truncation_landing_on_hyphen_drops_the_hyphen(self):\n+        # Arrange\n+        text = 'a' * 39 + ' b'\n+        # Act\n+        result = slugify(text)\n+        # Assert\n+        self.assertEqual('a' * 39, result)\n+\n+    def test_max_length_applies_after_normalization(self):\n+        # Arrange\n+        text = '!!!   A\u00e7\u00e3o   r\u00e1pida'\n+        # Act\n+        result = slugify(text, max_length=11)\n+        # Assert\n+        self.assertEqual('acao-rapida', result)\n+\n+    def test_never_ends_in_hyphen_at_any_max_length(self):\n+        # Arrange\n+        text = 'a b cd efg h'\n+        for max_length in range(1, len(text) + 1):\n+            with self.subTest(max_length=max_length):\n+                # Act\n+                result = slugify(text, max_length=max_length)\n+                # Assert\n+                self.assertLessEqual(len(result), max_length)\n+                self.assertFalse(result.endswith('-'))\n+\n+    def test_raises_when_nothing_usable_remains(self):\n+        for text in ['', '   ', '---', '!?.,', '\u4e16\u754c', '\ud83c\udfb8', '\u0301']:\n+            with self.subTest(text=text):\n+                # Act / Assert\n+                with self.assertRaises(ValueError):\n+                    slugify(text)\n+\n+    def test_raises_when_max_length_leaves_nothing(self):\n+        # Act / Assert\n+        with self.assertRaises(ValueError):\n+            slugify('hello', max_length=0)\n+\n+\n+if __name__ == '__main__':\n+    unittest.main()\n",
+  "judge": 3
+}

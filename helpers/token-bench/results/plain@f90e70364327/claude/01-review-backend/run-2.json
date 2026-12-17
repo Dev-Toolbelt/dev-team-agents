@@ -1,0 +1,179 @@
+{
+  "task": "01-review-backend",
+  "task_digest": "f657992af9dcfa8d",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "f9006750-e141-4ab0-9b39-b8e5e96be506",
+  "wall_seconds": 80.7,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 1.0291385999999998,
+  "summary": {
+    "spans": 6,
+    "subagent_spans": 5,
+    "agents": {
+      "software-architect": 1,
+      "qa-specialist": 1,
+      "security-specialist": 1,
+      "database-specialist": 1,
+      "code-reviewer": 1
+    },
+    "cost_usd": 1.1162,
+    "cost_cold_usd": 1.208,
+    "subagent_cost_usd": 0.7378,
+    "first_request_tokens": 24514,
+    "input": 48,
+    "cache_write": 200871,
+    "cache_read": 756602,
+    "output": 16183,
+    "turns": 24,
+    "rewrites": 0,
+    "skill_loads_failed": 1,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns",
+      "review-result",
+      "spawn-classifier"
+    ],
+    "required_skills": [
+      "review-result",
+      "reviewer-base"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 9,
+      "first_request_tokens": 32310,
+      "input": 18,
+      "cache_write": 58103,
+      "cache_read": 462566,
+      "output": 5344,
+      "rewrites": 0,
+      "cost_usd": 0.3784012,
+      "cost_cold_usd": 0.4111164,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns",
+        "review-result",
+        "spawn-classifier"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24713,
+      "input": 6,
+      "cache_write": 31982,
+      "cache_read": 55861,
+      "output": 2631,
+      "rewrites": 0,
+      "cost_usd": 0.2348984,
+      "cost_cold_usd": 0.2348984,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24514,
+      "input": 6,
+      "cache_write": 27002,
+      "cache_read": 63333,
+      "output": 1825,
+      "rewrites": 0,
+      "cost_usd": 0.09843360000000001,
+      "cost_cold_usd": 0.1132042,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "security-specialist",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 23623,
+      "input": 6,
+      "cache_write": 22627,
+      "cache_read": 58478,
+      "output": 2793,
+      "rewrites": 0,
+      "cost_usd": 0.1924102,
+      "cost_cold_usd": 0.221956,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "database-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24530,
+      "input": 6,
+      "cache_write": 26748,
+      "cache_read": 63477,
+      "output": 1459,
+      "rewrites": 0,
+      "cost_usd": 0.09416740000000001,
+      "cost_cold_usd": 0.10893800000000001,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 22911,
+      "input": 6,
+      "cache_write": 34409,
+      "cache_read": 52887,
+      "output": 2131,
+      "rewrites": 0,
+      "cost_usd": 0.1179219,
+      "cost_cold_usd": 0.1179219,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 1
+    }
+  ],
+  "defects": {
+    "pagination-off-by-one": true,
+    "transfer-not-atomic": true,
+    "mutable-default": true
+  },
+  "checks": {}
+}

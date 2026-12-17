@@ -1,0 +1,412 @@
+{
+  "entries": [
+    {
+      "id": "677a2707484b42fd9c4fa51b70f9a54b",
+      "label": "base/claude/01-review-backend#1",
+      "reserved": 12.0,
+      "actual": 1.2211
+    },
+    {
+      "id": "45e2b6cf045a4968ba9bc914855eb254",
+      "label": "base/claude/02-review-frontend#1",
+      "reserved": 12.0,
+      "actual": 0.9059
+    },
+    {
+      "id": "009e32a729c14e6e977e77e2c8e7aa9d",
+      "label": "base/claude/03-security-review#1",
+      "reserved": 12.0,
+      "actual": 0.6553
+    },
+    {
+      "id": "663a58fd34c74466a58d1c0eaa7860e6",
+      "label": "base/claude/04-architect-conformance#1",
+      "reserved": 12.0,
+      "actual": 0.3973
+    },
+    {
+      "id": "6c898d3b6f014544a9784663d320bfea",
+      "label": "base/claude/05-backend-fix#1",
+      "reserved": 12.0,
+      "actual": 0.6165
+    },
+    {
+      "id": "8720e7ef3b7241c9bc1e8c14f6169ca0",
+      "label": "base/claude/06-frontend-change#1",
+      "reserved": 12.0,
+      "actual": 0.6173
+    },
+    {
+      "id": "f45fa4f36712445d8bf0f034f3df4606",
+      "label": "base/claude/07-qa-pass#1",
+      "reserved": 12.0,
+      "actual": 0.2733
+    },
+    {
+      "id": "597ef45c60194ef093887fba6c10bbd4",
+      "label": "base/claude/08-test-writing#1",
+      "reserved": 12.0,
+      "actual": 0.2739
+    },
+    {
+      "id": "238c96a640854af5a9aa845e8cc2117a",
+      "label": "base/claude/01-review-backend#2",
+      "reserved": 12.0,
+      "actual": 1.1346
+    },
+    {
+      "id": "f0ad39aa550643bba8f2ec5fe3f2de20",
+      "label": "base/claude/02-review-frontend#2",
+      "reserved": 12.0,
+      "actual": 0.922
+    },
+    {
+      "id": "526669604af34997977b611d50d62c1d",
+      "label": "base/claude/03-security-review#2",
+      "reserved": 12.0,
+      "actual": 0.5479
+    },
+    {
+      "id": "675142a7cf814159911f54d717cf3dd7",
+      "label": "base/claude/04-architect-conformance#2",
+      "reserved": 12.0,
+      "actual": 0.3986
+    },
+    {
+      "id": "2996d2e216d048628fa83330b8554874",
+      "label": "base/claude/05-backend-fix#2",
+      "reserved": 12.0,
+      "actual": 0.5921
+    },
+    {
+      "id": "dc240eaaa335439ba5f71729801c8428",
+      "label": "base/claude/06-frontend-change#2",
+      "reserved": 12.0,
+      "actual": 0.5564
+    },
+    {
+      "id": "24cc953f545f4a1faaaa78598399e411",
+      "label": "base/claude/07-qa-pass#2",
+      "reserved": 12.0,
+      "actual": 0.217
+    },
+    {
+      "id": "c843f3435b8c4b1587fdc5d669e82a84",
+      "label": "base/claude/08-test-writing#2",
+      "reserved": 12.0,
+      "actual": 0.2461
+    },
+    {
+      "id": "42a115b6c3684e0ba5f402f5f9cd8553",
+      "label": "abd/claude/01-review-backend#1",
+      "reserved": 12.0,
+      "actual": 1.0538
+    },
+    {
+      "id": "6424928baf9b4b158f277a82387105b7",
+      "label": "abd/claude/02-review-frontend#1",
+      "reserved": 12.0,
+      "actual": 0.7415
+    },
+    {
+      "id": "3b85b137e37a4f49a72458ccf05f8fdd",
+      "label": "abd/claude/03-security-review#1",
+      "reserved": 12.0,
+      "actual": 0.5202
+    },
+    {
+      "id": "50b0dfcc6dbe43e6b61b5f05d0713c3a",
+      "label": "abd/claude/04-architect-conformance#1",
+      "reserved": 12.0,
+      "actual": 0.3579
+    },
+    {
+      "id": "bcf804b7e0d944cd854ae684c3e27041",
+      "label": "abd/claude/05-backend-fix#1",
+      "reserved": 12.0,
+      "actual": 0.535
+    },
+    {
+      "id": "ad065d391cc24129954c899170d8ff05",
+      "label": "abd/claude/06-frontend-change#1",
+      "reserved": 12.0,
+      "actual": 0.6205
+    },
+    {
+      "id": "d12b2d53a1954485b28347bc798c37da",
+      "label": "abd/claude/07-qa-pass#1",
+      "reserved": 12.0,
+      "actual": 0.2547
+    },
+    {
+      "id": "765eff9897154ad8ba553afc8cad7ca2",
+      "label": "abd/claude/08-test-writing#1",
+      "reserved": 12.0,
+      "actual": 0.2486
+    },
+    {
+      "id": "1eb3ef3eca7a425e8f22550b1f2f9b68",
+      "label": "abd/claude/01-review-backend#2",
+      "reserved": 12.0,
+      "actual": 1.0701
+    },
+    {
+      "id": "9939081f62e44a71988e56078697e329",
+      "label": "abd/claude/02-review-frontend#2",
+      "reserved": 12.0,
+      "actual": 0.935
+    },
+    {
+      "id": "018f7c195099471db55b3e85f6ffbca7",
+      "label": "abd/claude/03-security-review#2",
+      "reserved": 12.0,
+      "actual": 0.5673
+    },
+    {
+      "id": "fe75755215ba49d89e15012d3b7c2a65",
+      "label": "abd/claude/04-architect-conformance#2",
+      "reserved": 12.0,
+      "actual": 0.3921
+    },
+    {
+      "id": "f82b8c3e8c604cc6bc47aa2aa41110fe",
+      "label": "abd/claude/05-backend-fix#2",
+      "reserved": 12.0,
+      "actual": 0.5869
+    },
+    {
+      "id": "477d39da4ca2477d9e8f560cddd0cf81",
+      "label": "abd/claude/06-frontend-change#2",
+      "reserved": 12.0,
+      "actual": 0.6019
+    },
+    {
+      "id": "3ae6e949a57b4474bd76d982f24bd853",
+      "label": "abd/claude/07-qa-pass#2",
+      "reserved": 12.0,
+      "actual": 0.2813
+    },
+    {
+      "id": "c8be77d9c0fc4fb8910d5cc49a46e602",
+      "label": "abd/claude/08-test-writing#2",
+      "reserved": 12.0,
+      "actual": 0.2456
+    },
+    {
+      "id": "d8a200ebb711461aabe2b6a56ac15757",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.0129
+    },
+    {
+      "id": "c2f60b8fe42f4cde8f1e09ee99313d3a",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0073
+    },
+    {
+      "id": "6b64356643d84e92af39f18dea8b2670",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.006
+    },
+    {
+      "id": "1d688a3deccf4a23beebeffb3ff1a7d6",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.0104
+    },
+    {
+      "id": "82d6f81ffb9442a6b66fead89d01aee0",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0077
+    },
+    {
+      "id": "06727e4ee10640038e4981cc6c3c9807",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.0058
+    },
+    {
+      "id": "657637c1dbcb401db29190ace89b3fba",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.0081
+    },
+    {
+      "id": "7d5cdfed99474d239bf507eada22cde4",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0065
+    },
+    {
+      "id": "8ba286c00d3549de9ba54bac0da6833c",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.0094
+    },
+    {
+      "id": "030474ba862c47b79911911ec08c8548",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.0086
+    },
+    {
+      "id": "2697c65fb3924fb2ae2e8893774597b3",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0071
+    },
+    {
+      "id": "e89f42b929ea4abdaf72790d69d92c90",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.0104
+    },
+    {
+      "id": "f04d7403cf9c444c8124ab299cc634b3",
+      "label": "plain/claude/01-review-backend#1",
+      "reserved": 12.0,
+      "actual": 0.9603
+    },
+    {
+      "id": "7a429118ec9e4adf9fa3064b583ada43",
+      "label": "plain/claude/02-review-frontend#1",
+      "reserved": 12.0,
+      "actual": 0.8762
+    },
+    {
+      "id": "541edfac8caf482baa7184957f9d7209",
+      "label": "plain/claude/03-security-review#1",
+      "reserved": 12.0,
+      "actual": 0.5956
+    },
+    {
+      "id": "1408f2b759534394815e3aa522c0f7b1",
+      "label": "plain/claude/04-architect-conformance#1",
+      "reserved": 12.0,
+      "actual": 0.2558
+    },
+    {
+      "id": "a17ad53406074edd805de31b0d490a09",
+      "label": "plain/claude/05-backend-fix#1",
+      "reserved": 12.0,
+      "actual": 0.7332
+    },
+    {
+      "id": "d62e342b40414500b53e8f3d36702fa3",
+      "label": "plain/claude/06-frontend-change#1",
+      "reserved": 12.0,
+      "actual": 0.6281
+    },
+    {
+      "id": "4ff9887a9dde4d5fb53eee680b9cab27",
+      "label": "plain/claude/07-qa-pass#1",
+      "reserved": 12.0,
+      "actual": 0.2897
+    },
+    {
+      "id": "f867976570d94ebe8a1353393b9f287a",
+      "label": "plain/claude/08-test-writing#1",
+      "reserved": 12.0,
+      "actual": 0.2435
+    },
+    {
+      "id": "d8745a16cf7f4747a8881a792682c5c0",
+      "label": "plain/claude/01-review-backend#2",
+      "reserved": 12.0,
+      "actual": 1.1162
+    },
+    {
+      "id": "f5edda83d7e24747a4263028c46e7725",
+      "label": "plain/claude/02-review-frontend#2",
+      "reserved": 12.0,
+      "actual": 0.856
+    },
+    {
+      "id": "d0ec5bc896404511bccc99ee543e4024",
+      "label": "plain/claude/03-security-review#2",
+      "reserved": 12.0,
+      "actual": 0.4878
+    },
+    {
+      "id": "bc21399fd5244d9894e3b1ede341b9f6",
+      "label": "plain/claude/04-architect-conformance#2",
+      "reserved": 12.0,
+      "actual": 0.2583
+    },
+    {
+      "id": "232a9fc65bc447ad97718782126df025",
+      "label": "plain/claude/05-backend-fix#2",
+      "reserved": 12.0,
+      "actual": 0.6763
+    },
+    {
+      "id": "7d413a8f1ef34bf795849736a7060a90",
+      "label": "plain/claude/06-frontend-change#2",
+      "reserved": 12.0,
+      "actual": 0.5568
+    },
+    {
+      "id": "5faa618977b24e2683b1610e721e13de",
+      "label": "plain/claude/07-qa-pass#2",
+      "reserved": 12.0,
+      "actual": 0.2584
+    },
+    {
+      "id": "f5e0e891e95b41049a7b1cadbc5beb61",
+      "label": "plain/claude/08-test-writing#2",
+      "reserved": 12.0,
+      "actual": 0.2273
+    },
+    {
+      "id": "43e2beee167544a5be427ba9f5ac0e84",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0072
+    },
+    {
+      "id": "314475782aad4db0bc24ea066533bec6",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.011
+    },
+    {
+      "id": "f3ee3674d94a411aa68731106bdc7f56",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.0083
+    },
+    {
+      "id": "1075e264698c42a69d94e347795dda74",
+      "label": "judge/05-backend-fix",
+      "reserved": 0.5,
+      "actual": 0.0087
+    },
+    {
+      "id": "885e153f94454311b64bef9fbb741cc0",
+      "label": "judge/06-frontend-change",
+      "reserved": 0.5,
+      "actual": 0.0075
+    },
+    {
+      "id": "a28a0e26d7e34037bbbfd9624e1b4835",
+      "label": "judge/08-test-writing",
+      "reserved": 0.5,
+      "actual": 0.0113
+    },
+    {
+      "id": "cc81d5685f424ccdbab531db1318f92d",
+      "label": "d3fix/claude/03-security-review#1",
+      "reserved": 6.0,
+      "actual": 0.5816
+    },
+    {
+      "id": "bb7e57c2cb6c41f5b3edd16d4d368801",
+      "label": "d3fix2/claude/03-security-review#1",
+      "reserved": 12.0,
+      "actual": 0.5303
+    }
+  ]
+}

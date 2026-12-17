@@ -1,0 +1,89 @@
+{
+  "task": "07-qa-pass",
+  "task_digest": "eba0494bb58532a3",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "905aef5d-ffb9-48ee-9746-17d2b5f16c86",
+  "wall_seconds": 36.6,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.20064450000000003,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "qa-specialist": 1
+    },
+    "cost_usd": 0.217,
+    "cost_cold_usd": 0.2805,
+    "subagent_cost_usd": 0.0891,
+    "first_request_tokens": 30320,
+    "input": 12,
+    "cache_write": 45341,
+    "cache_read": 163950,
+    "output": 3544,
+    "turns": 6,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "current-context",
+      "spec-gate"
+    ],
+    "required_skills": [
+      "scoped-test-execution",
+      "spec-gate"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 35399,
+      "input": 6,
+      "cache_write": 23622,
+      "cache_read": 85529,
+      "output": 1634,
+      "rewrites": 0,
+      "cost_usd": 0.1279458,
+      "cost_cold_usd": 0.160661,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 30320,
+      "input": 6,
+      "cache_write": 21719,
+      "cache_read": 78421,
+      "output": 1910,
+      "rewrites": 0,
+      "cost_usd": 0.0890937,
+      "cost_cold_usd": 0.1198562,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "spec-gate"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "expiry-day-rejected": true,
+    "minimum-exclusive": true,
+    "case-sensitive": true
+  },
+  "checks": {}
+}

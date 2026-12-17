@@ -1,0 +1,95 @@
+{
+  "task": "08-test-writing",
+  "task_digest": "5eefe83c89001695",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "10e11098-736d-4615-b374-023cadc564e7",
+  "wall_seconds": 50.6,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.22215640000000003,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "backend-test-specialist": 1
+    },
+    "cost_usd": 0.2435,
+    "cost_cold_usd": 0.2947,
+    "subagent_cost_usd": 0.0998,
+    "first_request_tokens": 24585,
+    "input": 16,
+    "cache_write": 48112,
+    "cache_read": 213609,
+    "output": 4411,
+    "turns": 8,
+    "rewrites": 0,
+    "skill_loads_failed": 1,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns",
+      "test-pyramid"
+    ],
+    "required_skills": [
+      "project-context",
+      "scoped-test-execution"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 31664,
+      "input": 10,
+      "cache_write": 24249,
+      "cache_read": 152329,
+      "output": 1622,
+      "rewrites": 0,
+      "cost_usd": 0.1437018,
+      "cost_cold_usd": 0.17650900000000003,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 1
+    },
+    {
+      "agent": "backend-test-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 24585,
+      "input": 6,
+      "cache_write": 23863,
+      "cache_read": 61280,
+      "output": 2789,
+      "rewrites": 0,
+      "cost_usd": 0.0998155,
+      "cost_cold_usd": 0.11815800000000001,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "test-pyramid"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {},
+  "checks": {
+    "passes-on-original": true,
+    "kills-no-unicode-folding": true,
+    "kills-trailing-hyphen": true,
+    "kills-no-empty-guard": true
+  },
+  "diff": "diff --git a/tests/test_slugify.py b/tests/test_slugify.py\nnew file mode 100644\nindex 0000000..8e7c102\n--- /dev/null\n+++ b/tests/test_slugify.py\n@@ -0,0 +1,145 @@\n+import unittest\n+\n+from content.slugify import slugify\n+\n+\n+class AsciiTests(unittest.TestCase):\n+    def test_accents_are_folded_to_base_letters(self):\n+        for text, expected in [\n+            ('caf\u00e9', 'cafe'),\n+            ('S\u00e3o Paulo', 'sao-paulo'),\n+            ('A\u00c7\u00c3O', 'acao'),\n+            ('cafe\u0301', 'cafe'),\n+        ]:\n+            with self.subTest(text=text):\n+                # Arrange / Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(result, expected)\n+\n+    def test_compatibility_characters_are_folded(self):\n+        # Arrange\n+        text = '\ufb01le \uff11\uff12'\n+        # Act\n+        result = slugify(text)\n+        # Assert\n+        self.assertEqual(result, 'file-12')\n+\n+    def test_non_ascii_without_decomposition_is_dropped_not_separated(self):\n+        for text, expected in [\n+            ('stra\u00dfe', 'strae'),\n+            ('a\u65e5b', 'ab'),\n+            ('a\ud83d\ude80b', 'ab'),\n+            ('hello \u65e5\u672c world', 'hello-world'),\n+        ]:\n+            with self.subTest(text=text):\n+                # Arrange / Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(result, expected)\n+\n+\n+class CaseAndSeparatorTests(unittest.TestCase):\n+    def test_output_is_lowercase(self):\n+        # Arrange\n+        text = 'HeLLo'\n+        # Act\n+        result = slugify(text)\n+        # Assert\n+        self.assertEqual(result, 'hello')\n+\n+    def test_digits_are_kept(self):\n+        # Arrange\n+        text = 'Top 10'\n+        # Act\n+        result = slugify(text)\n+        # Assert\n+        self.assertEqual(result, 'top-10')\n+\n+    def test_any_separator_run_becomes_a_single_hyphen(self):\n+        for text in ['a b', 'a   b', 'a\\t\\nb', 'a_b', 'a---b', 'a - b', 'a!?.b', 'a/b']:\n+            with self.subTest(text=text):\n+                # Arrange / Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(result, 'a-b')\n+\n+    def test_leading_and_trailing_separators_are_removed(self):\n+        for text in ['  abc', 'abc  ', '--abc--', '!abc?']:\n+            with self.subTest(text=text):\n+                # Arrange / Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(result, 'abc')\n+\n+\n+class MaxLengthTests(unittest.TestCase):\n+    def test_default_boundaries_around_40(self):\n+        for size, expected_size in [(39, 39), (40, 40), (41, 40)]:\n+            with self.subTest(size=size):\n+                # Arrange\n+                text = 'a' * size\n+                # Act\n+                result = slugify(text)\n+                # Assert\n+                self.assertEqual(result, 'a' * expected_size)\n+\n+    def test_explicit_boundaries(self):\n+        for max_length, expected in [(1, 'a'), (4, 'abcd'), (5, 'abcde'), (6, 'abcde')]:\n+            with self.subTest(max_length=max_length):\n+                # Arrange / Act\n+                result = slugify('abcde', max_length=max_length)\n+                # Assert\n+                self.assertEqual(result, expected)\n+\n+    def test_max_length_above_default_is_honored(self):\n+        # Arrange\n+        text = 'a' * 100\n+        # Act\n+        result = slugify(text, max_length=80)\n+        # Assert\n+        self.assertEqual(result, 'a' * 80)\n+\n+    def test_length_is_measured_after_normalization(self):\n+        # Arrange\n+        text = '!!! \u00c1\u00c9\u00cd'\n+        # Act\n+        result = slugify(text, max_length=3)\n+        # Assert\n+        self.assertEqual(result, 'aei')\n+\n+\n+class TrailingHyphenTests(unittest.TestCase):\n+    def test_cut_around_a_word_boundary(self):\n+        for max_length, expected in [(3, 'abc'), (4, 'abc'), (5, 'abc-d')]:\n+            with self.subTest(max_length=max_length):\n+                # Arrange / Act\n+                result = slugify('abc def', max_length=max_length)\n+                # Assert\n+                self.assertEqual(result, expected)\n+\n+    def test_default_cut_landing_on_a_hyphen(self):\n+        # Arrange\n+        text = 'a' * 39 + ' tail'\n+        # Act\n+        result = slugify(text)\n+        # Assert\n+        self.assertEqual(result, 'a' * 39)\n+\n+\n+class NothingUsableTests(unittest.TestCase):\n+    def test_unusable_text_raises(self):\n+        for text in ['', '   ', '---', '!?.', '\u65e5\u672c\u8a9e', '\ud83d\ude80', '\u0301']:\n+            with self.subTest(text=text):\n+                # Arrange / Act / Assert\n+                with self.assertRaises(ValueError):\n+                    slugify(text)\n+\n+    def test_zero_max_length_raises(self):\n+        # Arrange / Act / Assert\n+        with self.assertRaises(ValueError):\n+            slugify('abc', max_length=0)\n+\n+\n+if __name__ == '__main__':\n+    unittest.main()\n",
+  "judge": 3
+}

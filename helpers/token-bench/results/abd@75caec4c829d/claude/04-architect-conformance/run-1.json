@@ -1,0 +1,88 @@
+{
+  "task": "04-architect-conformance",
+  "task_digest": "efa3afd54a918a02",
+  "arm": "abd",
+  "commit": "75caec4c829dc3f02d2db8d88516a39e90b26176",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "7d252270-ccc1-480a-900d-6c737268379b",
+  "wall_seconds": 38.7,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.3233085,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "software-architect": 1
+    },
+    "cost_usd": 0.3579,
+    "cost_cold_usd": 0.4524,
+    "subagent_cost_usd": 0.1577,
+    "first_request_tokens": 26334,
+    "input": 16,
+    "cache_write": 54665,
+    "cache_read": 246162,
+    "output": 3690,
+    "turns": 8,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns"
+    ],
+    "required_skills": [
+      "output-format",
+      "project-context"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 32419,
+      "input": 8,
+      "cache_write": 37506,
+      "cache_read": 146009,
+      "output": 2099,
+      "rewrites": 0,
+      "cost_usd": 0.2002318,
+      "cost_cold_usd": 0.23294700000000002,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 26334,
+      "input": 8,
+      "cache_write": 17159,
+      "cache_read": 100153,
+      "output": 1591,
+      "rewrites": 0,
+      "cost_usd": 0.15770820000000002,
+      "cost_cold_usd": 0.2194954,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "handler-touches-db": true,
+    "domain-imports-http": true
+  },
+  "checks": {}
+}

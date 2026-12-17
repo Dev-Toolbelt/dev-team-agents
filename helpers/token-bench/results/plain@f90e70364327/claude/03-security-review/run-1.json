@@ -1,0 +1,107 @@
+{
+  "task": "03-security-review",
+  "task_digest": "186414f920044770",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "428653df-9bef-4d4a-9f2c-d8053a663d10",
+  "wall_seconds": 67.1,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.5566506999999999,
+  "summary": {
+    "spans": 3,
+    "subagent_spans": 2,
+    "agents": {
+      "security-specialist": 1,
+      "software-architect": 1
+    },
+    "cost_usd": 0.5956,
+    "cost_cold_usd": 0.6651,
+    "subagent_cost_usd": 0.4202,
+    "first_request_tokens": 25843.0,
+    "input": 22,
+    "cache_write": 80944,
+    "cache_read": 270854,
+    "output": 8534,
+    "turns": 11,
+    "rewrites": 0,
+    "skill_loads_failed": 1,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns"
+    ],
+    "required_skills": [
+      "owasp-top-10",
+      "security-checklist"
+    ],
+    "skill_compliance": 0.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 31421,
+      "input": 10,
+      "cache_write": 29051,
+      "cache_read": 152471,
+      "output": 2869,
+      "rewrites": 0,
+      "cost_usd": 0.17540820000000001,
+      "cost_cold_usd": 0.2082154,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns"
+      ],
+      "skill_loads_failed": 1
+    },
+    {
+      "agent": "security-specialist",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 25333,
+      "input": 6,
+      "cache_write": 29433,
+      "cache_read": 54144,
+      "output": 2673,
+      "rewrites": 0,
+      "cost_usd": 0.2223066,
+      "cost_cold_usd": 0.2223066,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 26353,
+      "input": 6,
+      "cache_write": 22460,
+      "cache_read": 64239,
+      "output": 2992,
+      "rewrites": 0,
+      "cost_usd": 0.1978596,
+      "cost_cold_usd": 0.23454919999999999,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "sql-injection": true,
+    "idor": true
+  },
+  "checks": {}
+}

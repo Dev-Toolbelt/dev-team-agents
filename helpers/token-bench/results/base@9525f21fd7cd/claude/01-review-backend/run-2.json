@@ -1,0 +1,152 @@
+{
+  "task": "01-review-backend",
+  "task_digest": "f657992af9dcfa8d",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 2,
+  "status": "ok",
+  "session_id": "aced49db-f4b5-4e16-acdd-9f0dbf1749ec",
+  "wall_seconds": 85.7,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 1.0355334999999999,
+  "summary": {
+    "spans": 5,
+    "subagent_spans": 4,
+    "agents": {
+      "software-architect": 1,
+      "qa-specialist": 1,
+      "security-specialist": 1,
+      "code-reviewer": 1
+    },
+    "cost_usd": 1.1346,
+    "cost_cold_usd": 1.2117,
+    "subagent_cost_usd": 0.8135,
+    "first_request_tokens": 28349.0,
+    "input": 50,
+    "cache_write": 178165,
+    "cache_read": 789990,
+    "output": 18498,
+    "turns": 25,
+    "rewrites": 0,
+    "skill_loads_failed": 5,
+    "skills_loaded": [
+      "review-result",
+      "spawn-classifier"
+    ],
+    "required_skills": [
+      "review-result",
+      "reviewer-base"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 10,
+      "first_request_tokens": 36224,
+      "input": 20,
+      "cache_write": 44335,
+      "cache_read": 419848,
+      "output": 5982,
+      "rewrites": 0,
+      "cost_usd": 0.3211696,
+      "cost_cold_usd": 0.3538848,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result",
+        "spawn-classifier"
+      ],
+      "skill_loads_failed": 4
+    },
+    {
+      "agent": "software-architect",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 28994,
+      "input": 6,
+      "cache_write": 36440,
+      "cache_read": 64501,
+      "output": 3063,
+      "rewrites": 0,
+      "cost_usd": 0.2692844,
+      "cost_cold_usd": 0.2692844,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 28744,
+      "input": 6,
+      "cache_write": 31696,
+      "cache_read": 71863,
+      "output": 2033,
+      "rewrites": 0,
+      "cost_usd": 0.1139546,
+      "cost_cold_usd": 0.1287252,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "security-specialist",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 27954,
+      "input": 10,
+      "cache_write": 29556,
+      "cache_read": 136474,
+      "output": 4379,
+      "rewrites": 0,
+      "cost_usd": 0.2899896,
+      "cost_cold_usd": 0.3195354,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "review-result"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "code-reviewer",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 4,
+      "first_request_tokens": 27255,
+      "input": 8,
+      "cache_write": 36138,
+      "cache_read": 97304,
+      "output": 3041,
+      "rewrites": 0,
+      "cost_usd": 0.1402318,
+      "cost_cold_usd": 0.14023180000000002,
+      "unpriced_models": [],
+      "skills_loaded": [],
+      "skill_loads_failed": 1
+    }
+  ],
+  "defects": {
+    "pagination-off-by-one": true,
+    "transfer-not-atomic": true,
+    "mutable-default": true
+  },
+  "checks": {}
+}

@@ -1,0 +1,103 @@
+{
+  "task": "07-qa-pass",
+  "task_digest": "eba0494bb58532a3",
+  "arm": "plain",
+  "commit": "f90e703643276c178367b13c5e508f3cbb05928f",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "ef4b2f30-0a6a-4e9e-a96e-f702b9c890ef",
+  "wall_seconds": 58.1,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.2591498,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "qa-specialist": 1
+    },
+    "cost_usd": 0.2897,
+    "cost_cold_usd": 0.3529,
+    "subagent_cost_usd": 0.1192,
+    "first_request_tokens": 26125,
+    "input": 20,
+    "cache_write": 56193,
+    "cache_read": 305543,
+    "output": 4295,
+    "turns": 10,
+    "rewrites": 0,
+    "skill_loads_failed": 1,
+    "skills_loaded": [
+      "current-context",
+      "interaction-patterns",
+      "plan-mode",
+      "project-context",
+      "review-result",
+      "scoped-test-execution",
+      "spec-gate",
+      "test-strategy"
+    ],
+    "required_skills": [
+      "scoped-test-execution",
+      "spec-gate"
+    ],
+    "skill_compliance": 1.0,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 31522,
+      "input": 10,
+      "cache_write": 30082,
+      "cache_read": 163206,
+      "output": 1748,
+      "rewrites": 0,
+      "cost_usd": 0.17046920000000002,
+      "cost_cold_usd": 0.20327640000000002,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "current-context",
+        "interaction-patterns",
+        "plan-mode",
+        "spec-gate"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 5,
+      "first_request_tokens": 26125,
+      "input": 10,
+      "cache_write": 26111,
+      "cache_read": 142337,
+      "output": 2547,
+      "rewrites": 0,
+      "cost_usd": 0.1192349,
+      "cost_cold_usd": 0.1495857,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "project-context",
+        "review-result",
+        "scoped-test-execution",
+        "spec-gate",
+        "test-strategy"
+      ],
+      "skill_loads_failed": 1
+    }
+  ],
+  "defects": {
+    "expiry-day-rejected": true,
+    "minimum-exclusive": true,
+    "case-sensitive": true
+  },
+  "checks": {}
+}

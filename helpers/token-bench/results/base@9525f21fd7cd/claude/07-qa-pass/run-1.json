@@ -1,0 +1,93 @@
+{
+  "task": "07-qa-pass",
+  "task_digest": "eba0494bb58532a3",
+  "arm": "base",
+  "commit": "9525f21fd7cd4aa1e4f90ae969d67b5c798891e4",
+  "provider": "claude",
+  "provider_version": "2.1.347 (Claude Code)",
+  "rep": 1,
+  "status": "ok",
+  "session_id": "8757cf4d-a377-4999-b057-45d0ccae70ca",
+  "wall_seconds": 43.2,
+  "budget_usd": 12.0,
+  "reported_cost_usd": 0.24490499999999998,
+  "summary": {
+    "spans": 2,
+    "subagent_spans": 1,
+    "agents": {
+      "qa-specialist": 1
+    },
+    "cost_usd": 0.2733,
+    "cost_cold_usd": 0.3367,
+    "subagent_cost_usd": 0.0896,
+    "first_request_tokens": 30367,
+    "input": 18,
+    "cache_write": 51251,
+    "cache_read": 283480,
+    "output": 4398,
+    "turns": 9,
+    "rewrites": 0,
+    "skill_loads_failed": 0,
+    "skills_loaded": [
+      "interaction-patterns",
+      "plan-mode",
+      "spec-gate"
+    ],
+    "required_skills": [
+      "scoped-test-execution",
+      "spec-gate"
+    ],
+    "skill_compliance": 0.5,
+    "rework": 0
+  },
+  "spans": [
+    {
+      "agent": "main",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 6,
+      "first_request_tokens": 35397,
+      "input": 12,
+      "cache_write": 29609,
+      "cache_read": 205573,
+      "output": 2405,
+      "rewrites": 0,
+      "cost_usd": 0.1836246,
+      "cost_cold_usd": 0.21633980000000003,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "interaction-patterns",
+        "plan-mode",
+        "spec-gate"
+      ],
+      "skill_loads_failed": 0
+    },
+    {
+      "agent": "qa-specialist",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "turns": 3,
+      "first_request_tokens": 30367,
+      "input": 6,
+      "cache_write": 21642,
+      "cache_read": 77907,
+      "output": 1993,
+      "rewrites": 0,
+      "cost_usd": 0.0896284,
+      "cost_cold_usd": 0.1203909,
+      "unpriced_models": [],
+      "skills_loaded": [
+        "spec-gate"
+      ],
+      "skill_loads_failed": 0
+    }
+  ],
+  "defects": {
+    "expiry-day-rejected": true,
+    "minimum-exclusive": true,
+    "case-sensitive": true
+  },
+  "checks": {}
+}
