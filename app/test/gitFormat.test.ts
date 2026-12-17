@@ -137,7 +137,7 @@ describe('worktrees', () => {
 });
 
 describe('status sections', () => {
-  it('orders conflicted, staged, unstaged, untracked and leaves empty sections out', () => {
+  it('orders conflicted, staged, untracked, unstaged and leaves empty sections out', () => {
     // Arrange
     const status = { conflicted: [file('c')], staged: [file('s1'), file('s2')], unstaged: [], untracked: [file('u')] };
 
@@ -148,6 +148,17 @@ describe('status sections', () => {
     expect(sections.map((section) => section.id)).toEqual(['conflicted', 'staged', 'untracked']);
     expect(sections[1]!.note).toMatch(/^2 files,/);
     expect(sections[0]!.note).toMatch(/^1 file,/);
+  });
+
+  it('puts untracked above unstaged when both are present', () => {
+    // Arrange
+    const status = { conflicted: [], staged: [file('s')], unstaged: [file('m')], untracked: [file('u')] };
+
+    // Act
+    const sections = changeSections(status);
+
+    // Assert
+    expect(sections.map((section) => section.id)).toEqual(['staged', 'untracked', 'unstaged']);
   });
 
   it('counts a path once when it is both staged and unstaged', () => {

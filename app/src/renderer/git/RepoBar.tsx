@@ -1,5 +1,6 @@
 import { Folder, GitBranch, RefreshCw } from 'lucide-react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { GitStatus, GitWorktree } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
@@ -93,6 +94,7 @@ export function RepoBar({
   const t = useT();
   const upstream = status === null ? null : status.upstream;
   const track = upstream !== null ? trackText(upstream.ahead, upstream.behind) : null;
+  const headText = status === null ? '' : status.head.detached || status.head.branch === null ? t('git.detachedAt', { sha: shortSha(status.head.sha) }) : status.head.branch;
   const changed = status !== null ? changedFileCount(status) : null;
   const sep = (
     <span aria-hidden="true" className="text-muted-foreground">
@@ -106,10 +108,10 @@ export function RepoBar({
         {status !== null ? (
           <>
             {sep}
-            <span className="inline-flex items-center gap-1.5 font-mono">
-              <GitBranch className="size-4 text-muted-foreground" aria-hidden="true" />
-              {status.head.detached || status.head.branch === null ? t('git.detachedAt', { sha: shortSha(status.head.sha) }) : status.head.branch}
-            </span>
+            <Badge variant="default" className="min-w-0 max-w-full font-mono" title={headText}>
+              <GitBranch aria-hidden="true" />
+              <span className="truncate">{headText}</span>
+            </Badge>
             {upstream !== null ? (
               <>
                 {sep}

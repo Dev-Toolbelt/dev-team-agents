@@ -174,7 +174,7 @@ describe('what is shown', () => {
     expect(bridge.gitPrs).not.toHaveBeenCalled();
   });
 
-  it('lists staged, unstaged and untracked files, conflicted first with its destructive badge', async () => {
+  it('lists staged, untracked and unstaged files, conflicted first with its destructive marker', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { conflicted: [file('src/both.ts', { change: 'U', additions: null, deletions: null })] })))) });
     // The status resolves after the tabs mount, so wait for the sections rather than assume them.
     await waitFor(() => {
@@ -182,9 +182,10 @@ describe('what is shown', () => {
         .getAllByRole('heading', { level: 3 })
         .filter((heading) => heading.id.startsWith('git-changes-'))
         .map((heading) => heading.textContent);
-      expect(headings).toEqual(['Conflicted', 'Staged', 'Unstaged', 'Untracked']);
+      expect(headings).toEqual(['Conflicted', 'Staged', 'Untracked', 'Unstaged']);
     });
     expect(screen.getByText('Conflicted', { selector: '.sr-only' })).toBeInTheDocument();
+    expect(screen.getByText('Conflicted', { selector: '.sr-only' }).closest('[data-status]')).toHaveAttribute('data-status', 'U');
   });
 
   it('shows Working tree clean for a worktree with no changes', async () => {

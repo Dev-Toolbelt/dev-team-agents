@@ -171,14 +171,14 @@ export interface ChangeSection {
   readonly files: readonly GitFileChange[];
 }
 
-/** Conflicted first when present, then staged, unstaged and untracked; empty sections are left out. */
+/** Conflicted first when present, then staged, untracked and unstaged; empty sections are left out. */
 export function changeSections(status: Pick<GitStatus, 'conflicted' | 'staged' | 'unstaged' | 'untracked'>, t: Translate = ENGLISH): readonly ChangeSection[] {
   const count = (n: number) => counted(t, 'git.fileCountOne', 'git.fileCountMany', n);
   const all: readonly ChangeSection[] = [
     { id: 'conflicted', title: t('git.section.conflicted'), note: t('git.section.conflictedNote'), files: status.conflicted },
     { id: 'staged', title: t('git.section.staged'), note: t('git.section.stagedNote'), files: status.staged },
-    { id: 'unstaged', title: t('git.section.unstaged'), note: t('git.section.unstagedNote'), files: status.unstaged },
     { id: 'untracked', title: t('git.section.untracked'), note: t('git.section.untrackedNote'), files: status.untracked },
+    { id: 'unstaged', title: t('git.section.unstaged'), note: t('git.section.unstagedNote'), files: status.unstaged },
   ];
   return all.filter((section) => section.files.length > 0).map((section) => ({ ...section, note: `${count(section.files.length)}, ${section.note}` }));
 }

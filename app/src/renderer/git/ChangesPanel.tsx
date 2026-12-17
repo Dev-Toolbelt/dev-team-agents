@@ -14,7 +14,7 @@ const CAPTIONS: Readonly<Record<'conflicted' | 'staged' | 'unstaged' | 'untracke
   untracked: 'git.changes.caption.untracked',
 };
 
-/** Staged, unstaged and untracked files of the viewed worktree, conflicted first. Nothing here changes them. */
+/** Staged, untracked and unstaged files of the viewed worktree, conflicted first. Nothing here changes them. */
 export function ChangesPanel({ projectId, worktree, status, version }: { projectId: string; worktree: string; status: GitStatus; version: string }) {
   const t = useT();
   const sections = changeSections(status, t);
