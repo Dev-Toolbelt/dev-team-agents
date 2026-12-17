@@ -158,3 +158,7 @@ Forces:
 | A single numbered textarea (`1 - answer`) | Parsing, renumbering between rounds and accessibility all get worse; one field per question has nothing to parse |
 | No round cap | A model can keep finding something to ask; the user would have no end state other than skipping |
 | Free-text intake fields declared in the definition (for example a brand name) | Cheap, but covers only questions known in advance; the colors and typefaces to confirm depend on the image |
+
+## Follow-ups
+
+- 2026-12-17, step 4 live check (macOS, one short session per provider, from an empty throwaway folder, with a probe in place of a devteam command, so these are the floor of a check's cost, not an estimate of it). Claude Code 2.1.351: 8.5 s, 2 turns, about 47,000 tokens read and 697 written. Codex 0.177.4: 15.5 s, 45,043 tokens read and 165 written. Both launch lines were accepted and both sessions ended on the result line the parser reads. The real cost of a check, with the command, its skills and an image to read, is not measured yet. Read-only enforcement: Codex's sandbox refuses a shell redirection (`codex sandbox`, no model); neither model attempted a write in its session, so Claude's refusal of a write and of a redirection is not yet observed and both `read_only` entries keep an `_unverified` note naming what is missing.
