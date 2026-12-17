@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2, Circle, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug, SlidersHorizontal } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useCopy } from './copy.js';
@@ -18,8 +18,9 @@ const ICONS = {
 /**
  * A section heading: the number in a badge (a standalone tool's sections have none), the section's
  * icon, the title, and where the section stands. The number is part of the heading's name ("1. Client briefing"). The state is
- * said in words too ("ready", "needs attention", "not filled in yet"), never by colour alone. An
- * optional section with nothing in it shows no mark at all.
+ * said in words too ("ready", "needs attention", "not filled in yet"), never by colour alone. A
+ * section with nothing in it yet shows no mark, only the words for a screen reader: a hollow circle
+ * beside the title read as something to click or tick. An optional one says nothing at all.
  */
 export function SectionTitle({ id, number, icon, state = 'empty', children }: { id: string; number?: number | undefined; icon: SectionIcon; state?: SectionState; children: ReactNode }) {
   const COPY = useCopy();
@@ -48,8 +49,6 @@ export function SectionTitle({ id, number, icon, state = 'empty', children }: { 
       {state === 'ok' ? <CheckCircle2 className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" /> : null}
       {state === 'problem' ? <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" /> : null}
       {state === 'checking' ? <Loader2 className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" /> : null}
-      {/* A hollow mark for what is still to fill in, so a disabled Start has a visible reason. */}
-      {state === 'empty' ? <Circle className="size-4 shrink-0 text-muted-foreground/60" aria-hidden="true" /> : null}
       {state === 'optional' ? null : <span className="sr-only">{COPY.intake.status[state]}</span>}
     </div>
   );

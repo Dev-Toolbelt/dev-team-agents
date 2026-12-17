@@ -5,6 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, configure, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SectionTitle } from "../../src/renderer/newProject/SectionTitle.js";
 import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
 import { ProviderChoice } from "../../src/renderer/newProject/ProviderChoice.js";
 import type { DetectedProvider, DetectReport, HeadlessWhy, ProviderReason } from "../../src/shared/api.js";
@@ -1197,5 +1198,24 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     await fillIntake(user);
     await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
     expect(screen.getByRole("radio", { name: /claude/i })).toBeDisabled();
+  });
+});
+
+describe("a section heading", () => {
+  it("shows no hollow mark while the section is empty, and still says so in words for a screen reader", () => {
+    const { container } = render(
+      <SectionTitle id="briefing-heading" icon="image" state="empty">Brand image</SectionTitle>,
+    );
+    expect(container.querySelector('[data-state="empty"]')).toBeInTheDocument();
+    expect(container.querySelector("svg.lucide-circle")).toBeNull();
+    expect(screen.getByText("not filled in yet")).toHaveClass("sr-only");
+  });
+
+  it("keeps the mark for a section that is ready", () => {
+    const { container } = render(
+      <SectionTitle id="briefing-heading" icon="image" state="ok">Brand image</SectionTitle>,
+    );
+    expect(container.querySelector("svg.lucide-circle-check")).toBeInTheDocument();
+    expect(screen.getByText("ready")).toHaveClass("sr-only");
   });
 });
