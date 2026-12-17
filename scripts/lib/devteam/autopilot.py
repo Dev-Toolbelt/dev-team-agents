@@ -1799,15 +1799,31 @@ def _from_payload(payload):
     return "hook", "A hook event was denied", [], ""
 
 
-def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT):
+#: What the entry of a deferred tracker write says was taken (ADR-0116): the guard refused the remote write and the
+#: sprint's attended Step 2 offers it.
+TRACKER_DEFERRED_TAKEN = "refused by the guard; the remote write is offered at the next attended /devteam:sprint Step 2"
+
+
+def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT, deferred=None, deferred_detail=""):
     """Hook-only: log the question, approval prompt or blocked tool call in ``payload``. Returns ``{"id": …}``;
-    ``lock_timeout`` is how long it waits for the run lock before giving up with ``{"id": None}``."""
+    ``lock_timeout`` is how long it waits for the run lock before giving up with ``{"id": None}``.
+
+    ``deferred`` is the label of a tracker write the guard refused: the entry is then a class B ``action`` that
+    reads ``Tracker write deferred: <label> — <brief>`` (``deferred_detail`` is the call, redacted and capped like any
+    logged command; the blocked call stays in its context), not a ``blocked-tool`` park. Two different deferred writes
+    are two entries: the dedupe of a repeated hook event does not apply to them."""
     result = {"id": None}
     try:
         if not isinstance(payload, dict) or not _bound(root):
             return result
         now = _now() if now is None else now
         kind, question, options, context = _from_payload(payload)
+        if deferred:
+            kind, context = "action", "\n".join(part for part in (question, context) if part)
+            question = "Tracker write deferred: {}".format(deferred)
+            brief = _brief(deferred_detail) if deferred_detail else ""
+            if brief:
+                question = "{} — {}".format(question, brief)
         with _lock(root, lock_timeout):
             run_dir, run = _resolve(root, "hook", payload=payload, now=now)
             if run is None or run["status"] == "ended":
@@ -1817,7 +1833,7 @@ def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT):
                 return result
             question = _line(question, CAP_QUESTION)
             last = read_entries(run_dir)[-1:]
-            if last and last[0]["source"] == "hook" and last[0]["kind"] == kind and last[0]["question"] == question \
+            if not deferred and last and last[0]["source"] == "hook" and last[0]["kind"] == kind and last[0]["question"] == question \
                     and now - last[0]["ts"] <= DEDUPE_SECONDS:
                 result["id"] = last[0]["id"]
                 return result
@@ -1825,6 +1841,8 @@ def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT):
             entry["question"] = question or "(no text)"
             entry["options"] = _clean_list(options, CAP_OTHER, 8)
             entry["context"] = _block(context, CAP_CONTEXT)
+            if deferred:
+                entry["class"], entry["taken"] = "B", TRACKER_DEFERRED_TAKEN
             _append_entry(run_dir, run, entry)
             result["id"] = entry["id"]
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):

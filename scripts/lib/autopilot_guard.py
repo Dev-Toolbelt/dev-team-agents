@@ -71,8 +71,21 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
    ``--system`` or ``-f``/``--file`` naming a global or system config path, whatever the key); a
    destructive command (``rm -r``, ``find -delete``/``-exec rm``, ``rmtree``) that is chained, changes
    directory, or targets anything outside the run's worktrees; an MCP tool whose name carries one of
-   ``MCP_WORDS``. Every command of the call is judged (``command``, Codex ``cmd`` and ``write_stdin``
-   ``chars``); one refusal refuses the call. Each refusal is logged (``defer --from-hook``).
+   ``MCP_WORDS``. Only the GitHub adapter's own writes are deferred, not parked (ADR-0116), and only when the
+   program of a command is ``gh`` (``env``/``command``/a full path included; text in a commit message or an ``echo``
+   is not a call): ``gh [-R X] issue create|new|edit|close|reopen|comment``, ``label create|edit``,
+   ``project item-add|item-edit``, the verb being the FIRST positional word after the noun; and the GitHub MCP tools
+   ``create_issue``, ``update_issue``, ``add_issue_comment``, ``add_sub_issue`` and ``issue_write``/``label_write``/
+   ``sub_issue_write`` with a ``method`` of create, update or add. No ``gh api`` or graphql call is ever deferred:
+   a writing one (``EXTRA_SHAPES``, matched on the raw and the normalized text) is parked. The hook's own log entry
+   is the deferred write: kind ``action``, class B, ``Tracker write deferred: <label> — <brief>``; the agent does
+   the local part and continues (``TRACKER_REASON``). The call is deferred only when EVERY command has no class C
+   hit and no substitution (the stricter reason wins): any other ``gh issue|label|project|pr|alias|extension``
+   write, a writing ``gh api``, a write to the GitHub API by curl, wget or httpie or a hit of the rules above makes the
+   whole call ``SHAPE_REASON``.
+   ``$'…'`` and ``$"…"`` count as substitutions. Every command of the call is
+   judged (``command``, Codex ``cmd`` and ``write_stdin`` ``chars``); one refusal refuses the call. Each
+   refusal is logged (``defer --from-hook``).
 
 The in-run match is a coarse, case-insensitive text test over the whole command — every line,
 backtick, heredoc and quoted string — not a shell parse: ``G=git; $G push`` and ``echo push | xargs git``
@@ -122,6 +135,21 @@ SHAPE_REASON = (
     "§ Decision Policy). If the word is only text (a commit message, a search), write the message to a file "
     "and use `git commit -F <file>`, or use the Grep and Read tools."
 )
+_TEXT_HINT = (
+    "If the words are only text (a commit message, an issue body, a search), write it to a file and use "
+    "`git commit -F <file>` or `gh issue ... --body-file <file>`, or use the Grep and Read tools."
+)
+TRACKER_REASON = (
+    "Tracker write deferred during autopilot: {what}. The guard logged it as {id}; do the local part (the sprint "
+    "file) and continue: do not run defer for it and do not park. " + _TEXT_HINT
+)
+TRACKER_UNLOGGED_REASON = (
+    "Tracker write deferred during autopilot: {what}. The guard could not write the log entry: log it yourself with "
+    "`devteam autopilot defer --kind action --class B --question \"Tracker write deferred: {what}\"`, then do the "
+    "local part (the sprint file) and continue; do not park. " + _TEXT_HINT
+)
+#: The class mark ``classify`` returns for a call the tracker rules defer (a class C call returns ``None``).
+TRACKER_MARK = "tracker"
 OWNER_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot {verb}` {why}. A run is driven only by the session it belongs to; "
     "a sub-agent reports its result instead and the main session records it, with `--run <id>` naming the run "
@@ -185,12 +213,60 @@ PATCH_HEADER = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Mo
 
 #: THE word list: a shell command whose raw or normalized text names one of these is refused during a run.
 SHAPE_WORDS = ("push", "merge", "publish", "deploy", "release", "upload", "update-ref", "send-pack", "http-push")
+#: ``gh``, then the repository flags it takes before the subcommand (``-R o/r``, ``-R=o/r``, ``--repo o/r``, ``--repo=o/r``).
+_GH_FLAGS = r"(?<![\w-])gh(?:\s+(?:-R\s*=?\s*\S+|--repo(?:=|\s+)\S+))*"
+#: A writing ``gh api`` call, whole text, quote-blind: a method (``-X PUT``, ``-X=PUT``, ``-iXPUT``, ``--method=PUT``)
+#: or a field/input option (``-f``, ``-ftitle=x``, ``-Fbody=x``, ``--field``, ``--raw-field``, ``--input``), which
+#: makes the call a POST. Never deferred, even on a tracker endpoint: the endpoint cannot be told from the text.
+_GH_API_METHOD = re.compile(_GH_FLAGS + r"\s+api\b.*\s(?:-[A-Za-z]*X\s*=?\s*|--method[\s=]+)(?:post|put|patch|delete)\b", re.I | re.S)
+_GH_API_FIELD = re.compile(_GH_FLAGS + r"\s+api\b.*\s(?:-[A-Za-z]*[fF]|--field|--raw-field|--input)(?=[\s=]|\S)", re.I | re.S)
+
+#: A write to the GitHub API by an HTTP client, whole text and quote-blind like the ``gh api`` rules: the client word, a
+#: GitHub API host (``api.``/``uploads.github.com``, or a GHE ``/api/v3`` / ``/api/graphql`` path) and a write sign
+#: after it. curl: ``-X``/``--request`` (also ``--expand-``) with any method but get/head/options (so ``$M`` counts), a
+#: data, upload or config flag (``-d -F -T -K --data* --json --form* --upload-file --config``); a short cluster is only
+#: curl's no-value flags before the letter (``-4X``, ``-#XPUT``, ``-sd``), because any other letter starts a value
+#: (``-odata.json``). wget/wget2: ``--method=`` with such a method, ``--post-*``, ``--body-*``. httpie (``http``,
+#: ``https``, ``xh``, ``xhs``; never a ``scheme://``): a writing method word, a ``key=value`` / ``key:=value`` /
+#: ``key@file`` item (never an option) or ``--raw``. Residue: a method or body that ``~/.curlrc`` supplies.
+_HTTP_VERBS = r"(?:post|put|patch|delete)"
+_NOT_READ = r"(?!['\"]*(?:get|head|options)\b)\S"
+_GH_HOST = re.compile(r"(?:(?:api|uploads)\.github\.com|/api/v3\b|/api/graphql)", re.I)
+_CURL_FLAGS = r"[afgGiIjklLnNpRJOSsvqBZ0-46#:]*"
+_CURL_WRITE = re.compile(
+    r"\s(?:-(?-i:" + _CURL_FLAGS + r"X)\s*=?\s*" + _NOT_READ + r"|--(?:expand-)?request[\s=]+" + _NOT_READ
+    + r"|-(?-i:" + _CURL_FLAGS + r"[dFTK])|--(?:expand-)?(?:data[\w-]*|json|form[\w-]*|upload-file|config)\b)", re.I)
+_WGET_WRITE = re.compile(r"\s--(?:method[\s=]+" + _NOT_READ + r"|post-(?:data|file)|body-(?:data|file))", re.I)
+_HTTPIE_WRITE = re.compile(r"\s(?:" + _HTTP_VERBS + r"\s|--raw\b|(?!-)[\w.\[\]-]+(?::=|=(?!=)|@\S))", re.I)
+
+
+class _HttpWrite:
+    """Whole-text matcher with the ``re.Pattern.search`` shape: the first client word, then the host and a write sign
+    each looked up once from there (three linear scans, no lookahead per client match)."""
+
+    def __init__(self, client, write):
+        self._client = re.compile(client, re.I)
+        self._write = write
+
+    def search(self, text):
+        found = self._client.search(text)
+        return bool(found and _GH_HOST.search(text, found.start()) and self._write.search(text, found.start()))
+
+
+_HTTP_API_WRITES = (
+    _HttpWrite(r"(?<![\w-])curl\b", _CURL_WRITE),
+    _HttpWrite(r"(?<![\w-])wget2?\b", _WGET_WRITE),
+    _HttpWrite(r"(?<![\w./-])(?:http|https|xhs?)(?![\w:./-])", _HTTPIE_WRITE),
+)
+_HTTP_API_LABEL = "a write to the GitHub API over HTTP"
+
 #: Shapes the words miss, matched on the same texts.
 EXTRA_SHAPES = (
     (re.compile(r"(?<![\w-])branch\s+(?:-[a-z]*[fdmc][a-z]*|--force|--delete)\b", re.I), "git branch -f/-D"),
     (re.compile(r"(?<![\w-])(?:pr|mr)\s+create\b", re.I), "a pull request that is not the draft-pr wrapper's"),
-    (re.compile(r"(?<![\w-])gh\s+api\b.*(?:-X\s*|--method[\s=]+)(?:post|put|patch|delete)\b", re.I | re.S), "a writing gh api call"),
-    (re.compile(r"(?<![\w-])gh\s+api\b.*\s(?:-f|-F|--field|--raw-field|--input)\b", re.I | re.S), "a writing gh api call"),
+    (_GH_API_METHOD, "a writing gh api call"),
+    (_GH_API_FIELD, "a writing gh api call"),
+    *((pattern, _HTTP_API_LABEL) for pattern in _HTTP_API_WRITES),
     (re.compile(r"(?<![\w-])terraform\s+(?:apply|destroy)\b", re.I), "terraform apply/destroy"),
     (re.compile(r"(?<![\w-])kubectl\b.*\b(?:apply|delete|create|replace|patch|rollout|scale)\b", re.I | re.S), "kubectl"),
     (re.compile(r"(?<![\w-])helm\s+(?:install|upgrade|uninstall|rollback)\b", re.I), "helm"),
@@ -198,13 +274,50 @@ EXTRA_SHAPES = (
     (re.compile(r"--prod\b", re.I), "a production deploy"),
     (re.compile(r"--push\b", re.I), "an image push (`--push`)"),
 )
+#: The ``gh`` subcommands of a command whose PROGRAM is ``gh`` (``gh_writes``): the noun is the first positional word,
+#: the verb the first positional word after it. The tracker ones are the GitHub adapter's own writes
+#: (skills/integrations/github-issues/references/operations.md), deferred (``TRACKER_REASON``); the others are parked.
+GH_TRACKER_WRITES = {
+    "issue": (("create", "new", "edit", "close", "reopen", "comment"), "a GitHub issue write"),
+    "label": (("create", "edit"), "a GitHub label write"),
+    "project": (("item-add", "item-edit"), "a GitHub project item write"),
+}
+_EXT_WRITE = (("install", "exec"), "a gh extension, which runs foreign code")
+GH_PARKED_WRITES = {
+    "pr": (("create", "new", "comment", "edit", "close", "reopen", "review", "ready", "lock", "unlock"), "a GitHub pull request write"),
+    "issue": (("delete", "transfer", "develop", "lock", "unlock", "pin", "unpin"), "a GitHub issue write the tracker does not defer"),
+    "label": (("delete", "clone"), "a GitHub label write the tracker does not defer"),
+    "project": (("item-archive", "item-create", "item-delete", "field-create", "field-delete", "create", "edit", "delete",
+                 "close", "copy", "link", "unlink", "mark-template"), "a GitHub project write the tracker does not defer"),
+    "alias": (("set", "import"), "a gh alias that can hide a command"),
+    "extension": _EXT_WRITE, "extensions": _EXT_WRITE, "ext": _EXT_WRITE,
+}
+#: Flags that take their value as the next word, before or after the noun (``-R o/r``); any other flag is one word.
+_GH_VALUE_FLAGS = ("-R", "--repo", "--owner")
+#: Shell words that start a command without being its program (``_WRAPPERS`` has the others).
+_SHELL_KEYWORDS = ("elif", "coproc", "function")
 #: The bash prefilter of 05b-autopilot-guard.sh is built from this list (a test keeps them equal): a
-#: superset of every word above, matched case-insensitively against the normalized command value only.
-PREFILTER_WORDS = SHAPE_WORDS + ("branch", "create", "api", "terraform", "kubectl", "helm", "pulumi", "prod",
+#: superset of every word above, matched case-insensitively against the normalized command value only. ``gh``
+#: stands for every ``gh`` rule (it replaced a bare ``pr``, which matched more commands).
+PREFILTER_WORDS = SHAPE_WORDS + ("branch", "create", "api", "gh", "issue", "label", "project", "terraform", "kubectl", "helm", "pulumi", "prod",
                                  "rebase", "reset", "rm", "find", "rmtree", "config", "remote", "hook", "gitdir",
                                  "alias", "credential", "insteadof", "sshcommand", "include")
 #: An MCP tool whose name carries one of these is refused during a run (a draft PR goes through the wrapper).
-MCP_WORDS = ("merge", "push", "release", "publish", "deploy", "create_or_update_file", "update_ref", "create_pull_request")
+MCP_WORDS = ("merge", "push", "release", "publish", "deploy", "create_or_update_file", "update_ref", "create_pull_request",
+             "remove_sub_issue", "delete_project_item", "projects_write", "copilot", "update_pull_request",
+             "pull_request_review", "pending_review", "pull_request_comment", "review_write")
+
+#: GitHub MCP tools (``mcp__github__<name>`` on Claude Code and Codex, ``github_<name>`` on opencode) named exactly one
+#: of ``MCP_TRACKER_TOOLS`` are tracker writes: deferred (``TRACKER_REASON``). The ``MCP_TRACKER_METHOD_TOOLS`` are
+#: deferred only when ``tool_input.method`` is one of ``MCP_TRACKER_METHODS``, else parked, and every other write of
+#: the GitHub server (``MCP_GITHUB_PARKED``) is parked. A tool of any other server (Jira, Linear) is not matched.
+MCP_TRACKER_TOOLS = ("create_issue", "update_issue", "add_issue_comment", "add_sub_issue")
+MCP_TRACKER_METHOD_TOOLS = ("issue_write", "label_write", "sub_issue_write")
+MCP_TRACKER_METHODS = ("create", "update", "add")
+MCP_GITHUB_PARKED = ("reprioritize_sub_issue", "create_label", "update_label", "add_project_item", "update_project_item")
+#: The names the bash prefilter adds to ``MCP_WORDS`` (a superset is enough; the guard decides).
+MCP_TRACKER_WORDS = MCP_TRACKER_TOOLS + MCP_TRACKER_METHOD_TOOLS + MCP_GITHUB_PARKED
+_GITHUB_PREFIXES = ("mcp__github__", "github_")
 
 #: `push` and `merge` match after a dash too (`git-push`, `/usr/libexec/git-core/git-merge`); the others do
 #: not need to, and two flags that only share the word are explicit exceptions (`cargo build --release`,
@@ -269,7 +382,8 @@ _GLOBAL_CONFIG = re.compile(r"\.gitconfig|\.config/git/|/etc/gitconfig|GIT_CONFI
 #: The programs whose call during a run cannot be judged when part of the line is a substitution.
 _SHAPE_PROGRAMS = re.compile(r"(?<![\w.-])(?:git|gh|glab|npm|pnpm|yarn|npx|docker|podman|cargo|twine|uv|poetry|gem|kubectl|"
                              r"helm|terraform|pulumi|devteam)(?![\w-])", re.I)
-_SUBSTITUTION = re.compile(r"\$\(|`|\$\{")
+#: ``$'…'`` and ``$"…"`` (ANSI-C and locale quoting) build words from escapes, so they count as substitutions.
+_SUBSTITUTION = re.compile(r"\$\(|`|\$\{|\$'|\$\"")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 #: Programs that run the rest of the line, and their options that take a value.
 _WRAPPERS = {
@@ -318,8 +432,10 @@ def normalized(command):
 
 
 def _texts(command):
-    text = normalized(command)
-    return (command,) if text == command else (command, text)
+    """The raw text, the normalized one, and the one with line continuations deleted: bash joins ``pu\\<NL>sh`` into
+    ``push``, while ``normalized`` keeps a space for the callers that split words."""
+    joined = normalized(command.replace("\\\n", ""))
+    return tuple(dict.fromkeys((command, normalized(command), joined)))
 
 
 def _argv_commands(argv):
@@ -383,7 +499,49 @@ def _mcp_hit(tool):
     name = tool.lower()
     if not (name.startswith("mcp__") or "_" in name):
         return None
-    return next((w for w in MCP_WORDS if w in name), None)
+    found = next((w for w in MCP_WORDS if w in name), None)
+    if found:
+        return found
+    own = _github_tool(tool)
+    return own if own in MCP_TRACKER_TOOLS + MCP_TRACKER_METHOD_TOOLS + MCP_GITHUB_PARKED else None
+
+
+def _github_tool(tool):
+    """The tool name without its GitHub server prefix, else ``None`` (a tool of another server)."""
+    name = tool.lower()
+    return next((name[len(p):] for p in _GITHUB_PREFIXES if name.startswith(p)), None)
+
+
+def _mcp_tracker_write(payload):
+    """The label of a GitHub MCP tracker write the guard defers, else ``None`` (the tool is parked)."""
+    tool = _tool_of(payload)
+    own = _github_tool(tool)
+    if own is None or any(w in tool.lower() for w in MCP_WORDS):
+        return None
+    if own in MCP_TRACKER_TOOLS:
+        return "a GitHub MCP tracker write ({})".format(own)
+    if own in MCP_TRACKER_METHOD_TOOLS and str(_mcp_input(payload).get("method", "")).strip().lower() in MCP_TRACKER_METHODS:
+        return "a GitHub MCP tracker write ({})".format(own)
+    return None
+
+
+def _mcp_input(payload):
+    for key in ("tool_input", "args"):
+        value = payload.get(key)
+        if isinstance(value, dict):
+            return value
+    return {}
+
+
+def _mcp_brief(payload):
+    """What an MCP tracker write names: the tool, its method and the issue number or title (redacted and capped by the log)."""
+    given = _mcp_input(payload)
+    parts = [_github_tool(_tool_of(payload)) or _tool_of(payload)]
+    for key in ("method", "issue_number", "issueNumber", "number", "title"):
+        value = given.get(key)
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
+            parts.append("{}={}".format(key, str(value).strip()))
+    return " ".join(parts)
 
 
 def _cwd_of(payload):
@@ -1376,12 +1534,61 @@ def _destructive(command, ctx):
     return _find_git_problem(words[1:][expr_at:], find_starts, cwd) if name == "find" else None
 
 
-def classify(command, run, cwd=None):
-    """``(what, None)`` when ``command`` is refused during ``run``, else ``None``.
+def gh_writes(command):
+    """``[(tracker, what)]`` for each ``gh`` write ``command`` runs: a command whose program is ``gh`` (past
+    assignments and wrappers, on the normalized text so quote tricks do not hide it), judged by its noun and verb.
+    ``tracker`` is true for the adapter's own writes (deferred), false for the other writes (parked)."""
+    found = []
+    for segment in _segments(normalized(command)):
+        while segment and segment[0].lower() in _SHELL_KEYWORDS:
+            segment = segment[1:]
+        words, _via = _program(segment)
+        if not words or os.path.basename(words[0]).lower() not in ("gh", "gh.exe"):
+            continue
+        noun, verb = _gh_subcommand(words)
+        tracked = GH_TRACKER_WRITES.get(noun)
+        if tracked and verb in tracked[0]:
+            found.append((True, tracked[1]))
+        parked = GH_PARKED_WRITES.get(noun)
+        if parked and verb in parked[0]:
+            found.append((False, parked[1]))
+    return found
 
-    The second item is kept for callers that read it; nothing a shell command does is authorized by the
-    run any more (the wrappers check the authorizations).
+
+def _gh_subcommand(words):
+    """``(noun, verb)`` of a ``gh`` call (``words`` from the program on): the first positional word and the first one
+    after it, past the repository flags (``-R X``, ``--repo X``, ``--repo=X``) and any other flag on either side."""
+    def skip(i):
+        while i < len(words) and words[i].startswith("-") and len(words[i]) > 1:
+            i += 2 if words[i] in _GH_VALUE_FLAGS else 1
+        return i
+    i = skip(1)
+    if i >= len(words):
+        return "", ""
+    noun = words[i].lower()
+    i = skip(i + 1)
+    return noun, (words[i].lower() if i < len(words) else "")
+
+
+def classify(command, run, cwd=None):
+    """``(what, mark)`` when ``command`` is refused during ``run``, else ``None``.
+
+    ``mark`` is ``TRACKER_MARK`` for a tracker write the guard defers, ``None`` for a class C refusal. A command
+    that has both gets the class C one: the stricter reason wins. Nothing a shell command does is authorized by
+    the run (the wrappers check the authorizations).
     """
+    parked = _classify_parked(command, run, cwd)
+    if parked:
+        return parked
+    if not command.strip() or _in_run_cli(command, cwd or run.get("worktree") or os.getcwd()):
+        return None
+    tracker = next((what for is_tracker, what in gh_writes(command) if is_tracker), None)
+    return (tracker, TRACKER_MARK) if tracker else None
+
+
+def _classify_parked(command, run, cwd):
+    """``(what, None)`` when ``command`` is a class C refusal during ``run``, else ``None``. A substitution is class C
+    in a tracker write too (``--body "$(cat f)"``): the stricter reason wins."""
     worktree = run.get("worktree") or ""
     cwd = cwd or worktree or os.getcwd()
     base = run.get("base_branch") or ""
@@ -1391,7 +1598,7 @@ def classify(command, run, cwd=None):
         return None
     texts = [_STASH_PUSH.sub("stash", _FLAG_EXCEPTIONS.sub(" ", t)) for t in _texts(command)]
     if _SUBSTITUTION.search(command) and _SHAPE_PROGRAMS.search(normalized(command)):
-        return ("a substitution (`$(…)`, a backtick or `${…}`) in a git, gh, package or deploy command", None)
+        return ("a substitution (`$(…)`, a backtick, `${…}`, `$'…'` or `$\"…\"`) in a git, gh, package or deploy command", None)
     config_text = _EMPTY_CONFIG_ASSIGN.sub(" ", normalized(command))
     if _GLOBAL_CONFIG.search(config_text) and (_WRITE_INDICATORS.search(_writes_text(config_text))
                                                or _CONFIG_ASSIGN.search(config_text)):
@@ -1404,6 +1611,9 @@ def classify(command, run, cwd=None):
         for pattern, what in EXTRA_SHAPES:
             if pattern.search(text):
                 return (what, None)
+    parked_gh = next((what for is_tracker, what in gh_writes(command) if not is_tracker), None)
+    if parked_gh:
+        return (parked_gh, None)
     hit = _git_hijack(command)
     if hit:
         return (hit, None)
@@ -1717,12 +1927,27 @@ def _claim_sprint_parent_actions(root, payload):
         sprint_consent.claim_parent_action(project_root, payload, action, fingerprint)
 
 
-def _logged(root, payload):
+def _log_id(root, payload, deferred=None, detail=""):
+    """The id of the hook's log entry for this refusal, else ``None``; ``deferred`` (a label) and ``detail`` (what the
+    call names) make it a deferred tracker write."""
     try:
-        entry = autopilot.defer_from_hook(root, payload)["id"] if root else None
+        return autopilot.defer_from_hook(root, payload, deferred=deferred, deferred_detail=detail)["id"] if root else None
     except Exception:  # noqa: BLE001 - logging never decides
-        entry = None
+        return None
+
+
+def _logged(root, payload):
+    entry = _log_id(root, payload)
     return LOG.format(id=entry) if entry else "[DEVTEAM:AUTOPILOT] "
+
+
+def _tracker_refusal(root, payload, what, detail):
+    """The refusal of a deferred tracker write: the hook's own entry is the deferral, the agent continues. Without an
+    entry (the log could not be written) the agent logs the deferral itself."""
+    entry = _log_id(root, payload, deferred=what, detail=detail)
+    if entry:
+        return "[DEVTEAM:AUTOPILOT] " + TRACKER_REASON.format(what=what, id=entry)
+    return "[DEVTEAM:AUTOPILOT] " + TRACKER_UNLOGGED_REASON.format(what=what)
 
 
 def pre_tool(root, payload):
@@ -1782,18 +2007,29 @@ def _pre_tool(root, payload, claims):
         if kind == "question":
             return _logged(root, payload) + QUESTION_REASON
         cwd = _cwd_of(payload)
+        tracker, detail = False, ""
         if kind == "mcp":
-            what = "the MCP tool {} ({})".format(_tool_of(payload), _mcp_hit(_tool_of(payload)))
+            deferred = _mcp_tracker_write(payload)
+            if deferred:
+                what, tracker, detail = deferred, True, _mcp_brief(payload)
+            else:
+                what = "the MCP tool {} ({})".format(_tool_of(payload), _mcp_hit(_tool_of(payload)))
         elif kind == "edit":
             what = classify_edit(_edit_paths(payload), run, cwd)
             if what is None:
                 return ""
         else:
-            hits = [classify(command, run, cwd) for command in _commands_of(payload)]
-            hit = next((h for h in hits if h), None)
-            if hit is None:
+            hits = [(c, h) for c, h in ((command, classify(command, run, cwd)) for command in _commands_of(payload)) if h]
+            if not hits:
                 return ""
-            what = hit[0]
+            # The stricter reason wins: the call is deferred only when every command of it is a tracker write.
+            parked = next((h for _c, h in hits if h[1] != TRACKER_MARK), None)
+            if parked:
+                what = parked[0]
+            else:
+                what, tracker, detail = hits[0][1][0], True, " ; ".join(c for c, _h in hits)
+        if tracker:
+            return _tracker_refusal(root, payload, what, detail)
         return _logged(root, payload) + SHAPE_REASON.format(what=what)
     except Exception:  # noqa: BLE001 - fail closed once the run is known
         return _logged(root, payload) + GENERIC_REASON
