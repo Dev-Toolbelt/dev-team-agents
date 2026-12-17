@@ -184,3 +184,81 @@ describe('files that were moved', () => {
     expect(screen.getByRole('button', { name: 'Run again with the same files' })).toBeDisabled();
   });
 });
+
+describe('a tool run that is waiting for the user', () => {
+  const waitingEntry = (over: Record<string, unknown> = {}) => ({ run_id: 'r1', workflow: 'logo-kit', kind: 'tool' as const, destination: 'standalone' as const, path: '/runs/1', project_id: null, provider: 'claude', label: 'L', origin: 'app' as const, started_at: 1, finished_at: 2, status: 'needs-input' as const, failed_step: 'logo-kit', waiting_on: 'decision' as 'decision' | null, stop_cause: null, written_count: 0, resumable: false, folder_exists: true, workspace: true, ...over });
+  const waitingSnapshot = (over: Parameters<typeof workflowSnapshot>[0] = {}) =>
+    workflowSnapshot({ projectPath: '/runs/1', workflow: 'logo-kit', destination: 'standalone', state: 'ended', end: { reason: 'needs-input', failed_step: 'logo-kit' }, steps: [step('running')], ...over });
+  const DECISION = 'This run stopped because a step asked for a decision, and a tool run cannot be resumed. Run it again to start over.';
+  const APPROVAL = 'This run stopped to ask for your approval, and a tool run cannot be resumed. Run it again to start over.';
+  const expectWaitingWithoutResume = () => {
+    const alert = screen.getAllByText('Waiting for you').map((el) => el.closest('[role="status"]')).find((el) => el !== null);
+    expect(alert).toBeTruthy();
+    expect(alert?.textContent ?? '').not.toMatch(/\bresume\b/i);
+    expect(screen.queryByRole('button', { name: /resume/i })).not.toBeInTheDocument();
+  };
+
+  it('[spec:app-run-center#S44] offers Run again on a past run that waits on a decision, and never says Resume', async () => {
+    bridge();
+    const onRunAgain = vi.fn();
+    render(<RunScreen {...common} projectId={null} snapshot={waitingSnapshot()} past={{ runId: 'r1', entry: waitingEntry() }} onRunAgain={onRunAgain} />);
+    expect(screen.getByText(DECISION)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    expect(onRunAgain).toHaveBeenCalled();
+    expectWaitingWithoutResume();
+  });
+
+  it('[spec:app-run-center#S44] offers Run again on a past run that waits on an approval, and never says Resume', async () => {
+    bridge();
+    const onRunAgain = vi.fn();
+    render(<RunScreen {...common} projectId={null} snapshot={waitingSnapshot()} past={{ runId: 'r1', entry: waitingEntry({ waiting_on: null }) }} onRunAgain={onRunAgain} />);
+    expect(screen.getByText(APPROVAL)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    expect(onRunAgain).toHaveBeenCalled();
+    expectWaitingWithoutResume();
+  });
+
+  it('offers Run again on a live ended tool run that needs input, and never says Resume', async () => {
+    bridge();
+    const onRunAgain = vi.fn();
+    render(<RunScreen {...common} projectId={null} snapshot={waitingSnapshot()} onRunAgain={onRunAgain} />);
+    expect(screen.getByText(DECISION)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    expect(onRunAgain).toHaveBeenCalled();
+    expectWaitingWithoutResume();
+  });
+
+  it('[spec:app-run-center#S46] turns Run again off when the run folder is gone', () => {
+    bridge();
+    render(<RunScreen {...common} projectId={null} snapshot={waitingSnapshot()} past={{ runId: 'r1', entry: waitingEntry({ folder_exists: false }) }} onRunAgain={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled();
+  });
+
+  it('[spec:app-run-center#S44] keeps the Resume wording and no Run again for a project run', () => {
+    bridge();
+    const entry = waitingEntry({ destination: 'project', project_id: 'p1', resumable: true, path: '/work/acme' });
+    const snapshot = waitingSnapshot({ projectPath: '/work/acme', destination: 'project', workflow: 'site' });
+    render(<RunScreen {...common} definition={site} record={{ ...record(), resumable: true }} snapshot={snapshot} past={{ runId: 'r1', entry }} onResume={vi.fn()} onRunAgain={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.getByText('This run stopped because a step asked for a decision. Resume it to continue.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps Resume and the project wording on a project-bound tool run that can be resumed', () => {
+    bridge();
+    const entry = waitingEntry({ destination: 'project', project_id: 'p1', resumable: true, path: '/work/acme' });
+    const snapshot = waitingSnapshot({ projectPath: '/work/acme', destination: 'project' });
+    render(<RunScreen {...common} record={{ ...record(), resumable: true }} snapshot={snapshot} past={{ runId: 'r1', entry }} onResume={vi.fn()} onRunAgain={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.getByText('This run stopped because a step asked for a decision. Resume it to continue.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the project wording and no Run again on a live project-bound tool run that can be resumed', () => {
+    bridge();
+    const snapshot = waitingSnapshot({ projectPath: '/work/acme', destination: 'project' });
+    render(<RunScreen {...common} record={{ ...record(), resumable: true }} snapshot={snapshot} onResume={vi.fn()} onRunAgain={vi.fn()} />);
+    expect(screen.getByText('This run stopped to ask for your approval. Resume it to answer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument();
+  });
+});

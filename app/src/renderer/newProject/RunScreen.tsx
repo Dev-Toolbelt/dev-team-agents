@@ -195,18 +195,20 @@ export function RunScreen({
   // One condition for the line and for every action that needs the folder (the same as the history row's).
   const entryGone = past?.entry !== null && past?.entry !== undefined && (!past.entry.folder_exists || (standalone && !past.entry.workspace));
   const runAgainGone = folderGone || entryGone;
+  const runAgainButton =
+    isTool && onRunAgain !== undefined ? (
+      <Hint content={runAgainGone ? t('runs.detail.runAgainGone') : null}>
+        <span>
+          <Button type="button" size="sm" disabled={runAgainGone} onClick={onRunAgain}>
+            <RotateCcw aria-hidden="true" />
+            {kind === 'completed' ? t('runs.detail.runAgainSame') : t('runs.detail.runAgain')}
+          </Button>
+        </span>
+      </Hint>
+    ) : null;
   const primary =
     kind === null || kind === 'needs-input' ? null : isTool ? (
-      onRunAgain === undefined ? null : (
-        <Hint content={runAgainGone ? t('runs.detail.runAgainGone') : null}>
-          <span>
-            <Button type="button" size="sm" disabled={runAgainGone} onClick={onRunAgain}>
-              <RotateCcw aria-hidden="true" />
-              {kind === 'completed' ? t('runs.detail.runAgainSame') : t('runs.detail.runAgain')}
-            </Button>
-          </span>
-        </Hint>
-      )
+      runAgainButton
     ) : resumable && onResume !== undefined ? (
       <Button type="button" size="sm" onClick={onResume}>
         <Play aria-hidden="true" />
@@ -220,6 +222,7 @@ export function RunScreen({
         {t('runs.detail.resume')}
       </Button>
     ) : null;
+  const waitingTool = isTool && waitingResume === null && (standalone || !(record?.resumable ?? past?.entry?.resumable ?? false));
 
   const status = live ? 'running' : kind === 'needs-input' ? 'waiting' : (tone ?? 'failed');
   const { icon: StatusIcon, chip, spin } = STATUS_TONES[status];
@@ -394,7 +397,14 @@ export function RunScreen({
                 <Hand aria-hidden="true" />
                 <AlertTitle>{t('runs.detail.waitingTitle')}</AlertTitle>
                 <AlertDescription>
-                  <p>{past?.entry?.waiting_on === 'decision' ? t('runs.detail.waitingDecision') : t('runs.detail.waitingApproval')}</p>
+                  <p>
+                    {waitingTool
+                      ? t(past?.entry?.waiting_on === 'decision' || !readOnly ? 'runs.detail.waitingToolDecision' : 'runs.detail.waitingToolApproval')
+                      : past?.entry?.waiting_on === 'decision'
+                        ? t('runs.detail.waitingDecision')
+                        : t('runs.detail.waitingApproval')}
+                  </p>
+                  {waitingTool && runAgainButton !== null ? <div className="mt-2">{runAgainButton}</div> : null}
                 </AlertDescription>
               </Alert>
             ) : kind === 'stopped' ? (
