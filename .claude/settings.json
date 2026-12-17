@@ -174,7 +174,9 @@
       "Bash(devteam workflow answer)",
       "Bash(devteam workflow answer *)",
       "Bash(devteam integration prepare)",
-      "Bash(devteam integration prepare *)"
+      "Bash(devteam integration prepare *)",
+      "Bash(devteam workflow clarify)",
+      "Bash(devteam workflow clarify *)"
     ]
   }
 }

@@ -151,8 +151,9 @@ class ReadOnlyLaunchTest(unittest.TestCase):
         self.assertEqual(argv[at + 1:at + 6], ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"])
         settings = json.loads(argv[argv.index("--settings") + 1])
         deny = settings["sandbox"]["filesystem"]["denyWrite"]
-        self.assertEqual(deny[0], self.CWD)
-        self.assertIn(self.CWD + "/.git", deny)
+        folder = headless._posix_path(Path(self.CWD).resolve())
+        self.assertEqual(deny[0], folder)
+        self.assertIn(folder + "/.git", deny)
         self.assertTrue(settings["sandbox"]["failIfUnavailable"])
 
     def test_codex_runs_in_the_read_only_sandbox_with_no_approval_and_no_search(self):
