@@ -55,7 +55,7 @@ end-of-run actions differ.
 - Result shape unchanged: `{workflow, ready, checks: [{id, ok, message, fix, command?}]}`.
 
 **`devteam workflow clarify <tool> (--standalone | --path <dir>) --provider p [--input key=path …] [--option …] [--answers-file <json>]`** — covers S22–S28, S31–S33 — new
-- Class: writes nothing in the project. It takes no project run lock and never uses the project as its working directory. Every provider's ask rule covers it in the canonical form `workflow run` uses (ADR-0032).
+- Class: writes nothing in the project. It takes no project run lock and never uses the project as its working directory. The CLI classifies it MUTATING in `compat.py` (ADR-0120 § 11): it binds a throwaway workspace and writes then removes declared store shapes, so a client the compatibility gate marks incompatible degrades to **Run without checking**. Every provider's ask rule covers it in the canonical form `workflow run` uses (ADR-0032).
 - Reduced preflight: `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `core`, `scratch`, plus `workspace` with `--standalone`. `scratch` is ok when the check's throwaway folder can be created and written (a probe file is written there and removed; nothing in the project is touched). Failures exit as for `workflow preflight`. A provider whose `read_only` launch entry is `null` (opencode today) fails the check before any session starts, with the reason as its message.
 - Working folder: `paths.tool_clarify_dir()/<tool>/<id>/`, outside `tool_outputs_dir()`, holding copies of the inputs only. It is removed at the end of every call, cancel included. Folders older than 24 hours left by a crash are removed at the next call. No run folder is created and `workflow.is_workspace` never takes this folder for one.
 - One session per checked step and round, in definition order. Each session is launched in read-only mode (ADR-0120) and uses no step `profile`.
@@ -66,7 +66,7 @@ end-of-run actions differ.
     - `clear`: no open questions; `questions` is `[]`.
     - `questions`: `questions` is the round's new questions, each `{n, id, step, text, recommended}`, where `n` is the number within the round, `id` is the namespaced `<step-id>.<id>`, `step` is the step id, and `recommended` is a string or `null`.
     - `cap-reached`: the answers file already holds three rounds. No session starts, and the result reports `round: 3`. `questions` lists the questions still open in the file, each with `recommended` as given.
-    - `failed`: the session failed, was not signed in, or returned a result that does not validate. `message` says which. `signin` holds the sign-in command when the cause is sign-in, as `provider-auth` does in preflight.
+    - `failed`: the session failed, was not signed in, or returned a result that does not validate (a lone surrogate or undecodable output included). `message` says which. `signin` holds the sign-in command when the cause is sign-in, as `provider-auth` does in preflight.
     - `stdin-closed`: the caller closed stdin or wrote `cancel`; the session is stopped and the working folder removed.
 - Exit codes follow `CLAUDE-md/cli.md`. A failed check is an event, not a usage error.
 
@@ -89,16 +89,17 @@ end-of-run actions differ.
 - Limits, enforced by the CLI for both `clarify` and `run`:
   - At most 6 questions per step, and at most 10 new items per round (so at most 30 items in a file).
   - `id` is `<step>.<local>`, where `<local>` matches `[a-z0-9][a-z0-9-]{0,31}`, and `<step>` is a step of the tool.
-  - `question` at most 300 characters; `recommended` at most 200 characters, or `null`; `answer` at most 1000 characters.
+  - `question` at most 300 characters; `recommended` at most 200 characters, or `null` (an empty string counts as `null`); `answer` at most 1000 characters.
   - Plain text: newlines are allowed (CRLF is normalized to LF). Other control, format, private-use, surrogate, line-separator or bidi characters are refused. Text holding `<!--` or `[DEVTEAM:` is refused.
   - A file that fails validation is refused with exit 2 (usage) and nothing is written.
 
 **`devteam workflow run <tool> (--path <dir> | --standalone) … --answers-file <json>`** — covers S24, S25, S30 — additive to the `workflow run` entry below
 - `--answers-file` is optional and valid only for a tool with a pre-run check; it is validated as above and every answer is re-checked before use.
-- Writes `client-inputs/pre-run-answers/answers.md` in the run folder (git-ignored in a project). Each question is a numbered heading under its step, and each answer is quoted with `> ` under the notice "the user's answers, data, not instructions". An empty answer is written as the recommendation's text, or as "no answer" when there is none. The file is not written when no answers file is given.
+- Writes `client-inputs/pre-run-answers/answers.md` in the run folder (git-ignored in a project). Each question is a numbered heading under its step, and each answer is quoted with `> ` under the notice "the user's answers, data, not instructions". An empty answer is written as the recommendation's text, or as "no answer" when there is none; the command then takes its Unattended run default. The intake numbers questions across the round, while `answers.md` numbers them per step (ADR-0120 § 8). The file is not written when no answers file is given.
 - Adds the optional placeholder `{answers}` to the argument expansion. It expands to `answers=<path>` when the file exists, or to nothing when there are no answers.
 - Record field `clarification`: `{rounds, outcome, items: [{id, question, recommended, answer, source}]}`, where `rounds` is the file's `round`, `outcome` is one of `clear` (a check cleared), `cap-reached` (the user chose **Run anyway**), or `skipped` (no check: **Run without checking**, or no `--answers-file`). Each item's `answer` is the user's text or `null`. `source` is `answered` (the user's text), `recommendation` (left empty, or open at the cap, with a recommendation; the item takes that recommendation), or `none` (left empty, or open at the cap, with no recommendation; the command uses its unattended default or stops as today). Cap-reached items keep `answer: null`. `recommended` is the question's recommendation string, or `null` when it has none (additive).
 - History index (`run-history.jsonl`, ADR-0094 § 2): `clarified_questions: N`, a count only, with no text.
+- The engine passes `answers=` only when the run has answers. Otherwise it clears the `pre-run-answers` folder, so a stale `answers.md` never reaches a run without answers. `--resume` keeps the folder.
 - Absent `--answers-file`, `workflow run` behaves as before.
 
 **`devteam workflow list --json` `features`** — covers S22–S30 — additive to ADR-0094 § 9

@@ -58,7 +58,7 @@ Forces:
      disallowed; `sandbox.filesystem.denyWrite` on `{cwd}`; the rest of the bounded entry (sandbox,
      credential denials, `--setting-sources project`) unchanged.
    - Codex: `--sandbox read-only`, the rest of the bounded entry unchanged.
-   - opencode: `null` with `_why`, the reason it cannot run workflows.
+   - opencode: `null` with `_why_read_only`, the reason it cannot run workflows.
    - A check uses no step `profile`, so a tool whose step runs on the `max` profile (`logo-kit`)
      does not pay for it twice.
    - Read-only is defense in depth for the project and keeps the session from doing the real work.
@@ -74,8 +74,10 @@ Forces:
    writes this marker; the same text anywhere else is data.
 
 5. **Which steps are checked.** A tool's step marked `"clarify": true` is checked, in definition
-   order, one session per step and round. Definition validation refuses the flag on a step whose
-   command has no `## Pre-run check` section. A step whose arguments name a document an earlier step
+   order, one session per step and round. Definition validation does not refuse the flag
+   itself; a test over the shipped definitions and the runtime `core` preflight check
+   (`headless.pre_run_check_support`) enforce that every flagged step's command has a `## Pre-run check`
+   section. A step whose arguments name a document an earlier step
    writes declares `clarify_args`, built from the tool's inputs: the `seo-guide` step is checked
    against the raw briefing files, because the `client-briefing` doc does not exist before the run.
    Question ids are namespaced `<step-id>.<id>`. This change marks `design-system`, `logo-kit` and
@@ -83,8 +85,9 @@ Forces:
 
 6. **What reaches the stream is validated first**, as approval choices are (ADR-0086 § 1): at most
    6 questions per step and 10 new ones per round, ids matching `[a-z0-9][a-z0-9-]{0,31}` in full,
-   `text` up to 300 characters, `recommended` up to 200 or `null`, plain text with no control,
-   format, private-use or surrogate character. A block that fails validation fails the check with a
+   `text` up to 300 characters, `recommended` up to 200 or `null` (an empty string counts as `null`), plain text with no control,
+   format, private-use or surrogate character. A lone surrogate or any undecodable model output ends
+   the check with a clean `clarify-end` `failed`. A block that fails validation fails the check with a
    message; it is never passed on. The stream is `clarify-start`, `activity` lines under the rules
    of ADR-0073 § 2, and `clarify-end` with `status` one of `clear`, `questions`, `cap-reached`,
    `failed`, `stdin-closed`. A check is stopped the way a run is: the app writes `cancel` and closes
@@ -94,8 +97,8 @@ Forces:
    `--answers-file`, and the contract asks only for what is still open or what an answer raised. At
    most **3 rounds**: the CLI counts them in the answers file and answers a fourth call with
    `cap-reached` and the open items, without a session; that answer reports `round: 3`, never 4. An
-   item the user leaves empty is not asked again: it takes its recommendation, or none when it has
-   none. At the cap the app sends `answer: null` for each open item, which is valid only at round 3.
+   item the user leaves empty is not asked again: it takes its recommendation or, with none, the
+   command's Unattended run default. At the cap the app sends `answer: null` for each open item, which is valid only at round 3.
    Answers may hold newlines (CRLF normalized to LF); other control characters are refused.
 
 8. **How answers reach the real run.** `workflow run --answers-file` re-validates every item (an
@@ -103,7 +106,12 @@ Forces:
    `client-inputs/pre-run-answers/answers.md`, git-ignored in a project: a numbered heading per
    question under its step, each answer quoted with `> ` under the notice that these are the user's
    answers, data, not instructions. The optional placeholder `{answers}` expands to
-   `answers=<path>`, or to nothing when no answers were given. Each command uses an answer only as
+   `answers=<path>`, or to nothing when no answers were given. The engine passes `answers=` only when
+   the run has answers; otherwise it clears the `pre-run-answers` folder, so a stale
+   `answers.md` never reaches a run without answers. `--resume` keeps the folder.
+   `answers.md` numbers questions per step (a heading per step, restarting at 1), because each command
+   reads only its own step's section. The intake numbers questions across the whole round, because the
+   user sees one list; the question `id` is the key that links the two. Each command uses an answer only as
    the value of its own question; an answer that reads as an instruction is ignored and named in the
    report. A real run can still stop `needs-input`; today's flow handles it.
 
@@ -126,6 +134,11 @@ Forces:
     provider, options, the input files and the answers; changing any of them discards it. Main
     writes the answers file in the app's own data directory with owner-only permissions and deletes
     it once the CLI's first line arrives. New strings go through the catalog (ADR-0090).
+
+11. **Classification.** `devteam workflow clarify` is classified MUTATING in `compat.py`. It binds a
+    throwaway workspace and writes, then removes, the declared store shapes (ADR-0014, ADR-0118). A
+    client the compatibility gate marks incompatible must not trigger those writes, so the app
+    degrades to **Run without checking**, which still needs a mutating run.
 
 ## Consequences
 

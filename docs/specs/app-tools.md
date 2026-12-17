@@ -138,7 +138,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - When the intake shows them
 - Then they appear under **Tool questions** as a numbered list, one question per number, in the wording the tool gave; each question has one text field labelled with its number and its text, and at most 1000 characters are accepted with a visible counter
 - And a question that has a recommendation shows **Use the recommendation**; pressing it fills the field with the recommendation, which the user may still edit
-- And a question left empty is never asked again: with a recommendation it takes that recommendation; with none it has no answer, and the command uses its unattended default or stops as today
+- And a question left empty (or holding only spaces and line breaks) is never asked again: with a recommendation it takes that recommendation; with none it has no answer, and the command uses its unattended default or stops as today
 - And focus moves to the first field, and the intake shows which check it is, out of three
 
 **Scenario S24: Check again**
@@ -157,8 +157,8 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S26: Provider failure or sign-in**
 - Given the AI tool that runs the check fails, is not signed in, or returns questions the app cannot read
 - When the check stops
-- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists); for an unreadable result it offers **Try again** and **Run without checking**, and for a failure or sign-in problem it offers the fix and **Run without checking**
-- And Start stays disabled until the problem is cleared or **Run without checking** is pressed
+- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists) and **Check again**; the same holds for every kind of failure, an unreadable result included, and **Run without checking** (S30) stays offered beside Start
+- And Start stays disabled until the problem is cleared (**Check again** that succeeds) or **Run without checking** is pressed
 
 **Scenario S27: Cancel during a check**
 - Given a check is running
@@ -176,11 +176,12 @@ The three activities exist today only as steps of the Static site workflow. This
 - When the tool's intake opens
 - Then each question the earlier run recorded with an answer is shown with that answer in its field, and the earlier run's questions with no answer are shown empty
 - And Start runs the check again with those answers as the starting point
+- And the prefilled questions are not a result of any check, so they are not discarded by S28 while no check has run on them: when the user removes a missing file and adds it again, they stay
 
 **Scenario S30: Run without checking**
 - Given a tool with a pre-run check
 - When the intake is shown, at any time before the run starts, whether or not questions, a problem or a cleared check are shown
-- Then **Run without checking** is always offered; pressing it starts the run as it does today, with no answers, and the run record marks the check as skipped
+- Then **Run without checking** is always shown; it is enabled whenever the run could start, and disabled only while the intake itself is not ready (a check of S4 that fails, a required client file not added, or an earlier run's missing file not yet removed) or a run is starting; pressing it starts the run as it does today, with no answers, and the run record marks the check as skipped
 - And a tool whose CLI does not offer the check (an older CLI) shows no check and starts as today
 
 **Scenario S31: Design system questions**
@@ -222,6 +223,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-05 | product-analyst | S9 rewritten: a tool started **In a project** on a busy project is queued and starts on its own instead of being refused; Out of Scope's line on listing earlier runs now points at `app-run-center` | approved plan `plan-app-run-center.md` (D4, D5) and ADR-0094
 - 2026-12-17 | software-architect | S22–S33 added: tools ask their questions before the run (pre-run check), per ADR-0120; S23 and S25 state that an empty answer takes its recommendation or none, S28 adds options as a key (ADR-0120 decisions 7, 9, 10) | approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
 - 2026-12-17 | software-architect | S6: the When names the pre-run check of S22 as a step before the run starts, where the tool has one; no other change to S1–S21 | ADR-0120 (contradiction check against S22)
+- 2026-12-17 | frontend-developer | S26 states the shipped behavior: every failure, an unreadable result included, offers **Check again** in the section and **Run without checking**, not a separate **Try again**; S29 says an unchecked prefill survives re-adding a missing file; S30 says **Run without checking** is disabled while the intake itself is not ready, since the run could not start; S23 counts an answer of only spaces or line breaks as empty | scoped review of the pre-run check (spec drift against the code)
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.
