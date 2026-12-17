@@ -283,7 +283,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])
         self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
-        self.assertEqual(text.count("prefix_rule("), 9)  # integration prepare + workflow run + the four docker writes + git cleanup + docker map + workflow answer
+        self.assertEqual(text.count("prefix_rule("), 10)  # integration prepare + workflow run + workflow clarify + the four docker writes + git cleanup + docker map + workflow answer
         self.assertEqual(text, permissions.codex_rules([]))
         for sub in permissions.UNPROMPTED_WORKFLOW:
             self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
@@ -414,6 +414,18 @@ class RuleTextTest(unittest.TestCase):
                 self.assertFalse(matches(refused))
                 self.assertFalse(permissions.is_canonical_workflow_run(shlex.split(refused)[1:]))
 
+    def test_every_provider_asks_before_a_pre_run_check(self):
+        self.assertEqual(set(WORKFLOW_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        command = "devteam workflow clarify design-system --standalone --json"
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                if provider == "codex":
+                    self.assertEqual(shlex.split(command)[:3], permissions.WORKFLOW_CLARIFY_PREFIX.split())
+                    self.assertIn('pattern = ["devteam", "workflow", "clarify"]', permissions.codex_rules([]))
+                else:
+                    self.assertTrue(WORKFLOW_RULE_MATCHERS[provider](command))
+        self.assertFalse(any(glob_matches(p, "devteam workflow list --json") for p in permissions.command_patterns()))
+
     def test_claude_rules_wrap_the_same_patterns(self):
         self.assertEqual(
             list(permissions.CLAUDE_ASK_RULES), ["Bash({})".format(p) for p in permissions.command_patterns()]
@@ -429,7 +441,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 11)  # two integrations + integration prepare + workflow run + four docker writes + git cleanup + docker map + workflow answer
+        self.assertEqual(text.count("prefix_rule("), 12)  # two integrations + integration prepare + workflow run + workflow clarify + four docker writes + git cleanup + docker map + workflow answer
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)
