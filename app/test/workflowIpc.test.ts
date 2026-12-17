@@ -12,13 +12,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { handled } = vi.hoisted(() => ({ handled: new Map<string, (...args: never[]) => unknown>() }));
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, listener: (...args: never[]) => unknown) => handled.set(channel, listener) },
+}));
+
 import type { CliContext } from '../src/cli/operations.js';
-import { WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
+import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
   artifactPathProblem,
   createWorkflowHandlers,
   parseToolRequest,
   parseWorkflowRequest,
+  registerWorkflowIpc,
   watchClarifyOwner,
   type OpenDialogOptions,
   type SaveDialogOptions,
@@ -173,7 +179,7 @@ function harness(
           .filter(Boolean)
           .map((line) => JSON.parse(line) as string[])
       : [];
-  return { handlers, calls, supervisor, gated, argvs, ctx };
+  return { handlers, calls, supervisor, gated, argvs, ctx, deps };
 }
 
 const request = (overrides: Partial<WorkflowRequest> = {}): WorkflowRequest => ({
@@ -1901,21 +1907,64 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
     const mine = handlers.toolClarify(asked(FIRST), 1);
     const theirs = handlers.toolClarify(asked(SECOND), 2);
     await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(2));
+    let mineSettled = false;
     let theirsSettled = false;
+    void mine.then(() => {
+      mineSettled = true;
+    });
     void theirs.then(() => {
       theirsSettled = true;
     });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
-    // Act: renderer 2 names renderer 1's check, then renderer 1 goes away
+    // Act: renderer 2 names renderer 1's check
     await handlers.toolClarifyCancel(FIRST, 2);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    handlers.cancelClarifyChecksOf(1);
+    await settle();
 
     // Assert
+    expect([mineSettled, theirsSettled]).toEqual([false, false]);
+
+    // Act: renderer 1 goes away
+    handlers.cancelClarifyChecksOf(1);
     expect(await mine).toEqual({ status: 'cancelled' });
+    await settle();
+
+    // Assert
     expect(theirsSettled).toBe(false);
     await handlers.toolClarifyCancel(SECOND, 2);
     expect(await theirs).toEqual({ status: 'cancelled' });
+  });
+
+  // [spec:app-tools#S27]
+  it('S27 registerWorkflowIpc hands the sender id to toolClarify as the owner and scopes the cancel to it', async () => {
+    // Arrange
+    handled.clear();
+    const { deps, argvs } = harness({ env: checkEnv('wait') });
+    registerWorkflowIpc(deps);
+    const call = (channel: string, id: number, ...args: unknown[]) =>
+      (handled.get(channel) as (event: unknown, ...rest: unknown[]) => Promise<unknown>)(
+        { sender: Object.assign(new EventEmitter(), { id }), senderFrame: { parent: null, url: deps.trustedRenderer.indexUrl } },
+        ...args,
+      );
+    const check = call(CHANNELS.toolClarify, 1, asked(FIRST));
+    await vi.waitFor(async () => expect(await spawnedChecks(argvs)).toBe(1));
+    let settled = false;
+    void check.then(() => {
+      settled = true;
+    });
+
+    // Act
+    await call(CHANNELS.toolClarifyCancel, 2, FIRST);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Assert
+    expect(settled).toBe(false);
+
+    // Act
+    await call(CHANNELS.toolClarifyCancel, 1, FIRST);
+
+    // Assert
+    expect(await check).toEqual({ status: 'cancelled' });
   });
 
   // [spec:app-tools#S22]
