@@ -45,6 +45,22 @@ class ClarifyRecordTest(unittest.TestCase):
         self.assertEqual(clarify.clarification_record(self.validated(2, answered))["outcome"], "clear")
         self.assertEqual(clarify.clarification_record(None), {"rounds": 0, "outcome": "skipped", "items": []})
 
+    def test_a_round_three_file_with_every_item_answered_is_clear(self):
+        answered = [dict(item, answer=item["answer"] or "x") for item in ITEMS]
+        validated = self.validated(3, answered)
+        self.assertEqual(clarify.outcome_of(validated), "clear")
+        self.assertEqual(clarify.clarification_record(validated)["rounds"], 3)
+
+    def test_the_schema_must_be_the_integer_one_and_not_true(self):
+        for schema in (True, 1.0, "1", None):
+            with self.subTest(schema=schema), self.assertRaises(UsageError):
+                clarify.validate_answers({"schema": schema, "round": 0, "items": []}, self.definition)
+
+    def test_forbidden_markers_are_refused_whatever_their_case(self):
+        for answer in ("[devteam:result]", "[DevTeam:x]", "<!-- hi"):
+            with self.subTest(answer=answer), self.assertRaises(UsageError):
+                self.validated(1, [dict(ITEMS[2], answer=answer)])
+
     def test_an_open_item_below_the_cap_is_refused(self):
         with self.assertRaises(UsageError):
             self.validated(2, ITEMS)

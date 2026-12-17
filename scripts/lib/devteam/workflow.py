@@ -1583,6 +1583,9 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             from . import clarify
 
             data["clarification"] = clarify.clarification_record(pre_answers)
+            if not (pre_answers and pre_answers["items"]):
+                # The folder is the CLI's own scratch: what an earlier run left there is not this run's.
+                clarify.remove_answers(seams, root)
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
     steps_by_id = {s["id"]: s for s in definition["steps"]}
@@ -1800,12 +1803,16 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
         data["inputs"] = ctx.inputs
         ctx.record.save()
     inputs_rel = _inputs_relative(seams, root)
-    if pre_answers is not None:
-        # The user's own words, written once as a data file in the git-ignored client-inputs folder; the
+    given = None
+    if pre_answers is not None and pre_answers["items"]:
+        # The user's own words, written as a data file in the git-ignored client-inputs folder; the
         # command reads it under the Untrusted Content rule (ADR-0120 § 8).
-        clarify.write_answers(seams, root, pre_answers)
+        given = "answers={}".format(clarify.write_answers(seams, root, pre_answers))
+    elif (data.get("clarification") or {}).get("items"):
+        # A resumed run that started with answers keeps handing them over.
+        given = clarify.answers_arg(root, seams)
     args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key),
-                       data.get("options"), data.get("answers"), clarify.answers_arg(root, seams))
+                       data.get("options"), data.get("answers"), given)
     options = {"profile": step["profile"]} if step.get("profile") else {}
     baseline = data.get("protected_baseline")
     if baseline is None:

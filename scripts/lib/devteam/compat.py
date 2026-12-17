@@ -403,6 +403,9 @@ MUTATING = {
     ("plugin", "global", "config", "unset"): "writes global settings and reconciles projects",
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("workflow", "answer"): "records the user's answer to an approval step in the run record",
+    ("workflow", "clarify"): "binds a throwaway workspace under the machine's tool-clarify directory, writes the "
+    "bind manifest and machine-local state for it, and removes both when the check ends (ADR-0120); a client the "
+    "gate marked incompatible must not trigger those writes",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
@@ -491,8 +494,6 @@ READ_ONLY = {
     ("plugin", "global", "config", "get"): "reads global effective configuration",
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
-    ("workflow", "clarify"): "runs a read-only session in a throwaway folder under the machine's tool-clarify "
-    "directory, removed when it ends; writes nothing in a project and no declared store shape (ADR-0120)",
     ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
     ("workflow", "artifact"): "reads the documents a step produced (with --run, of a finished run)",
     ("workflow", "history"): "reads the machine-local run history; writes nothing",

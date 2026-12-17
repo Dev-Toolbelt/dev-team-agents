@@ -81,7 +81,8 @@ def _is_plain(text, allow=""):
 
 
 def _has_marker(text):
-    return any(marker in text for marker in FORBIDDEN_TEXT)
+    lowered = text.lower()
+    return any(marker.lower() in lowered for marker in FORBIDDEN_TEXT)
 
 
 def _one_line(value, limit):
@@ -112,7 +113,7 @@ def validate_answers(data, definition):
     ``answer`` is the user's text, ``""`` when the field was left empty, and ``None`` only at the cap
     (``round`` is ``CAP``): an item the check never got to ask again, which the user ran anyway.
     """
-    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+    if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != SCHEMA:
         raise _invalid("it must be an object with `schema` {}".format(SCHEMA))
     rounds = data.get("round")
     if not isinstance(rounds, int) or isinstance(rounds, bool) or not 0 <= rounds <= CAP:
@@ -261,6 +262,22 @@ def write_answers(seams, root, answers):
     return Path(os.path.relpath(str(target), str(root))).as_posix()
 
 
+def remove_answers(seams, root):
+    """Remove the answers folder of ``root``: the CLI's own scratch, which a run without answers must not inherit.
+
+    Never follows a link out of ``root``; never raises.
+    """
+    root = Path(os.path.realpath(str(root)))
+    try:
+        target = Path(seams.inputs.inputs_dir(root)) / ANSWERS_DIR
+        parent = Path(os.path.realpath(str(target.parent)))
+        if parent != root and root not in parent.parents:
+            return
+        _remove_tree(parent / ANSWERS_DIR)
+    except (DevteamError, OSError):
+        pass
+
+
 def answers_arg(root, seams):
     """``answers=<path>`` when the answers file of this folder exists, else ``None``."""
     root = Path(os.path.realpath(str(root)))
@@ -293,13 +310,18 @@ def parse_result(final):
             raise ResultError("the session reported questions but wrote no JSON block")
         return {"status": "clear", "questions": []}
     block = blocks[-1]
-    if len(block.encode("utf-8")) > MAX_RESULT_BYTES:
+    try:
+        too_large = len(block.encode("utf-8")) > MAX_RESULT_BYTES
+    except UnicodeError:
+        raise ResultError("the question block is not valid text") from None
+    if too_large:
         raise ResultError("the question block is larger than {} bytes".format(MAX_RESULT_BYTES))
     try:
         data = json.loads(block)
     except ValueError:
         raise ResultError("the question block is not valid JSON") from None
-    entries = data.get("questions") if isinstance(data, dict) and data.get("schema") == SCHEMA else None
+    entries = (data.get("questions") if isinstance(data, dict) and type(data.get("schema")) is int
+               and data["schema"] == SCHEMA else None)
     if not isinstance(entries, list):
         raise ResultError("the question block is not schema {} with a list of questions".format(SCHEMA))
     if len(entries) > MAX_QUESTIONS_PER_STEP:
@@ -316,6 +338,8 @@ def parse_result(final):
             raise ResultError("{} has a text that is empty, longer than {} characters or not plain text"
                               .format(where, MAX_QUESTION))
         recommended = entry.get("recommended")
+        if isinstance(recommended, str) and not recommended.strip():
+            recommended = None
         if recommended is not None:
             recommended = _one_line(recommended, MAX_RECOMMENDED)
             if recommended is None:
@@ -399,6 +423,10 @@ def create_folder(tool):
             os.mkdir(str(folder), 0o700)
         except FileExistsError:
             continue
+        except FileNotFoundError:
+            # Another check ended and removed the empty tool folder between the two calls.
+            jsonio.ensure_dir(base)
+            continue
         return Path(os.path.realpath(str(folder)))
     raise ConflictError("could not create a folder for the check under {}".format(base))
 
@@ -462,6 +490,16 @@ def preflight(definition, provider, path, standalone, inputs, options, seams):
 
 
 # ── the check ─────────────────────────────────────────────────────────────────
+
+
+def _free_id(step_id, local, asked):
+    """``<step>.<local>`` with a numeric suffix, for a new question that reuses the id of an earlier, different one."""
+    for number in range(2, 100):
+        suffix = "-{}".format(number)
+        candidate = "{}.{}{}".format(step_id, local[:32 - len(suffix)], suffix)
+        if candidate not in asked:
+            return candidate
+    return "{}.{}".format(step_id, secrets.token_hex(4))
 
 
 def _numbered(questions):
@@ -538,8 +576,8 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
             return end("failed", "The check could not be prepared: {}".format(
                 getattr(exc, "message", None) or type(exc).__name__))
         resolved = workflow.resolve_options(definition, options)
-        asked = {item["id"] for item in answers["items"]}
-        collected = []
+        asked = {item["id"]: item["question"] for item in answers["items"]}
+        collected, said_questions = [], False
         for step in (s for s in definition["steps"] if s.get("clarify")):
             if should_stop():
                 return end("stdin-closed", "The check was stopped.")
@@ -560,20 +598,30 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
                 if result.get("signin"):
                     extra["signin"] = seams.headless.signin_command(provider)
                 return end("failed", result.get("message") or "The check failed.", **extra)
+            said_questions = said_questions or result["status"] == "questions"
             for question in result.get("questions") or []:
                 full = "{}.{}".format(step["id"], question["id"])
-                if full not in asked:
-                    asked.add(full)
-                    collected.append(dict(question, id=full, step=step["id"]))
+                if asked.get(full) == question["text"]:
+                    emit({"event": "activity", "level": "warn", "step": step["id"],
+                          "message": "A question already asked ({}) was returned again and is dropped.".format(full)})
+                    continue
+                if full in asked:
+                    full = _free_id(step["id"], question["id"], asked)
+                asked[full] = question["text"]
+                collected.append(dict(question, id=full, step=step["id"]))
         fresh = collected[:MAX_QUESTIONS_PER_ROUND]
         if len(collected) > len(fresh):
-            emit({"event": "activity", "level": "warn",
-                  "message": "{} more question(s) are left for the next check.".format(len(collected) - len(fresh))})
+            left = len(collected) - len(fresh)
+            emit({"event": "activity", "level": "warn", "message": (
+                "{} more question(s) are not asked: this is the last check.".format(left) if this_round >= CAP
+                else "{} more question(s) are left for the next check.".format(left))})
+        if not fresh and said_questions:
+            return end("failed", "The check only repeated questions that were already answered.")
         if not fresh:
             return end("clear", "Nothing is left to ask.")
         return end("questions", "{} question(s) need an answer.".format(len(fresh)), fresh)
     finally:
-        _forget_bind(folder, identity)
+        _forget_bind(folder, identity or _identity_of(folder))
         _remove_tree(folder)
         try:
             folder.parent.rmdir()

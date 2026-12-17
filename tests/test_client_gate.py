@@ -293,6 +293,7 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             ("skills", "remove"): ("no-such-skill",),
             ("workflow", "run"): ("static-site", "--path", str(self.tmp / "no-such-site")),
             ("workflow", "answer"): ("approval", "--choice", "a", "--path", str(self.tmp / "no-such-site")),
+            ("workflow", "clarify"): ("design-system", "--standalone", "--provider", "claude"),
         }
 
     def _sweep(self, seam, declaration):
