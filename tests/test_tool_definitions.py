@@ -45,10 +45,14 @@ class ShippedToolDefinitionsTest(unittest.TestCase):
             steps = {s["id"]: s for s in workflow.load_definition(name)["steps"]}
             for step_id in ids:
                 with self.subTest(name=name, step=step_id):
-                    keys = ("command", "profile", "artifacts") if name == "design-system" else (
-                        "command", "args", "profile", "artifacts")
+                    keys = ("command", "profile", "artifacts")
                     for key in keys:
                         self.assertEqual(steps[step_id].get(key), site[step_id].get(key))
+                    if name != "design-system":
+                        # A tool's step differs from the site's by the pre-run answers only (ADR-0120).
+                        self.assertEqual([a for a in steps[step_id]["args"] if a != "{answers}"], site[step_id]["args"])
+                        self.assertEqual(steps[step_id]["args"][-1], "{answers}")
+                        self.assertIs(steps[step_id].get("clarify"), True)
 
     def test_the_copied_inputs_equal_static_sites(self):
         site = {i["key"]: i for i in _static()["inputs"]}
@@ -58,7 +62,7 @@ class ShippedToolDefinitionsTest(unittest.TestCase):
 
     def test_the_design_system_always_reads_a_brand_image(self):
         definition = workflow.load_definition("design-system")
-        self.assertEqual(definition["steps"][0]["args"], ["{inputs:brand-image:first-image}"])
+        self.assertEqual(definition["steps"][0]["args"], ["{inputs:brand-image:first-image}", "{answers}"])
         self.assertEqual(definition["inputs"], [{"key": "brand-image", "label": "Brand image", "min": 1,
                                                  "extensions": ["png", "jpg", "jpeg", "webp", "svg"]}])
 

@@ -790,6 +790,20 @@ class UnattendedSupportTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertTrue(headless.unattended_support(commands, core=REPO_ROOT)["ok"])
 
+    def test_every_checked_step_names_a_command_with_a_pre_run_check(self):  # [spec:app-tools-contract#S22]
+        from devteam import workflow
+
+        checked = {}
+        for name in sorted(path.stem for path in (Path(workflow.__file__).parent / "workflows").glob("*.json")):
+            definition = workflow.load_definition(name)
+            checked[name] = [step["command"] for step in definition["steps"] if step.get("clarify") is True]
+            with self.subTest(workflow=name):
+                self.assertTrue(headless.pre_run_check_support(checked[name], core=REPO_ROOT)["ok"])
+        self.assertEqual({name: commands for name, commands in checked.items() if commands},
+                         {"design-system": ["design-system"], "logo-kit": ["logo-kit"],
+                          "seo-guide": ["brief", "seo-guide"]})
+        self.assertFalse(headless.pre_run_check_support(["status"], core=REPO_ROOT)["ok"])
+
 
 class SignInTests(unittest.TestCase):
     """Asking each tool whether it is signed in, and what a person is told when it is not."""
