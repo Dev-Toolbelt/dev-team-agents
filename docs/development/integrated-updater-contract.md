@@ -1,3 +1,4 @@
+<!-- last-updated: 2026-12-16 -->
 # Integrated updater contract
 
 **Status:** Approved — 2026-12-12. ADR-0101 records the decision behind this contract.
@@ -89,6 +90,12 @@ updates and requires an official signed build with the required trust configurat
 offered for those persistent restrictions; an independently eligible App update remains actionable.
 Technical codes are available in collapsed diagnostics, not as the primary explanation. These UI
 rules do not change signature checks or the coordinator's mutation boundary.
+
+GitHub answers 403 or 429 with `x-ratelimit-remaining: 0` when the anonymous quota is spent. That
+case is the `rate-limit` error code and the `update_app_rate_limited` restriction, checked before the
+trust restrictions. Every `error` snapshot carries `releaseUrl`. An unsigned build follows the
+pre-release track, so it sees pre-releases; a release without signed metadata reports reason
+`unsigned`.
 
 ## Consent and scheduling
 
