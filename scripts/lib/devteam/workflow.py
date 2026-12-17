@@ -79,6 +79,8 @@ EXPORT_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "svg", "gif", "md", "txt", "p
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 ZIP_MODE = 0o100644
 STEP_KINDS = ("builtin", "command", "approval")
+#: What a step checked before the run (ADR-0120) may name in its `clarify_args`: only what exists before any step ran.
+CLARIFY_ARG_KINDS = ("inputs", "inputs_dir", "option")
 #: An approval step's choices file (ADR-0086 § 1): model output written from the client's briefing.
 CHOICES_SCHEMA = 1
 MIN_CHOICES = 2
@@ -264,6 +266,29 @@ def _validate_definition(data, name):
     docs = docs_root.layouts_map()["docs"]
     seen = set()
     approvals = set()
+
+    def check_args(sid, args, allowed=None):
+        for arg in args:
+            match = _TOKEN.match(arg) if isinstance(arg, str) and arg.startswith("{") else None
+            if isinstance(arg, str) and arg.startswith("{") and not match:
+                bad("step {!r} has an unknown placeholder {!r}".format(sid, arg))
+            if match and allowed is not None and match["kind"] not in allowed:
+                bad("step {!r} may not use the placeholder {!r} here".format(sid, arg))
+            if match and match["kind"] == "inputs" and match["key"] not in input_keys:
+                bad("step {!r} names the unknown input {!r}".format(sid, match["key"]))
+            if match and match["kind"] in ("doc", "beside") and match["key"] not in docs:
+                bad("step {!r} names the unknown document {!r}".format(sid, match["key"]))
+            if match and match["kind"] in ("inputs", "doc", "beside", "option", "answer") and not match["key"]:
+                bad("step {!r} has a placeholder without a key".format(sid))
+            if match and match["kind"] == "option" and match["key"] not in option_keys:
+                bad("step {!r} names the unknown option {!r}".format(sid, match["key"]))
+            if match and match["kind"] == "answer" and match["key"] not in approvals:
+                bad("step {!r} names {!r}, which is not an earlier approval step".format(sid, match["key"]))
+            if match and match["kind"] == "inputs_dir" and (match["key"] or match["mode"]):
+                bad("step {!r}: {{inputs_dir}} takes no key or mode".format(sid))
+            if match and not _mode_ok(match):
+                bad("step {!r} has a placeholder with a bad suffix {!r}".format(sid, arg))
+
     for step in steps:
         sid = step.get("id") if isinstance(step, dict) else None
         if not isinstance(sid, str) or not _ID.match(sid) or sid in seen:
@@ -294,24 +319,20 @@ def _validate_definition(data, name):
         if step["kind"] == "command":
             if not isinstance(step.get("command"), str) or not _ID.match(step["command"]) or not isinstance(step.get("args"), list):
                 bad("command step {!r} needs `command` and `args`".format(sid))
-            for arg in step["args"]:
-                match = _TOKEN.match(arg) if isinstance(arg, str) and arg.startswith("{") else None
-                if isinstance(arg, str) and arg.startswith("{") and not match:
-                    bad("step {!r} has an unknown placeholder {!r}".format(sid, arg))
-                if match and match["kind"] == "inputs" and match["key"] not in input_keys:
-                    bad("step {!r} names the unknown input {!r}".format(sid, match["key"]))
-                if match and match["kind"] in ("doc", "beside") and match["key"] not in docs:
-                    bad("step {!r} names the unknown document {!r}".format(sid, match["key"]))
-                if match and match["kind"] in ("inputs", "doc", "beside", "option", "answer") and not match["key"]:
-                    bad("step {!r} has a placeholder without a key".format(sid))
-                if match and match["kind"] == "option" and match["key"] not in option_keys:
-                    bad("step {!r} names the unknown option {!r}".format(sid, match["key"]))
-                if match and match["kind"] == "answer" and match["key"] not in approvals:
-                    bad("step {!r} names {!r}, which is not an earlier approval step".format(sid, match["key"]))
-                if match and match["kind"] == "inputs_dir" and (match["key"] or match["mode"]):
-                    bad("step {!r}: {{inputs_dir}} takes no key or mode".format(sid))
-                if match and not _mode_ok(match):
-                    bad("step {!r} has a placeholder with a bad suffix {!r}".format(sid, arg))
+            check_args(sid, step["args"])
+            if "clarify" in step and (not is_tool or not isinstance(step["clarify"], bool)):
+                bad("step {!r} has a `clarify` that is not a boolean, or is not in a tool".format(sid))
+            if "clarify_args" in step:
+                if step.get("clarify") is not True or not isinstance(step["clarify_args"], list):
+                    bad("step {!r} has `clarify_args` without `clarify: true`, or not a list".format(sid))
+                check_args(sid, step["clarify_args"], CLARIFY_ARG_KINDS)
+            elif step.get("clarify") is True:
+                # The check runs before any step: a document an earlier step writes does not exist yet.
+                for arg in step["args"]:
+                    match = _TOKEN.match(arg) if isinstance(arg, str) and arg.startswith("{") else None
+                    if match and match["kind"] not in CLARIFY_ARG_KINDS + ("answers",):
+                        bad("step {!r} is checked before the run but its arguments name {!r}, which exists only "
+                            "once an earlier step ran: declare `clarify_args`".format(sid, arg))
             if "profile" in step and not isinstance(step["profile"], str):
                 bad("step {!r} has a `profile` that is not a string".format(sid))
             commit = step.get("commit")

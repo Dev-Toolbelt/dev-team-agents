@@ -642,6 +642,18 @@ def tool_outputs_dir(machine=None):
     return machine_dir(machine) / TOOL_OUTPUTS_DIR
 
 
+#: The throwaway folders `devteam workflow clarify` runs its read-only sessions in (ADR-0120). Beside
+#: ``tool-outputs/``, never inside it: ``workflow.is_workspace`` asks for a folder exactly two levels
+#: below ``tool-outputs/``, so a clarify folder is never taken for a run folder. Not a
+#: ``MACHINE_LOCAL_RECORDS`` entry, for the same reason as ``TOOL_OUTPUTS_DIR``.
+TOOL_CLARIFY_DIR = "tool-clarify"
+
+
+def tool_clarify_dir(machine=None):
+    """``<machine dir>/tool-clarify/``: a ``<tool>/<id>/`` folder per pre-run check, removed when it ends."""
+    return machine_dir(machine) / TOOL_CLARIFY_DIR
+
+
 def locks_dir():
     """Lock files. Machine-local: a lock carries the pid that holds it."""
     return machine_dir() / "locks"

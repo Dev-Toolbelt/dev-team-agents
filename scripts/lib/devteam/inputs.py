@@ -445,13 +445,15 @@ def _ensure_ignored(root, directory, emit):
     _activity(emit, "Added {} to .gitignore".format(line))
 
 
-def intake(root, definition, inputs, emit):
+def intake(root, definition, inputs, emit, scratch=False):
+    """Copy the client's files into ``root``; ``scratch`` is a pre-run check's throwaway folder (ADR-0120),
+    which is, like a run folder, never a repository."""
     root = Path(os.path.realpath(str(root)))
     base = inputs_dir(root)
     _mkdir_within(base, root)
     from . import workflow
 
-    if not workflow.is_workspace(root):
+    if not scratch and not workflow.is_workspace(root):
         # A run folder is never a repository: there is no `.gitignore` to protect and nothing to warn about.
         _ensure_ignored(root, base, emit)
     result = {}

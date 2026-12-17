@@ -758,7 +758,7 @@ class FeaturesTest(HistoryFixture):
                 result, _ = cli.cmd_workflow_list(parser.parse_args(argv), None)
                 self.assertEqual(result["features"], list(run_history.FEATURES))
                 self.assertEqual(set(result["features"]),
-                                 {"history", "outputs", "run-ref", "label", "origin", "stop-cause"})
+                                 {"history", "outputs", "run-ref", "label", "origin", "stop-cause", "clarify"})
                 self.assertIn("workflows", result)
 
     def test_the_real_command_carries_the_features_key(self):

@@ -44,7 +44,7 @@ STOP_CAUSES = ("cancel", "app-quit")
 KINDS = ("project", "tool")
 
 #: What ``workflow list`` reports so a client of an older CLI can tell what is missing (S59).
-FEATURES = ("history", "outputs", "run-ref", "label", "origin", "stop-cause")
+FEATURES = ("history", "outputs", "run-ref", "label", "origin", "stop-cause", "clarify")
 
 
 # ── labels ──────────────────────────────────────────────────────────────────

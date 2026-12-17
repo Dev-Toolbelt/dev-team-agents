@@ -22,6 +22,7 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import clarify
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
@@ -1779,6 +1780,41 @@ def cmd_workflow_run(args, emitter):
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
 
 
+def _clarify_line(event):
+    kind = event["event"]
+    if kind == "activity":
+        return "  {}".format(event["message"])
+    if kind == "clarify-start":
+        return "checking {} (round {} of {})".format(event["tool"], event["round"], event["cap"])
+    if kind == "clarify-end":
+        lines = ["check {}: {}".format(event["status"], event["message"])]
+        lines += ["  {}. [{}] {}{}".format(q["n"], q["id"], q["text"],
+                                          " (recommended: {})".format(q["recommended"]) if q.get("recommended") else "")
+                  for q in event["questions"]]
+        return "\n".join(lines)
+    return None
+
+
+def cmd_workflow_clarify(args, emitter):
+    # The provider ask rules match `devteam workflow clarify` as a prefix (ADR-0120, ADR-0032): the check
+    # sends the client's files to a provider and spends tokens.
+    if not permissions.is_canonical_workflow(getattr(args, "raw_argv", None) or [], "clarify"):
+        raise UsageError(
+            "a check must be written as `devteam workflow clarify <name> ...`",
+            hint="Every option goes after `workflow clarify`: that is the form the provider's approval "
+            "prompt recognises (ADR-0032).",
+        )
+
+    def emit(event):
+        emitter.stream(event, _clarify_line(event))
+
+    root, standalone = _workflow_destination(args)
+    last = clarify.check(
+        args.name, args.provider, root, standalone, _workflow_inputs(args.input), _workflow_options(args.option),
+        args.answers_file, emit, clarify.watch_stdin())
+    return {"status": last["status"]}, None
+
+
 def cmd_workflow_answer(args, emitter):
     # An ask rule matches `devteam workflow answer` as a prefix (ADR-0086 § 1): the user approves, never an agent.
     if not permissions.is_canonical_workflow(getattr(args, "raw_argv", None) or [], "answer"):
@@ -3074,6 +3110,19 @@ def build_parser():
     workflow_run_cmd.add_argument("--label", metavar="TEXT",
                                   help="the run's name in a list (1-80 characters; DEVTEAM_RUN_LABEL when absent)")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
+    workflow_clarify = leaf(
+        workflow_parser, "clarify",
+        help="the questions a tool has before its run, from a read-only session; JSON Lines with --json, stops when stdin closes")
+    workflow_clarify.add_argument("name", help="the tool name (see `workflow list --kind tool`)")
+    workflow_clarify.add_argument("--path", required=False, help="the project the run would use; never written")
+    workflow_clarify.add_argument("--standalone", action="store_true", help="a tool with no project")
+    workflow_clarify.add_argument("--provider", help="the provider that runs the read-only session")
+    workflow_clarify.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
+                                  help="a client file for the input KEY (repeatable)")
+    workflow_clarify.add_argument("--option", action="append", type=_option_pair, metavar="KEY=VALUE",
+                                  help="an intake option of the tool (repeatable)")
+    workflow_clarify.add_argument("--answers-file", metavar="JSON", help="the questions asked so far and their answers")
+    workflow_clarify.set_defaults(func=cmd_workflow_clarify)
     workflow_answer = leaf(workflow_parser, "answer",
                            help="answer an approval step a run stopped at; resume the run afterwards")
     workflow_answer.add_argument("step", help="the approval step id")
@@ -4049,7 +4098,8 @@ def build_parser():
 
 #: Commands whose `--json` stdout is JSON Lines rather than one document. Every line,
 #: a failure included, is then one compact object (`Emitter.lines`).
-STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run")})
+STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run"),
+                                ("workflow", "clarify")})
 
 #: Streaming only with `--stream`: `docker up --apply` and `docker down` send compose's output as JSON Lines.
 STREAM_FLAG_COMMANDS = frozenset({("docker", "up"), ("docker", "down")})
@@ -4321,6 +4371,11 @@ def main(argv=None, stdout=None, stderr=None):
             ok = False
             exit_code = 1
     elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):
+        ok = False
+        exit_code = 1
+    elif args.command == "workflow" and getattr(args, "workflow_cmd", None) == "clarify" \
+            and payload.get("status") == "failed":
+        # A check that failed is an answer the caller reads from `clarify-end`, not a usage error.
         ok = False
         exit_code = 1
     elif args.command == "docker" and payload.get("failed"):

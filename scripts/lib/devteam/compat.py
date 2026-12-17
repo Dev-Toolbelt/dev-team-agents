@@ -491,6 +491,8 @@ READ_ONLY = {
     ("plugin", "global", "config", "get"): "reads global effective configuration",
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
+    ("workflow", "clarify"): "runs a read-only session in a throwaway folder under the machine's tool-clarify "
+    "directory, removed when it ends; writes nothing in a project and no declared store shape (ADR-0120)",
     ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
     ("workflow", "artifact"): "reads the documents a step produced (with --run, of a finished run)",
     ("workflow", "history"): "reads the machine-local run history; writes nothing",

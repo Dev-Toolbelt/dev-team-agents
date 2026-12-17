@@ -782,6 +782,8 @@ def outcome(final, error, returncode, stderr_tail=""):
 
 #: The section every command that can run in a workflow carries (interaction-patterns § Unattended Run).
 _UNATTENDED_HEADING = re.compile(r"^## Unattended run\s*$", re.MULTILINE)
+#: The section a command carries to be checked before a run (ADR-0120, interaction-patterns § Pre-run check).
+_PRE_RUN_CHECK_HEADING = re.compile(r"^## Pre-run check\s*$", re.MULTILINE)
 
 
 #: A command is named like its file: nothing that could leave ``commands/``.
@@ -808,6 +810,20 @@ def unattended_support(commands, core=None, root=None):
     ``core`` is the version directory to read (default: the one ``root`` is or will be bound to).
     Reads only.
     """
+    return _command_support(commands, _UNATTENDED_HEADING, "cannot run without someone answering", core, root)
+
+
+def pre_run_check_support(commands, core=None, root=None):
+    """Whether the installed devteam can check each of ``commands`` before a run (ADR-0120).
+
+    The same read as ``unattended_support``, for the ``## Pre-run check`` section: a core older than
+    the tool would start a read-only session whose command does not know the check, and the session
+    would run the whole command instead.
+    """
+    return _command_support(commands, _PRE_RUN_CHECK_HEADING, "has no pre-run check", core, root)
+
+
+def _command_support(commands, heading, lacking, core, root):
     update = {"fix": "Update devteam (`devteam update`), then run the checks again.", "command": "devteam update"}
     version = None
     if core is None:
@@ -828,7 +844,7 @@ def unattended_support(commands, core=None, root=None):
                 text = None
         if text is None:
             missing.append(command)
-        elif not _UNATTENDED_HEADING.search(text):
+        elif not heading.search(text):
             attended.append(command)
     if not missing and not attended:
         return {"ok": True, "message": "The installed devteam can run this workflow.", "fix": None, "command": None}
@@ -837,7 +853,7 @@ def unattended_support(commands, core=None, root=None):
     if missing:
         parts.append("it has no %s" % ", ".join("`%s`" % tasks.clean_line(name, 64) for name in missing))
     if attended:
-        parts.append("its %s cannot run without someone answering" % ", ".join("`%s`" % name for name in attended))
+        parts.append("its %s %s" % (", ".join("`%s`" % name for name in attended), lacking))
     return dict(update, ok=False, message="The installed devteam%s is older than this workflow needs: %s."
                 % (named, " and ".join(parts)))
 
