@@ -105,13 +105,13 @@ Classify every interruption before acting. Class C wins over B: check it first.
 |---|---|---|---|
 | A | Answered by the documents (interaction-patterns § Documented Answer First) or by the pre-flight sweep | Apply it; list it under `Answered from` | `defer --class A --taken … --searched "<file § section>"` |
 | B | A command's declared `## Unattended run` default (confidence `high`), a technical default, or a reversible user-observable choice | Take the recommended option in its own commit | `defer --class B --taken … --confidence … --reversibility revert-commit --commit <sha> --revert "git revert <sha>"` |
-| C | Security, compliance, money, credentials, deleting data or a destructive command, a new dependency, a public contract, a remote action outside § Remote Actions, any approval, conflicting sources, an interactive step, a merge conflict, `[SPEC-DRIFT]`, a BLOCKING finding still open, the test-fix cap reached | Park that work and its dependents (§ Park); continue with independent work | `defer --class C --blocks <step>…`, then `park` |
+| C | Security, compliance, money, credentials, deleting data or a destructive command, a new dependency, a public contract, a remote action outside § Remote Actions (except the tracker writes deferred per § Interruption Handling), any approval, conflicting sources, an interactive step, a merge conflict, `[SPEC-DRIFT]`, a BLOCKING finding still open, the test-fix cap reached | Park that work and its dependents (§ Park); continue with independent work | `defer --class C --blocks <step>…`, then `park` |
 
 - **Compounding rule.** A class B default that later steps would build on (a schema, a public shape, shared naming, a data format), at confidence below `high`, is parked as class C instead.
 - **Confidence.** `high`: a declared default or a documented convention points at it. `medium`: the target module's existing pattern. `low`: a choice between equals.
 - **Class B commit.** The choice alone, in a commit of its own (`.dev-team-agents/skills/shared/conventional-commits/SKILL.md`), so `git revert <sha>` undoes it and nothing else.
 - **Entry content.** `--question` in one sentence, each `--option`, `--taken`, `--searched` (documents consulted), `--context` (why), `--step`, `--agent`, `--file` per touched path. Never a secret, file content, prompt or tool output.
-- **Hook-captured entries.** A denial that starts `[DEVTEAM:AUTOPILOT] Logged as D-nnn.` already wrote the entry with `class: null`. Do not `defer` it again: classify and enrich it with `devteam autopilot note D-nnn --class … --taken … --confidence … --step … [--blocks …]`, then act on the class.
+- **Hook-captured entries.** A denial that starts `[DEVTEAM:AUTOPILOT] Logged as D-nnn.` already wrote the entry with `class: null`. Do not `defer` it again: classify and enrich it with `devteam autopilot note D-nnn --class … --taken … --confidence … --step … [--blocks …]`, then act on the class. The exception is a deferred tracker write (question `Tracker write deferred: …`): the hook wrote it as class B and it needs no `note` (§ Interruption Handling).
 
 ---
 
@@ -119,7 +119,7 @@ Classify every interruption before acting. Class C wins over B: check it first.
 
 The guard (ADR-0089 § 4) is a best-effort defence against an injected or mistaken one-line call, not a boundary against a determined agent running as the same OS account: a script, a build target, a file it wrote or a same-user Python process can do what a text check refuses. The server-side controls of § Pre-flight point 5 are what hold.
 
-During a run it denies and logs, by the text of the call normalized for quotes and backslashes: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref (`git-push`, `git-merge`, `send-pack`, `http-push` too), or runs `branch -f`; a chained recursive delete; a `git config` or `git remote` write to a remote or a `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an edit of `.git/config` or `.git/hooks/`; a write to the global or system git config; a git, gh, package or deploy command with a `$(…)`, backtick or `${…}` in it; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. The exceptions, in `scripts/lib/autopilot_guard.py`:
+During a run it denies and logs, by the text of the call normalized for quotes and backslashes: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref (`git-push`, `git-merge`, `send-pack`, `http-push` too), or runs `branch -f`; a chained recursive delete; a `git config` or `git remote` write to a remote or a `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an edit of `.git/config` or `.git/hooks/`; a write to the global or system git config; a git, gh, package or deploy command with a `$(…)`, backtick, `${…}`, `$'…'` or `$"…"` in it; `gh alias set|import`, `gh extension install|exec`, a `gh pr` write and every writing `gh api` call (GraphQL mutations too), a write to the GitHub API with curl, wget or httpie; an MCP tool that merges, pushes, releases, publishes, deploys, writes files, opens, edits or reviews a PR, or deletes a sub-issue or project item. The match is on text, not intent, so a false positive is a class C item parked like any other. Only the tracker writes of ADR-0116 section 5 (`gh issue`, `gh label` and `gh project` item writes and their GitHub MCP tools) are deferred, not parked (§ Interruption Handling); a call that also holds a substitution or any class C part parks as a whole. The exceptions, in `scripts/lib/autopilot_guard.py`:
 
 - one simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot` leaf, or of `devteam backlog claim`, `release`, `prime` or `ready` (a sprint's own claims), with a bare `devteam` or the installed CLI path as the command;
 - `git stash push`, `merge-base`, and the `--release` / `--publish` flags.
@@ -155,6 +155,7 @@ A refusal's `details.reason` decides the next action:
 | Approval prompt denied | Never retry the action through another tool or command shape. Needed for the step → class C | `permission` |
 | Failing tests | A fix loop of at most 3 attempts inside the step's scope. Never weaken, skip or delete a test or loosen an assertion. At the cap, park the step | `test-failure` |
 | Blocked tool or sandbox refusal | Never retry with another escalation (another shell form, `sudo`, another tool). Park | `blocked-tool` |
+| Tracker write refused by the guard (its entry's question starts `Tracker write deferred:`) | Already logged as a class B entry, which is the deferred write. Do the local part (the sprint file) and continue. Do not `defer`, `note` or park it; the next attended `/devteam:sprint` Step 2 offers it (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Consent) | `action` |
 | Remote action denied by the guard | `note` the logged entry. Never retry it in another shape: use the § Remote Actions command when the run grants it, otherwise park | `blocked-tool` |
 | Stop-hook block (agent lint, ADR gap, session summary) | Address it when the fix is inside the run's scope (a lint fix, the session-summary entry); otherwise log it and continue | `hook` |
 | Merge conflict | Park; with several sprints, only that sprint | `merge-conflict` |
@@ -234,6 +235,7 @@ The report renders from the record, not the session, so it can come after `end`.
 | Commits on the branch | Record |
 | Decisions by class and confidence | Record |
 | Parked items, each with what unblocks it | Record |
+| Deferred tracker writes (`action` entries, `Tracker write deferred: …`), for the next `/devteam:sprint` Step 2 batch | Record: under Decisions |
 | Budget used | Record |
 | Test status (last scoped run per step) | Session |
 | **Screens to check** | Session: sub-agents' lists |
