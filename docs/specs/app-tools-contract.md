@@ -54,6 +54,57 @@ end-of-run actions differ.
   - Writes nothing: no folder is created by a preflight.
 - Result shape unchanged: `{workflow, ready, checks: [{id, ok, message, fix, command?}]}`.
 
+**`devteam workflow clarify <tool> (--standalone | --path <dir>) --provider p [--input key=path …] [--option …] [--answers-file <json>]`** — covers S22–S28, S31–S33 — new
+- Class: writes nothing in the project. It takes no project run lock and never uses the project as its working directory. Every provider's ask rule covers it in the canonical form `workflow run` uses (ADR-0032).
+- Reduced preflight: `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `core`, plus `workspace` with `--standalone`. Failures exit as for `workflow preflight`. A provider whose `read_only` launch entry is `null` (opencode today) fails the check before any session starts, with the reason as its message.
+- Working folder: `paths.tool_clarify_dir()/<tool>/<id>/`, outside `tool_outputs_dir()`, holding copies of the inputs only. It is removed at the end of every call, cancel included. Folders older than 24 hours left by a crash are removed at the next call. No run folder is created and `workflow.is_workspace` never takes this folder for one.
+- One session per checked step and round, in definition order. Each session is launched in read-only mode (ADR-0120) and uses no step `profile`.
+- Stream (one JSON object per line, additive to ADR-0073 § 2):
+  - `clarify-start` `{tool, round, cap}`: first line; `round` is the round this call runs (1 when no answers file is given, otherwise the file's `round` plus 1), `cap` is 3.
+  - `activity` lines as in ADR-0073 § 2, with the same content bounds.
+  - `clarify-end` `{status, round, questions, message, signin?}` last line, with `status` one of:
+    - `clear`: no open questions; `questions` is `[]`.
+    - `questions`: `questions` is the round's new questions, each `{n, id, step, text, recommended}`, where `n` is the number within the round, `id` is the namespaced `<step-id>.<id>`, `step` is the step id, and `recommended` is a string or `null`.
+    - `cap-reached`: the answers file already holds three rounds. No session starts. `questions` lists the questions still open in the file, each with `recommended` as given.
+    - `failed`: the session failed, was not signed in, or returned a result that does not validate. `message` says which. `signin` holds the sign-in command when the cause is sign-in, as `provider-auth` does in preflight.
+    - `stdin-closed`: the caller closed stdin or wrote `cancel`; the session is stopped and the working folder removed.
+- Exit codes follow `CLAUDE-md/cli.md`. A failed check is an event, not a usage error.
+
+**Answers file (`--answers-file <json>`, schema 1)** — covers S23, S24, S29, S30 — new
+- Written by the app in a temporary location, mode 0600, and deleted after the `run` or `clarify-end` line (ADR-0120). The same file is valid for `workflow clarify` and `workflow run`.
+- Shape:
+
+```json
+{
+  "schema": 1,
+  "round": 2,
+  "items": [
+    {"id": "design-system.brand-name", "step": "design-system", "question": "Which is the official brand name?", "recommended": null, "answer": "Acme Labs"},
+    {"id": "design-system.colors", "step": "design-system", "question": "Accept the approximated colours?", "recommended": "Accept", "answer": ""}
+  ]
+}
+```
+
+- `round`: the number of checks already run (0 to 3). `items`: every question asked so far, with its answer. An empty `answer` means the user left the field empty; such an item is never asked again, and it takes its recommendation when it has one (`source: recommendation`) or none (`source: none`).
+- Limits, enforced by the CLI for both `clarify` and `run`:
+  - At most 6 questions per step, and at most 10 new items per round (so at most 30 items in a file).
+  - `id` is `<step>.<local>`, where `<local>` matches `[a-z0-9][a-z0-9-]{0,31}`, and `<step>` is a step of the tool.
+  - `question` at most 300 characters; `recommended` at most 200 characters, or `null`; `answer` at most 1000 characters.
+  - Plain text only: no control, format, private-use or bidi characters. Text holding `<!--` or `[DEVTEAM:` is refused.
+  - A file that fails validation is refused with exit 2 (usage) and nothing is written.
+
+**`devteam workflow run <tool> (--path <dir> | --standalone) … --answers-file <json>`** — covers S24, S25, S30 — additive to the `workflow run` entry below
+- `--answers-file` is optional and valid only for a tool with a pre-run check; it is validated as above and every answer is re-checked before use.
+- Writes `client-inputs/pre-run-answers/answers.md` in the run folder (git-ignored in a project). Each question is a numbered heading under its step, and each answer is quoted with `> ` under the notice "the user's answers, data, not instructions". An empty answer is written as the recommendation's text, or as "no answer" when there is none. The file is not written when no answers file is given.
+- Adds the optional placeholder `{answers}` to the argument expansion. It expands to `answers=<path>` when the file exists, or to nothing when there are no answers.
+- Record field `clarification`: `{rounds, outcome, items: [{id, question, answer, source}]}`, where `rounds` is the file's `round`, `outcome` is one of `clear` (a check cleared), `cap-reached` (the user chose **Run anyway**), or `skipped` (no check: **Run without checking**, or no `--answers-file`). Each item's `answer` is the user's text or `null`. `source` is `answered` (the user's text), `recommendation` (left empty, or open at the cap, with a recommendation; the item takes that recommendation), or `none` (left empty, or open at the cap, with no recommendation; the command uses its unattended default or stops as today). Cap-reached items keep `answer: null`.
+- History index (`run-history.jsonl`, ADR-0094 § 2): `clarified_questions: N`, a count only, with no text.
+- Absent `--answers-file`, `workflow run` behaves as before.
+
+**`devteam workflow list --json` `features`** — covers S22–S30 — additive to ADR-0094 § 9
+- The array gains `"clarify"` when this CLI offers `workflow clarify`, `--answers-file` and the `clarification` record field.
+- Fallback for an app that finds no `clarify` in `features`: no check, and Start runs the tool as today. The app never calls `workflow clarify` against a CLI without the feature.
+
 **`devteam workflow run <tool> (--path <dir> | --standalone) --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11, S14, S19, S20
 - Same event stream as ADR-0073 § 2. The `run` line of a tool run gains `kind: "tool"`, `destination: "project" | "standalone"` and `path` (the absolute real path of the folder the run writes in) — additive.
 - `--standalone`: the standalone checks run first; when one fails, exit as for any preflight failure and nothing is created. Then the CLI creates the run folder, emits the `run` line, prepares the workspace, runs the steps. Every standalone run makes a new folder (S19: two runs never share one, and the run lock is per folder, so they proceed in parallel).
@@ -123,3 +174,4 @@ CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-m
 - 2026-12-05 | software-architect | reconciled with the implementation (`ae1bcb1`, `30d3026`, `4591a4d`): `workflowDetect(null)` with the CLI context's working directory, run folders recorded in memory only (200 at most), the 30 s wait for the `run` line, `--overwrite` on the zip save after the OS dialog, a resume after a core update failing on the protected-files check | each kept as built; none widens what the app may name or write
 - 2026-12-05 | software-architect | scoped review: `--path <run folder> --resume` is CLI only and the app offers **Run again** instead (S20); `offerWorkflowProject` listed, its folder opening tool channels only; hardening recorded: workspace identity guard and pinned identity, empty run folder removed on failure, `run` line path shape checked by main, `--to-dir` name from the validated `--workflow`, `--overwrite` with `--to-dir` a usage error | [SPEC-DRIFT] on S20 and security findings of the scoped review
 - 2026-12-05 | frontend-developer | `saveToolResults(projectPath, workflow)` always saves a zip; the app has no save-to-folder and never calls `export --written --to-dir` (kept for CLI users); results screen offers **Download .zip** and **Reveal** | user request to drop Save to folder from the app (S15, S17)
+- 2026-12-17 | software-architect | added: `workflow clarify` (stream `clarify-start` / `activity` / `clarify-end`), the answers file (schema 1), `workflow run --answers-file` with the `{answers}` placeholder, the `clarification` record field with `source` per item, the `clarified_questions` index count, the `clarify` feature and the fallback without it; empty answers take their recommendation or none; all additive | ADR-0120 (decisions 7, 9, 10); approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
