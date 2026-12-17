@@ -6,8 +6,8 @@
  * binds it and runs provider commands, and `answer` records a decision in the run record; the framework
  * classifies both in `compat.MUTATING`, so they join `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
  *
- * `run` is the one command here that never completes on its own; it goes through
- * `streamDevteam`, which consults the same shapes (`workflowOperations.ts`).
+ * `run` never completes on its own; it goes through `streamDevteam`, which consults the same shapes
+ * (`workflowOperations.ts`). So does `clarify` (ADR-0120), the tool's pre-run check, which is `compat.READ_ONLY`.
  */
 
 export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze([
@@ -18,6 +18,9 @@ export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Objec
   // ADR-0094: the machine's run history and the outputs of a bound project.
   ['workflow', 'history'],
   ['workflow', 'outputs'],
+  // ADR-0120: the pre-run check. It runs a read-only provider session in a throwaway folder of the store, removed when it
+  // ends, and writes nothing in a project: `compat.READ_ONLY`.
+  ['workflow', 'clarify'],
 ]);
 
 /**
@@ -66,6 +69,19 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
       '--input': 'repeatable',
       '--option': 'repeatable',
       '--resume': 'bare',
+      '--answers-file': 'value',
+    },
+  },
+  // ADR-0120. The operand is the tool's name; `--answers-file` is a file main wrote in its own data directory.
+  'workflow clarify': {
+    operands: 1,
+    flags: {
+      '--path': 'value',
+      '--standalone': 'bare',
+      '--provider': 'value',
+      '--input': 'repeatable',
+      '--option': 'repeatable',
+      '--answers-file': 'value',
     },
   },
   // The operand is the approval step's id; `--choice` is one of the ids the `approval` event listed.

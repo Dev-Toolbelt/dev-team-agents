@@ -18,6 +18,7 @@ import { isBindMode } from '../shared/api.js';
 import type {
   BindMode,
   OperationResult,
+  ToolClarifyQuestion,
   WorkflowArtifact,
   WorkflowApprovalChoice,
   WorkflowApprovalPreview,
@@ -40,6 +41,7 @@ import type {
   WorkflowOptionDefinition,
   WorkflowPreflight,
   WorkflowRecordedAnswer,
+  WorkflowRecordedClarification,
   WorkflowRecordStep,
   WorkflowRunRecord,
   WorkflowRunRow,
@@ -50,6 +52,7 @@ import type {
   WorkflowVisibility,
 } from '../shared/api.js';
 import { WORKFLOW_HISTORY_LIMITS, WORKFLOW_INPUT_LIMITS, WORKFLOW_NOTES_MAX } from '../shared/api.js';
+import { CLARIFY_ITEM_ID, CLARIFY_QUESTION_MAX, CLARIFY_RECOMMENDED_MAX, CLARIFY_ROUND_CAP, isPlainText } from '../shared/clarify.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { folderProblem } from './onboardingOperations.js';
 import { argvProblem, run, type CliContext } from './operations.js';
@@ -224,6 +227,7 @@ export function parseWorkflowList(body: Record<string, unknown>): WorkflowList |
         title: step['title'],
         approx_minutes: minutes(step['approx_minutes']),
         kind: typeof step['kind'] === 'string' ? step['kind'] : 'command',
+        ...(step['clarify'] === true ? { clarify: true } : {}),
       });
     }
     const rawInputs = entry['inputs'] === undefined ? [] : entry['inputs'];
@@ -403,8 +407,38 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     ...(Array.isArray(raw['written'])
       ? { written: strings(raw['written']).filter((entry) => entry !== '' && entry.length <= MAX_WRITTEN_PATH).slice(0, MAX_WRITTEN) }
       : {}),
+    ...(raw['clarification'] === null ? { clarification: null } : isRecord(raw['clarification']) ? clarificationOf(raw['clarification']) : {}),
   };
   return { run: record };
+}
+
+const CLARIFICATION_OUTCOMES = ['clear', 'cap-reached', 'skipped'] as const;
+const CLARIFICATION_SOURCES = ['answered', 'recommendation', 'none'] as const;
+
+/** The `clarification` field of a record (ADR-0120): bounded plain text; an item that does not read is left out, the record is shown, not repaired. */
+function clarificationOf(raw: Record<string, unknown>): { clarification: WorkflowRecordedClarification } | Record<string, never> {
+  const outcome = oneOf(CLARIFICATION_OUTCOMES, raw['outcome']);
+  const rounds = raw['rounds'];
+  if (outcome === null || typeof rounds !== 'number' || !Number.isInteger(rounds) || rounds < 0 || rounds > CLARIFY_ROUND_CAP) return {};
+  const items: WorkflowRecordedClarification['items'][number][] = [];
+  for (const entry of Array.isArray(raw['items']) ? (raw['items'] as unknown[]).slice(0, 30) : []) {
+    if (!isRecord(entry)) continue;
+    const source = oneOf(CLARIFICATION_SOURCES, entry['source']);
+    const answer = entry['answer'];
+    const itemId = entry['id'];
+    const question = entry['question'];
+    if (typeof itemId !== 'string' || !CLARIFY_ITEM_ID.test(itemId) || source === null || !isPlainText(question, CLARIFY_QUESTION_MAX)) continue;
+    if (answer !== null && typeof answer !== 'string') continue;
+    const recommended = entry['recommended'];
+    items.push({
+      id: itemId,
+      question,
+      answer: answer === null || answer.length > 1_000 ? null : answer,
+      source,
+      ...(isPlainText(recommended, CLARIFY_RECOMMENDED_MAX) ? { recommended } : {}),
+    });
+  }
+  return { clarification: { rounds, outcome, items } };
 }
 
 export function parseWorkflowArtifacts(body: Record<string, unknown>): WorkflowArtifacts | string {
@@ -650,6 +684,8 @@ export interface WorkflowInvocation {
   readonly resume?: boolean;
   /** Sent to the child as `DEVTEAM_RUN_LABEL`; never on a resume, where the CLI keeps the stored label. */
   readonly label?: string;
+  /** The absolute path of a pre-run answers file main wrote (ADR-0120), sent as `--answers-file`. Never from the renderer. */
+  readonly answersFile?: string;
 }
 
 /** Why this invocation may not be built into an argv, or `null`. */
@@ -679,6 +715,10 @@ export function invocationProblem(invocation: WorkflowInvocation): string | null
     if (problem !== null) return `an input file: ${problem}`;
   }
   if (invocation.label !== undefined && !isWorkflowLabel(invocation.label)) return 'a label is 1 to 80 characters without control characters';
+  if (invocation.answersFile !== undefined) {
+    if (!isAbsolute(invocation.answersFile) || invocation.answersFile.includes('\0')) return 'an answers file is an absolute path';
+    if (invocation.resume === true) return 'a resume takes no answers file';
+  }
   for (const [key, value] of Object.entries(invocation.options ?? {})) {
     if (!WORKFLOW_OPTION_KEY.test(key)) return 'an option key is lowercase letters, digits, hyphens and underscores';
     if (!WORKFLOW_OPTION_VALUE.test(value)) return `\`${key}\` has a value that is not a plain token`;
@@ -710,7 +750,15 @@ export function runArgs(invocation: WorkflowInvocation): string[] {
   const args = ['workflow', 'run', ...commonFlags(invocation)];
   if (invocation.visibility !== undefined) args.push('--visibility', invocation.visibility);
   args.push(...inputFlags(invocation), ...optionFlags(invocation));
+  if (invocation.answersFile !== undefined) args.push('--answers-file', invocation.answersFile);
   if (invocation.resume === true) args.push('--resume');
+  return args;
+}
+
+/** `devteam workflow clarify`: the tool's pre-run check, with the earlier answers when there are any (ADR-0120). */
+export function clarifyArgs(invocation: WorkflowInvocation): string[] {
+  const args = ['workflow', 'clarify', ...commonFlags(invocation), ...inputFlags(invocation), ...optionFlags(invocation)];
+  if (invocation.answersFile !== undefined) args.push('--answers-file', invocation.answersFile);
   return args;
 }
 
@@ -1127,6 +1175,128 @@ export function startWorkflowRun(
     },
   });
   } catch (error) { release?.(); throw error; }
+}
+
+/** One line of `workflow clarify`'s stream (ADR-0120), after the app has bounded it. */
+export type ClarifyEvent =
+  | { readonly event: 'clarify-start'; readonly tool: string; readonly round: number; readonly cap: number }
+  | { readonly event: 'activity'; readonly message: string }
+  | {
+      readonly event: 'clarify-end';
+      readonly status: 'clear' | 'questions' | 'cap-reached' | 'failed' | 'stdin-closed';
+      readonly round: number;
+      readonly questions: readonly ToolClarifyQuestion[];
+      readonly message: string | null;
+      readonly signin: string | null;
+    };
+
+const CLARIFY_STATUSES = ['clear', 'questions', 'cap-reached', 'failed', 'stdin-closed'] as const;
+const MAX_CLARIFY_QUESTIONS = 30;
+/** A sign-in command is shown to be copied: one line of printable characters. */
+const SIGNIN_COMMAND = /^[\x20-\x7e]{1,200}$/;
+
+/**
+ * One line of the check's stream. `null` for an `event` kind this build does not know, or a problem for a known kind with a
+ * malformed field. A question that is not plain bounded text makes the whole `clarify-end` malformed: nothing unvalidated is shown.
+ */
+export function parseClarifyEvent(raw: Record<string, unknown>): ClarifyEvent | null | string {
+  switch (raw['event']) {
+    case 'clarify-start': {
+      const tool = id(raw['tool']);
+      const round = raw['round'];
+      const cap = raw['cap'];
+      if (tool === null || typeof round !== 'number' || !Number.isInteger(round) || typeof cap !== 'number' || !Number.isInteger(cap)) {
+        return '`clarify-start` has no string `tool` and integer `round` and `cap`';
+      }
+      return { event: 'clarify-start', tool, round, cap };
+    }
+    case 'activity': {
+      const message = raw['message'];
+      return typeof message === 'string' ? { event: 'activity', message: message.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 300) } : '`activity` has no string `message`';
+    }
+    case 'clarify-end': {
+      const status = oneOf(CLARIFY_STATUSES, raw['status']);
+      const round = raw['round'];
+      if (status === null) return '`clarify-end` has an unknown `status`';
+      if (typeof round !== 'number' || !Number.isInteger(round) || round < 0 || round > CLARIFY_ROUND_CAP) return '`clarify-end` has no `round` between 0 and the cap';
+      const rawQuestions = raw['questions'] === undefined ? [] : raw['questions'];
+      if (!Array.isArray(rawQuestions) || rawQuestions.length > MAX_CLARIFY_QUESTIONS) return '`clarify-end` has a `questions` that is not a short array';
+      const questions: ToolClarifyQuestion[] = [];
+      const seen = new Set<string>();
+      for (const entry of rawQuestions as unknown[]) {
+        if (!isRecord(entry)) return 'a question is not an object';
+        const { n, id: questionId, step, text: questionText, recommended } = entry;
+        if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_CLARIFY_QUESTIONS) return 'a question has no `n`';
+        if (typeof questionId !== 'string' || !CLARIFY_ITEM_ID.test(questionId) || seen.has(questionId)) return 'a question has no unique, valid `id`';
+        if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step) || !questionId.startsWith(step + '.')) return 'a question has no `step` its `id` belongs to';
+        if (!isPlainText(questionText, CLARIFY_QUESTION_MAX)) return 'a question has no plain `text` within its limit';
+        if (recommended !== null && recommended !== undefined && !isPlainText(recommended, CLARIFY_RECOMMENDED_MAX)) return 'a question has a `recommended` that is not plain text within its limit';
+        seen.add(questionId);
+        questions.push({ n, id: questionId, step, text: questionText, recommended: typeof recommended === 'string' ? recommended : null });
+      }
+      const signin = typeof raw['signin'] === 'string' && SIGNIN_COMMAND.test(raw['signin']) ? raw['signin'] : null;
+      return { event: 'clarify-end', status, round, questions, message: streamRefusal({ error: raw['message'] }), signin };
+    }
+    default:
+      return null;
+  }
+}
+
+export interface ClarifyStreamHandlers {
+  readonly onEvent: (event: ClarifyEvent) => void;
+  /** A known event kind with a malformed field. The stream continues. */
+  readonly onInvalid: (detail: string) => void;
+  readonly onEnd: (end: StreamEnd, refusal: string | null) => void;
+}
+
+/**
+ * Start `devteam workflow clarify` (ADR-0120) through the same allow-list `run()` enforces. Stopping it is
+ * `handle.stop('cancel')`: the line, then closing stdin. Returns the handle, or why nothing was spawned.
+ */
+export function startWorkflowClarify(
+  context: CliContext,
+  invocation: WorkflowInvocation,
+  handlers: ClarifyStreamHandlers,
+  spawnStream: typeof streamDevteam = streamDevteam,
+): StreamHandle | string {
+  const problem = invocationProblem(invocation);
+  if (problem !== null) return problem;
+  if (invocation.resume === true || invocation.label !== undefined) return 'a check takes no resume and no label';
+  const args = clarifyArgs(invocation);
+  const refusal = argvProblem(args);
+  if (refusal !== null) return refusal;
+  let streamError: string | null = null;
+  const release = context.enterMutation?.();
+  if (context.enterMutation !== undefined && release === null) return 'An integrated update is applying.';
+  try {
+    return spawnStream({
+      binary: context.binary,
+      cwd: context.cwd,
+      env: { ...(context.env ?? {}), DEVTEAM_RUN_ORIGIN: 'app' },
+      ...(context.declarationFile !== undefined ? { declarationFile: context.declarationFile } : {}),
+      args,
+      onEvent: (raw) => {
+        if (raw['event'] === 'error') {
+          streamError = streamRefusal(raw);
+          return;
+        }
+        const event = parseClarifyEvent(raw);
+        if (event === null) return;
+        if (typeof event === 'string') handlers.onInvalid(event);
+        else handlers.onEvent(event);
+      },
+      onEnd: (end) => {
+        try {
+          handlers.onEnd(end, streamError);
+        } finally {
+          release?.();
+        }
+      },
+    });
+  } catch (error) {
+    release?.();
+    throw error;
+  }
 }
 
 /** The one-line sentence of the stream's terminal `error` event: its error, then its hint. */

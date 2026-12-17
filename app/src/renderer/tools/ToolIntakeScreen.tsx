@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import { ChevronDown, CircleAlert, Clock, FolderOpen, ListPlus, Loader2, Play, SlidersHorizontal, X } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -8,7 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
-import type { WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
+import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { BackNav } from '../BackNav.js';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
@@ -39,7 +39,9 @@ import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
+import { checkAnswers, clarifyKey, clarifyReducer, initialClarifyState, isChecking, onStart, runAnswers } from './clarifyModel.js';
 import { useToolsCopy } from './copy.js';
+import { PreRunQuestions } from './PreRunQuestions.js';
 import { toolIcon } from './toolIcons.js';
 
 /** A project this app lists as bound: the id main resolves the folder from, the folder, and the name the list shows. */
@@ -286,13 +288,54 @@ function ToolIntake({
     }
   }
 
-  async function start() {
+  // The pre-run check (ADR-0120): Start asks the tool whether it has questions, shows them, and starts the run itself once none is left.
+  // A CLI that does not list `clarify` in its features, or a tool with no checked step, runs as it always did.
+  const offersCheck = runs.features.includes('clarify') && definition.steps.some((step) => step.clarify === true);
+  const [clarify, clarifyDispatch] = useReducer(clarifyReducer, undefined, () => initialClarifyState(null, prefill?.answer.clarification ?? []));
+  const checkingNow = offersCheck && isChecking(clarify);
+  const locked = starting || checkingNow;
+  const [activity, setActivity] = useState<string | null>(null);
+  const checkSeq = useRef(0);
+  const checkIdRef = useRef<string | null>(null);
+  const clarifyKeyNow = clarifyKey({ tool: definition.name, provider: draft.provider, options: chosenOptions, inputs: draft.inputs });
+  const keyRef = useRef(clarifyKeyNow);
+  keyRef.current = clarifyKeyNow;
+  // The check's result holds for the tool, the AI tool, the options and the files it was asked about (S28). The AI tool is
+  // still being detected while it is `null`, which is not a change.
+  const keyKnown = draft.provider !== null;
+  useEffect(() => {
+    if (offersCheck && keyKnown) clarifyDispatch({ type: 'keyChanged', key: clarifyKeyNow });
+  }, [offersCheck, keyKnown, clarifyKeyNow, clarify.phase]);
+
+  useEffect(() => {
+    if (!offersCheck) return undefined;
+    return window.devteam.onToolClarifyActivity((line) => {
+      if (line.checkId === checkIdRef.current) setActivity(line.message);
+    });
+  }, [offersCheck]);
+  // Leaving the screen stops a check that is still running.
+  useEffect(
+    () => () => {
+      const running = checkIdRef.current;
+      checkIdRef.current = null;
+      checkSeq.current += 1;
+      if (running !== null) void window.devteam.toolClarifyCancel(running).catch(() => undefined);
+    },
+    [],
+  );
+
+  async function launch(answers?: ToolClarifyAnswers) {
     // A ref, not the state: a second click lands before React has re-rendered with `starting`.
-    if (request === null || starting || inFlight.current) return;
+    if (request === null || inFlight.current) return;
     inFlight.current = true;
     setStarting(true);
     try {
-      const answer = await window.devteam.toolStart({ ...request, label: finalLabel, ...(queueable ? { queueIfBusy: true } : {}) });
+      const answer = await window.devteam.toolStart({
+        ...request,
+        label: finalLabel,
+        ...(queueable ? { queueIfBusy: true } : {}),
+        ...(answers !== undefined ? { answers } : {}),
+      });
       if (answer.started) {
         dropDraft.current = true;
         drafts.clearDraft(definition.name);
@@ -308,6 +351,61 @@ function ToolIntake({
       inFlight.current = false;
       setStarting(false);
     }
+  }
+
+  async function runCheck() {
+    if (request === null || starting || inFlight.current || isChecking(clarify)) return;
+    const sent = checkAnswers(clarify);
+    const askedFor = keyRef.current;
+    const mine = ++checkSeq.current;
+    const checkId = crypto.randomUUID();
+    checkIdRef.current = checkId;
+    setActivity(null);
+    clarifyDispatch({ type: 'begin', key: askedFor });
+    let outcome: ToolClarifyOutcome;
+    try {
+      outcome = await window.devteam.toolClarify({ ...request, checkId, ...(sent !== undefined ? { answers: sent } : {}) });
+    } catch (error) {
+      outcome = { status: 'failed', message: String(error), signin: null };
+    }
+    // A cancel, a second check or a screen that is gone has answered for this one already.
+    if (mine !== checkSeq.current) return;
+    checkIdRef.current = null;
+    setActivity(null);
+    clarifyDispatch({ type: 'outcome', outcome });
+    // The inputs changed while the check ran: its result is out of date and does not start anything.
+    if (outcome.status === 'clear' && keyRef.current === askedFor) await launch({ round: outcome.round, items: sent?.items ?? [] });
+  }
+
+  function cancelCheck() {
+    checkSeq.current += 1;
+    const running = checkIdRef.current;
+    checkIdRef.current = null;
+    setActivity(null);
+    clarifyDispatch({ type: 'cancel' });
+    if (running !== null) void window.devteam.toolClarifyCancel(running).catch(() => undefined);
+  }
+
+  function start() {
+    if (request === null || starting || inFlight.current) return;
+    if (!offersCheck) {
+      void launch();
+      return;
+    }
+    const next = onStart(clarify, keyRef.current);
+    if (next === 'run') void launch(runAnswers(clarify));
+    else if (next === 'check') void runCheck();
+  }
+
+  /** Run without checking: no answers, and a check that is still running is stopped first. */
+  function startWithoutChecking() {
+    if (isChecking(clarify)) cancelCheck();
+    void launch();
+  }
+
+  /** Run anyway, at the cap: each open question the user left empty goes as `null`, and the CLI applies the recommendation and records the cap. */
+  function startAnyway() {
+    void launch(runAnswers(clarify));
   }
 
   const projectName =
@@ -335,7 +433,7 @@ function ToolIntake({
             view={inputViews[index] ?? { state: 'empty', problems: [] }}
             onRecheck={preflight.recheck}
             checking={preflight.checking}
-            disabled={starting}
+            disabled={locked}
           />
         ))}
       </div>
@@ -370,7 +468,7 @@ function ToolIntake({
           value={label}
           maxLength={LABEL_MAX}
           placeholder={defaultLabel}
-          disabled={starting}
+          disabled={locked}
           aria-describedby={labelHintId}
           onChange={(event) => setLabel(cleanLabel(event.target.value))}
         />
@@ -379,6 +477,23 @@ function ToolIntake({
           {collides ? ' ' + t('runs.intake.collision', { label: finalLabel }) : ''}
         </p>
       </div>
+
+      {offersCheck && (clarify.phase !== 'idle' || clarify.fields.length > 0) ? (
+        <PreRunQuestions
+          state={clarify}
+          activity={activity}
+          disabled={starting}
+          onEdit={(id, text) => clarifyDispatch({ type: 'edit', id, text })}
+          onUseRecommendation={(id) => clarifyDispatch({ type: 'useRecommendation', id })}
+          onCheckAgain={() => void runCheck()}
+          onRunAnyway={startAnyway}
+          onCancel={cancelCheck}
+          onDismiss={() => clarifyDispatch({ type: 'dismiss' })}
+          onRetry={() => void runCheck()}
+        />
+      ) : offersCheck ? (
+        <p className="text-sm text-muted-foreground">{TOOLS.intake.clarify.idle}</p>
+      ) : null}
 
       <p className="text-sm">{COPY.intake.privacy}</p>
 
@@ -420,7 +535,7 @@ function ToolIntake({
               <RadioGroup
                 aria-labelledby={destinationId}
                 value={draft.destination}
-                disabled={starting}
+                disabled={locked}
                 onValueChange={(next) => setDraft((previous) => ({ ...previous, destination: next === 'project' ? 'project' : 'standalone' }))}
                 className="flex flex-wrap items-center gap-4"
               >
@@ -440,7 +555,7 @@ function ToolIntake({
                     id={projectId}
                     className={NATIVE_SELECT_CLASS}
                     value={draft.path ?? ''}
-                    disabled={starting || offering}
+                    disabled={locked || offering}
                     onChange={(event) => void pickBound(event.target.value)}
                   >
                     <option value="" disabled>
@@ -453,7 +568,7 @@ function ToolIntake({
                     ))}
                     {draft.path !== null && !known ? <option value={draft.path}>{draft.path}</option> : null}
                   </select>
-                  <Button type="button" variant="outline" size="sm" disabled={starting || offering} onClick={() => void chooseFolder()}>
+                  <Button type="button" variant="outline" size="sm" disabled={locked || offering} onClick={() => void chooseFolder()}>
                     <FolderOpen aria-hidden="true" />
                     {COPY.intake.folder.choose}
                   </Button>
@@ -502,7 +617,7 @@ function ToolIntake({
                   <RadioGroup
                     aria-labelledby={'tool-option-' + option.key}
                     value={chosenOptions[option.key] ?? option.default}
-                    disabled={starting}
+                    disabled={locked}
                     onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
                     className="flex flex-wrap items-center gap-4"
                   >
@@ -557,9 +672,18 @@ function ToolIntake({
                 : ''
               : COPY.intake.checks.summary(waiting) + (blocking && !settingsOpen ? ' ' + TOOLS.intake.openSettingsHint : '')}
         </p>
-        <Button type="button" disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0} onClick={() => void start()}>
-          {starting ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : queueable ? <ListPlus aria-hidden="true" /> : <Play aria-hidden="true" />}
-          {starting ? (queueable ? t('runs.intake.queuing') : COPY.intake.starting) : queueable ? t('runs.intake.queue') : COPY.intake.start}
+        {offersCheck ? (
+          <Button type="button" variant="outline" disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0} onClick={startWithoutChecking}>
+            {TOOLS.intake.clarify.runWithoutChecking}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0 || (offersCheck && onStart(clarify, clarifyKeyNow) === 'wait')}
+          onClick={start}
+        >
+          {starting || checkingNow ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : queueable ? <ListPlus aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {starting ? (queueable ? t('runs.intake.queuing') : COPY.intake.starting) : checkingNow ? COPY.intake.checks.checking : queueable ? t('runs.intake.queue') : COPY.intake.start}
         </Button>
       </div>
     </section>

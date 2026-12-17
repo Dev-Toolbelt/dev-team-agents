@@ -46,6 +46,7 @@ import { TaskBoard, saveBoardSettings } from './taskBoard.js';
 import { registerTaskBoardIpc } from './taskBoardIpc.js';
 import { TaskGraphRunner } from './taskGraph.js';
 import { registerTaskGraphIpc } from './taskGraphIpc.js';
+import { CLARIFY_ANSWERS_DIR } from './clarifyAnswers.js';
 import { registerWorkflowIpc } from './workflowIpc.js';
 import { openFilePreview } from './filePreview.js';
 import { openWorkflowPreview } from './workflowPreview.js';
@@ -193,6 +194,8 @@ let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
 /** The run queue (ADR-0094): dropped on quit, read by the quit confirmation. */
 let workflowQueue: WorkflowQueue | null = null;
+/** Stops the tools' pre-run checks that are still running (ADR-0120). */
+let stopClarifyChecks: (() => void) | null = null;
 /** Set once the user confirmed the quit that lists their runs; the next `before-quit` passes straight through. */
 let quitConfirmed = false;
 /** A quit confirmation is on screen: a second quit request does not stack another. */
@@ -546,6 +549,7 @@ if (!primaryInstance) {
       void installAfterSafeShutdown({
         stopWorkflows: () => {
           workflows?.stopAll();
+          stopClarifyChecks?.();
           workflowQueue?.dropAll();
         },
         terminateCancellable: terminateInFlight,
@@ -565,6 +569,7 @@ if (!primaryInstance) {
     disposeForQuit();
     // Writes `app-quit` and closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
     workflows?.stopAll();
+    stopClarifyChecks?.();
     // Nothing waiting survives the quit (ADR-0094 section 16): a restored run would start against a project that may have changed.
     workflowQueue?.dropAll();
     storeGc?.stop();
@@ -982,9 +987,16 @@ function onReady(): void {
     openFilePreview: (file, kind) => openFilePreview(file, kind, app.isPackaged),
     openInSystem: (path) => shell.openPath(path),
     writeClipboard: (text) => clipboard.writeText(text),
+    answersDir: join(app.getPath('userData'), CLARIFY_ANSWERS_DIR),
+    emitClarify: (activity) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.toolClarifyActivity, activity);
+      }
+    },
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
   workflowQueue = workflowHandlers.queue;
+  stopClarifyChecks = workflowHandlers.stopClarifyChecks;
 
   registerAppLanguageIpc({
     trustedRenderer: RENDERER_TARGET,

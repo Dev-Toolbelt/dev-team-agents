@@ -28,6 +28,7 @@ import { currentMainTranslator } from './mainTranslator.js';
 import type { Translate } from '../shared/i18n/index.js';
 
 import {
+  startWorkflowClarify,
   startWorkflowRun,
   workflowArtifacts,
   workflowExport,
@@ -48,8 +49,11 @@ import {
   WORKFLOW_REPOSITORY,
   WORKFLOW_STEP_ID,
   isPlainFileName,
+  type ClarifyEvent,
   type WorkflowInvocation,
+  type WorkflowStreamHandlers,
 } from '../cli/workflowOperations.js';
+import type { StreamHandle } from '../cli/stream.js';
 import { detect } from '../cli/onboardingOperations.js';
 import { listProjects, type CliContext } from '../cli/operations.js';
 import {
@@ -60,6 +64,9 @@ import {
   type DetectReport,
   type DirectoryChoice,
   type OperationResult,
+  type ToolClarifyActivity,
+  type ToolClarifyAnswers,
+  type ToolClarifyOutcome,
   type ToolPreflightRequest,
   type ToolDestination,
   type ToolRequest,
@@ -90,8 +97,10 @@ import {
   type WorkflowStatus,
   type WorkflowRunRows,
 } from '../shared/api.js';
+import { CLARIFY_CHECK_ID } from '../shared/clarify.js';
 import { filePreviewKind, kindOfName, wantsThumbnail, type FilePreviewKind } from '../shared/fileKinds.js';
 import { PROVIDERS, type Provider } from '../shared/providers.js';
+import { parseClarifyAnswers, removeAnswersFile, writeAnswersFile } from './clarifyAnswers.js';
 import { trustedHandler, type RendererTarget } from './security.js';
 import { WorkflowQueue, type QueueAttempt } from './workflowQueue.js';
 import type { WorkflowSupervisor } from './workflowSupervisor.js';
@@ -113,6 +122,8 @@ export const WORKFLOW_PREVIEW_MAX_QUEUED = 32;
 export const WORKFLOW_LISTING_TTL_MS = 5_000;
 /** Run folders main remembers at once; the oldest are forgotten past it. */
 export const WORKFLOW_RUN_FOLDER_LIMIT = 200;
+/** Pre-run checks that may run at once (ADR-0120); one per intake open is the normal case. */
+export const CLARIFY_CHECK_LIMIT = 4;
 /** Folders main remembers from the history and the library; the oldest are forgotten past it. */
 export const WORKFLOW_KNOWN_FOLDER_LIMIT = 2_000;
 /** Entries of a history filter list (workflows, projects, statuses) that are read. */
@@ -171,6 +182,13 @@ export interface WorkflowIpcDeps {
   readonly now?: () => number;
   /** Run folders remembered at once; default `WORKFLOW_RUN_FOLDER_LIMIT`. */
   readonly runFolderLimit?: number;
+  /**
+   * The app's own folder for the pre-run answers files (ADR-0120), owner-only. Without it no answers can be handed to the CLI:
+   * a start or a check that carries answers is refused.
+   */
+  readonly answersDir?: string;
+  /** The latest activity line of a running pre-run check, for the intake that asked. */
+  readonly emitClarify?: (activity: ToolClarifyActivity) => void;
 }
 
 /** The translator of the language resolved now: every message below is built when it is refused, never at load. */
@@ -309,6 +327,9 @@ export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRe
   if (!noProvider && !PROVIDERS.includes(provider as Provider)) return tx('dialog.workflow.request.provider');
   const chosen = parseInputsAndOptions(inputs, options);
   if (typeof chosen === 'string') return chosen;
+  // The pre-run answers belong to a start only (ADR-0120); a preflight never reads them.
+  const answers = partial ? undefined : parseClarifyAnswers(raw['answers']);
+  if (answers === null) return tx('dialog.clarify.badAnswers');
   return {
     workflow,
     destination,
@@ -318,6 +339,7 @@ export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRe
     options: chosen.options,
     ...(label !== undefined ? { label } : {}),
     ...(destination === 'project' && raw['queueIfBusy'] === true ? { queueIfBusy: true } : {}),
+    ...(answers !== undefined ? { answers } : {}),
   };
 }
 
@@ -485,6 +507,10 @@ export interface WorkflowHandlers {
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly toolPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
   readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
+  readonly toolClarify: (request: unknown) => Promise<ToolClarifyOutcome>;
+  readonly toolClarifyCancel: (checkId: unknown) => Promise<void>;
+  /** Stops every running check; the app is quitting. */
+  readonly stopClarifyChecks: () => void;
   readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
   readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowResume: (projectPath: unknown, workflow?: unknown) => Promise<WorkflowStartAnswer>;
@@ -513,6 +539,49 @@ export interface WorkflowHandlers {
   readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowInputPreview>;
   readonly saveWorkflowArtifactFile: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
   readonly saveWorkflowArtifactZip: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
+}
+
+/** The last non-empty line of a child's stderr, bounded: what it said before it went. */
+function lastLine(text: string): string | null {
+  const line = text
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '')
+    .at(-1);
+  return line === undefined ? null : line.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 300);
+}
+
+/**
+ * How a check came out, from what its stream said and how the child ended. The CLI's `clarify-end` line is the answer;
+ * without a valid one the check failed, whatever else the child did, unless the user stopped it.
+ */
+export function clarifyOutcome(
+  ended: Extract<ClarifyEvent, { event: 'clarify-end' }> | null,
+  unreadable: boolean,
+  cancelled: boolean,
+  end: { readonly kind: string; readonly stderr?: string; readonly detail?: string },
+  refusal: string | null,
+): ToolClarifyOutcome {
+  const failed = (message: string, signin: string | null = null): ToolClarifyOutcome => ({ status: 'failed', message, signin });
+  if (ended !== null) {
+    switch (ended.status) {
+      case 'clear':
+        return { status: 'clear', round: ended.round };
+      case 'questions':
+      case 'cap-reached':
+        // A round that "has questions" and lists none is not a result the intake can show.
+        return ended.questions.length > 0 ? { status: ended.status, round: ended.round, questions: ended.questions } : failed(tx('dialog.clarify.unreadable'));
+      case 'failed':
+        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin);
+      case 'stdin-closed':
+        return { status: 'cancelled' };
+    }
+  }
+  if (cancelled) return { status: 'cancelled' };
+  if (unreadable) return failed(tx('dialog.clarify.unreadable'));
+  if (refusal !== null) return failed(refusal);
+  const said = end.kind === 'exited' && typeof end.stderr === 'string' ? lastLine(end.stderr) : typeof end.detail === 'string' ? end.detail : null;
+  return failed(said ?? tx('dialog.clarify.noResult'));
 }
 
 export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers {
@@ -549,6 +618,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   let definitions: readonly WorkflowDefinition[] | null = null;
   /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
   let toolDefinitions: readonly WorkflowDefinition[] | null = null;
+  /** Pre-run checks in flight, by the renderer's name for them: what a cancel and a quit reach. */
+  const checks = new Map<string, { handle: StreamHandle | null; cancelled: boolean }>();
   const thumbnailSlot = limiter(WORKFLOW_THUMBNAIL_CONCURRENCY, WORKFLOW_PREVIEW_MAX_QUEUED);
   const now = deps.now ?? Date.now;
   /** A step's artifact listing, shared by the previews of one gallery for a few seconds. Saves never read it. */
@@ -866,27 +937,97 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   /** What the supervisor shows of a run before the CLI's `run` line names it: the label the app chose. */
   const metaOf = (label: string | undefined): { readonly label?: string } => (label !== undefined ? { label } : {});
 
-  async function startRun(folder: string, invocation: WorkflowInvocation, ctx: CliContext, labelHint?: string): Promise<WorkflowStartAnswer> {
-    const started = await deps.supervisor.start(
-      folder,
-      (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)),
-      metaOf(invocation.label ?? labelHint),
-    );
-    return started.ok ? { started: true, snapshot: started.snapshot } : { started: false, message: started.message };
+  /**
+   * The pre-run answers as a file only this user can read (ADR-0120), or `null` when the run has none to hand over. A
+   * check that cleared with nothing to ask still hands over its round, which is what marks the run as checked.
+   */
+  async function answersFileOf(answers: ToolClarifyAnswers | undefined): Promise<string | null> {
+    if (answers === undefined || (answers.round === 0 && answers.items.length === 0)) return null;
+    if (deps.answersDir === undefined) throw new Error('no answers directory');
+    return writeAnswersFile(deps.answersDir, answers, now);
+  }
+
+  /** The stream handlers with the answers file removed at the CLI's first line, and again when the child ends. */
+  function removingAnswers(handlers: WorkflowStreamHandlers, file: string | null): WorkflowStreamHandlers {
+    if (file === null) return handlers;
+    return {
+      onEvent: (event) => {
+        void removeAnswersFile(file);
+        handlers.onEvent(event);
+      },
+      onInvalid: handlers.onInvalid,
+      onEnd: (end) => {
+        void removeAnswersFile(file);
+        handlers.onEnd(end);
+      },
+    };
+  }
+
+  async function startRun(
+    folder: string,
+    invocation: WorkflowInvocation,
+    ctx: CliContext,
+    labelHint?: string,
+    answers?: ToolClarifyAnswers,
+  ): Promise<WorkflowStartAnswer> {
+    let file: string | null;
+    try {
+      file = await answersFileOf(answers);
+    } catch {
+      return { started: false, message: tx('dialog.clarify.answersFile') };
+    }
+    const handed = file === null ? invocation : { ...invocation, answersFile: file };
+    try {
+      const started = await deps.supervisor.start(
+        folder,
+        (handlers) => Promise.resolve(startWorkflowRun(ctx, handed, removingAnswers(handlers, file))),
+        metaOf(invocation.label ?? labelHint),
+      );
+      if (!started.ok && file !== null) await removeAnswersFile(file);
+      return started.ok ? { started: true, snapshot: started.snapshot } : { started: false, message: started.message };
+    } catch (error) {
+      if (file !== null) await removeAnswersFile(file);
+      throw error;
+    }
   }
 
   /** A standalone run: answered when the CLI names its folder, which main then records as one it may act on. */
-  async function startStandaloneRun(invocation: WorkflowInvocation, ctx: CliContext): Promise<WorkflowStartAnswer> {
-    // The supervisor judges the `run` line before it names or forwards anything: a line for another tool, another
-    // destination or a folder outside `tool-outputs/<tool>/` is stopped and never recorded.
-    const started = await deps.supervisor.startStandalone(
-      (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)),
-      { workflow: invocation.workflow },
-      metaOf(invocation.label),
-    );
-    if (!started.ok) return { started: false, message: started.message };
-    recordRunFolder(resolve(started.snapshot.projectPath), invocation.workflow, 'standalone');
-    return { started: true, snapshot: started.snapshot };
+  async function startStandaloneRun(invocation: WorkflowInvocation, ctx: CliContext, answers?: ToolClarifyAnswers): Promise<WorkflowStartAnswer> {
+    let file: string | null;
+    try {
+      file = await answersFileOf(answers);
+    } catch {
+      return { started: false, message: tx('dialog.clarify.answersFile') };
+    }
+    const handed = file === null ? invocation : { ...invocation, answersFile: file };
+    try {
+      // The supervisor judges the `run` line before it names or forwards anything: a line for another tool, another
+      // destination or a folder outside `tool-outputs/<tool>/` is stopped and never recorded.
+      const started = await deps.supervisor.startStandalone(
+        (handlers) => Promise.resolve(startWorkflowRun(ctx, handed, removingAnswers(handlers, file))),
+        { workflow: invocation.workflow },
+        metaOf(invocation.label),
+      );
+      if (!started.ok) {
+        if (file !== null) await removeAnswersFile(file);
+        return { started: false, message: started.message };
+      }
+      recordRunFolder(resolve(started.snapshot.projectPath), invocation.workflow, 'standalone');
+      return { started: true, snapshot: started.snapshot };
+    } catch (error) {
+      if (file !== null) await removeAnswersFile(file);
+      throw error;
+    }
+  }
+
+  /** Why these answers cannot go to this tool, or `null`: the CLI must offer the check and every question must belong to a step of the tool. */
+  async function answersProblem(ctx: CliContext, workflow: string, answers: ToolClarifyAnswers | undefined): Promise<string | null> {
+    if (answers === undefined) return null;
+    if (await lacks(ctx, 'clarify')) return tx('dialog.clarify.unsupported');
+    const definition = await definitionOf(ctx, workflow);
+    if (typeof definition === 'string') return definition;
+    if (definition === null) return tx('dialog.workflow.notListed');
+    return answers.items.every((item) => definition.steps.some((step) => step.id === item.step)) ? null : tx('dialog.clarify.badAnswers');
   }
 
   /** The first failing check that is not the project's lock, when there is one. */
@@ -917,7 +1058,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     if (checked.data.checks.some((check) => !check.ok)) return { kind: 'busy' };
     // The app is quitting: `stopAll()` has run and this start would outlive it as an orphan.
     if (queue.isClosed) return queueProblem('closed', tx('dialog.runs.queueAttemptFailed'));
-    const started = await startRun(folder, invocation, ctx);
+    const started = await startRun(folder, invocation, ctx, undefined, request.answers);
     if (started.started) {
       recordRunFolder(folder, request.workflow, 'project');
       return { kind: 'started' };
@@ -1297,14 +1438,97 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (ctx === null) return { started: false, message: tx('dialog.workflow.runWithheld') };
       const invocation = await toolInvocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
-      if (folder === null) return startStandaloneRun(invocation, ctx);
+      const unusable = await answersProblem(ctx, request.workflow, request.answers);
+      if (unusable !== null) return { started: false, message: unusable };
+      if (folder === null) return startStandaloneRun(invocation, ctx, request.answers);
       if (request.queueIfBusy === true) {
         const answered = await queueWhenBusy(ctx, request, invocation, folder);
         if (answered !== null) return answered;
       }
-      const started = await startRun(folder, invocation, ctx);
+      const started = await startRun(folder, invocation, ctx, undefined, request.answers);
       if (started.started) recordRunFolder(folder, request.workflow, 'project');
       return started;
+    },
+
+    // The tool's pre-run check (ADR-0120): one read-only `workflow clarify` child, answered when its `clarify-end` line arrives.
+    toolClarify: async (raw): Promise<ToolClarifyOutcome> => {
+      const fail = (message: string): ToolClarifyOutcome => ({ status: 'failed', message, signin: null });
+      const checkId = isRecord(raw) ? raw['checkId'] : undefined;
+      if (typeof checkId !== 'string' || !CLARIFY_CHECK_ID.test(checkId) || checks.has(checkId)) return fail(tx('dialog.clarify.badRequest'));
+      if (checks.size >= CLARIFY_CHECK_LIMIT) return fail(tx('dialog.clarify.tooMany'));
+      const request = parseToolRequest(raw);
+      if (typeof request === 'string') return fail(request);
+      const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
+      if (request.destination === 'project' && folder === null) return fail(tx('dialog.workflow.notOffered'));
+      // Reserved before the first await: a cancel that arrives while the CLI is being found still reaches this check.
+      const entry: { handle: StreamHandle | null; cancelled: boolean } = { handle: null, cancelled: false };
+      checks.set(checkId, entry);
+      let file: string | null = null;
+      try {
+        const read = await deps.context();
+        if (read === null) return fail(noCli().message);
+        if (await lacks(read, 'clarify')) return fail(tx('dialog.clarify.unsupported'));
+        const unlisted = await toolListed(read, request.workflow);
+        if (unlisted !== null) return fail(unlisted);
+        // `compat.READ_ONLY` (ADR-0120): a declared client is never refused it, so no gate stands in front of it.
+        const ctx = read;
+        const invocation = await toolInvocationFor(ctx, request, folder);
+        if (typeof invocation === 'string') return fail(invocation);
+        const unusable = await answersProblem(ctx, request.workflow, request.answers);
+        if (unusable !== null) return fail(unusable);
+        try {
+          file = await answersFileOf(request.answers);
+        } catch {
+          return fail(tx('dialog.clarify.answersFile'));
+        }
+        if (entry.cancelled) return { status: 'cancelled' };
+        const handed = file === null ? invocation : { ...invocation, answersFile: file };
+        return await new Promise<ToolClarifyOutcome>((done) => {
+          let ended: Extract<ClarifyEvent, { event: 'clarify-end' }> | null = null;
+          let unreadable = false;
+          const spawned = startWorkflowClarify(ctx, handed, {
+            onEvent: (event) => {
+              if (file !== null) void removeAnswersFile(file);
+              if (event.event === 'activity') deps.emitClarify?.({ checkId, message: event.message });
+              else if (event.event === 'clarify-end') ended = event;
+            },
+            onInvalid: () => {
+              unreadable = true;
+            },
+            onEnd: (end, refusal) => {
+              if (file !== null) void removeAnswersFile(file);
+              done(clarifyOutcome(ended, unreadable, entry.cancelled, end, refusal));
+            },
+          });
+          if (typeof spawned === 'string') {
+            done(fail(spawned));
+            return;
+          }
+          entry.handle = spawned;
+          if (entry.cancelled) spawned.stop('cancel');
+        });
+      } catch (error) {
+        return fail(String(error));
+      } finally {
+        checks.delete(checkId);
+        if (file !== null) void removeAnswersFile(file);
+      }
+    },
+
+    toolClarifyCancel: (checkId): Promise<void> => {
+      const entry = typeof checkId === 'string' ? checks.get(checkId) : undefined;
+      if (entry !== undefined) {
+        entry.cancelled = true;
+        entry.handle?.stop('cancel');
+      }
+      return Promise.resolve();
+    },
+
+    stopClarifyChecks: (): void => {
+      for (const entry of checks.values()) {
+        entry.cancelled = true;
+        entry.handle?.stop('app-quit');
+      }
     },
 
     // The results of a finished standalone run, written where the user chooses. Main hands the CLI
@@ -1562,7 +1786,15 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const options: Record<string, string> = {};
       for (const [key, value] of Object.entries(record.options)) if (WORKFLOW_OPTION_KEY.test(key) && WORKFLOW_OPTION_VALUE.test(value)) options[key] = value;
       const provider = PROVIDERS.includes(record.provider as Provider) ? (record.provider as Provider) : null;
-      return { ok: true, workflow, destination, projectId, provider, options, files: rerun };
+      // The earlier run's questions, for the intake to show again (ADR-0120); the CLI bounded each one and the step is the id's prefix.
+      const clarification = (record.clarification?.items ?? []).map((item) => ({
+        id: item.id,
+        step: item.id.slice(0, item.id.indexOf('.')),
+        question: item.question,
+        recommended: item.recommended ?? null,
+        answer: item.source === 'answered' && item.answer !== null ? item.answer : '',
+      }));
+      return { ok: true, workflow, destination, projectId, provider, options, files: rerun, ...(clarification.length > 0 ? { clarification } : {}) };
     },
 
     workflowArtifact: async (projectPath, step, workflowName, runIdRaw) => {
@@ -1649,6 +1881,8 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
   handle(CHANNELS.toolPreflight, (_event, request: unknown) => handlers.toolPreflight(request));
   handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
+  handle(CHANNELS.toolClarify, (_event, request: unknown) => handlers.toolClarify(request));
+  handle(CHANNELS.toolClarifyCancel, (_event, checkId: unknown) => handlers.toolClarifyCancel(checkId));
   handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
   handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown) => handlers.workflowResume(path, workflow));

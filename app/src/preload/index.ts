@@ -47,6 +47,9 @@ import {
   type StartRequest,
   type TaskGraphResult,
   type TaskGraphUpdate,
+  type ToolClarifyActivity,
+  type ToolClarifyAnswers,
+  type ToolClarifyRequest,
   type ToolPreflightRequest,
   type ToolRequest,
   type WorkflowEventMessage,
@@ -97,8 +100,22 @@ function workflowRequest(request: WorkflowRequest | WorkflowPreflightRequest): R
   };
 }
 
+/** The pre-run answers copied field by field: a field the bridge does not name never reaches main. */
+function clarifyAnswers(answers: ToolClarifyAnswers): Record<string, unknown> {
+  return {
+    round: Number(answers.round),
+    items: answers.items.map((item) => ({
+      id: String(item.id),
+      step: String(item.step),
+      question: String(item.question),
+      recommended: item.recommended === null ? null : String(item.recommended),
+      answer: item.answer === null ? null : String(item.answer),
+    })),
+  };
+}
+
 /** A tool request rebuilt into plain data; a repository, visibility or mode is never carried. */
-function toolRequest(request: ToolRequest | ToolPreflightRequest): Record<string, unknown> {
+function toolRequest(request: (ToolRequest | ToolPreflightRequest | ToolClarifyRequest) & Partial<Pick<ToolRequest, 'label' | 'queueIfBusy'>>): Record<string, unknown> {
   const inputs: Record<string, string[]> = {};
   for (const [key, ids] of Object.entries(request.inputs)) inputs[String(key)] = [...ids].map(String);
   const options: Record<string, string> = {};
@@ -112,6 +129,8 @@ function toolRequest(request: ToolRequest | ToolPreflightRequest): Record<string
     options,
     ...(request.label !== undefined ? { label: String(request.label) } : {}),
     ...(request.queueIfBusy === true ? { queueIfBusy: true } : {}),
+    ...('checkId' in request ? { checkId: String(request.checkId) } : {}),
+    ...('answers' in request && request.answers !== undefined ? { answers: clarifyAnswers(request.answers) } : {}),
   };
 }
 
@@ -483,6 +502,15 @@ const bridge: DevteamBridge = {
   workflowStart: (request: WorkflowRequest) => ipcRenderer.invoke(CHANNELS.workflowStart, workflowRequest(request)),
   toolPreflight: (request: ToolPreflightRequest) => ipcRenderer.invoke(CHANNELS.toolPreflight, toolRequest(request)),
   toolStart: (request: ToolRequest) => ipcRenderer.invoke(CHANNELS.toolStart, toolRequest(request)),
+  toolClarify: (request: ToolClarifyRequest) => ipcRenderer.invoke(CHANNELS.toolClarify, toolRequest(request)),
+  toolClarifyCancel: (checkId: string) => ipcRenderer.invoke(CHANNELS.toolClarifyCancel, String(checkId)),
+  onToolClarifyActivity: (listener: (activity: ToolClarifyActivity) => void) => {
+    const handler = (_event: unknown, activity: ToolClarifyActivity): void => listener(activity);
+    ipcRenderer.on(CHANNELS.toolClarifyActivity, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.toolClarifyActivity, handler);
+    };
+  },
   saveToolResults: (projectPath: string, workflow: string) =>
     ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow)),
   revealToolFolder: (projectPath: string) => ipcRenderer.invoke(CHANNELS.revealToolFolder, text(projectPath)),

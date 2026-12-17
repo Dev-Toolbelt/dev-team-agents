@@ -1,0 +1,228 @@
+import { useEffect, useId, useRef } from 'react';
+import { Loader2, Play, RefreshCw, X } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import type { WorkflowCheck } from '../../shared/api.js';
+import { CLARIFY_ANSWER_MAX, CLARIFY_ROUND_CAP, hasMarker } from '../../shared/clarify.js';
+import type { SectionState } from '../newProject/intakeModel.js';
+import { SectionProblems } from '../newProject/SectionProblems.js';
+import { SectionTitle } from '../newProject/SectionTitle.js';
+import { canCheckAgain, isChecking, markerField, type ClarifyState } from './clarifyModel.js';
+import { useToolsCopy } from './copy.js';
+
+export interface PreRunQuestionsProps {
+  readonly state: ClarifyState;
+  /** The latest line of work the running check reported; the CLI's own text. */
+  readonly activity: string | null;
+  /** The run is being started: nothing here changes meanwhile. */
+  readonly disabled: boolean;
+  readonly onEdit: (id: string, text: string) => void;
+  readonly onUseRecommendation: (id: string) => void;
+  readonly onCheckAgain: () => void;
+  readonly onRunAnyway: () => void;
+  /** Stops the running check. */
+  readonly onCancel: () => void;
+  /** Leaves the cap's choice with the answers kept and nothing started. */
+  readonly onDismiss: () => void;
+  /** Asks again after a failure. */
+  readonly onRetry: () => void;
+}
+
+function sectionState(state: ClarifyState): SectionState {
+  if (isChecking(state)) return 'checking';
+  if (state.phase === 'failed') return 'problem';
+  if (state.phase === 'clear') return 'ok';
+  return 'optional';
+}
+
+/**
+ * The tool's pre-run check on the intake (ADR-0120, S22 to S30): what it is doing, the numbered
+ * questions with one field each, and the choices that come with them. The model owns every
+ * transition; this only draws the state and says what the user pressed.
+ *
+ * **Run without checking** is the screen's footer button, beside Start, so it is offered in every state.
+ */
+export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecommendation, onCheckAgain, onRunAnyway, onCancel, onDismiss, onRetry }: PreRunQuestionsProps) {
+  const COPY = useToolsCopy().intake.clarify;
+  const headingId = useId();
+  const checking = isChecking(state);
+  const showFields = state.fields.length > 0;
+  const firstField = useRef<HTMLTextAreaElement | null>(null);
+
+  // Focus goes to the first field when a check brings questions: a keyboard user lands on the first thing to answer.
+  const before = useRef(state.phase);
+  useEffect(() => {
+    const wasChecking = before.current === 'checking' || before.current === 'rechecking';
+    before.current = state.phase;
+    if (wasChecking && (state.phase === 'questions' || state.phase === 'cap-reached')) firstField.current?.focus();
+  }, [state.phase]);
+
+  const status =
+    state.phase === 'checking'
+      ? COPY.checking
+      : state.phase === 'rechecking'
+        ? COPY.rechecking
+        : state.phase === 'questions'
+          ? COPY.questions(state.fields.length)
+          : state.phase === 'cap-reached'
+            ? COPY.capReached(CLARIFY_ROUND_CAP)
+            : state.phase === 'clear'
+              ? COPY.clear
+              : state.notice === 'stale'
+                ? COPY.stale
+                : state.notice === 'cancelled'
+                  ? COPY.cancelled
+                  : state.phase === 'idle' || state.phase === 'cancelled'
+                    ? showFields
+                      ? COPY.prefilled
+                      : COPY.idle
+                    : '';
+  const failure: WorkflowCheck[] =
+    state.phase === 'failed' && state.failure !== null
+      ? [
+          {
+            id: 'clarify',
+            ok: false,
+            message: state.failure.message,
+            fix: state.failure.signin !== null ? COPY.signinFix : COPY.failedFix,
+            ...(state.failure.signin !== null ? { command: state.failure.signin } : {}),
+          },
+        ]
+      : [];
+  const blocked = markerField(state) !== null;
+  const lock = disabled || checking;
+
+  return (
+    <section aria-labelledby={headingId} aria-busy={checking} className="space-y-4 rounded-md border p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <SectionTitle id={headingId} icon="questions" state={sectionState(state)}>
+          {COPY.title}
+        </SectionTitle>
+        {state.round > 0 && (state.phase === 'questions' || state.phase === 'cap-reached' || checking) ? (
+          <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{COPY.round(Math.min(checking ? state.round + 1 : state.round, CLARIFY_ROUND_CAP), CLARIFY_ROUND_CAP)}</span>
+        ) : null}
+      </div>
+
+      {/* Always mounted, so a change of state is announced. */}
+      <p aria-live="polite" className="text-sm text-muted-foreground">
+        {status}
+      </p>
+
+      {checking ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Loader2 className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+          {activity !== null ? <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{activity}</span> : <span className="flex-1" />}
+          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+            <X aria-hidden="true" />
+            {COPY.cancel}
+          </Button>
+        </div>
+      ) : null}
+
+      {state.phase === 'questions' || state.phase === 'cap-reached' || showFields ? (
+        <>
+          {state.phase === 'questions' || state.phase === 'cap-reached' ? <p className="text-sm">{COPY.intro}</p> : null}
+          <ol role="list" className="list-none space-y-4 p-0">
+            {state.fields.map((field, index) => (
+              <Question
+                key={field.id}
+                field={field}
+                disabled={lock}
+                inputRef={index === 0 ? firstField : undefined}
+                onEdit={(text) => onEdit(field.id, text)}
+                onUseRecommendation={() => onUseRecommendation(field.id)}
+              />
+            ))}
+          </ol>
+        </>
+      ) : null}
+
+      <SectionProblems problems={failure} onRecheck={onRetry} checking={false} onOpenIntegrations={undefined} />
+
+      {state.phase === 'questions' || state.phase === 'cap-reached' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {canCheckAgain(state) ? (
+            <Button type="button" variant="outline" size="sm" disabled={lock || blocked} onClick={onCheckAgain}>
+              <RefreshCw aria-hidden="true" />
+              {COPY.checkAgain}
+            </Button>
+          ) : null}
+          {state.phase === 'cap-reached' ? (
+            <>
+              <Button type="button" size="sm" disabled={lock || blocked} onClick={onRunAnyway}>
+                <Play aria-hidden="true" />
+                {COPY.runAnyway}
+              </Button>
+              <Button type="button" variant="outline" size="sm" disabled={lock} onClick={onDismiss}>
+                {COPY.cancel}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Question({
+  field,
+  disabled,
+  inputRef,
+  onEdit,
+  onUseRecommendation,
+}: {
+  field: ClarifyState['fields'][number];
+  disabled: boolean;
+  inputRef: React.Ref<HTMLTextAreaElement> | undefined;
+  onEdit: (text: string) => void;
+  onUseRecommendation: () => void;
+}) {
+  const COPY = useToolsCopy().intake.clarify;
+  const fieldId = useId();
+  const hintId = useId();
+  const counterId = useId();
+  const errorId = useId();
+  const refused = hasMarker(field.answer);
+  const describedBy = [field.recommended !== null ? hintId : null, counterId, refused ? errorId : null].filter((id): id is string => id !== null).join(' ');
+  return (
+    <li className="space-y-1.5">
+      {/* The question is the CLI's own text, drawn as text. */}
+      <Label htmlFor={fieldId} className="leading-snug">
+        {COPY.question(field.n, field.text)}
+      </Label>
+      {field.recommended !== null ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p id={hintId} className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {COPY.recommended(field.recommended)}
+          </p>
+          <Button type="button" variant="outline" size="xs" disabled={disabled} aria-label={COPY.useRecommendationFor(field.n)} onClick={onUseRecommendation}>
+            {COPY.useRecommendation}
+          </Button>
+        </div>
+      ) : null}
+      <Textarea
+        id={fieldId}
+        ref={inputRef}
+        rows={2}
+        value={field.answer}
+        maxLength={CLARIFY_ANSWER_MAX}
+        disabled={disabled}
+        aria-invalid={refused}
+        aria-describedby={describedBy}
+        onChange={(event) => onEdit(event.target.value)}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {refused ? (
+          <p id={errorId} className="text-destructive">
+            {COPY.answerMarker}
+          </p>
+        ) : (
+          <span />
+        )}
+        <p id={counterId}>{COPY.counter(field.answer.length, CLARIFY_ANSWER_MAX)}</p>
+      </div>
+    </li>
+  );
+}

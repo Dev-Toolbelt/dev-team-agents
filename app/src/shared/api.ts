@@ -2348,6 +2348,16 @@ export interface DevteamBridge {
    */
   readonly toolStart: (request: ToolRequest) => Promise<WorkflowStartAnswer>;
   /**
+   * The tool's pre-run check (ADR-0120): a read-only session that asks what the tool would otherwise stop on.
+   * Resolves when the CLI's `clarify-end` line arrives. Answered `failed` without spawning anything when the CLI does
+   * not offer `clarify` in `workflowList`'s `features`. At most a few checks run at once.
+   */
+  readonly toolClarify: (request: ToolClarifyRequest) => Promise<ToolClarifyOutcome>;
+  /** Stops a running check: writes `cancel` and closes its stream; its `toolClarify` then resolves `cancelled`. A no-op for an unknown id. */
+  readonly toolClarifyCancel: (checkId: string) => Promise<void>;
+  /** The latest activity line of every running check. Returns the unsubscribe. */
+  readonly onToolClarifyActivity: (listener: (activity: ToolClarifyActivity) => void) => () => void;
+  /**
    * Saves a finished standalone run's results (ADR-0092): always a zip, chosen in a save
    * dialog that starts in the Downloads folder, named `<tool>-<run>.zip`.
    * `projectPath` must be a run folder `toolStart` answered with; the chosen path never comes back.
@@ -3031,6 +3041,8 @@ export interface WorkflowStepDefinition {
   readonly approx_minutes: number | null;
   /** `builtin` for a step the CLI runs itself, `command` for one a provider runs; others are shown as given. */
   readonly kind: string;
+  /** `true` for a step the pre-run check reads (ADR-0120). Absent when the CLI does not list it. */
+  readonly clarify?: boolean;
 }
 
 /** One kind of client file a workflow asks for. */
@@ -3150,12 +3162,64 @@ export interface ToolRequest {
   readonly label?: string;
   /** In a project only: when the project is busy and nothing else stops the run, queue it instead of refusing (ADR-0094). */
   readonly queueIfBusy?: boolean;
+  /** The pre-run check's answers (ADR-0120). Absent: the run starts as it always did. Main writes them to a temporary file for the CLI. */
+  readonly answers?: ToolClarifyAnswers;
 }
 
 /** A tool preflight may come before the provider is chosen, which is `null`. */
-export type ToolPreflightRequest = Omit<ToolRequest, 'provider'> & {
+export type ToolPreflightRequest = Omit<ToolRequest, 'provider' | 'answers'> & {
   readonly provider: Provider | null;
 };
+
+/** One question of a tool's pre-run check with the user's answer, as the CLI's answers file keeps it (ADR-0120, schema 1). */
+export interface ToolClarifyItem {
+  /** `<step-id>.<local-id>`. */
+  readonly id: string;
+  readonly step: string;
+  readonly question: string;
+  readonly recommended: string | null;
+  /**
+   * The user's text; empty when left empty, which takes the recommendation (or none) and is never asked again. `null` only
+   * on a run started at the cap (**Run anyway**) for a question the user left open, which the CLI records as `cap-reached`.
+   */
+  readonly answer: string | null;
+}
+
+/** Every question asked so far and the number of checks already run (0 to the cap). */
+export interface ToolClarifyAnswers {
+  readonly round: number;
+  readonly items: readonly ToolClarifyItem[];
+}
+
+/** One question a check returned, numbered within its round. */
+export interface ToolClarifyQuestion {
+  readonly n: number;
+  readonly id: string;
+  readonly step: string;
+  readonly text: string;
+  readonly recommended: string | null;
+}
+
+/**
+ * What the intake asks `toolClarify` with: the same shape as a start, plus the check's own name (so a cancel
+ * names it) and the earlier answers. A check never carries a label or a queue request.
+ */
+export type ToolClarifyRequest = Omit<ToolRequest, 'label' | 'queueIfBusy'> & {
+  readonly checkId: string;
+};
+
+/** How a check came out. `failed` covers a refusal, a provider failure, a missing sign-in and a result that did not validate. */
+export type ToolClarifyOutcome =
+  | { readonly status: 'clear'; readonly round: number }
+  | { readonly status: 'questions' | 'cap-reached'; readonly round: number; readonly questions: readonly ToolClarifyQuestion[] }
+  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null }
+  | { readonly status: 'cancelled' };
+
+/** The latest line of work a running check reported; the CLI's own text, shown as text. */
+export interface ToolClarifyActivity {
+  readonly checkId: string;
+  readonly message: string;
+}
 
 /** One client file the user chose. The path stays in the main process. */
 export interface WorkflowInputFile {
@@ -3417,6 +3481,23 @@ export interface WorkflowRunRecord {
   readonly inputs_dir?: string;
   /** A tool run: the paths it wrote. */
   readonly written?: readonly string[];
+  /** A tool run with a pre-run check (ADR-0120). Absent from a CLI that predates it. */
+  readonly clarification?: WorkflowRecordedClarification | null;
+}
+
+/** What the pre-run check settled before a run, as the run record keeps it (ADR-0120). */
+export interface WorkflowRecordedClarification {
+  readonly rounds: number;
+  readonly outcome: 'clear' | 'cap-reached' | 'skipped';
+  readonly items: readonly {
+    readonly id: string;
+    readonly question: string;
+    /** The user's text, or `null` when the item took its recommendation or none. */
+    readonly answer: string | null;
+    readonly source: 'answered' | 'recommendation' | 'none';
+    /** The recommendation the question had, or `null`; absent from a CLI that predates the field. */
+    readonly recommended?: string | null;
+  }[];
 }
 
 /** One registered project that holds a run record (`workflow status --all`). */
@@ -3570,6 +3651,8 @@ export type WorkflowRunAgainAnswer =
       readonly provider: Provider | null;
       readonly options: Readonly<Record<string, string>>;
       readonly files: readonly WorkflowRunAgainFile[];
+      /** The earlier run's pre-run questions with their answers (`answer` empty when it had none), for the intake to prefill (ADR-0120). */
+      readonly clarification?: readonly ToolClarifyItem[];
     }
   | { readonly ok: false; readonly message: string };
 
@@ -3792,6 +3875,10 @@ export const CHANNELS = {
   workflowStart: 'devteam:workflow-start',
   toolPreflight: 'devteam:tool-preflight',
   toolStart: 'devteam:tool-start',
+  toolClarify: 'devteam:tool-clarify',
+  toolClarifyCancel: 'devteam:tool-clarify-cancel',
+  /** Main to renderer push of a `ToolClarifyActivity`. */
+  toolClarifyActivity: 'devteam:tool-clarify-activity',
   saveToolResults: 'devteam:save-tool-results',
   revealToolFolder: 'devteam:reveal-tool-folder',
   workflowResume: 'devteam:workflow-resume',
