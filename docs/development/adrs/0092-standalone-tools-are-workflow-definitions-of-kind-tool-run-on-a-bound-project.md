@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04 (amended and accepted 2026-12-05)  
 **Status:** Accepted  
-**Amended by:** [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) — the run history lists run folders again after a restart; in the app, a busy project queues a tool run instead of refusing it  
+**Amended by:** [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) — the run history lists run folders again after a restart; in the app, a busy project queues a tool run instead of refusing it; [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) — `clarify` and `clarify_args` on a tool step and a pre-run check before the run (the resume rule of § 4 is unchanged)  
 **Deciders:** project maintainer, software-architect  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/inputs.py`, `app/src/renderer/tools/**`, `app/src/renderer/newProject/tool*.ts`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`
 

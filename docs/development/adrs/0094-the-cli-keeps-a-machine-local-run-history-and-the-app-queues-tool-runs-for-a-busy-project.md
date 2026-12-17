@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-05 (accepted 2026-12-05)  
 **Status:** Accepted  
+**Amended by:** [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) — the `clarify` feature (§ 9), the `clarification` record field and the `clarified_questions` index count  
 **Deciders:** project maintainer, software-architect  
 **Amends:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (kept run records and a run history beside the live record; `--run` on `status` and `artifact`), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md) (run folders are listed again after a restart; in the app, a busy project queues a tool run instead of refusing it)  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/paths.py`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`, `app/src/main/workflowQueue.ts`, `app/src/renderer/runs/**`
