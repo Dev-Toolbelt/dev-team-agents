@@ -584,6 +584,7 @@ class DesignParserTest(unittest.TestCase):
         self.assertEqual(self.flows.screen_prototype_file(line), "app.html")
 
 
+@requires_bash()
 class SpecLintHookTest(_SpecRepo):
     def run_hook(self, touched="docs/specs/checkout.md"):
         env = dict(
