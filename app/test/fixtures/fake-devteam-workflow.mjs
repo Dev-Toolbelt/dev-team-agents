@@ -10,16 +10,18 @@
  *   die         — starts a step and exits 1 without an `end` line.
  *   needs-input — ends `needs-input` with a failed step named.
  *   unknown     — mixes an unknown event kind, unknown keys and a malformed `step` into a run.
+ * A tool run in `die` mode names its folder and then exits 1, when stdin closes, without an `end` line.
  * `workflow export` answers like the CLI and fails (exit 1, the CLI's JSON error document) when
  * `FAKE_WORKFLOW_EXPORT_FAIL` is set; `FAKE_WORKFLOW_EXPORT_DELAY_MS` holds it for that long first.
  * `FAKE_WORKFLOW_ROOT` is the folder `workflow artifact` reports documents in.
  * A tool run (`run logo-kit`) names its folder on the `run` line like the CLI (ADR-0092): with
  * `--standalone` it is `FAKE_WORKFLOW_RUN_FOLDER` and `destination` is `standalone`; with `--path` it is that
  * path and `destination` is `project`. `--standalone` with `FAKE_WORKFLOW_MODE=wait` holds the run after the line.
+ * `FAKE_WORKFLOW_ANSWERS_LOG` records, per call that carries `--answers-file`, whether that file existed at start.
  * `workflow export --written --to` answers the CLI's `{to, files, bytes, archive, skipped}`.
  */
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -32,6 +34,14 @@ const json = args.indexOf('--json');
 if (json !== -1) args.splice(json, 1);
 
 if (process.env.FAKE_WORKFLOW_LOG) appendFileSync(process.env.FAKE_WORKFLOW_LOG, `${JSON.stringify(args)}\n`);
+
+// `FAKE_WORKFLOW_ANSWERS_LOG`: whether the `--answers-file` the CLI was handed existed when it started, and its round.
+const answersAt = args.indexOf('--answers-file');
+if (process.env.FAKE_WORKFLOW_ANSWERS_LOG && answersAt !== -1) {
+  const file = args[answersAt + 1];
+  const existed = existsSync(file);
+  appendFileSync(process.env.FAKE_WORKFLOW_ANSWERS_LOG, `${JSON.stringify({ existed, round: existed ? JSON.parse(readFileSync(file, 'utf8')).round : null })}\n`);
+}
 
 const out = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const mode = process.env.FAKE_WORKFLOW_MODE ?? 'complete';
@@ -214,6 +224,12 @@ switch (args[1]) {
           out({ event: 'end', reason: 'stdin-closed', failed_step: null });
           process.exit(0);
         });
+        break;
+      }
+      if (mode === 'die') {
+        // The run line and nothing else: stdin closing ends the child with no `end` line, so only its exit is left to observe.
+        process.stdin.resume();
+        process.stdin.on('end', () => process.exit(1));
         break;
       }
       out({ event: 'step', step: 'logo-kit', status: 'done', started_at: 1790000000, finished_at: 1790000010, message: null });

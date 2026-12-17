@@ -4,7 +4,7 @@
  * `fixtures/fake-devteam-workflow.mjs`, spawned for real.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -98,6 +98,8 @@ function harness(
     runFolderLimit?: number;
     /** What `shell.openPath` answers: an error text, empty on success. */
     systemAnswer?: string;
+    /** Where main writes the pre-run answers files; absent, a run that carries answers cannot start. */
+    answersDir?: string;
   } = {},
 ) {
   const calls: Calls = { dialogs: [], revealed: [], opened: [], previewed: [], handedToSystem: [], clipboard: [], saves: [] };
@@ -133,6 +135,7 @@ function harness(
       const next = dialogOptions.properties.includes('openDirectory') ? (options.folder === '' ? [] : [options.folder ?? project]) : (picks.shift() ?? []);
       return Promise.resolve({ canceled: next.length === 0, filePaths: next });
     },
+    ...(options.answersDir !== undefined ? { answersDir: options.answersDir } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.runFolderLimit !== undefined ? { runFolderLimit: options.runFolderLimit } : {}),
     showSaveDialog: (saveOptions) => {
@@ -1325,6 +1328,52 @@ describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
     expect(JSON.stringify(all)).not.toContain('/never/read');
     await vi.waitFor(() => expect(supervisor.snapshot(runFolder)?.state).toBe('ended'));
     expect(await handlers.workflowSnapshot(runFolder)).toMatchObject({ end: { reason: 'completed', written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] } });
+  });
+
+  // [spec:app-tools#S22]
+  it('S22 removes the answers file at the CLI first line and again at exit, and leaves none when the run does not start', async () => {
+    // Arrange
+    const answersDir = join(root, 'clarify-answers');
+    const answersLog = join(root, 'answers.log');
+    const answers = { round: 1, items: [{ id: 'logo-kit.q1', step: 'logo-kit', question: 'Which blue?', recommended: 'Navy', answer: 'Navy' }] };
+    const env = { FAKE_WORKFLOW_RUN_FOLDER: runFolder, FAKE_WORKFLOW_FEATURES: 'clarify', FAKE_WORKFLOW_ANSWERS_LOG: answersLog };
+    const handedFile = async (): Promise<string> => {
+      const run = (await readFile(logFile, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as string[]).filter((argv) => argv[1] === 'run').at(-1) ?? [];
+      return run[run.indexOf('--answers-file') + 1] ?? '';
+    };
+    const seenByCli = async () => (await readFile(answersLog, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { existed: boolean; round: number });
+
+    // Act
+    const running = harness({ mode: 'die', answersDir, env });
+    const started = await running.handlers.toolStart(standalone({ answers }));
+
+    // Assert
+    expect(started).toMatchObject({ started: true });
+    const file = await handedFile();
+    expect(file.startsWith(answersDir)).toBe(true);
+    expect(await seenByCli()).toEqual([{ existed: true, round: 1 }]);
+    await vi.waitFor(() => expect(existsSync(file)).toBe(false));
+    expect(running.supervisor.isRunning(runFolder)).toBe(true);
+
+    // Act: put a file back under the same name, so only the child's exit, which prints no more lines, can clear it
+    await writeFile(file, '{}');
+    running.supervisor.stopAll();
+    await vi.waitFor(() => expect(running.supervisor.snapshot(runFolder)?.state).toBe('ended'));
+
+    // Assert
+    await vi.waitFor(() => expect(existsSync(file)).toBe(false));
+
+    // Act: a run the CLI refuses before its first line
+    const refused = harness({ mode: 'refuse', answersDir, env });
+    const refusal = await refused.handlers.toolStart(standalone({ answers }));
+
+    // Assert
+    expect(refusal).toMatchObject({ started: false });
+    const refusedFile = await handedFile();
+    expect(refusedFile).not.toBe(file);
+    expect(await seenByCli()).toEqual([{ existed: true, round: 1 }, { existed: true, round: 1 }]);
+    expect(existsSync(refusedFile)).toBe(false);
+    expect(await readdir(answersDir)).toEqual([]);
   });
 
   it('is a refusal with the CLI message when the CLI exits before its run line, and records no folder', async () => {

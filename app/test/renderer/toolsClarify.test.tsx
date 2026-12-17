@@ -1,0 +1,425 @@
+// @vitest-environment jsdom
+/** A tool's pre-run check on the intake screen: when it runs, what Start does after it, and what the run is handed (ADR-0120, S22 to S30). */
+import "./setup.js";
+import "@testing-library/jest-dom/vitest";
+import { cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { RunsProvider } from "../../src/renderer/runs/RunsProvider.js";
+import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
+import type { ToolClarifyOutcome, ToolClarifyQuestion, ToolClarifyRequest, ToolRequest, WorkflowDefinition, WorkflowStartAnswer, WorkflowPreflight, WorkflowRunAgainAnswer } from "../../src/shared/api.js";
+import { detectReport, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
+import { render } from "./newProjectSupport.js";
+
+configure({ asyncUtilTimeout: 4000 });
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const passing: WorkflowPreflight = { ready: true, checks: [{ id: "workspace", ok: true, message: "ok", fix: null }] };
+
+const tool = (checked: boolean): WorkflowDefinition =>
+  workflowDefinition({
+    name: "logo-kit",
+    kind: "tool",
+    title: "Logo Kit",
+    steps: [{ id: "logo-kit", title: "Logo Kit", approx_minutes: 3, kind: "command", ...(checked ? { clarify: true } : {}) }],
+    inputs: [{ key: "logo-reference", label: "Logo references", min: 1, extensions: ["png", "svg"] }],
+  });
+
+const question = (n: number, overrides: Partial<ToolClarifyQuestion> = {}): ToolClarifyQuestion => ({
+  n,
+  id: `logo-kit.q${n}`,
+  step: "logo-kit",
+  text: `Which color for item ${n}?`,
+  recommended: n === 1 ? "Blue" : null,
+  ...overrides,
+});
+const asked = (round: number, count = 1, status: "questions" | "cap-reached" = "questions"): ToolClarifyOutcome => ({
+  status,
+  round,
+  questions: Array.from({ length: count }, (_, index) => question(index + 1)),
+});
+
+interface Options {
+  readonly features?: readonly string[];
+  readonly checked?: boolean;
+  readonly clarify?: (call: number) => Promise<ToolClarifyOutcome>;
+  readonly prefill?: Extract<WorkflowRunAgainAnswer, { ok: true }>["clarification"];
+}
+
+async function open({ features = ["clarify"], checked = true, clarify, prefill }: Options = {}) {
+  const user = userEvent.setup();
+  const definition = tool(checked);
+  let calls = 0;
+  let counter = 0;
+  const toolStart = vi.fn<(request: ToolRequest) => Promise<WorkflowStartAnswer>>(() => Promise.resolve({ started: false as const, message: "not stubbed" }));
+  const toolClarify = vi.fn<(request: ToolClarifyRequest) => Promise<ToolClarifyOutcome>>(
+    () => clarify?.(++calls) ?? Promise.resolve<ToolClarifyOutcome>({ status: "clear", round: 1 }),
+  );
+  const toolClarifyCancel = vi.fn(() => Promise.resolve());
+  const bridge = fakeBridge({
+    workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [definition], features }))),
+    workflowDetect: vi.fn(() => Promise.resolve(ok(detectReport()))),
+    chooseWorkflowInputs: vi.fn(() => {
+      counter += 1;
+      return Promise.resolve({ chosen: true as const, files: [{ id: `f${counter}`, name: `file${counter}.png`, size: 10 }], refused: [] });
+    }),
+    toolPreflight: vi.fn(() => Promise.resolve(ok(passing))),
+    toolStart,
+    toolClarify,
+    toolClarifyCancel,
+  });
+  installBridge(bridge);
+  const prefillProp =
+    prefill === undefined
+      ? {}
+      : {
+          prefill: {
+            answer: { ok: true as const, workflow: "logo-kit", destination: "standalone" as const, projectId: null, provider: "claude" as const, options: {}, files: [{ key: "logo-reference", name: "kept.png", id: "f9", missing: false }], clarification: prefill },
+          },
+        };
+  render(
+    <RunsProvider>
+      <ToolIntakeScreen definition={definition} bound={[]} onBack={vi.fn()} onStarted={vi.fn()} {...prefillProp} />
+    </RunsProvider>,
+  );
+  const addFile = async () => {
+    const region = screen.getByRole("region", { name: /Logo references/ });
+    await user.click(within(region).getByRole("button", { name: /Add files/ }));
+  };
+  const start = () => screen.getByRole("button", { name: "Start" });
+  if (prefill === undefined) {
+    await addFile();
+    await screen.findByText("file1.png");
+  }
+  await waitFor(() => expect(start()).toBeEnabled());
+  if (features.includes("clarify") && checked) await screen.findByRole("button", { name: "Run without checking" });
+  return { user, bridge: { toolStart, toolClarify, toolClarifyCancel }, addFile, start };
+}
+const toolStartArg = (bridge: Awaited<ReturnType<typeof open>>["bridge"], call = 0): ToolRequest => bridge.toolStart.mock.calls[call]![0];
+
+describe("when Start checks the tool", () => {
+  // [spec:app-tools#S22]
+  it("S22 a CLI that lists clarify and a tool with a checked step: Start asks the tool first, with no answers on the first check", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => Promise.resolve(asked(1, 1)) });
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(1));
+    const sent = bridge.toolClarify.mock.calls[0]![0];
+    expect(sent).toMatchObject({ workflow: "logo-kit", provider: "claude" });
+    expect(sent.checkId).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    expect(sent).not.toHaveProperty("answers");
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+    expect(await screen.findByRole("textbox", { name: /1\. Which color/ })).toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S22]
+  it("S22 without the clarify feature Start runs as it always did: no check, no section, no Run without checking", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ features: [] });
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(bridge.toolClarify).not.toHaveBeenCalled();
+    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tool questions" })).not.toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S22]
+  it("S22 with the feature but no checked step Start runs as it always did", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ checked: false });
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(bridge.toolClarify).not.toHaveBeenCalled();
+    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tool questions" })).not.toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S23]
+  it("S23 a check with no question starts the run by itself, handing over the round it cleared at", async () => {
+    // Arrange
+    const { user, bridge, start } = await open();
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(toolStartArg(bridge)).toMatchObject({ workflow: "logo-kit", answers: { round: 1, items: [] } });
+  });
+});
+
+describe("questions and re-checks", () => {
+  // [spec:app-tools#S24]
+  it("S24 answers are handed to Check again, and the run that follows a clear check carries every answer", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({
+      clarify: (call) => Promise.resolve(call === 1 ? asked(1, 2) : ({ status: "clear", round: 2 } as const)),
+    });
+    await user.click(start());
+    const first = await screen.findByRole("textbox", { name: /1\. Which color/ });
+    expect(first).toHaveFocus();
+
+    // Act
+    await user.click(screen.getByRole("button", { name: "Use the recommendation for question 1" }));
+    await user.type(screen.getByRole("textbox", { name: /2\. Which color/ }), "Red{Enter}Dark");
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+
+    // Assert
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    const items = [
+      { id: "logo-kit.q1", step: "logo-kit", question: "Which color for item 1?", recommended: "Blue", answer: "Blue" },
+      { id: "logo-kit.q2", step: "logo-kit", question: "Which color for item 2?", recommended: null, answer: "Red\nDark" },
+    ];
+    expect(bridge.toolClarify.mock.calls[1]![0]).toMatchObject({ answers: { round: 1, items } });
+    expect(toolStartArg(bridge)).toMatchObject({ answers: { round: 2, items } });
+  });
+
+  // [spec:app-tools#S24]
+  it("S24 Start with questions on screen checks again instead of running", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: (call) => Promise.resolve(call === 1 ? asked(1) : asked(2)) });
+    await user.click(start());
+    await screen.findByRole("textbox", { name: /1\./ });
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(2));
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+    expect(await screen.findByText("Check 2 of 3")).toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S24]
+  it("S24 an answer holding <!-- keeps Start and Check again off, with the reason said", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => Promise.resolve(asked(1)) });
+    await user.click(start());
+    const field = await screen.findByRole("textbox", { name: /1\./ });
+
+    // Act
+    await user.click(field);
+    await user.paste("see <!-- here");
+
+    // Assert
+    expect(await screen.findByText(/cannot contain/)).toBeInTheDocument();
+    expect(start()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
+    expect(bridge.toolClarify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the cap", () => {
+  const capped = (call: number) => Promise.resolve(call < 3 ? asked(call, 3) : asked(3, 3, "cap-reached"));
+
+  // [spec:app-tools#S25]
+  it("S25 cap reached: Run anyway sends answer: null for open items and typed text for answered ones", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: capped });
+    await user.click(start());
+    await screen.findByRole("textbox", { name: /1\./ });
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await screen.findByText("Check 2 of 3");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    const runAnyway = await screen.findByRole("button", { name: "Run anyway" });
+    expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /2\. Which color/ }), "Green");
+
+    // Act
+    await user.click(runAnyway);
+
+    // Assert
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    const { answers } = toolStartArg(bridge);
+    expect(answers?.round).toBe(3);
+    expect(answers?.items.map((entry) => [entry.id, entry.answer])).toEqual([
+      ["logo-kit.q1", null],
+      ["logo-kit.q2", "Green"],
+      ["logo-kit.q3", null],
+    ]);
+    expect(bridge.toolClarify).toHaveBeenCalledTimes(3);
+  });
+
+  // [spec:app-tools#S25]
+  it("S25 cap reached: Start waits for a choice, and Cancel returns to the intake with the answers kept", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => Promise.resolve(asked(3, 1, "cap-reached")) });
+    await user.click(start());
+    const field = await screen.findByRole("textbox", { name: /1\./ });
+    await user.type(field, "Teal");
+    expect(start()).toBeDisabled();
+
+    // Act
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Assert
+    expect(screen.getByRole("textbox", { name: /1\./ })).toHaveValue("Teal");
+    expect(start()).toBeEnabled();
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+  });
+});
+
+describe("a check that does not finish well", () => {
+  // [spec:app-tools#S26]
+  it("S26 a failed check shows its message and sign-in command in the section, holds Start, and Run without checking still runs", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => Promise.resolve({ status: "failed", message: "You are not signed in", signin: "claude login" }) });
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    const section = await screen.findByRole("region", { name: "Tool questions" });
+    expect(within(section).getByText("You are not signed in")).toBeInTheDocument();
+    expect(within(section).getByText("claude login")).toBeInTheDocument();
+    expect(start()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Run without checking" }));
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+  });
+
+  // [spec:app-tools#S26]
+  it("S26 a check that throws fails with the error, and Check again in the section asks again", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: (call) => (call === 1 ? Promise.reject(new Error("bridge down")) : Promise.resolve(asked(1))) });
+    await user.click(start());
+    const section = await screen.findByRole("region", { name: "Tool questions" });
+    expect(await within(section).findByText(/bridge down/)).toBeInTheDocument();
+
+    // Act
+    await user.click(within(section).getByRole("button", { name: "Check again" }));
+
+    // Assert
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("textbox", { name: /1\./ })).toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S27]
+  it("S27 Cancel stops the running check by its id and gives the screen back with nothing started", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => new Promise<ToolClarifyOutcome>(() => undefined) });
+    await user.click(start());
+    const section = await screen.findByRole("region", { name: "Tool questions" });
+    await waitFor(() => expect(section).toHaveAttribute("aria-busy", "true"));
+    const { checkId } = bridge.toolClarify.mock.calls[0]![0];
+
+    // Act
+    await user.click(within(section).getByRole("button", { name: "Cancel" }));
+
+    // Assert
+    expect(bridge.toolClarifyCancel).toHaveBeenCalledWith(checkId);
+    await waitFor(() => expect(section).toHaveAttribute("aria-busy", "false"));
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+    expect(start()).toBeEnabled();
+  });
+
+  // [spec:app-tools#S27]
+  it("S27 Run without checking is offered at all times; while a check runs it stops the check and runs with no answers", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => new Promise<ToolClarifyOutcome>(() => undefined) });
+    expect(screen.getByRole("button", { name: "Run without checking" })).toBeEnabled();
+    await user.click(start());
+    await waitFor(() => expect(screen.getByRole("region", { name: "Tool questions" })).toHaveAttribute("aria-busy", "true"));
+    const { checkId } = bridge.toolClarify.mock.calls[0]![0];
+
+    // Act
+    await user.click(screen.getByRole("button", { name: "Run without checking" }));
+
+    // Assert
+    expect(bridge.toolClarifyCancel).toHaveBeenCalledWith(checkId);
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+  });
+
+  // [spec:app-tools#S27]
+  it("S27 leaving the screen stops a check that is still running", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ clarify: () => new Promise<ToolClarifyOutcome>(() => undefined) });
+    await user.click(start());
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(1));
+    const { checkId } = bridge.toolClarify.mock.calls[0]![0];
+
+    // Act
+    cleanup();
+
+    // Assert
+    expect(bridge.toolClarifyCancel).toHaveBeenCalledWith(checkId);
+  });
+});
+
+describe("a result that no longer applies", () => {
+  // [spec:app-tools#S28]
+  it("S28 adding a file drops the questions and says so; Start then asks again with no answers", async () => {
+    // Arrange
+    const { user, bridge, start, addFile } = await open({ clarify: () => Promise.resolve(asked(1)) });
+    await user.click(start());
+    await user.type(await screen.findByRole("textbox", { name: /1\./ }), "Teal");
+
+    // Act
+    await addFile();
+    await screen.findByText("file2.png");
+
+    // Assert
+    expect(await screen.findByText(/earlier questions were dropped/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /1\./ })).not.toBeInTheDocument();
+    await waitFor(() => expect(start()).toBeEnabled());
+    await user.click(start());
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(2));
+    expect(bridge.toolClarify.mock.calls[1]![0]).not.toHaveProperty("answers");
+  });
+});
+
+describe("running a tool again", () => {
+  const earlier = [
+    { id: "logo-kit.q1", step: "logo-kit", question: "Which color for item 1?", recommended: "Blue", answer: "Teal" },
+    { id: "logo-kit.q2", step: "logo-kit", question: "Which color for item 2?", recommended: "Grey", answer: "" },
+  ];
+
+  // [spec:app-tools#S29]
+  it("S29 the earlier questions come back prefilled with the answers, the recommendations and the note", async () => {
+    // Act
+    await open({ prefill: earlier });
+
+    // Assert
+    expect(await screen.findByRole("textbox", { name: "1. Which color for item 1?" })).toHaveValue("Teal");
+    expect(screen.getByRole("textbox", { name: "2. Which color for item 2?" })).toHaveValue("");
+    expect(screen.getByText("Recommended: Blue")).toBeInTheDocument();
+    expect(screen.getByText("Recommended: Grey")).toBeInTheDocument();
+    expect(screen.getByText(/answers of the earlier run/)).toBeInTheDocument();
+  });
+
+  // [spec:app-tools#S29]
+  it("S29 nothing starts by itself; Start checks with only the answered questions", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ prefill: earlier, clarify: () => Promise.resolve(asked(1)) });
+    expect(bridge.toolClarify).not.toHaveBeenCalled();
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+
+    // Act
+    await user.click(start());
+
+    // Assert
+    await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(1));
+    expect(bridge.toolClarify.mock.calls[0]![0]).toMatchObject({ answers: { round: 0, items: [earlier[0]] } });
+  });
+});

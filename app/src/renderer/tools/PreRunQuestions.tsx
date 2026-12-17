@@ -106,9 +106,11 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
       </div>
 
       {/* Always mounted, so a change of state is announced. */}
-      <p aria-live="polite" className="text-sm text-muted-foreground">
-        {status}
-      </p>
+      <div aria-live="polite" className="space-y-1 text-sm text-muted-foreground">
+        <p>{status}</p>
+        {/* A cancelled re-check returns to its questions, whose status would otherwise hide that it was cancelled. */}
+        {state.notice === 'cancelled' && (state.phase === 'questions' || state.phase === 'cap-reached') ? <p>{COPY.cancelled}</p> : null}
+      </div>
 
       {checking ? (
         <div className="flex flex-wrap items-center gap-3">
