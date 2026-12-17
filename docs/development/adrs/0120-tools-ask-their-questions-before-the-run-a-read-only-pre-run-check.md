@@ -93,8 +93,10 @@ Forces:
 7. **Rounds and the cap.** Later rounds receive the earlier questions and answers through
    `--answers-file`, and the contract asks only for what is still open or what an answer raised. At
    most **3 rounds**: the CLI counts them in the answers file and answers a fourth call with
-   `cap-reached` and the open items, without a session. An item the user leaves empty is not asked
-   again: it takes its recommendation, or none when it has none.
+   `cap-reached` and the open items, without a session; that answer reports `round: 3`, never 4. An
+   item the user leaves empty is not asked again: it takes its recommendation, or none when it has
+   none. At the cap the app sends `answer: null` for each open item, which is valid only at round 3.
+   Answers may hold newlines (CRLF normalized to LF); other control characters are refused.
 
 8. **How answers reach the real run.** `workflow run --answers-file` re-validates every item (an
    answer up to 1000 characters; text holding `<!--` or `[DEVTEAM:` refused) and writes
@@ -106,13 +108,15 @@ Forces:
    report. A real run can still stop `needs-input`; today's flow handles it.
 
 9. **What is kept.** The real run never repeats the check. The run record gains `clarification`:
-   `{rounds, outcome, items: [{id, question, answer, source}]}`, with `outcome` one of `clear`,
+   `{rounds, outcome, items: [{id, question, recommended, answer, source}]}`, with `outcome` one of `clear`,
    `cap-reached` (the user chose to run anyway at the cap) or `skipped` (the user ran without the
    check), `answer` the user's text or `null`, and `source` one of `answered`, `recommendation`
    (empty, or open at the cap, with a recommendation) or `none` (empty, or open at the cap, with no
-   recommendation). The history index gains only `clarified_questions`, a count, never text.
-   `workflow list` `features` gains `clarify`; an app that does not find it runs as today, with no
-   check.
+   recommendation), and `recommended` the question's recommendation or `null`. The history index
+   gains only `clarified_questions`, a count, never text. `workflow list` `features` gains
+   `clarify`, and each listed step that is checked carries `clarify: true`; the app runs the check
+   only for a tool with such a step, and an app that does not find the feature runs as today, with
+   no check.
 
 10. **The app.** The tool intake runs the check whenever the user presses Start, with **Run without
     checking** always offered. It shows one field per numbered question with **Use the
