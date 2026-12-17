@@ -79,7 +79,9 @@ One `AppDialog` modal inside the main App uses the existing logo assets, semanti
 App appearance, and shared dialog controls. `app/src/components/AppDialog.tsx` owns the reusable
 chrome and accessibility; update state and IPC remain in the feature. No standalone updater BrowserWindow is created.
 Background checks with only trust restrictions and no eligible update show neither a warning
-banner nor a modal. Explicit checks may open the modal to explain the current state. Real failures,
+banner nor a modal. Background checks that hit the GitHub rate limit (`update_app_rate_limited`)
+also show neither; the next automatic check retries. This is the documented exception in ADR-0101.
+Explicit checks may open the modal to explain the current state, including a rate limit. Real failures,
 partial completion, and independently eligible updates remain visible and actionable. Dismissing
 the modal does not cancel the main-owned attempt or reopen it on each snapshot event. Opening
 the modal consumes the current snapshot without starting a second discovery attempt.

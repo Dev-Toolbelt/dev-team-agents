@@ -47,6 +47,14 @@ boolean would be false.
 8. `docs/development/integrated-updater-contract.md` is normative for exact states, IPC, manifest
    validation, scheduling and recovery.
 
+### Exception: rate limit on background checks
+
+A background check that GitHub rejects with a rate limit (`update_app_rate_limited`) shows no banner.
+The anonymous GitHub quota is per IP and shared, so the user cannot resolve it, and a banner on every
+app launch would be noise without an action. The next automatic check retries. A manual check
+("check for updates") shows the rate-limit explanation. This exception does not change decision 1 for
+any other failure.
+
 ## Consequences
 
 ### Positive
