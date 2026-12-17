@@ -476,10 +476,10 @@ def _open_items(answers):
 def _step_args(step, folder, definition, options, inputs, seams):
     """The arguments of a step's check session: ``clarify_args`` (or ``args``) and the answers so far."""
     inputs_rel = workflow._inputs_relative(seams, folder)
-    args = workflow.expand_args(step.get("clarify_args", step["args"]), inputs, inputs_rel,
-                                lambda key: workflow.doc_relative_path(folder, key), options, None)
     given = answers_arg(folder, seams)
-    return args + [given] if given else args
+    args = workflow.expand_args(step.get("clarify_args", step["args"]), inputs, inputs_rel,
+                                lambda key: workflow.doc_relative_path(folder, key), options, None, given)
+    return args + [given] if given and given not in args else args
 
 
 def check(name, provider, path, standalone, inputs, options, answers_file, emit, should_stop, seams=None):

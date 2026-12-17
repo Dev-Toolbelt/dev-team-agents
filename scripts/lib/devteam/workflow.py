@@ -152,7 +152,7 @@ _EXT = re.compile(r"^[a-z0-9]+$")
 _NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _TOKEN = re.compile(
-    r"^\{(?P<kind>inputs|doc|inputs_dir|beside|option|answer)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
+    r"^\{(?P<kind>inputs|doc|inputs_dir|beside|option|answers|answer)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
 )
 _BESIDE_PATH = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 _REPOSITORY = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -286,6 +286,8 @@ def _validate_definition(data, name):
                 bad("step {!r} names {!r}, which is not an earlier approval step".format(sid, match["key"]))
             if match and match["kind"] == "inputs_dir" and (match["key"] or match["mode"]):
                 bad("step {!r}: {{inputs_dir}} takes no key or mode".format(sid))
+            if match and match["kind"] == "answers" and (match["key"] or match["mode"]):
+                bad("step {!r}: {{answers}} takes no key or mode".format(sid))
             if match and not _mode_ok(match):
                 bad("step {!r} has a placeholder with a bad suffix {!r}".format(sid, arg))
 
@@ -539,6 +541,11 @@ def is_tool(definition):
     return definition.get("kind", "project") == "tool"
 
 
+def has_pre_run_check(definition):
+    """True when a step of the definition is checked before the run (``clarify: true``, ADR-0120)."""
+    return any(isinstance(step, dict) and step.get("clarify") is True for step in definition["steps"])
+
+
 # ── the run folder of a run with no project (ADR-0092) ───────────────────────
 
 
@@ -614,12 +621,14 @@ def doc_relative_path(root, key):
     return docs_root.doc_path(str(root), key)
 
 
-def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None):
+def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None, pre_run_answers=None):
     """The concrete argument list for a step.
 
     ``inputs`` maps a key to its project-relative paths, ``inputs_dir`` is the project-relative
     client-inputs directory and ``doc_path(key)`` resolves a document key. ``options`` maps an
     option key to its value and ``answers`` an approval step id to its recorded answer.
+    ``pre_run_answers`` is the ``answers=<path>`` argument of the user's pre-run answers (ADR-0120),
+    which ``{answers}`` expands to, or ``None``, which makes it expand to nothing.
     """
     out = []
     for arg in args:
@@ -631,6 +640,9 @@ def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None):
             if not value:
                 raise UsageError("the option {!r} has no value in this run".format(match["key"]))
             out.append(value)
+        elif match["kind"] == "answers":
+            if pre_run_answers:
+                out.append(pre_run_answers)
         elif match["kind"] == "answer":
             answer = (answers or {}).get(match["key"])
             if not isinstance(answer, dict) or not answer.get("choice"):
@@ -1366,7 +1378,7 @@ def refuse_while_running(root, action):
 
 def run(root, name, provider, repository, visibility=None, inputs=None, resume=False, emit=None,
         should_stop=None, watch_stdin=True, seams=None, mode=None, options=None, standalone=False,
-        label=None, env_label=None, origin="cli"):
+        label=None, env_label=None, origin="cli", answers_file=None):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
 
     ``label`` (``--label``) is validated before anything else; ``env_label`` (``DEVTEAM_RUN_LABEL``) is used
@@ -1385,6 +1397,10 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
     ``standalone`` (a tool, ``root`` is ``None``) is the run with no project (ADR-0092): the standalone
     checks run first and nothing is created when one fails; then a new run folder is made and prepared.
     A run folder is reopened only with ``resume`` and ``root`` set to it.
+
+    ``answers_file`` (``--answers-file``, ADR-0120) is the user's answers to the tool's pre-run check: it is
+    validated again here, before anything is created, and handed to every command as ``{answers}``. It is
+    valid only for a tool with a pre-run check, and never with ``resume`` (a resumed run keeps its own).
     """
     seams = seams or default_seams()
     emit = emit or (lambda event: None)
@@ -1400,6 +1416,17 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
     if tool:
         _refuse_repository_flags(definition, repository, visibility, mode)
     visibility = visibility or "private"
+    pre_answers = None
+    if answers_file is not None:
+        from . import clarify
+
+        if not tool or not has_pre_run_check(definition):
+            raise UsageError("the {} workflow has no pre-run check, so it takes no answers".format(name),
+                             hint="--answers-file belongs to a tool whose steps carry `clarify: true`.")
+        if resume:
+            raise UsageError("a resumed run keeps the answers it started with",
+                             hint="Leave --answers-file out of a --resume.")
+        pre_answers = clarify.read_answers_file(answers_file, definition)
     checked = False
     created = None
     emitted = []
@@ -1444,7 +1471,7 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
                 return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit,
                                    should_stop, watch_stdin, seams, mode, options, workspace=workspace,
                                    checked=checked, label=given_label, origin=origin,
-                                   label_warnings=label_warnings)
+                                   label_warnings=label_warnings, pre_answers=pre_answers)
         finally:
             held.release()
     except BaseException:
@@ -1459,7 +1486,7 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
 
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
                 seams, mode=None, options=None, workspace=False, checked=False, label=None, origin="cli",
-                label_warnings=()):
+                label_warnings=(), pre_answers=None):
     definition = load_definition(name)
     tool = is_tool(definition)
     if should_stop is None:
@@ -1547,6 +1574,10 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             label=label or run_history.default_label(definition.get("title", name), inputs, root),
             origin=origin), tool=owner)
         data = record.data
+        if has_pre_run_check(definition):
+            from . import clarify
+
+            data["clarification"] = clarify.clarification_record(pre_answers)
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
     steps_by_id = {s["id"]: s for s in definition["steps"]}
@@ -1682,7 +1713,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                 status, message = _approval_step(root, step, entry, data, tagged)
             else:
                 status, message = _command_step(seams, ctx, root, definition, step, entry, inputs, tagged,
-                                                should_stop)
+                                                should_stop, pre_answers)
         except DevteamError as exc:
             status, message = "failed", exc.message
         except KeyboardInterrupt:
@@ -1754,16 +1785,22 @@ def _is_bound(root):
         return False
 
 
-def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, should_stop):
+def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, should_stop, pre_answers=None):
     """One provider command: ``(status, message)``."""
+    from . import clarify
+
     data = ctx.record.data
     if not ctx.inputs:
         ctx.inputs = seams.inputs.intake(root, definition, inputs or {}, emit)
         data["inputs"] = ctx.inputs
         ctx.record.save()
     inputs_rel = _inputs_relative(seams, root)
+    if pre_answers is not None:
+        # The user's own words, written once as a data file in the git-ignored client-inputs folder; the
+        # command reads it under the Untrusted Content rule (ADR-0120 § 8).
+        clarify.write_answers(seams, root, pre_answers)
     args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key),
-                       data.get("options"), data.get("answers"))
+                       data.get("options"), data.get("answers"), clarify.answers_arg(root, seams))
     options = {"profile": step["profile"]} if step.get("profile") else {}
     baseline = data.get("protected_baseline")
     if baseline is None:

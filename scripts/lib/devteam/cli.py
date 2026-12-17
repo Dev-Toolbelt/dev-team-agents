@@ -1776,6 +1776,7 @@ def cmd_workflow_run(args, emitter):
         options=_workflow_options(args.option), standalone=standalone, label=args.label,
         env_label=os.environ.get("DEVTEAM_RUN_LABEL"),
         origin="app" if os.environ.get("DEVTEAM_RUN_ORIGIN", "").strip() == "app" else "cli",
+        answers_file=args.answers_file,
     )
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
 
@@ -3107,6 +3108,8 @@ def build_parser():
     )
     workflow_run_args(workflow_run_cmd)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
+    workflow_run_cmd.add_argument("--answers-file", metavar="JSON",
+                                  help="the answers to the tool's pre-run questions (see `workflow clarify`)")
     workflow_run_cmd.add_argument("--label", metavar="TEXT",
                                   help="the run's name in a list (1-80 characters; DEVTEAM_RUN_LABEL when absent)")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
