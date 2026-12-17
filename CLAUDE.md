@@ -301,3 +301,15 @@ Next step: ...
 ```
 
 Use only facts from this conversation and write `Not recorded` for unavailable ones; never infer a failure cause. Decisions that affect later work go under `What changed`. No full transcripts or command output, no credentials, tokens or secret-looking values. This is not a request to write project files during compaction.
+
+<!-- devteam:plugin context-mode -->
+# Context Mode
+
+This project has the Context Mode MCP server and its local index. Use its tools when they improve retrieval or save re-reading sources. It does not intercept tools or provide cross-session continuity.
+<!-- /devteam:plugin context-mode -->
+
+<!-- devteam:plugin rtk -->
+# RTK
+
+This project's RTK hook may shorten Bash output before you see it; it runs no global setup, proxy, pipelines or Pro features. Plugin status shows availability, and disabling the plugin stops rewriting immediately.
+<!-- /devteam:plugin rtk -->
