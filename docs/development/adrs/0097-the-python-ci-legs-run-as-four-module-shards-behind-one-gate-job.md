@@ -1,8 +1,8 @@
 # ADR-0097: The Python CI legs run as four module shards behind one gate job
 
 **Date:** 2026-12-09
-**Status:** Accepted; amended by ADR-0108
-**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (decision 1: two shards, run in parallel; decision 2: timings per operating system)
+**Status:** Accepted; amended by ADR-0108 and ADR-0119 (matrix counts)
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (decision 1: two shards, run in parallel; decision 2: timings per operating system), and [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (matrix counts: sixteen Python jobs, then eight, then six)
 **Deciders:** dev-team-agents maintainers; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/03-python.sh`, `.github/scripts/ci/python_shards.py`, `.github/scripts/ci/python-timings.json`, `tests/test_python_shards.py`
 
@@ -49,6 +49,7 @@ CI run and its jobs, never a job name.
 ### Negative
 - Sixteen Python jobs instead of four, and about 30 seconds of set-up repeated in each.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Eight Python jobs since the ADR-0108 change.
+  > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** Six Python jobs: two operating systems with two shards each at Python 3.x (Windows and macOS), plus two floor shards on macOS at Python 3.9.
 - The job names change (`Python 3.x (windows-latest, shard 1/4)`). No ruleset or required check
   names them, and `wait-green` and `ci-retry` read job conclusions only.
 - The shard jobs, not `python-gate`, carry the verdict; no required check may point at the gate.

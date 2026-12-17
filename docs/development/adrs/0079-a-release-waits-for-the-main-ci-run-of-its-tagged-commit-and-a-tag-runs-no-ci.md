@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Status:** Accepted; amended by ADR-0108
-**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run)
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), and [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed)
 **Deciders:** dev-team-agents maintainers; `software-architect`
 **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
@@ -43,6 +43,7 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
    machine); macOS runs every provider in turn, each with a `HOME` of its own, and fails at the end
    naming the failed ones. `tests/test_ci_runs.py` checks both lists against `ALL_PROVIDERS`.
    > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** The macOS run is now the last step of Python shard 1, through `provider/run-contracts.sh`; there is no macOS job of its own.
+   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** There is no Linux provider-contract job at all. The macOS step runs every provider in `ALL_PROVIDERS` at Python 3.x, and no other leg runs provider contracts. CI stops exercising Linux provider contracts, a cost decision that leaves Linux installs documented but not tested here.
 6. **The decisions live in a tested script, not in YAML.** `ci_runs.py` holds them as pure functions
    over the GitHub API's JSON; the workflows only call it.
 
@@ -64,6 +65,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   leg. A retry still works after an app runner loss: the skipped dependents are not red for
   `only_runner_loss`, and re-running failed jobs also re-runs the jobs that need them (GitHub docs,
   re-run workflows and jobs).
+  > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** The `provider-contracts` job is removed, so only `python` needs `app-linux`; the two-stage order and the gates are otherwise unchanged.
 - **Matrices fail fast.** Each matrix sets `fail-fast: true` (it was `false`): the first failing leg
   cancels its siblings. Only the first failing leg of each matrix is reported (an OS, an
   interpreter or a provider); that loss was accepted.
@@ -79,6 +81,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   every job with `needs:` lists every gate in an inline list, every matrix sets `fail-fast: true`, and
   `python` and `provider-contracts` need `app`, which needs neither.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** `app` is split into `app-linux` and `app-cross`; `python` and `provider-contracts` need `app-linux`, and each of the two needs exactly the gates.
+  > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** `provider-contracts` no longer exists. `python` is the only matrix that needs `app-linux`, and it needs exactly the gates.
 
 ### 8. The tag name is checked inside the release (2026-12-10)
 

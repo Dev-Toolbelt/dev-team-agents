@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `devteam unbind --project-id <id>` removes a project by id. A path that is, or sits inside, a `.dev-team-agents` folder is refused for unbind.
+- **CI runs the Python suite on Windows and macOS only (ADR-0119).** The Python 3.9 floor runs on macOS, because Windows skips the symlink and exec-bit tests the floor exists for. The provider contracts run as the last step of macOS Python shard 1 at 3.x, over every provider. The Linux Python legs and the Linux provider-contract job are removed; the Ubuntu gate jobs are unchanged. Linux stays a supported install, but CI no longer runs its Python tests or provider contracts, so a Linux-only defect is not caught by CI. If a branch-protection ruleset names `Python 3.x (ubuntu-latest, …)` or `Provider contract (…)`, a maintainer must update it.
 
 ### Fixed
 - **Installers import `devteam` on the embedded Python.** The Windows CLI ignores `PYTHONPATH` (its `._pth` file overrides it). The installers for Claude Code, opencode and Codex now pass the library path as an argument, so `migrate` no longer exits 3 with `No module named 'devteam'`. The Windows CI job binds a project with every provider on the embedded Python.
