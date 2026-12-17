@@ -442,6 +442,19 @@ def load_definition(name):
             name, type(exc).__name__, exc)) from None
 
 
+def _step_summary(step):
+    summary = {
+        "id": step["id"],
+        "title": step["title"],
+        "approx_minutes": step.get("approx_minutes"),
+        "kind": step["kind"],
+    }
+    if step.get("clarify") is True:
+        # Additive (ADR-0014): only a step with a pre-run check names it (ADR-0120).
+        summary["clarify"] = True
+    return summary
+
+
 def _summary(definition):
     # What a client offers in its file picker: only what this machine can actually read.
     readable = default_seams().inputs.readable_extensions
@@ -450,15 +463,7 @@ def _summary(definition):
         "kind": definition.get("kind", "project"),
         "title": definition.get("title", definition["name"]),
         "description": definition.get("description", ""),
-        "steps": [
-            {
-                "id": s["id"],
-                "title": s["title"],
-                "approx_minutes": s.get("approx_minutes"),
-                "kind": s["kind"],
-            }
-            for s in definition["steps"]
-        ],
+        "steps": [_step_summary(s) for s in definition["steps"]],
         "inputs": [
             {
                 "key": i["key"],

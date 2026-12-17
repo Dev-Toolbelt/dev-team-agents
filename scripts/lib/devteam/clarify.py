@@ -201,8 +201,8 @@ def clarification_record(answers):
     return {
         "rounds": answers["round"],
         "outcome": outcome_of(answers),
-        "items": [{"id": i["id"], "question": i["question"], "answer": i["answer"] or None,
-                   "source": item_source(i)} for i in answers["items"]],
+        "items": [{"id": i["id"], "question": i["question"], "recommended": i.get("recommended") or None,
+                   "answer": i["answer"] or None, "source": item_source(i)} for i in answers["items"]],
     }
 
 
@@ -499,7 +499,7 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
     if path is not None and (not Path(path).is_dir() or workflow.is_workspace(path)):
         raise UsageError("{} is not a project folder".format(path))
     answers = read_answers_file(answers_file, definition) if answers_file else EMPTY_ANSWERS
-    this_round = answers["round"] + 1
+    this_round = min(answers["round"] + 1, CAP)
 
     def end(status, message, questions=None, **extra):
         event = {"event": "clarify-end", "status": status, "round": this_round,

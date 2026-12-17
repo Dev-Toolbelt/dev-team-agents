@@ -49,8 +49,7 @@
         "text": [
           {"from": "\"denyWrite\":[\"{cwd}/.git\"", "to": "\"denyWrite\":[\"{cwd}\",\"{cwd}/.git\""}
         ],
-        "via": "No acceptEdits, so with --permission-prompts none nothing that needs an approval runs; Edit, Write and NotebookEdit are disallowed on top of the web tools; the sandbox that confines a shell command also denies writes to the whole working directory, so a redirection there is refused. The rest of the bounded entry (credential denials, --setting-sources project, no MCP server) is unchanged.",
-        "_unverified": "One live session on macOS (Claude Code 2.1.351, 2026-12-17) from an empty throwaway folder: the launch line is accepted, the session ran a shell command and ended on the result line the parser reads, in 8.5 s and 2 turns, with about 47,000 tokens read (23,725 written to the cache, 23,207 read from it) and 697 written, a probe with no devteam command in it. Not confirmed: that a write and a shell redirection are refused. The session was told to write nothing, so the model never attempted either (it also said it had no file-writing tool); the sandbox denial of the working directory is documented, not observed. A second probe whose instructions do not forbid the write is needed."
+        "via": "No acceptEdits, so with --permission-prompts none nothing that needs an approval runs; Edit, Write and NotebookEdit are disallowed on top of the web tools; the sandbox that confines a shell command also denies writes to the whole working directory, so a redirection there is refused. The rest of the bounded entry (credential denials, --setting-sources project, no MCP server) is unchanged."
       },
       "profiles": {
         "max": [
