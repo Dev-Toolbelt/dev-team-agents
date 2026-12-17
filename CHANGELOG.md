@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.58.0] - Unreleased
+## [2.58.0] - 2026-12-17
 
 ### Added
 - **`devteam machine merge <id> [--apply]`.** Copies the projects another machine record set holds and this machine lacks: its registry entries and `projects/<id>/` folders. A dry run is the default. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped. `doctor` suggests `adopt` or `merge` for an extra record set. Recovery steps are in the README troubleshooting section.
