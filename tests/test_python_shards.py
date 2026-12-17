@@ -408,9 +408,13 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertRegex(python, r"timeout-minutes: \d+")
         self.assertEqual(len(re.findall(r"python: \"3\.9\"\n\s+shard: \d", self.workflow)), 2)
 
-    def test_the_floor_and_all_three_oses_stay_in_the_matrix(self):
-        for needle in ("ubuntu-latest", "windows-latest", "macos-latest", "ubuntu-24.04"):
-            self.assertIn(needle, self.workflow)
+    def test_the_floor_runs_on_macos_and_the_matrix_has_no_ubuntu(self):
+        python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
+        for needle in ("windows-latest", "macos-latest"):
+            self.assertIn(needle, python)
+        runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
+        self.assertFalse([v for v in runners if "ubuntu" in v])
+        self.assertEqual(len(re.findall(r"os: macos-latest\n\s+python: \"3\.9\"", python)), 2)
 
     def test_the_gate_needs_the_python_job_and_has_no_always(self):
         gate = self.workflow[self.workflow.index("  python-gate:"):]

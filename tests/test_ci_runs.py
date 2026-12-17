@@ -324,15 +324,14 @@ class WorkflowContractTest(unittest.TestCase):
                 if name not in gates:
                     self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
-    def test_python_and_provider_contracts_wait_for_the_linux_app_gate_only(self):
-        """`python` and `provider-contracts` wait for `app-linux`, a pure second stage; the
-        Windows and macOS app legs (`app-cross`) are a branch nothing waits for (ADR-0108)."""
+    def test_python_waits_for_the_linux_app_gate_only(self):
+        """`python` waits for `app-linux`, a pure second stage; the Windows and macOS
+        app legs (`app-cross`) are a branch nothing waits for (ADR-0108)."""
         jobs = _jobs(self.ci)
         gates = {name for name, block in jobs.items() if not _needs(block)}
-        for name in ("python", "provider-contracts"):
-            with self.subTest(job=name):
-                self.assertIn("app-linux", _needs(jobs[name]), "%s must need app-linux" % name)
-                self.assertNotIn("app-cross", _needs(jobs[name]), "%s must not wait for the cross-OS app legs" % name)
+        self.assertNotIn("provider-contracts", jobs, "the provider contracts run as a macOS step of the python job")
+        self.assertIn("app-linux", _needs(jobs["python"]), "python must need app-linux")
+        self.assertNotIn("app-cross", _needs(jobs["python"]), "python must not wait for the cross-OS app legs")
         for name in ("app-linux", "app-cross"):
             with self.subTest(job=name):
                 self.assertEqual(_needs(jobs[name]), gates,
@@ -360,21 +359,23 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.retry)
         self.assertIn("ci_runs.py retry-runner-loss", self.retry)
 
-    def test_provider_contracts_cover_every_provider_on_both_systems(self):
+    def test_provider_contracts_cover_every_provider_on_macos(self):
         jobs = _jobs(self.ci)
-        block = jobs["provider-contracts"]
-        rows = re.findall(r"\{\s*os:\s*([\w.-]+),\s*providers:\s*\"?([^\"}]+?)\"?\s*\}", block)
-        self.assertTrue(rows and all(os_.startswith("ubuntu") for os_, _ in rows), "provider-contracts is Linux only")
-        self.assertEqual(sorted(p for _, p in rows), sorted(providers.ALL_PROVIDERS), "one Linux job per provider")
+        python = jobs["python"]
+        oses = re.search(r"os:\s*\[([^\]]+)\]", python).group(1)
+        self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest", "macos-latest"})
+        runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
+        self.assertFalse([v for v in runners if "ubuntu" in v], "CI deliberately has no Linux leg in the python job")
+        floor = re.findall(r"- os:\s*([\w.-]+)\n\s+python:\s*\"3\.9\"\n\s+shard:\s*(\d)", python)
+        self.assertEqual(sorted(floor), [("macos-latest", "1"), ("macos-latest", "2")], "the 3.9 floor runs on macOS")
         # macOS runs every provider in one step of the first macOS Python shard, with the same script.
         step = re.search(r"- name: Provider contracts \(all providers, macOS\)\n(.*?)(?=\n      - name:|\Z)",
                          jobs["python"], re.S)
         self.assertIsNotNone(step, "the python job must run the provider contracts on macOS")
-        self.assertIn("matrix.os == 'macos-latest' && matrix.shard == 1", step.group(1))
+        self.assertIn("matrix.os == 'macos-latest' && matrix.python == '3.x' && matrix.shard == 1", step.group(1))
         self.assertEqual(sorted(re.search(r"PROVIDERS:\s*(.+)", step.group(1)).group(1).split()),
                          sorted(providers.ALL_PROVIDERS))
-        for text in (block, step.group(1)):
-            self.assertIn("provider/run-contracts.sh", text)
+        self.assertIn("provider/run-contracts.sh", step.group(1))
         # A provider that fails must turn the job red: no empty list, every step chained, the
         # failure recorded and the script ending in exit 1.
         script = (REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / "run-contracts.sh").read_text(encoding="utf-8")
