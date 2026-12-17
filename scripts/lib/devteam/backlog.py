@@ -137,8 +137,13 @@ def _read(path):
 
 
 def read_text(path):
-    """The guarded read other modules use: no symlink, a regular file, at most ``MAX_FILE_BYTES``."""
-    return _read(path)
+    """The guarded read other modules use: no symlink, a regular file, at most ``MAX_FILE_BYTES``.
+
+    Line endings are normalized to ``\\n``: the parsers anchor on ``\\n`` and ``$``, and a CRLF file
+    (git ``autocrlf`` or a Windows editor) would otherwise lose its frontmatter, headings and fields.
+    """
+    text = _read(path)
+    return None if text is None else text.replace("\r\n", "\n")
 
 
 def parse(text):

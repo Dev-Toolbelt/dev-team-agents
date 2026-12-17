@@ -71,6 +71,20 @@ class DesignSliceTest(StoreTestCase):
                                          "screens": ["checkout/pay"]}])
         self.assertEqual(body["problems"], [])
 
+    def test_a_crlf_checkout_reads_like_an_lf_one(self):
+        def write_crlf(rel, text):
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(str(path), "w", encoding="utf-8", newline="\r\n") as handle:
+                handle.write(text)
+
+        design_support.build(write_crlf)
+        self.assertIn(b"\r\n", (self.repo / "docs/design/flows/checkout.md").read_bytes())
+        code, body = self.slice("TASK-001")
+        self.assertEqual(code, 0, body)
+        self.assertEqual((body["pin"], body["problems"]), ("checkout/2026-11-01", []))
+        self.assertEqual(body["screens"][0]["id"], "checkout/pay")
+
     def test_an_open_gap_is_listed_without_failing_and_a_closed_one_is_hidden(self):
         self.build()
         code, body = self.slice("TASK-002")

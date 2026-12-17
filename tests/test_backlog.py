@@ -301,6 +301,57 @@ class LintTest(PlainProjectCase):
         self.assertEqual(backlog.load_all(self.root), {})
 
 
+class ReadTextTest(PlainProjectCase):
+    def write(self, name, data):
+        path = self.tmp / name
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def test_crlf_becomes_lf(self):
+        # Arrange
+        path = self.write("crlf.md", b"---\r\nname: x\r\n---\r\n# Title\r\n")
+        # Act
+        text = backlog.read_text(path)
+        # Assert
+        self.assertEqual(text, "---\nname: x\n---\n# Title\n")
+
+    def test_mixed_crlf_and_lf_becomes_only_lf(self):
+        # Arrange
+        path = self.write("mixed.md", b"one\r\ntwo\nthree\r\n")
+        # Act
+        text = backlog.read_text(path)
+        # Assert
+        self.assertEqual(text, "one\ntwo\nthree\n")
+
+    def test_an_lf_only_file_is_returned_unchanged(self):
+        # Arrange
+        path = self.write("lf.md", b"one\ntwo\n")
+        # Act
+        text = backlog.read_text(path)
+        # Assert
+        self.assertEqual(text, "one\ntwo\n")
+
+    @unittest.skipUnless(os.name != "nt", "symlinks need privileges on Windows")
+    def test_a_symlink_returns_none(self):
+        # Arrange
+        target = self.write("target.md", b"content\n")
+        link = self.tmp / "link.md"
+        link.symlink_to(target)
+        # Act
+        text = backlog.read_text(link)
+        # Assert
+        self.assertIsNone(text)
+
+    def test_a_file_above_the_size_limit_returns_none(self):
+        # Arrange
+        path = self.write("big.md", b"a" * (backlog.MAX_FILE_BYTES + 1))
+        # Act
+        text = backlog.read_text(path)
+        # Assert
+        self.assertIsNone(text)
+
+
 class BoundCase(StoreTestCase):
     def setUp(self):
         super().setUp()
