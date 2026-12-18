@@ -313,7 +313,7 @@ ADR-0014.
 
 Each capability is implemented on every provider in `ALL_PROVIDERS`. The table separates what the
 repository proves from what only a live session can. **Tested** means our side: the hook script runs
-with that provider's payload in `tests/test_autopilot_hooks.py` or `tests/test_autopilot_cli.py`, the
+with that provider's payload in `tests/test_autopilot_hooks_*.py` or `tests/test_autopilot_cli.py`, the
 wiring is asserted there, and the opencode handler runs against stub scripts in
 `tests/js/opencode-plugin.test.mjs`. **Live** names what no test can prove: that the provider fires the
 event, sends the payload shape the fixture assumes, and honours the hook's answer. Until a live point is
