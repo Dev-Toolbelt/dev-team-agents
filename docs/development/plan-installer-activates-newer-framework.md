@@ -1,6 +1,7 @@
 # Plan — CLI installers activate a newer bundled framework
 
-**Status:** Approved — 2026-12-18, by the user. Runs in a worktree cut from `main`.
+**Status:** In progress. Approved 2026-12-18 by the user; runs in a worktree cut from `main`.
+ADR: [ADR-0121](adrs/0121-cli-installers-activate-a-newer-bundled-framework-and-sync-reports-every-remedy.md).
 
 ## Context
 
@@ -25,15 +26,16 @@ Workaround on an affected machine: `devteam store use <version>`, then `devteam 
 | D2 | D1 applies to silent installs too (winget, `/S`) |
 | D3 | The `devteam store use` hint stays only for the case where the active version is newer than the bundled one |
 | D4 | `devteam doctor` does not change |
+| D5 | `devteam sync --all` keeps each failing project's remedy hint and prints it (scope addition, approved 2026-12-18). Real case: a v2 copy of `.claude/skills/sprint-orchestration` raised `bind._v2_copy_error`, and its "Run `devteam migrate`" hint was dropped |
 
 ## Steps
 
 | # | Step | Agent | Files | Par. | Depends on |
 |---|---|---|---|---|---|
 | 1 | ADR-0121, superseding the "current is never moved" clause of ADR-0028 §1, plus a pointer note in ADR-0028 | software-architect | `docs/development/adrs/` | — | — |
-| 2 | `store install --activate-if-newer`; `cli:` line and hint in plain-text `devteam version` | backend-developer | `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py` | A | 1 |
+| 2 | `store install --activate-if-newer`; `cli:` line and hint in plain-text `devteam version`; `bind.sync_all` adds `hint` (the refusal's hint or `null`) to every `problems` entry and to the emitter warning, and plain-text `sync --all` and `update` list each failing project with its error and hint | backend-developer | `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/bind.py` | A | 1 |
 | 3 | Both installers pass the flag and run `sync --all` only after an activation; a failed sync warns and does not fail the install | devops-specialist | `packaging/windows-cli/postinstall.py`, `scripts/install-cli.sh` | B | 2 |
-| 4 | Tests: activates a newer version, including an already installed one; keeps a newer or pre-release active version; syncs only after activation; re-points binds for every provider in `ALL_PROVIDERS` | backend-test-specialist | `tests/` | B | 2 |
+| 4 | Tests: activates a newer version, including an already installed one; keeps a newer or pre-release active version; syncs only after activation; re-points binds for every provider in `ALL_PROVIDERS`; `sync --all` problem entries carry `hint` (set and `null`) and the plain text prints it; the `--json` contract pin for `sync --all` includes `hint` | backend-test-specialist | `tests/` | B | 2 |
 | 5 | CHANGELOG, `CLAUDE-md/user-data.md`, and both READMEs where they describe the post-install state | technical-writer | docs | B | 2 |
 | 6 | Scoped review: `code-reviewer`, `security-specialist`, `software-architect`; then lints and scoped tests | main session | diff minus baseline | — | 3, 4, 5 |
 
@@ -49,6 +51,10 @@ only gains fields (`installed_now`, `activated`), so it is additive under ADR-00
 3. Re-running an installer for an already installed, newer, inactive version activates it.
 4. A sync failure does not fail the installation and says how to retry.
 5. Pinned projects are not moved.
+6. When a project fails to sync with a refusal that carries a hint (for example `bind._v2_copy_error`),
+   `devteam sync --all` and `devteam update` print that project's error and hint in plain text, and
+   their `--json` `problems` entry carries `hint`; an entry whose refusal has no hint carries
+   `hint: null`.
 
 ## Provider parity
 

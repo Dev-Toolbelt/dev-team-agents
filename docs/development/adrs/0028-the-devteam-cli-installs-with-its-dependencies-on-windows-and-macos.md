@@ -2,7 +2,8 @@
 
 **Date:** 2026-10-02  
 **Status:** Accepted  
-**Deciders:** dev-team-agents maintainers
+**Deciders:** dev-team-agents maintainers  
+**Amended by:** [ADR-0121](0121-cli-installers-activate-a-newer-bundled-framework-and-sync-reports-every-remedy.md) — § 1 `payload\`: an installer now activates its bundled version when it is newer than `current` and syncs; it never downgrades
 
 ## Context
 
@@ -44,7 +45,9 @@ The CLI imports only the standard library, so any CPython 3.9+ runs it.
    - `payload\` — the framework tree of the same version, installed into the store with
      `devteam store install` so the CLI is usable offline right after setup. An already-installed
      version is left alone, and an existing `current` is never moved; when it differs, the
-     installer prints the `devteam store use` command that would move it.
+     installer prints the `devteam store use` command that would move it. *Amended by ADR-0121:
+     a bundled version newer than `current` is activated and projects are synced; a newer
+     `current` is still never moved.*
    - `bin\` is appended to the user `PATH`; the uninstaller removes that entry and only the
      entries it wrote — never a recursive delete of the install directory, which a `/D=` or
      `winget --location` could point at a shared folder; an install directory not named
