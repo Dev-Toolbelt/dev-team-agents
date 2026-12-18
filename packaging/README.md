@@ -366,7 +366,7 @@ is [§ The Windows app installer shape — decided](#the-windows-app-installer-s
 | Installer | NSIS, per-user (`%LOCALAPPDATA%\Programs\devteam`), no elevation, `devteam-setup-<version>-<arch>.exe` for x64 and arm64 | `windows-cli/devteam-cli.nsi` |
 | Python | The official CPython **embeddable** distribution, pinned by URL and SHA-256 (cross-checked against python.org's sigstore bundle) | `windows-cli/pins.json` |
 | `devteam.exe` | distlib's script launcher (the stub pip uses for console scripts), written at install time with an absolute shebang to the embedded `python.exe` | `windows-cli/postinstall.py` |
-| Framework | The same version's tree, installed into the store with `devteam store install`; an installed version and an existing `current` are left alone | `windows-cli/postinstall.py` |
+| Framework | The same version's tree, installed into the store with `devteam store install --activate-if-newer`; a newer version becomes `current` and bound projects are synced, a newer `current` is kept. `/CLIONLY` (passed by the desktop app) skips this row | `windows-cli/postinstall.py` |
 | PATH | `bin\` appended to the user `PATH` through `winreg`, never NSIS strings (their 1024-character limit would truncate a long PATH); the uninstaller removes it | `windows-cli/postinstall.py` |
 | Git for Windows | Offered through `winget install Git.Git --scope user` when no Git Bash is found; a silent install skips the prompt and the manifest declares `Git.Git` instead | `windows-cli/devteam-cli.nsi`, the winget manifest |
 

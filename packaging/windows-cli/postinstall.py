@@ -4,7 +4,7 @@ The NSIS script copies files; everything that needs logic happens here, in the i
 the installer has just placed, because NSIS string handling is the wrong tool for it — its
 default 1024-character string limit would silently truncate a long user PATH on write.
 
-    python.exe postinstall.py install   --instdir <dir>
+    python.exe postinstall.py install   --instdir <dir> [--cli-only]
     python.exe postinstall.py uninstall --instdir <dir>
     python.exe postinstall.py check-git
 
@@ -216,7 +216,7 @@ def tools_install(where):
         print("some tools were not installed; `devteam tools install` retries")
 
 
-def cmd_install(instdir):
+def cmd_install(instdir, cli_only=False):
     where = paths(instdir)
     with open(where["launcher"], "rb") as handle:
         stub = handle.read()
@@ -225,6 +225,10 @@ def cmd_install(instdir):
     print("wrote {}".format(where["exe"]))
     if _edit_user_path(lambda current: path_with(current, where["bin"])):
         print("added {} to the user PATH".format(where["bin"]))
+    # install-cli.sh's --cli-only (ADR-0101): the caller owns the framework, sync and tools.
+    if cli_only:
+        print("CLI installed; core and tools were left unchanged.")
+        return 0
     status = store_install(where)
     if status == 0:
         tools_install(where)
@@ -252,8 +256,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="postinstall")
     parser.add_argument("command", choices=("install", "uninstall", "check-git"))
     parser.add_argument("--instdir", default=ntpath.dirname(ntpath.abspath(__file__)))
+    parser.add_argument("--cli-only", action="store_true", help="install only: no framework, sync or tools")
     args = parser.parse_args(argv)
-    handler = {"install": cmd_install, "uninstall": cmd_uninstall, "check-git": cmd_check_git}[args.command]
+    if args.command == "install":
+        return cmd_install(args.instdir, args.cli_only)
+    handler = {"uninstall": cmd_uninstall, "check-git": cmd_check_git}[args.command]
     return handler(args.instdir)
 
 

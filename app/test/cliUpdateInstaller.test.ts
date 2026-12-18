@@ -5,8 +5,14 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CliUpdateInstaller, validateLocalCliArchive } from '../src/main/cliUpdateInstaller.js';
+import { CliUpdateInstaller, runWindowsNsisInstaller, validateLocalCliArchive } from '../src/main/cliUpdateInstaller.js';
 import type { SignedCliManifest } from '../src/main/integratedUpdateSecurity.js';
+import { runTrustedUpdateProcess } from '../src/main/trustedUpdateProcess.js';
+
+vi.mock('../src/main/trustedUpdateProcess.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/trustedUpdateProcess.js')>();
+  return { ...actual, runTrustedUpdateProcess: vi.fn(actual.runTrustedUpdateProcess) };
+});
 
 const bytes = Buffer.from('verified payload');
 const manifest: SignedCliManifest = { schema: 1, tag: 'v1.2.3', version: '1.2.3', minAppVersion: '0.11.0', assets: { 'darwin-arm64': { name: 'devteam-cli-1.2.3-darwin-arm64.tar.gz', url: 'https://github.com/Dev-Toolbelt/dev-team-agents/releases/download/v1.2.3/devteam-cli-1.2.3-darwin-arm64.tar.gz', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } } };
@@ -22,6 +28,7 @@ describe('verified CLI installer', () => {
   it('never replaces a custom path', async () => { const { updater, local } = subject({ channel: vi.fn().mockResolvedValue('custom') }); await expect(updater.install(manifest)).rejects.toThrow('update_cli_custom_path_blocked'); expect(local).not.toHaveBeenCalled(); });
   it('rejects untrusted redirect targets', async () => { const { updater } = subject({ fetch: vi.fn().mockResolvedValue(response(Buffer.alloc(0), 302, { location: 'https://evil.example/file' })) }); await expect(updater.install(manifest)).rejects.toThrow('update_cli_url_invalid'); });
   it('requires Authenticode verification before NSIS', async () => { const win: SignedCliManifest = { ...manifest, assets: { ...manifest.assets } }; const asset = win.assets['darwin-arm64']; (win.assets as Record<string, unknown>)['win32-x64'] = { ...asset, name: 'devteam-setup-1.2.3-x64.exe' }; const run = vi.fn(); const { updater } = subject({ platform: 'win32', arch: 'x64', verifyWindowsSigner: vi.fn().mockResolvedValue(false), runWindowsNsis: run }); await expect(updater.install(win)).rejects.toThrow('update_cli_authenticode_invalid'); expect(run).not.toHaveBeenCalled(); });
+  it('runs the Windows installer silently and CLI-only', async () => { vi.mocked(runTrustedUpdateProcess).mockResolvedValueOnce(undefined); await runWindowsNsisInstaller('devteam-setup.exe'); expect(runTrustedUpdateProcess).toHaveBeenLastCalledWith('devteam-setup.exe', ['/S', '/CLIONLY']); });
   it('keeps the staged asset until the local installer settles', async () => { let inspected = false; const { updater } = subject({ installLocalArchive: async (path) => { inspected = await import('node:fs/promises').then(({ access }) => access(path).then(() => true)); } }); await updater.install(manifest); expect(inspected).toBe(true); });
   it('reports download before platform installation', async () => { const stages: string[] = []; const { updater } = subject({ stage: (stage) => stages.push(stage) }); await updater.install(manifest); expect(stages).toEqual(['downloading', 'installing']); });
   it.runIf(process.platform === 'darwin')('accepts the macOS CI archive shape but rejects traversal and symlinks', async () => {

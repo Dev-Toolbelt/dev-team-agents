@@ -118,8 +118,11 @@ export async function upgradeHomebrewCli(): Promise<void> {
   throw new Error('update_cli_homebrew_missing');
 }
 
-/** Concrete NSIS invocation: silent mode only after `verifyWindowsAuthenticode` succeeds. */
-export function runWindowsNsisInstaller(installer: string): Promise<void> { return run(installer, ['/S']); }
+/**
+ * Concrete NSIS invocation: silent mode only after `verifyWindowsAuthenticode` succeeds.
+ * `/CLIONLY` leaves the framework, sync and tools to the update coordinator (ADR-0101).
+ */
+export function runWindowsNsisInstaller(installer: string): Promise<void> { return run(installer, ['/S', '/CLIONLY']); }
 
 /** PowerShell exposes Windows' trusted publisher decision; callers also pin the accepted signer subject. */
 export async function verifyWindowsAuthenticode(installer: string, acceptedSubject: string): Promise<boolean> {

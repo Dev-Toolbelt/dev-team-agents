@@ -235,6 +235,38 @@ class StoreInstallTest(unittest.TestCase):
                 self.assertIn("run `devteam sync --all` to retry", output)
 
 
+class CliOnlyTest(unittest.TestCase):
+    def _install(self, extra):
+        tmp = Path(tempfile.mkdtemp(prefix="win-cli-only-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "launcher").mkdir()
+        where = dict(postinstall.paths(str(tmp)), launcher=str(tmp / "launcher" / "stub"),
+                     bin=str(tmp / "bin"), exe=str(tmp / "bin" / "devteam.exe"))
+        Path(where["launcher"]).write_bytes(b"stub")
+        with mock.patch.object(postinstall, "paths", return_value=where), \
+                mock.patch.object(postinstall, "_edit_user_path", return_value=False) as edit_path, \
+                mock.patch.object(postinstall, "store_install", return_value=0) as store, \
+                mock.patch.object(postinstall, "tools_install") as tools, \
+                contextlib.redirect_stdout(io.StringIO()):
+            status = postinstall.main(["install", "--instdir", str(tmp)] + extra)
+        self.assertEqual(status, 0)
+        self.assertTrue(Path(where["exe"]).is_file())
+        edit_path.assert_called_once()
+        return store.call_count, tools.call_count
+
+    def test_cli_only_writes_the_launcher_and_path_and_leaves_core_and_tools(self):
+        self.assertEqual(self._install(["--cli-only"]), (0, 0))
+
+    def test_without_the_switch_the_framework_and_tools_are_installed(self):
+        self.assertEqual(self._install([]), (1, 1))
+
+    def test_the_nsis_script_forwards_the_switch_to_postinstall(self):
+        nsi = (HERE / "devteam-cli.nsi").read_text(encoding="utf-8")
+        self.assertIn('${GetOptions} $0 "/CLIONLY" $1', nsi)
+        self.assertIn('StrCpy $CliOnlyArg " --cli-only"', nsi)
+        self.assertIn('install --instdir "$INSTDIR"$CliOnlyArg', nsi)
+
+
 def _zip(members):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:

@@ -5,7 +5,7 @@
 **Deciders:** project maintainer, software-architect  
 **Amends:** [ADR-0028](0028-the-devteam-cli-installs-with-its-dependencies-on-windows-and-macos.md) (§ 1 `payload\`: the clause "an existing `current` is never moved")  
 **Relates to:** [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md), [ADR-0076](0076-old-core-versions-are-collected-after-update-and-by-the-desktop-app.md), [ADR-0101](0101-the-signed-app-coordinates-cli-and-core-updates-after-explicit-machine-local-consent.md)  
-**Applies to:** `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/bind.py`, `packaging/windows-cli/postinstall.py`, `scripts/install-cli.sh`
+**Applies to:** `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/bind.py`, `packaging/windows-cli/postinstall.py`, `packaging/windows-cli/devteam-cli.nsi`, `scripts/install-cli.sh`, `app/src/main/cliUpdateInstaller.ts`
 
 ## Context
 
@@ -52,6 +52,12 @@ Forces:
    `scripts/install-cli.sh`), on interactive and silent installs alike. When `activated` is set they
    run `devteam sync --all` and print its output. A non-zero sync exit prints a warning naming
    `devteam sync --all` as the retry and does not change the installer's exit code.
+
+   **CLI-only installs are excluded.** `install-cli.sh --cli-only` and the Windows installer's
+   `/CLIONLY` switch install the CLI and leave the framework, sync and helper tools alone, because
+   the app's updater owns those (ADR-0101) and passes the switch on every platform it installs this
+   way. A silent or winget install without it still activates. App versions released before this
+   change do not pass `/CLIONLY`, so their Windows update still activates and syncs.
 
 3. **The `store use` hint stays only for a skipped downgrade.** When the active version is newer than
    the bundled one, the installer prints which version stays active and the command that would switch.

@@ -8,6 +8,9 @@
 ;
 ; Copies files only. PATH, the launcher and the store install are postinstall.py's job,
 ; run with the Python this installer places. The uninstaller never touches the store.
+;
+; /CLIONLY installs the CLI alone: no framework install, activation, sync or helper tools,
+; like install-cli.sh --cli-only. The desktop app's updater passes it (ADR-0101, ADR-0121).
 
 Unicode true
 !include "MUI2.nsh"
@@ -18,6 +21,9 @@ Unicode true
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DevToolbelt.Devteam"
 ; What postinstall.py's check-git returns when no Git Bash is found.
 !define GIT_MISSING 10
+
+; " --cli-only" when /CLIONLY was passed, else empty.
+Var CliOnlyArg
 
 Name "${PRODUCT} ${VERSION}"
 OutFile "${OUTFILE}"
@@ -60,6 +66,14 @@ Function .onInit
   ${GetFileName} "$INSTDIR" $0
   ${If} $0 != "devteam"
     StrCpy $INSTDIR "$INSTDIR\devteam"
+  ${EndIf}
+
+  StrCpy $CliOnlyArg ""
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/CLIONLY" $1
+  ${IfNot} ${Errors}
+    StrCpy $CliOnlyArg " --cli-only"
   ${EndIf}
 FunctionEnd
 
@@ -125,7 +139,7 @@ Section "devteam"
   ${EndIf}
 
   DetailPrint "Setting up devteam..."
-  nsExec::ExecToLog '"$INSTDIR\python\python.exe" "$INSTDIR\postinstall.py" install --instdir "$INSTDIR"'
+  nsExec::ExecToLog '"$INSTDIR\python\python.exe" "$INSTDIR\postinstall.py" install --instdir "$INSTDIR"$CliOnlyArg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "devteam was copied, but setting it up failed (exit $0). The details are in this window's log." /SD IDOK
