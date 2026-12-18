@@ -44,7 +44,7 @@ Forces:
      again unless `--force`;
    - the version becomes `current` when nothing is active or when it sorts above `current` by
      `versions.sort_key`. An equal or newer `current`, a pre-release included, is left alone;
-   - the `--json` output gains `installed_now` and `activated` (booleans). Existing fields keep their
+   - the `--json` output gains `installed_now` (boolean) and `activated` (version string or null). Existing fields keep their
      meaning.
    Without the flag, `store install` behaves as before.
 
