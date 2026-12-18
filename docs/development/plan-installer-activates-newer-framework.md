@@ -1,6 +1,6 @@
 # Plan — CLI installers activate a newer bundled framework
 
-**Status:** In progress. Approved 2026-12-18 by the user; runs in a worktree cut from `main`.
+**Status:** Implemented — merged into `main` on 2026-12-18 (up to 58ad4e3), not yet released. Approved by the user.
 ADR: [ADR-0121](adrs/0121-cli-installers-activate-a-newer-bundled-framework-and-sync-reports-every-remedy.md).
 
 ## Context
