@@ -4,6 +4,7 @@
 DEVTEAM_BIN_DIR keep every write inside a temporary directory.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ from devteam_support import REPO_ROOT, requires_bash
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
 from devteam.providers import ALL_PROVIDERS  # noqa: E402
+from devteam.versions import version_from_tree  # noqa: E402
 
 SCRIPT = REPO_ROOT / "scripts" / "install-cli.sh"
 
@@ -190,6 +192,75 @@ class InstallCliTest(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("already in the store", again.stdout)
         self.assertEqual(sorted(p.name for p in (self.tmp / "home").rglob("*")), before)
+
+    def _seed_store(self, version, source=REPO_ROOT, activate=True):
+        """The CLI alone, then `version` in its store: the state an earlier install left."""
+        if not self.bin.exists():
+            cli_only = subprocess.run(
+                ["bash", str(SCRIPT), "--from", str(REPO_ROOT), "--cli-only"],
+                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300,
+            )
+            self.assertEqual(cli_only.returncode, 0, cli_only.stderr)
+        args = ["store", "install", "--from", str(source), "--version", version]
+        seeded = self._devteam(*(args + (["--activate"] if activate else [])))
+        self.assertEqual(seeded.returncode, 0, seeded.stderr)
+
+    def _current(self):
+        return json.loads(self._devteam("store", "list", "--json").stdout)["current"]
+
+    def _bind(self, name, provider):
+        project = self.tmp / name
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        bound = self._devteam("bind", str(project), "--provider", provider)
+        self.assertEqual(bound.returncode, 0, bound.stderr)
+        return project
+
+    def test_a_newer_bundled_framework_becomes_current_and_every_providers_bind_is_synced(self):
+        self._seed_store("0.0.1")
+        for provider in ALL_PROVIDERS:
+            self._bind("project-{}".format(provider), provider)
+
+        result = self._install()
+
+        bundled = version_from_tree(REPO_ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._current(), bundled)
+        self.assertIn("Framework {} is now active".format(bundled), result.stdout)
+        self.assertIn("synced {} project(s)".format(len(ALL_PROVIDERS)), result.stdout)
+        self.assertNotIn("not synced", result.stdout)
+
+    def test_an_already_installed_inactive_framework_is_activated(self):
+        bundled = version_from_tree(REPO_ROOT)
+        self._seed_store("0.0.1")
+        self._seed_store(bundled, activate=False)
+
+        result = self._install()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already in the store", result.stdout)
+        self.assertEqual(self._current(), bundled)
+
+    def test_a_newer_current_is_kept_without_a_sync_and_the_switch_is_named(self):
+        self._seed_store("999.0.0")
+
+        result = self._install()
+
+        bundled = version_from_tree(REPO_ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._current(), "999.0.0")
+        self.assertIn("devteam store use {} && devteam sync --all".format(bundled), result.stdout)
+        self.assertNotIn("synced", result.stdout)
+
+    def test_a_project_that_cannot_sync_warns_without_failing_the_install(self):
+        self._seed_store("0.0.1")
+        shutil.rmtree(str(self._bind("gone", "claude")))
+
+        result = self._install()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("hint: ", result.stdout)
+        self.assertIn("Run `devteam sync --all` to retry", result.stdout)
 
     def test_every_provider_has_a_bind_case(self):
         self.assertEqual(set(BIND_ARTIFACT), set(ALL_PROVIDERS))

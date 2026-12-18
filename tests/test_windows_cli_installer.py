@@ -181,6 +181,53 @@ class StoreInstallTest(unittest.TestCase):
     def test_any_other_exit_is_returned(self):
         self.assertEqual(self._run(3, "no store"), 3)
 
+    def _install_with(self, report, sync=None):
+        """Run `store_install` against a CLI that answers `report`, then `sync` to `sync --all`."""
+        calls = []
+
+        def run(command, **_kwargs):
+            calls.append(command[2:])
+            if command[2] != "sync":
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(report))
+            if isinstance(sync, BaseException):
+                raise sync
+            return sync or subprocess.CompletedProcess(command, 0, stdout="synced 1 project(s)")
+
+        out = io.StringIO()
+        with mock.patch.object(postinstall.subprocess, "run", run), contextlib.redirect_stdout(out):
+            status = postinstall.store_install(postinstall.paths(r"C:\devteam"))
+        return status, calls, out.getvalue()
+
+    ACTIVATED = {"version": "3.1.0", "current": "3.1.0", "installed_now": True, "activated": "3.1.0"}
+
+    def test_an_activation_is_followed_by_a_sync_of_every_project(self):
+        status, calls, output = self._install_with(self.ACTIVATED)
+        self.assertEqual(status, 0)
+        self.assertIn("--activate-if-newer", calls[0])
+        self.assertIn("--json", calls[0])
+        self.assertEqual(calls[1:], [["sync", "--all"]])
+        self.assertNotIn("warning", output)
+
+    def test_without_an_activation_nothing_is_synced(self):
+        for current, switch in (("3.2.0", True), ("3.1.0", False)):
+            with self.subTest(current=current):
+                status, calls, output = self._install_with(
+                    {"version": "3.1.0", "current": current, "installed_now": False, "activated": None}
+                )
+                self.assertEqual((status, len(calls)), (0, 1))
+                self.assertEqual("devteam store use 3.1.0 && devteam sync --all" in output, switch, output)
+
+    def test_a_sync_that_fails_warns_and_does_not_fail_the_install(self):
+        for name, sync in (
+            ("exit code", subprocess.CompletedProcess([], 1, stdout="boom")),
+            ("problem list", subprocess.CompletedProcess([], 0, stdout="synced 0 project(s); 1 problem(s)")),
+            ("cannot start", OSError("blocked")),
+        ):
+            with self.subTest(name):
+                status, _calls, output = self._install_with(self.ACTIVATED, sync)
+                self.assertEqual(status, 0)
+                self.assertIn("run `devteam sync --all` to retry", output)
+
 
 def _zip(members):
     buffer = io.BytesIO()

@@ -1134,9 +1134,9 @@ class LiveRunGuardTest(StoreTestCase):
         self.assertEqual(set(problems), {busy_id, gone_id})
         self.assertEqual(problems[busy_id]["reason"], workflow.WORKFLOW_RUNNING_REASON)
         self.assertIn("a workflow is running", problems[busy_id]["error"])
-        # Every entry has the same keys, whatever it was skipped for: `reason` is null, not absent.
+        # Every entry has the same keys, whatever it was skipped for: a missing value is null, not absent.
         for entry in result["problems"]:
-            self.assertEqual(set(entry), {"project_id", "error", "reason"})
+            self.assertEqual(set(entry), {"project_id", "error", "reason", "hint"})
         self.assertIsNone(problems[gone_id]["reason"])
 
     def test_a_run_in_a_linked_worktree_refuses_the_whole_sync_not_half_of_it(self):
