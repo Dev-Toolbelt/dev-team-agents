@@ -120,42 +120,70 @@ def write_launcher(path, data):
         handle.write(data)
 
 
-def hint_current(where):
-    """An install never moves `current`; say how when the store's current is another version."""
-    sys.path.insert(0, where["lib"])
-    try:
-        from devteam.versions import version_from_tree
-
-        bundled = version_from_tree(where["payload"])
-        listed = subprocess.run(
-            [where["python"], where["cli"], "store", "list", "--json"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True,
-        )
-        current = json.loads(listed.stdout or "{}").get("current")
-    except (ImportError, ValueError, OSError):
-        return
-    if bundled and current and bundled != current:
-        print("The store's current framework is {}. To use {}: devteam store use {} && devteam sync --all".format(
-            current, bundled, bundled))
+def _say(text):
+    """print() that cannot fail on a character the console code page does not have."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, "replace").decode(encoding))
 
 
 def store_install(where):
-    """Install the bundled framework version; an installed version or a set `current` stays."""
+    """Install the bundled framework; activate and sync it when it is newer (ADR-0121)."""
     result = subprocess.run(
-        [where["python"], where["cli"], "store", "install", "--from", where["payload"]],
+        [where["python"], where["cli"], "store", "install", "--from", where["payload"],
+         "--activate-if-newer", "--json"],
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
     )
-    output = (result.stdout or "").strip()
-    if result.returncode == 0:
-        print(output or "framework installed into the store")
-        return 0
     if result.returncode == EXIT_CONFLICT:
-        print("framework version already in the store; left as it is")
+        _say("framework version already in the store; left as it is")
         return 0
-    print("devteam store install failed ({}): {}".format(result.returncode, output))
-    return result.returncode
+    if result.returncode != 0:
+        output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part and part.strip())
+        _say("devteam store install failed ({}): {}".format(result.returncode, output))
+        return result.returncode
+    try:
+        report = json.loads(result.stdout or "{}")
+    except ValueError:
+        report = {}
+    version, current = report.get("version"), report.get("current")
+    if not version:
+        _say((result.stdout or "").strip() or "framework installed into the store")
+        return 0
+    if report.get("installed_now"):
+        _say("installed framework {} into the store".format(version))
+    else:
+        _say("framework {} is already in the store".format(version))
+    if report.get("activated"):
+        _say("framework {} is now active".format(report["activated"]))
+        sync_projects(where)
+    elif current and current != version:
+        _say("The store's current framework is {}. To use {}: devteam store use {} && devteam sync --all".format(
+            current, version, version))
+    return 0
+
+
+def sync_projects(where):
+    """Re-sync bound projects after an activation. Never fails the installer."""
+    retry = "warning: some projects were not synced; run `devteam sync --all` to retry"
+    try:
+        result = subprocess.run(
+            [where["python"], where["cli"], "sync", "--all"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as error:
+        _say("{} ({})".format(retry, error))
+        return
+    output = (result.stdout or "").strip()
+    if output:
+        _say(output)
+    # A project that refuses to sync is listed as a problem and the exit code stays 0.
+    if result.returncode != 0 or "problem(s)" in output:
+        _say(retry)
 
 
 def tools_install(where):
@@ -188,7 +216,6 @@ def cmd_install(instdir):
         print("added {} to the user PATH".format(where["bin"]))
     status = store_install(where)
     if status == 0:
-        hint_current(where)
         tools_install(where)
     return status
 
