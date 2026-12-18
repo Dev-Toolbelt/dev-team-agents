@@ -248,15 +248,22 @@ print("yes" if report.get("installed_now") else "")
 sync_projects() {
     local launcher="$1" python="$2" status=0
     "$launcher" sync --all --json </dev/null >"$WORK/sync.json" 2>"$WORK/sync.err" || status=$?
-    cat "$WORK/sync.err"
+    cat "$WORK/sync.err" >&2
     "$python" -I -c '
 import json, sys
-report = json.load(sys.stdin)
+try:
+    report = json.load(sys.stdin)
+except ValueError:
+    sys.exit("devteam sync --all gave no readable report")
+if "synced" not in report:
+    # A command-level error: {"ok": false, "error": ..., "hint": ...}.
+    hint = report.get("hint")
+    sys.exit("{}{}".format(report.get("error"), "\n  hint: " + hint if hint else ""))
 synced, problems = len(report["synced"]), len(report["problems"])
 print("synced {} project(s){}".format(synced, "; {} problem(s)".format(problems) if problems else ""))
 sys.exit(1 if problems else 0)
 ' < "$WORK/sync.json" || status=1
-    [ "$status" -eq 0 ] || say "Warning: some projects were not synced. Run \`devteam sync --all\` to retry."
+    [ "$status" -eq 0 ] || say "Warning: some projects were not synced. Run \`devteam sync --all\` to retry." >&2
 }
 
 say_switch() { say "The store's current framework is $1. To use $2: devteam store use $2 && devteam sync --all"; }
@@ -264,7 +271,7 @@ say_switch() { say "The store's current framework is $1. To use $2: devteam stor
 # For a CLI without --activate-if-newer: say how to switch when `current` is not this release.
 hint_current() {
     local launcher="$1" python="$2" source="$3" installed current
-    installed="$("$python" -I -c'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
+    installed="$("$python" -I -c 'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
     current="$("$launcher" store list --json 2>/dev/null | "$python" -I -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
     if [ -n "$installed" ] && [ -n "$current" ] && [ "$installed" != "$current" ]; then
         say_switch "$current" "$installed"

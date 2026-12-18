@@ -161,7 +161,9 @@ The public trust key is injected through production build configuration and anch
 App. No private key is generated or committed. A packaged build without a configured public key
 fails closed as `blocked`; tests inject fixture keys and never label them production.
 
-Windows additionally requires the accepted Authenticode signer before silent NSIS execution. A
+Windows additionally requires the accepted Authenticode signer before silent NSIS execution. The App
+runs the Windows installer with `/S /CLIONLY`, which installs the CLI alone and leaves the framework,
+sync and tools to the update coordinator. A
 Homebrew-owned CLI runs `brew upgrade` with indeterminate progress. The standard macOS `~/.local`
 channel extracts only regular files from the verified payload into staging, rejecting absolute paths,
 traversal, symlinks, hard links, devices, and FIFOs, then invokes the verified installer with

@@ -259,8 +259,9 @@ class InstallCliTest(unittest.TestCase):
         result = self._install()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("hint: ", result.stdout)
-        self.assertIn("Run `devteam sync --all` to retry", result.stdout)
+        self.assertIn("synced 0 project(s); 1 problem(s)", result.stdout)
+        self.assertIn("hint: ", result.stderr)
+        self.assertIn("Run `devteam sync --all` to retry", result.stderr)
 
     def test_a_release_without_the_flag_keeps_current_and_names_the_switch(self):
         src = self._copy_source("flagless")
