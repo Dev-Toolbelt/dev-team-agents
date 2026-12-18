@@ -182,7 +182,7 @@ shell_quote() {
 # a bare tag has no release, and anyone who can push a tag would otherwise choose what this
 # installs. Not `releases/latest`: `app-v*` releases share this repository (ADR-0027).
 newest_release() {
-    "$1" -c '
+    "$1" -I -c '
 import json, re, sys
 tags = [r.get("tag_name", "") for r in json.load(sys.stdin) if not r.get("draft") and not r.get("prerelease")]
 tags = [t for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
@@ -218,7 +218,9 @@ install_framework() {
         die "devteam store install failed (exit $status)."
     fi
 
-    printf '%s' "$output" | "$python" -c '
+    cat "$WORK/install.err" >&2
+
+    printf '%s' "$output" | "$python" -I -c '
 import json, sys
 report = json.load(sys.stdin)
 for key in ("version", "current", "activated"):
@@ -235,22 +237,26 @@ print("yes" if report.get("installed_now") else "")
     fi
     if [ -n "$activated" ]; then
         say "Framework $activated is now active."
-        sync_projects "$launcher"
+        sync_projects "$launcher" "$python"
     elif [ -n "$current" ] && [ "$version" != "$current" ]; then
         say_switch "$current" "$version"
     fi
 }
 
-# Never fatal. A project that refuses to sync is listed as a problem and the exit code stays 0.
+# Never fatal. `sync --all` exits 1 when a project refuses; each one and its hint is a warning
+# on stderr, and the JSON gives the counts.
 sync_projects() {
-    local output status=0
-    output="$("$1" sync --all </dev/null 2>&1)" || status=$?
-    [ -z "$output" ] || printf '%s\n' "$output"
-    case "$status:$output" in
-        0:*"problem(s)"*) ;;
-        0:*) return 0 ;;
-    esac
-    say "Warning: some projects were not synced. Run \`devteam sync --all\` to retry."
+    local launcher="$1" python="$2" status=0
+    "$launcher" sync --all --json </dev/null >"$WORK/sync.json" 2>"$WORK/sync.err" || status=$?
+    cat "$WORK/sync.err"
+    "$python" -I -c '
+import json, sys
+report = json.load(sys.stdin)
+synced, problems = len(report["synced"]), len(report["problems"])
+print("synced {} project(s){}".format(synced, "; {} problem(s)".format(problems) if problems else ""))
+sys.exit(1 if problems else 0)
+' < "$WORK/sync.json" || status=1
+    [ "$status" -eq 0 ] || say "Warning: some projects were not synced. Run \`devteam sync --all\` to retry."
 }
 
 say_switch() { say "The store's current framework is $1. To use $2: devteam store use $2 && devteam sync --all"; }
@@ -258,8 +264,8 @@ say_switch() { say "The store's current framework is $1. To use $2: devteam stor
 # For a CLI without --activate-if-newer: say how to switch when `current` is not this release.
 hint_current() {
     local launcher="$1" python="$2" source="$3" installed current
-    installed="$("$python" -c 'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
-    current="$("$launcher" store list --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
+    installed="$("$python" -I -c'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
+    current="$("$launcher" store list --json 2>/dev/null | "$python" -I -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
     if [ -n "$installed" ] && [ -n "$current" ] && [ "$installed" != "$current" ]; then
         say_switch "$current" "$installed"
     fi

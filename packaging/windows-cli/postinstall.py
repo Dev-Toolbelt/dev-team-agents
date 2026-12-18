@@ -143,6 +143,8 @@ def store_install(where):
         output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part and part.strip())
         _say("devteam store install failed ({}): {}".format(result.returncode, output))
         return result.returncode
+    if (result.stderr or "").strip():
+        _say(result.stderr.strip())
     try:
         report = json.loads(result.stdout or "{}")
     except ValueError:
@@ -169,20 +171,29 @@ def sync_projects(where):
     retry = "warning: some projects were not synced; run `devteam sync --all` to retry"
     try:
         result = subprocess.run(
-            [where["python"], where["cli"], "sync", "--all"],
+            [where["python"], where["cli"], "sync", "--all", "--json"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
         )
     except OSError as error:
         _say("{} ({})".format(retry, error))
         return
-    output = (result.stdout or "").strip()
-    if output:
-        _say(output)
-    # A project that refuses to sync is listed as a problem and the exit code stays 0.
-    if result.returncode != 0 or "problem(s)" in output:
+    # Each failing project and its hint is a warning on stderr.
+    if (result.stderr or "").strip():
+        _say(result.stderr.strip())
+    try:
+        report = json.loads(result.stdout or "")
+        synced, problems = len(report["synced"]), len(report["problems"])
+    except (ValueError, KeyError, TypeError):
+        _say((result.stdout or "").strip())
+        _say(retry)
+        return
+    _say("synced {} project(s){}".format(synced, "; {} problem(s)".format(problems) if problems else ""))
+    # `sync --all` exits 1 when `problems` is not empty.
+    if result.returncode != 0 or problems:
         _say(retry)
 
 

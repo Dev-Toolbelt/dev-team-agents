@@ -36,7 +36,7 @@ Workaround on an affected machine: `devteam store use <version>`, then `devteam 
 | 2 | `store install --activate-if-newer`; `cli:` line and hint in plain-text `devteam version`; `bind.sync_all` adds `hint` (the refusal's hint or `null`) to every `problems` entry and to the emitter warning, and plain-text `sync --all` and `update` list each failing project with its error and hint | backend-developer | `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/bind.py` | A | 1 |
 | 3 | Both installers pass the flag and run `sync --all` only after an activation; a failed sync warns and does not fail the install | devops-specialist | `packaging/windows-cli/postinstall.py`, `scripts/install-cli.sh` | B | 2 |
 | 4 | Tests: activates a newer version, including an already installed one; keeps a newer or pre-release active version; syncs only after activation; re-points binds for every provider in `ALL_PROVIDERS`; `sync --all` problem entries carry `hint` (set and `null`) and the plain text prints it; the `--json` contract pin for `sync --all` includes `hint` | backend-test-specialist | `tests/` | B | 2 |
-| 5 | CHANGELOG, `CLAUDE-md/user-data.md`, and both READMEs where they describe the post-install state | technical-writer | docs | B | 2 |
+| 5 | CHANGELOG and both READMEs where they describe the post-install state | technical-writer | docs | B | 2 |
 | 6 | Scoped review: `code-reviewer`, `security-specialist`, `software-architect`; then lints and scoped tests | main session | diff minus baseline | — | 3, 4, 5 |
 
 `store install --activate-if-newer` does not raise the "already installed" conflict for an installed

@@ -4,7 +4,7 @@
 **Status:** Accepted  
 **Deciders:** project maintainer, software-architect  
 **Amends:** [ADR-0028](0028-the-devteam-cli-installs-with-its-dependencies-on-windows-and-macos.md) (§ 1 `payload\`: the clause "an existing `current` is never moved")  
-**Relates to:** [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md), [ADR-0076](0076-old-core-versions-are-collected-after-update-and-by-the-desktop-app.md), [ADR-0078](0078-the-desktop-app-offers-framework-updates-through-the-cli.md)  
+**Relates to:** [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md), [ADR-0076](0076-old-core-versions-are-collected-after-update-and-by-the-desktop-app.md), [ADR-0101](0101-the-signed-app-coordinates-cli-and-core-updates-after-explicit-machine-local-consent.md)  
 **Applies to:** `scripts/lib/devteam/versions.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/bind.py`, `packaging/windows-cli/postinstall.py`, `scripts/install-cli.sh`
 
 ## Context
@@ -19,7 +19,7 @@ never sees it. `scripts/install-cli.sh` follows the same rule on macOS and Linux
 looks like a failed upgrade.
 
 The rule protected a user who had chosen an older framework on purpose. It did so by surprising
-everyone else: `devteam update` and the app's update banner (ADR-0078) both move `current` and sync,
+everyone else: `devteam update` and the app's update banner (ADR-0101) both move `current` and sync,
 so the installer was the only upgrade channel that did not.
 
 While fixing this, a second gap showed up. `devteam sync --all` caught each project's refusal and kept
@@ -49,7 +49,7 @@ Forces:
    Without the flag, `store install` behaves as before.
 
 2. **Both CLI installers pass the flag** (`packaging/windows-cli/postinstall.py`,
-   `scripts/install-cli.sh`), on interactive and silent installs alike. When `activated` is true they
+   `scripts/install-cli.sh`), on interactive and silent installs alike. When `activated` is set they
    run `devteam sync --all` and print its output. A non-zero sync exit prints a warning naming
    `devteam sync --all` as the retry and does not change the installer's exit code.
 
@@ -59,7 +59,8 @@ Forces:
 
 4. **Plain-text `devteam version` prints a `cli:` line** with `cli_version` (or `(unknown)` for a
    development install), and a hint line when an installed version sorts above `current`:
-   `newer framework installed: devteam store use X && devteam sync --all`. The JSON is unchanged.
+   ``hint: X is installed but not active. Run `devteam store use X`, then `devteam sync --all`.``
+   The JSON is unchanged.
 
 5. **`sync --all` keeps each refusal's remedy.** Every `problems` entry gains `hint`, the refusal's
    hint or `null`, so the entry's shape never depends on the data (as with `reason`). The emitter

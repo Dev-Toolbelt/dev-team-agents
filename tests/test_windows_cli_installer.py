@@ -191,12 +191,17 @@ class StoreInstallTest(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(report))
             if isinstance(sync, BaseException):
                 raise sync
-            return sync or subprocess.CompletedProcess(command, 0, stdout="synced 1 project(s)")
+            return sync or self._synced(0, problems=0)
 
         out = io.StringIO()
         with mock.patch.object(postinstall.subprocess, "run", run), contextlib.redirect_stdout(out):
             status = postinstall.store_install(postinstall.paths(r"C:\devteam"))
         return status, calls, out.getvalue()
+
+    @staticmethod
+    def _synced(returncode, problems):
+        report = {"synced": [{}], "problems": [{}] * problems}
+        return subprocess.CompletedProcess([], returncode, stdout=json.dumps(report), stderr="")
 
     ACTIVATED = {"version": "3.1.0", "current": "3.1.0", "installed_now": True, "activated": "3.1.0"}
 
@@ -205,7 +210,7 @@ class StoreInstallTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("--activate-if-newer", calls[0])
         self.assertIn("--json", calls[0])
-        self.assertEqual(calls[1:], [["sync", "--all"]])
+        self.assertEqual(calls[1:], [["sync", "--all", "--json"]])
         self.assertNotIn("warning", output)
 
     def test_without_an_activation_nothing_is_synced(self):
@@ -219,8 +224,9 @@ class StoreInstallTest(unittest.TestCase):
 
     def test_a_sync_that_fails_warns_and_does_not_fail_the_install(self):
         for name, sync in (
-            ("exit code", subprocess.CompletedProcess([], 1, stdout="boom")),
-            ("problem list", subprocess.CompletedProcess([], 0, stdout="synced 0 project(s); 1 problem(s)")),
+            ("unreadable output", subprocess.CompletedProcess([], 1, stdout="boom")),
+            ("problem list", self._synced(1, problems=1)),
+            ("exit code", self._synced(1, problems=0)),
             ("cannot start", OSError("blocked")),
         ):
             with self.subTest(name):

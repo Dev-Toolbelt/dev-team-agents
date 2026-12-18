@@ -262,6 +262,29 @@ class InstallCliTest(unittest.TestCase):
         self.assertIn("hint: ", result.stdout)
         self.assertIn("Run `devteam sync --all` to retry", result.stdout)
 
+    def test_a_release_without_the_flag_keeps_current_and_names_the_switch(self):
+        src = self._copy_source("flagless")
+        # `store install` needs a whole tree, unlike the installer's own CLI copy.
+        shutil.copytree(str(REPO_ROOT / "commands"), str(src / "commands"))
+        shutil.copytree(str(REPO_ROOT / "skills"), str(src / "skills"), dirs_exist_ok=True)
+        shutil.copytree(
+            str(REPO_ROOT / "scripts"), str(src / "scripts"), dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        shutil.copy2(str(REPO_ROOT / "CHANGELOG.md"), str(src / "CHANGELOG.md"))
+        cli = src / "scripts" / "lib" / "devteam" / "cli.py"
+        text = cli.read_text(encoding="utf-8")
+        self.assertIn('"--activate-if-newer",', text)
+        renamed = '"--not-in-this-release", dest="activate_if_newer",'
+        cli.write_text(text.replace('"--activate-if-newer",', renamed), encoding="utf-8")
+        self._seed_store("0.0.1")
+
+        result = self._install(src)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._current(), "0.0.1")
+        self.assertIn("devteam store use {} && devteam sync --all".format(version_from_tree(src)), result.stdout)
+
     def test_every_provider_has_a_bind_case(self):
         self.assertEqual(set(BIND_ARTIFACT), set(ALL_PROVIDERS))
 
