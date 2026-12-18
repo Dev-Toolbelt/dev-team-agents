@@ -8,9 +8,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { CliUpdateInstaller, runWindowsNsisInstaller, validateLocalCliArchive } from '../src/main/cliUpdateInstaller.js';
 import type { SignedCliManifest } from '../src/main/integratedUpdateSecurity.js';
 import { runTrustedUpdateProcess } from '../src/main/trustedUpdateProcess.js';
+import type * as TrustedUpdateProcess from '../src/main/trustedUpdateProcess.js';
 
 vi.mock('../src/main/trustedUpdateProcess.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/main/trustedUpdateProcess.js')>();
+  const actual = await importOriginal<typeof TrustedUpdateProcess>();
   return { ...actual, runTrustedUpdateProcess: vi.fn(actual.runTrustedUpdateProcess) };
 });
 
