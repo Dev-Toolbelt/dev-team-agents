@@ -1610,19 +1610,27 @@ def sync_all(emitter=None):
         try:
             results.append(sync_project(project_id, emitter=emitter))
         except (EnvError, ConflictError) as exc:
-            # `reason` is on every entry, null when the refusal carries none, so the entry's shape
-            # never depends on the data. A client can act on a known one (a running workflow: sync
-            # the project again once the run has ended).
-            problems.append({"project_id": project_id, "error": exc.message, "reason": exc.details.get("reason")})
+            # `reason` and `hint` are on every entry, null when the refusal carries none, so the
+            # entry's shape never depends on the data. A client can act on a known reason (a
+            # running workflow: sync the project again once the run has ended).
+            problems.append(
+                {
+                    "project_id": project_id,
+                    "error": exc.message,
+                    "reason": exc.details.get("reason"),
+                    "hint": exc.hint or None,
+                }
+            )
             if emitter:
-                emitter.warn("{}: {}".format(project_id, exc.message))
+                hint = " (hint: {})".format(exc.hint) if exc.hint else ""
+                emitter.warn("{}: {}{}".format(project_id, exc.message, hint))
         except OSError as exc:
             # A read-only mount, an unmounted volume or a permission change is the
             # likeliest failure across many projects. Escaping as a traceback
             # aborted every project after this one and emitted zero bytes on
             # stdout, breaking the --json contract.
             message = "{}: {}".format(type(exc).__name__, exc)
-            problems.append({"project_id": project_id, "error": message, "reason": None})
+            problems.append({"project_id": project_id, "error": message, "reason": None, "hint": None})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, message))
     return {"synced": results, "problems": problems}

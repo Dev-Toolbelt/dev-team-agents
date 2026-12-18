@@ -113,17 +113,23 @@ def cmd_version(args, emitter):
         "compat": compat.describe(),
     }
     schemas = payload["compat"]["store_schemas"]
-    human = "\n".join(
-        [
-            "current: {}".format(payload["current"] or "(none)"),
-            "installed: {}".format(", ".join(payload["installed"]) or "(none)"),
-            "json contract: {}".format(payload["compat"]["json_contract"]),
-            "store shapes: {}".format(
-                ", ".join("{}={}".format(k, schemas[k]) for k in sorted(schemas))
-            ),
-        ]
-    )
-    return payload, human
+    lines = [
+        "cli: {}".format(payload["cli_version"] or "(unknown)"),
+        "current: {}".format(payload["current"] or "(none)"),
+        "installed: {}".format(", ".join(payload["installed"]) or "(none)"),
+        "json contract: {}".format(payload["compat"]["json_contract"]),
+        "store shapes: {}".format(
+            ", ".join("{}={}".format(k, schemas[k]) for k in sorted(schemas))
+        ),
+    ]
+    newest = payload["installed"][-1] if payload["installed"] else None
+    active = payload["current"]
+    if newest and (not active or versions.sort_key(newest) > versions.sort_key(active)):
+        lines.append(
+            "hint: {0} is installed but not active. Run `devteam store use {0}`, "
+            "then `devteam sync --all`.".format(newest)
+        )
+    return payload, "\n".join(lines)
 
 
 def _cli_version():
@@ -230,11 +236,20 @@ def cmd_store_list(args, emitter):
 
 
 def cmd_store_install(args, emitter):
-    version = versions.install_from_tree(
-        args.source, version=args.version, force=args.force, make_current=args.activate
+    result = versions.install(
+        args.source,
+        version=args.version,
+        force=args.force,
+        make_current=args.activate,
+        activate_if_newer=args.activate_if_newer,
     )
-    payload = {"version": version, "current": versions.current(), "source": str(Path(args.source).resolve())}
-    return payload, "installed {} into the core (current: {})".format(version, payload["current"])
+    payload = dict(result, current=versions.current(), source=str(Path(args.source).resolve()))
+    template = (
+        "installed {} into the core (current: {})"
+        if result["installed_now"]
+        else "already installed: {} (current: {})"
+    )
+    return payload, template.format(result["version"], payload["current"])
 
 
 def cmd_store_use(args, emitter):
@@ -476,14 +491,23 @@ def cmd_list(args, emitter):
     return payload, human
 
 
+def _problem_lines(problems):
+    lines = []
+    for problem in problems:
+        lines.append("    {}: {}".format(problem["project_id"], problem["error"]))
+        if problem.get("hint"):
+            lines.append("      hint: {}".format(problem["hint"]))
+    return lines
+
+
 def cmd_sync(args, emitter):
     if args.all:
         result = bind_module.sync_all(emitter=emitter)
-        human = "synced {} project(s){}".format(
+        summary = "synced {} project(s){}".format(
             len(result["synced"]),
             "" if not result["problems"] else "; {} problem(s)".format(len(result["problems"])),
         )
-        return result, human
+        return result, "\n".join([summary] + _problem_lines(result["problems"]))
     if args.project_id:
         result = bind_module.sync_project(args.project_id, emitter=emitter)
     else:
@@ -548,8 +572,7 @@ def cmd_update(args, emitter):
         )
     if result["problems"]:
         lines.append("  {} project(s) failed to sync:".format(len(result["problems"])))
-        for problem in result["problems"]:
-            lines.append("    {}: {}".format(problem["project_id"], problem["error"]))
+        lines.extend(_problem_lines(result["problems"]))
     collected = result["gc"]
     if collected and collected["error"]:
         lines.append("  old versions not removed: {}".format(collected["error"]))
@@ -2975,8 +2998,14 @@ def build_parser():
     install.add_argument("--from", dest="source", required=True, help="path to a dev-team-agents tree")
     install.add_argument("--version", help="X.Y.Z (default: newest entry in the tree's CHANGELOG)")
     install.add_argument("--force", action="store_true", help="replace the version if present")
-    install.add_argument(
+    activation = install.add_mutually_exclusive_group()
+    activation.add_argument(
         "--activate", action="store_true", default=None, help="make it current after installing"
+    )
+    activation.add_argument(
+        "--activate-if-newer",
+        action="store_true",
+        help="make it current only if newer than the current one; an installed version is not an error",
     )
     install.set_defaults(func=cmd_store_install)
     use = leaf(store, "use", help="set the current version")
