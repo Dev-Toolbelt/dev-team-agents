@@ -194,7 +194,7 @@ O `devteam` instala o framework **uma vez por máquina** e vincula cada projeto 
 | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/Dev-Toolbelt/dev-team-agents/main/scripts/install-cli.sh \| bash` — ou `bash scripts/install-cli.sh --from .` num clone | Python 3.9+ e git; no macOS o script abre o instalador das Command Line Tools quando faltam |
 | Windows | `devteam-setup-<versão>-<arch>.exe` das [releases](https://github.com/Dev-Toolbelt/dev-team-agents/releases), ou **Install the CLI** no app desktop | Nenhuma: o instalador traz o próprio Python e oferece instalar o Git for Windows |
 
-Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam o framework no store. O tap do Homebrew e o pacote winget ainda serão publicados.
+Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam o framework no store. Quando o framework que o instalador traz é mais novo que o ativo, o instalador o torna ativo e roda `devteam sync --all`. Ele nunca volta o framework ativo para uma versão mais antiga. O tap do Homebrew e o pacote winget ainda serão publicados.
 
 | Passo | Comando |
 |-------|---------|

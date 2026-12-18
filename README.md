@@ -191,7 +191,7 @@ After signing in, dev-team-agents works **offline for up to 7 days**. After that
 | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/Dev-Toolbelt/dev-team-agents/main/scripts/install-cli.sh \| bash` — or `bash scripts/install-cli.sh --from .` in a clone | Python 3.9+ and git; on macOS the script starts the Command Line Tools installer when they are missing |
 | Windows | `devteam-setup-<version>-<arch>.exe` from the [releases](https://github.com/Dev-Toolbelt/dev-team-agents/releases), or **Install the CLI** in the desktop app | None: the installer carries its own Python and offers to install Git for Windows |
 
-Both install for your user only, put `devteam` on your PATH and install the framework into the store. The Homebrew tap and the winget package are still to be published.
+Both install for your user only, put `devteam` on your PATH and install the framework into the store. When the framework the installer brings is newer than the active one, the installer makes it active and runs `devteam sync --all`. It never moves the active framework back to an older version. The Homebrew tap and the winget package are still to be published.
 
 | Step | Command |
 |------|---------|
