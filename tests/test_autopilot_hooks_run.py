@@ -179,7 +179,9 @@ class DesktopConsentTest(HookCase):
         mention = "[$devteam-architect](" + self.root.as_posix() + "/.codex/skills/devteam-architect/SKILL.md)"
         submit = PROMPT_PAYLOADS["codex"]
         # Act
-        for invalid in ("example " + mention, mention.replace("/.codex/", "/other/"), mention + " --attended"):
+        long_opt_out = " " + "x" * 2100 + " --attended"
+        for invalid in ("example " + mention, mention.replace("/.codex/", "/other/"), mention + " --attended",
+                        mention + long_opt_out, "$devteam-architect" + long_opt_out):
             self.run_hook("user-prompt-submit.sh", submit(invalid), "codex")
             self.assertEqual(self.armings(), [])
         self.run_hook("user-prompt-submit.sh", submit(mention + " task"), "codex")
