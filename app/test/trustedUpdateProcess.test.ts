@@ -26,6 +26,13 @@ describe('trusted updater processes', () => {
     expect(() => windowsSystemRoot()).toThrow('update_cli_system_root_unavailable');
   });
 
+  it.each(['darwin', 'linux', 'win32'] as const)('forwards only a non-empty DEVTEAM_HOSTNAME to the updater on %s', (platform) => {
+    vi.spyOn(realpathSync, 'native').mockReturnValue('D:\\Windows');
+    expect(updateProcessOptions(platform, { DEVTEAM_HOSTNAME: 'studio-pc' }).env['DEVTEAM_HOSTNAME']).toBe('studio-pc');
+    expect(updateProcessOptions(platform, { DEVTEAM_HOSTNAME: '' }).env).not.toHaveProperty('DEVTEAM_HOSTNAME');
+    expect(updateProcessOptions(platform, {}).env).not.toHaveProperty('DEVTEAM_HOSTNAME');
+  });
+
   it.runIf(process.platform === 'win32')('starts genuine Windows PowerShell with a poisoned SystemRoot', async () => {
     const root = windowsSystemRoot();
     vi.stubEnv('SystemRoot', 'Z:\\Windows');

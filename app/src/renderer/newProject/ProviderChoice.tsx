@@ -33,7 +33,9 @@ function whyText(why: Why, entry: DetectedProvider | undefined): string | null {
   if (canRunWorkflows(entry)) return null;
   switch (entry.headless_why) {
     case 'does-not-start': return why.notStarted;
-    case 'sandbox-unavailable': return why.sandboxUnavailable;
+    // These two sentences name one tool and its limit, so another tool with the same code gets the generic text.
+    case 'sandbox-unavailable': return entry.name === 'claude' ? why.sandboxUnavailable : why.unsupported;
+    case 'no-bounded-shell': return entry.name === 'opencode' ? why.noBoundedShell : why.unsupported;
     default: return why.unsupported;
   }
 }
@@ -75,6 +77,7 @@ export function ProviderChoice({
       return { ...choice, selectable: entry !== undefined && canRunWorkflows(entry), entry };
     });
   const anyUsable = choices.some((choice) => choice.selectable);
+  const anyInstalled = choices.some((choice) => choice.state !== 'missing');
   return (
     <div className="space-y-2">
       <RadioGroup
@@ -96,7 +99,7 @@ export function ProviderChoice({
           const label =
             choice.state === 'missing'
               ? COPY.intake.provider.notInstalled
-              : choice.state === 'broken'
+              : choice.state === 'broken' || choice.entry?.headless_why === 'does-not-start'
                 ? COPY.intake.provider.broken
                 : choice.selectable
                   ? null
@@ -128,7 +131,7 @@ export function ProviderChoice({
           );
         })}
       </RadioGroup>
-      {anyUsable ? null : <p role="alert" className="text-sm text-destructive">{COPY.intake.provider.none}</p>}
+      {anyUsable ? null : <p role="alert" className="text-sm text-destructive">{anyInstalled ? COPY.intake.provider.noneRunnable : COPY.intake.provider.none}</p>}
     </div>
   );
 }

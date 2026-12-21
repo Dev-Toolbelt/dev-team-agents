@@ -1027,7 +1027,8 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     notStarted: "It did not start. Reinstall it, or choose another tool.",
     timeout: "It took too long to answer. Open the form again to retry.",
     failed: "It failed when started. Reinstall it, or choose another tool.",
-    sandbox: "It cannot run automatically on this system. Choose another tool, or run the command in a terminal.",
+    sandbox: "Installed and working. devteam runs a workflow on its own only inside the tool's sandbox, and Claude Code has no sandbox on native Windows. Choose Codex, or run the same command in a Claude Code terminal session.",
+    noBoundedShell: "Installed and working. Running on its own, opencode refuses the shell commands every devteam step needs, on any system. Use it in a terminal session, or choose another tool.",
     unsupported: "It cannot run workflows on its own. Choose another tool, or run the command in a terminal.",
   };
   const REASON_TEXT: Record<ProviderReason, string> = {
@@ -1037,13 +1038,22 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     failed: EN.failed,
     unknown: EN.notStarted,
   };
-  const WHY_TEXT: Record<HeadlessWhy, string> = {
+  const GENERIC: Record<HeadlessWhy, string> = {
     "does-not-start": EN.notStarted,
-    "sandbox-unavailable": EN.sandbox,
+    "sandbox-unavailable": EN.unsupported,
     "no-bounded-shell": EN.unsupported,
     unsupported: EN.unsupported,
     unknown: EN.unsupported,
   };
+  // Only these two tool/code pairs have a sentence of their own.
+  const WHY_TEXT: Record<Provider, Record<HeadlessWhy, string>> = {
+    claude: { ...GENERIC, "sandbox-unavailable": EN.sandbox },
+    opencode: { ...GENERIC, "no-bounded-shell": EN.noBoundedShell },
+    codex: GENERIC,
+  };
+  const TERMINAL_ONLY = "(installed · terminal only here)";
+  const NONE_FOUND = "No AI tool that can run workflows was found on this machine.";
+  const NONE_RUNNABLE = "None of the installed AI tools can run workflows on their own on this machine.";
 
   const reportOf = (provider: Provider, entry: Partial<DetectedProvider>, others: DetectedProvider[] = []): DetectReport =>
     detectReport({
@@ -1059,6 +1069,7 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
   it("has a fixture for every provider of the app", () => {
     expect(Object.keys(BINARY).sort()).toEqual([...PROVIDERS].sort());
     expect(Object.keys(NAME).sort()).toEqual([...PROVIDERS].sort());
+    expect(Object.keys(WHY_TEXT).sort()).toEqual([...PROVIDERS].sort());
   });
 
   for (const provider of PROVIDERS) {
@@ -1072,13 +1083,19 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
         });
       }
 
-      for (const [why, text] of Object.entries(WHY_TEXT)) {
+      for (const [why, text] of Object.entries(WHY_TEXT[provider])) {
         it(`disables a tool that cannot run workflows (${why}) and describes why`, () => {
-          show(reportOf(provider, { headless: false, headless_why: why as keyof typeof WHY_TEXT }));
+          show(reportOf(provider, { headless: false, headless_why: why as HeadlessWhy }));
           const radio = screen.getByRole("radio", { name: NAME[provider] });
           expect(radio).toBeDisabled();
           expect(radio).toHaveAccessibleDescription(text);
-          expect(screen.getByText(/cannot run workflows here/)).toBeInTheDocument();
+          if (why === "does-not-start") {
+            expect(screen.getByText("(does not start)")).toBeInTheDocument();
+            expect(screen.queryByText(TERMINAL_ONLY)).not.toBeInTheDocument();
+            expect(screen.queryByText(/Installed and working/)).not.toBeInTheDocument();
+          } else {
+            expect(screen.getByText(TERMINAL_ONLY)).toBeInTheDocument();
+          }
         });
       }
 
@@ -1095,6 +1112,7 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
         expect(radio).toBeDisabled();
         expect(radio).not.toHaveAttribute("aria-describedby");
         expect(screen.getByText("(does not start)")).toBeInTheDocument();
+        expect(screen.queryByText(/Installed and working/)).not.toBeInTheDocument();
       });
     });
   }
@@ -1153,9 +1171,17 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     });
   });
 
-  it("alerts that no tool can run workflows when every tool starts but none can", () => {
-    show(reportOf("claude", { headless: false, headless_why: "unsupported" }, [{ name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: false }]));
-    expect(screen.getByRole("alert")).toHaveTextContent("No AI tool that can run workflows was found on this machine.");
+  it("alerts that none of the installed tools can run workflows when every tool starts but none can", () => {
+    const installed = PROVIDERS.map((name) => ({ name, binary: BINARY[name], version: "1", usable: true, headless: false }));
+    show(detectReport({ providers: { installed, in_project: [], suggested: null } }));
+    expect(screen.getByRole("alert")).toHaveTextContent(NONE_RUNNABLE);
+    expect(screen.queryByText(NONE_FOUND)).not.toBeInTheDocument();
+  });
+
+  it("alerts that no tool was found when nothing is installed", () => {
+    show(detectReport({ providers: { installed: [], in_project: [], suggested: null } }));
+    expect(screen.getByRole("alert")).toHaveTextContent(NONE_FOUND);
+    expect(screen.queryByText(NONE_RUNNABLE)).not.toBeInTheDocument();
   });
 
   it("does not alert while one tool can run workflows", () => {
@@ -1163,17 +1189,56 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("describes a tool in Portuguese when the OS language is pt-BR", () => {
+  describe("in Portuguese", () => {
     const pt = { choice: "pt-BR", resolved: "pt-BR", systemLanguage: "pt-BR", regionalLocale: "pt-BR", enabled: true } as const;
-    render(
-      <LanguageProvider initial={pt}>
-        <ProviderChoice detect={{ phase: "done", report: reportOf("claude", { headless: false, headless_why: "sandbox-unavailable" }) }} onRetry={vi.fn()} value={null} onChange={vi.fn()} />
-      </LanguageProvider>,
-    );
-    const radio = screen.getByRole("radio", { name: /claude/i });
-    expect(radio).toBeDisabled();
-    expect(radio).toHaveAccessibleDescription("Não executa sozinha neste sistema. Escolha outra ferramenta ou rode o comando em um terminal.");
-    expect(screen.getByText("(não executa fluxos de trabalho aqui)")).toBeInTheDocument();
+    const PT = {
+      notStarted: "Não iniciou. Reinstale-a ou escolha outra ferramenta.",
+      sandbox: "Instalada e funcionando. O devteam só roda um fluxo de trabalho sozinho dentro do sandbox da ferramenta, e o Claude Code não tem sandbox no Windows nativo. Escolha o Codex, ou rode o mesmo comando numa sessão do Claude Code no terminal.",
+      noBoundedShell: "Instalada e funcionando. Rodando sozinho, o opencode recusa os comandos de shell que todo passo do devteam precisa, em qualquer sistema. Use-o numa sessão de terminal, ou escolha outra ferramenta.",
+      unsupported: "Ela não executa fluxos de trabalho sozinha. Escolha outra ferramenta ou rode o comando em um terminal.",
+    };
+    const GENERIC_PT: Record<HeadlessWhy, string> = {
+      "does-not-start": PT.notStarted,
+      "sandbox-unavailable": PT.unsupported,
+      "no-bounded-shell": PT.unsupported,
+      unsupported: PT.unsupported,
+      unknown: PT.unsupported,
+    };
+    const WHY_PT: Record<Provider, Record<HeadlessWhy, string>> = {
+      claude: { ...GENERIC_PT, "sandbox-unavailable": PT.sandbox },
+      opencode: { ...GENERIC_PT, "no-bounded-shell": PT.noBoundedShell },
+      codex: GENERIC_PT,
+    };
+    const showPt = (report: DetectReport) =>
+      render(
+        <LanguageProvider initial={pt}>
+          <ProviderChoice detect={{ phase: "done", report }} onRetry={vi.fn()} value={null} onChange={vi.fn()} />
+        </LanguageProvider>,
+      );
+
+    for (const provider of PROVIDERS) {
+      for (const [why, text] of Object.entries(WHY_PT[provider])) {
+        it(`tags and describes ${provider} (${why})`, () => {
+          showPt(reportOf(provider, { headless: false, headless_why: why as HeadlessWhy }));
+          const radio = screen.getByRole("radio", { name: NAME[provider] });
+          expect(radio).toBeDisabled();
+          expect(radio).toHaveAccessibleDescription(text);
+          const tag = why === "does-not-start" ? "(não inicia)" : "(instalada · só no terminal aqui)";
+          expect(screen.getByText(tag)).toBeInTheDocument();
+          if (why === "does-not-start") expect(screen.queryByText(/Instalada e funcionando/)).not.toBeInTheDocument();
+        });
+      }
+    }
+
+    it("tells installed tools that cannot run apart from no tool at all", () => {
+      const none = "Nenhuma ferramenta de IA que execute fluxos de trabalho foi encontrada nesta máquina.";
+      const noneRunnable = "Nenhuma das ferramentas de IA instaladas executa fluxos de trabalho sozinha nesta máquina.";
+      const view = showPt(reportOf("claude", { headless: false, headless_why: "unsupported" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(noneRunnable);
+      view.unmount();
+      showPt(detectReport({ providers: { installed: [], in_project: [], suggested: null } }));
+      expect(screen.getByRole("alert")).toHaveTextContent(none);
+    });
   });
 
   it("preselects the tool that can run workflows on the new project form (the Windows case)", async () => {

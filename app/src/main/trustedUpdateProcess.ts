@@ -27,6 +27,9 @@ export function windowsHelper(name: 'powershell' | 'taskkill'): string {
 
 /** Retain only installer essentials; shell startup, Python, Node and loader overrides never cross. */
 export function updateProcessOptions(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env): { cwd: string; env: NodeJS.ProcessEnv } {
+  // The CLI derives this machine's identity from the host name, so the updater must see the same override as the app.
+  const hostname = environment['DEVTEAM_HOSTNAME'];
+  const identity: NodeJS.ProcessEnv = hostname ? { DEVTEAM_HOSTNAME: hostname } : {};
   if (platform === 'win32') {
     const root = windowsSystemRoot();
     const profile = environment['USERPROFILE'] ?? homedir();
@@ -36,10 +39,10 @@ export function updateProcessOptions(platform: NodeJS.Platform = process.platfor
     return { cwd: root, env: {
       SystemRoot: root, WINDIR: root, PATH: win32.join(root, 'System32'),
       USERPROFILE: profile, LOCALAPPDATA: local, APPDATA: win32.join(profile, 'AppData', 'Roaming'),
-      TEMP: temp, TMP: temp,
+      TEMP: temp, TMP: temp, ...identity,
     } };
   }
-  return { cwd: '/', env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'C', HOME: environment['HOME'] ?? homedir(), TMPDIR: environment['TMPDIR'] ?? tmpdir() } };
+  return { cwd: '/', env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'C', HOME: environment['HOME'] ?? homedir(), TMPDIR: environment['TMPDIR'] ?? tmpdir(), ...identity } };
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
