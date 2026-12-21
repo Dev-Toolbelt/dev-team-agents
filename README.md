@@ -90,9 +90,11 @@ The provider tabs show the preparation required for each tool and copy only the 
 
 The app never writes provider configuration, changes provider permissions, or starts the run for you. Use `Run attended` when the required provider setup is not ready.
 
-In Codex Desktop, the chooser can return before you answer. If your local
-selection arrives separately or you see `not_armed`, send `$devteam-autopilot start` as a new message
-in the same conversation with the approved plan. This authorizes local commits only.
+In Codex Desktop, use this retry only when starting an approved local-only run.
+If the selection arrives separately or the start returns `not_armed`, send
+`$devteam-autopilot start` as a new message in the same conversation.
+If the error includes `details.unrouted`, follow the `devteam sync` hint first.
+For a paused run, use `$devteam-autopilot resume` instead.
 Wait for a run ID before leaving. If no ID appears, check hook trust in `/hooks`.
 
 ### CLI only

@@ -93,10 +93,12 @@ As abas dos provedores mostram a preparação necessária e copiam somente o com
 
 O app nunca grava a configuração dos provedores, altera permissões deles nem inicia a execução por você. Use `Run attended` quando a preparação do provedor ainda não estiver pronta.
 
-No Codex Desktop, o seletor pode retornar antes da sua resposta. Se a escolha
-local chegar separadamente ou aparecer `not_armed`, envie `$devteam-autopilot start` em uma
-nova mensagem na mesma conversa do plano aprovado. Isso autoriza apenas commits
-locais. Aguarde o identificador da execução antes de sair. Se ele não aparecer,
+No Codex Desktop, use esta nova tentativa apenas ao iniciar um plano aprovado com
+commits locais. Se a escolha chegar separadamente ou o início retornar `not_armed`,
+envie `$devteam-autopilot start` em uma nova mensagem na mesma conversa.
+Se o erro incluir `details.unrouted`, siga primeiro a orientação de `devteam sync`.
+Para uma execução pausada, use `$devteam-autopilot resume`.
+Aguarde o identificador da execução antes de sair. Se ele não aparecer,
 confira a confiança dos hooks em `/hooks`.
 
 ### Só a linha de comando
