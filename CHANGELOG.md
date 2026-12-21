@@ -7,40 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.58.0] - 2026-12-17
-
-### Added
-- **`devteam machine merge <id> [--apply]`.** Copies the projects another machine record set holds and this machine lacks: its registry entries and `projects/<id>/` folders. A dry run is the default. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped. `doctor` suggests `adopt` or `merge` for an extra record set. Recovery steps are in the README troubleshooting section.
-- **Store-shape release gate (ADR-0118).** A CLI version ships only after the published desktop app declares every store shape the CLI writes. `helpers/store-shape-gate.py` runs in `release.yml`, and `repo-release-prep` checks it before a tag.
-
-- **Tools ask their questions before the run (ADR-0120).** Before a tool runs, the app asks the questions the tool has, numbered, and checks again with the answers up to three rounds. `devteam workflow clarify <tool>` runs the check from the CLI, and `workflow run --answers-file` runs the tool with the answers. The check is read-only and writes nothing in a project; "Run without checking" is always offered.
-
-### Changed
-- `devteam unbind --project-id <id>` removes a project by id. A path that is, or sits inside, a `.dev-team-agents` folder is refused for unbind.
-- **CI runs the Python suite on Windows and macOS only (ADR-0119).** The Python 3.9 floor runs on macOS, because Windows skips the symlink and exec-bit tests the floor exists for. The provider contracts run as the last step of macOS Python shard 1 at 3.x, over every provider. The Linux Python legs and the Linux provider-contract job are removed; the Ubuntu gate jobs are unchanged. Linux stays a supported install, but CI no longer runs its Python tests or provider contracts, so a Linux-only defect is not caught by CI. If a branch-protection ruleset names `Python 3.x (ubuntu-latest, …)` or `Provider contract (…)`, a maintainer must update it.
-
-### Fixed
-- **Installers import `devteam` on the embedded Python.** The Windows CLI ignores `PYTHONPATH` (its `._pth` file overrides it). The installers for Claude Code, opencode and Codex now pass the library path as an argument, so `migrate` no longer exits 3 with `No module named 'devteam'`. The Windows CI job binds a project with every provider on the embedded Python.
-- **A `.dev-team-agents` folder never becomes a project root.** `bind`, `migrate` and the root resolution resolve it to its parent. The bind is refused when that parent is the home folder or a filesystem root.
-- **Packaged CLI includes the missing modules.** The `design_flows` and `recall` modules ship with the CLI in the Homebrew formula, the Windows CLI build and `install-cli.sh`.
-- **`spec_lint` runs on the embedded Python.** It imports its sibling modules, so it no longer fails with `ModuleNotFoundError`.
-
-### Desktop app 0.13.0
-
-- **A picked `.dev-team-agents` folder resolves to its project.** Choosing that folder, or one inside it, in the project picker binds the parent folder, and the suggested name comes from it.
-- **Update errors link to the releases page.** Every update error carries a link to the releases page. A GitHub rate-limit response shows its own message instead of a bare 403.
-- **Unsigned builds follow the pre-release track.** An unsigned build is offered newer pre-release versions, so it no longer hides them.
-- **Read-only banner links to the updated app.** The compatibility banner offers a download link when the app is read-only.
+## [Unreleased]
 
 ---
 
-## [Unreleased]
-
-### Added
-- **Screen map and a per-task design slice for gated projects (ADR-0117).** A screen map template and the `design-map` doc key (`design/screen-map.md`). The flow template gains a prototype pin, a Screen ID, a Component column and `@<breakpoint>` PNG naming. Frontend tasks list their screens in a `**Screens**:` field. doc-flow gains § Canonical Version and § Design Consumption. `devteam design slice TASK-NNN [--json]` prints one task's screens, states, pinned prototype links, PNG paths, open design gaps and components. spec-lint gains design checks.
+## [2.59.0] - 2026-12-21
 
 ### Changed
-- Existing gated projects see new `[NOT-READY]` and WARN lines (`[DESIGN-DRIFT]` among them) for frontend tasks until each flow carries a `prototype:` pin and tasks list `**Screens**:`. These lines never change the lint exit code. See `skills/shared/doc-flow/references/migration.md`, "Adopting pins in a project already on `gated`".
 - **CLI installers activate a newer bundled framework (ADR-0121).** The Windows installer and `scripts/install-cli.sh` make the framework they bring the active one when it is newer than the active version, then run `devteam sync --all`. Silent installs (winget, `/S`) do the same. The desktop app's updater installs the CLI only (`--cli-only`, `/CLIONLY` on Windows) and keeps updating the framework itself. An installer never downgrades: a newer or pre-release active version stays active, and the installer prints the `devteam store use` command. A failed sync does not fail the install; it names the retry command. `devteam store install --activate-if-newer` applies the same rule, and its `--json` output gains `installed_now` and `activated`.
 - **`devteam version` prints the CLI version.** A `cli:` line shows the CLI's own version. When the bundled framework is installed but not active, a hint names the `devteam store use` command.
 
@@ -50,6 +23,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`DEVTEAM_HOSTNAME` reaches headless workflow runs, the installers and the app updater.** Without it, those callers judged the machine id by another host name and could re-issue it.
 - **An unknown host name keeps the machine id.** When the OS host lookup fails, a recorded id is kept with its `previous` history instead of being re-issued.
 - **`devteam sync --all` and `devteam update` print each failing project's remedy.** A project whose refusal carries a hint, such as a v2 copy of a skill folder that asks for `devteam migrate`, now prints its error and hint. In `--json`, each `problems` entry gains `hint`, which is `null` when the refusal has none.
+
+### Desktop app 0.13.1
+
+- **The updater passes `DEVTEAM_HOSTNAME` to the CLI.** An update judges the machine id by the same host name as a terminal does.
+- **The tool choice says why a tool cannot run workflows on its own.** An installed tool that cannot run workflows unattended is tagged "installed · terminal only here". Claude Code is named as lacking a sandbox on native Windows; opencode is named as unable to run them on any system. The "no tool found" alert becomes "none of the installed AI tools can run workflows on their own" when a tool is installed. No rule is loosened.
+- **The Windows CLI update installs the CLI only (`/CLIONLY`).** The desktop app runs the CLI installer with the switch, so the framework, sync and tools stay with the update coordinator.
+
+---
+
+## [2.58.0] - 2026-12-17
+
+### Added
+- **`devteam machine merge <id> [--apply]`.** Copies the projects another machine record set holds and this machine lacks: its registry entries and `projects/<id>/` folders. A dry run is the default. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped. `doctor` suggests `adopt` or `merge` for an extra record set. Recovery steps are in the README troubleshooting section.
+- **Store-shape release gate (ADR-0118).** A CLI version ships only after the published desktop app declares every store shape the CLI writes. `helpers/store-shape-gate.py` runs in `release.yml`, and `repo-release-prep` checks it before a tag.
+
+- **Tools ask their questions before the run (ADR-0120).** Before a tool runs, the app asks the questions the tool has, numbered, and checks again with the answers up to three rounds. `devteam workflow clarify <tool>` runs the check from the CLI, and `workflow run --answers-file` runs the tool with the answers. The check is read-only and writes nothing in a project; "Run without checking" is always offered.
+- **Screen map and a per-task design slice for gated projects (ADR-0117).** A screen map template and the `design-map` doc key (`design/screen-map.md`). The flow template gains a prototype pin, a Screen ID, a Component column and `@<breakpoint>` PNG naming. Frontend tasks list their screens in a `**Screens**:` field. doc-flow gains § Canonical Version and § Design Consumption. `devteam design slice TASK-NNN [--json]` prints one task's screens, states, pinned prototype links, PNG paths, open design gaps and components. spec-lint gains design checks.
+
+### Changed
+- `devteam unbind --project-id <id>` removes a project by id. A path that is, or sits inside, a `.dev-team-agents` folder is refused for unbind.
+- **CI runs the Python suite on Windows and macOS only (ADR-0119).** The Python 3.9 floor runs on macOS, because Windows skips the symlink and exec-bit tests the floor exists for. The provider contracts run as the last step of macOS Python shard 1 at 3.x, over every provider. The Linux Python legs and the Linux provider-contract job are removed; the Ubuntu gate jobs are unchanged. Linux stays a supported install, but CI no longer runs its Python tests or provider contracts, so a Linux-only defect is not caught by CI. If a branch-protection ruleset names `Python 3.x (ubuntu-latest, …)` or `Provider contract (…)`, a maintainer must update it.
+- Existing gated projects see new `[NOT-READY]` and WARN lines (`[DESIGN-DRIFT]` among them) for frontend tasks until each flow carries a `prototype:` pin and tasks list `**Screens**:`. These lines never change the lint exit code. See `skills/shared/doc-flow/references/migration.md`, "Adopting pins in a project already on `gated`".
+
+### Fixed
+- **Installers import `devteam` on the embedded Python.** The Windows CLI ignores `PYTHONPATH` (its `._pth` file overrides it). The installers for Claude Code, opencode and Codex now pass the library path as an argument, so `migrate` no longer exits 3 with `No module named 'devteam'`. The Windows CI job binds a project with every provider on the embedded Python.
+- **A `.dev-team-agents` folder never becomes a project root.** `bind`, `migrate` and the root resolution resolve it to its parent. The bind is refused when that parent is the home folder or a filesystem root.
+- **Packaged CLI includes the missing modules.** The `design_flows` and `recall` modules ship with the CLI in the Homebrew formula, the Windows CLI build and `install-cli.sh`.
+- **`spec_lint` runs on the embedded Python.** It imports its sibling modules, so it no longer fails with `ModuleNotFoundError`.
 - **The legacy compact-rule migration no longer deletes your text.** A compact rule that differs from
   what a release shipped is now left as it is: text you added around it, edits inside it, or a quoted
   copy of its heading lower in the file are kept. Only a block that reads exactly as a release wrote it
@@ -57,10 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rule until the current text from `templates/instruction-blocks/pre-compact-auto-summary.md` is merged
   by hand; bind and the installers now say so (`kept-legacy`).
 
-### Desktop app (unreleased)
+### Desktop app 0.13.0
 
-- **The updater passes `DEVTEAM_HOSTNAME` to the CLI.** An update judges the machine id by the same host name as a terminal does.
-- **The tool choice says why a tool cannot run workflows on its own.** An installed tool that cannot run workflows unattended is tagged "installed · terminal only here". Claude Code is named as lacking a sandbox on native Windows; opencode is named as unable to run them on any system. The "no tool found" alert becomes "none of the installed AI tools can run workflows on their own" when a tool is installed. No rule is loosened.
+- **A picked `.dev-team-agents` folder resolves to its project.** Choosing that folder, or one inside it, in the project picker binds the parent folder, and the suggested name comes from it.
+- **Update errors link to the releases page.** Every update error carries a link to the releases page. A GitHub rate-limit response shows its own message instead of a bare 403.
+- **Unsigned builds follow the pre-release track.** An unsigned build is offered newer pre-release versions, so it no longer hides them.
+- **Read-only banner links to the updated app.** The compatibility banner offers a download link when the app is read-only.
 
 ---
 
