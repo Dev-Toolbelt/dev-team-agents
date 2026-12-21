@@ -1027,7 +1027,7 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     notStarted: "It did not start. Reinstall it, or choose another tool.",
     timeout: "It took too long to answer. Open the form again to retry.",
     failed: "It failed when started. Reinstall it, or choose another tool.",
-    sandbox: "Installed and working. devteam runs a workflow on its own only inside the tool's sandbox, and Claude Code has no sandbox on native Windows. Choose Codex, or run the same command in a Claude Code terminal session.",
+    sandbox: "Installed and working. devteam runs a workflow on its own only inside the tool's sandbox, and Claude Code has no sandbox on native Windows. Use Codex (install it if needed), or run this workflow from a Claude Code session in a terminal.",
     noBoundedShell: "Installed and working. Running on its own, opencode refuses the shell commands every devteam step needs, on any system. Use it in a terminal session, or choose another tool.",
     unsupported: "It cannot run workflows on its own. Choose another tool, or run the command in a terminal.",
   };
@@ -1054,6 +1054,9 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
   const TERMINAL_ONLY = "(installed · terminal only here)";
   const NONE_FOUND = "No AI tool that can run workflows was found on this machine.";
   const NONE_RUNNABLE = "None of the installed AI tools can run workflows on their own on this machine.";
+  const NONE_STARTS = "None of the installed AI tools starts on this machine.";
+  // What the CLI reports for a tool that does not start: both signals at once.
+  const BROKEN = { usable: false, reason: "failed", headless: false, headless_why: "does-not-start" } as const;
 
   const reportOf = (provider: Provider, entry: Partial<DetectedProvider>, others: DetectedProvider[] = []): DetectReport =>
     detectReport({
@@ -1098,6 +1101,16 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
           }
         });
       }
+
+      it("tags a tool reported broken by both signals as not starting", () => {
+        show(reportOf(provider, BROKEN));
+        const radio = screen.getByRole("radio", { name: NAME[provider] });
+        expect(radio).toBeDisabled();
+        expect(radio).toHaveAccessibleDescription(EN.failed);
+        expect(screen.getByText("(does not start)")).toBeInTheDocument();
+        expect(screen.queryByText(TERMINAL_ONLY)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Installed and working/)).not.toBeInTheDocument();
+      });
 
       it("leaves a runnable tool enabled and undescribed", () => {
         show(reportOf(provider, { headless: true }));
@@ -1178,6 +1191,19 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     expect(screen.queryByText(NONE_FOUND)).not.toBeInTheDocument();
   });
 
+  it("alerts that none of the installed tools starts when every one is broken", () => {
+    const installed = PROVIDERS.map((name) => ({ name, binary: BINARY[name], version: "1", ...BROKEN }));
+    show(detectReport({ providers: { installed, in_project: [], suggested: null } }));
+    expect(screen.getByRole("alert")).toHaveTextContent(NONE_STARTS);
+    expect(screen.queryByText(NONE_RUNNABLE)).not.toBeInTheDocument();
+    expect(screen.queryByText(NONE_FOUND)).not.toBeInTheDocument();
+  });
+
+  it("keeps the cannot-run alert when only some installed tools are broken", () => {
+    show(reportOf("claude", BROKEN, [{ name: "codex", binary: BINARY.codex, version: "1", usable: true, headless: false }]));
+    expect(screen.getByRole("alert")).toHaveTextContent(NONE_RUNNABLE);
+  });
+
   it("alerts that no tool was found when nothing is installed", () => {
     show(detectReport({ providers: { installed: [], in_project: [], suggested: null } }));
     expect(screen.getByRole("alert")).toHaveTextContent(NONE_FOUND);
@@ -1193,7 +1219,7 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
     const pt = { choice: "pt-BR", resolved: "pt-BR", systemLanguage: "pt-BR", regionalLocale: "pt-BR", enabled: true } as const;
     const PT = {
       notStarted: "Não iniciou. Reinstale-a ou escolha outra ferramenta.",
-      sandbox: "Instalada e funcionando. O devteam só roda um fluxo de trabalho sozinho dentro do sandbox da ferramenta, e o Claude Code não tem sandbox no Windows nativo. Escolha o Codex, ou rode o mesmo comando numa sessão do Claude Code no terminal.",
+      sandbox: "Instalada e funcionando. O devteam só roda um fluxo de trabalho sozinho dentro do sandbox da ferramenta, e o Claude Code não tem sandbox no Windows nativo. Use o Codex (instale-o, se precisar) ou rode este fluxo de trabalho a partir de uma sessão do Claude Code no terminal.",
       noBoundedShell: "Instalada e funcionando. Rodando sozinho, o opencode recusa os comandos de shell que todo passo do devteam precisa, em qualquer sistema. Use-o numa sessão de terminal, ou escolha outra ferramenta.",
       unsupported: "Ela não executa fluxos de trabalho sozinha. Escolha outra ferramenta ou rode o comando em um terminal.",
     };
@@ -1229,6 +1255,11 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
         });
       }
     }
+
+    it("says none of the installed tools starts", () => {
+      showPt(reportOf("claude", { usable: false, reason: "failed", headless: false, headless_why: "does-not-start" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Nenhuma das ferramentas de IA instaladas inicia nesta máquina.");
+    });
 
     it("tells installed tools that cannot run apart from no tool at all", () => {
       const none = "Nenhuma ferramenta de IA que execute fluxos de trabalho foi encontrada nesta máquina.";

@@ -69,6 +69,7 @@ export function buildCopy(t: Translate) {
         chooseFolderFirst: k('intake.provider.chooseFolderFirst'),
         none: k('intake.provider.none'),
         noneRunnable: k('intake.provider.noneRunnable'),
+        noneStarts: k('intake.provider.noneStarts'),
         retry: k('intake.provider.retry'),
         notInstalled: k('intake.provider.notInstalled'),
         broken: k('intake.provider.broken'),

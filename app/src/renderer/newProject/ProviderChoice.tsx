@@ -74,10 +74,17 @@ export function ProviderChoice({
     .filter((choice) => isProvider(choice.name))
     .map((choice) => {
       const entry = entries.get(choice.name);
-      return { ...choice, selectable: entry !== undefined && canRunWorkflows(entry), entry };
+      const startFailed = choice.state === 'broken' || entry?.headless_why === 'does-not-start';
+      return { ...choice, selectable: entry !== undefined && canRunWorkflows(entry), startFailed, entry };
     });
   const anyUsable = choices.some((choice) => choice.selectable);
-  const anyInstalled = choices.some((choice) => choice.state !== 'missing');
+  const installed = choices.filter((choice) => choice.state !== 'missing');
+  const noneUsableText =
+    installed.length === 0
+      ? COPY.intake.provider.none
+      : installed.every((choice) => choice.startFailed)
+        ? COPY.intake.provider.noneStarts
+        : COPY.intake.provider.noneRunnable;
   return (
     <div className="space-y-2">
       <RadioGroup
@@ -99,7 +106,7 @@ export function ProviderChoice({
           const label =
             choice.state === 'missing'
               ? COPY.intake.provider.notInstalled
-              : choice.state === 'broken' || choice.entry?.headless_why === 'does-not-start'
+              : choice.startFailed
                 ? COPY.intake.provider.broken
                 : choice.selectable
                   ? null
@@ -131,7 +138,7 @@ export function ProviderChoice({
           );
         })}
       </RadioGroup>
-      {anyUsable ? null : <p role="alert" className="text-sm text-destructive">{anyInstalled ? COPY.intake.provider.noneRunnable : COPY.intake.provider.none}</p>}
+      {anyUsable ? null : <p role="alert" className="text-sm text-destructive">{noneUsableText}</p>}
     </div>
   );
 }
