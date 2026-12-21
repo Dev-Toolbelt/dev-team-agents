@@ -34,19 +34,67 @@ def _project_count(subtree):
     return len(projects) if isinstance(projects, dict) else None
 
 
+def _recoverable_count(subtree):
+    """Projects in ``subtree`` that are missing here and that `merge` would copy, or None when
+    its registry, or this machine's while there is something to compare, cannot be read.
+
+    No git worktree probe, and a network path is never touched: an unreachable share would
+    stall `doctor`, so it is not counted. `merge` still checks it.
+    """
+    try:
+        mine = registry.entries()
+    except EnvError:
+        mine = None
+    try:
+        source = _source_entries(subtree)
+    except EnvError:
+        return None
+    if not source:
+        return 0
+    if mine is None:
+        return None
+    taken = _taken_paths(mine)
+    count = 0
+    for project_id, entry in sorted(source.items()):
+        if _is_network_path(entry):
+            continue
+        if _entry_problem(project_id, entry, mine, taken) is None:
+            taken[entry["path"]] = project_id
+            count += 1
+    return count
+
+
+def _is_network_path(entry):
+    path = entry.get("path") if isinstance(entry, dict) else None
+    # The raw string, not splitdrive: it misses mixed slashes and, before Python 3.12, a triple one.
+    # A local junction or symlink to a share is still followed, so this is not complete protection.
+    return isinstance(path, str) and path.replace("/", "\\").startswith("\\\\")
+
+
 def describe_subtree(machine_id, previous_ids=()):
     subtree = paths.machines_dir() / machine_id
+    projects = _project_count(subtree)
+    session = (subtree / SESSION_FILE).is_file()
+    # An unreadable registry may hold projects, so it is never reported as empty.
+    if projects != 0:
+        kind = "projects"
+    else:
+        kind = "session-only" if session else "empty"
     return {
         "id": machine_id,
-        "projects": _project_count(subtree),
-        "session": (subtree / SESSION_FILE).is_file(),
+        "projects": projects,
+        "session": session,
         "earlier_identity": machine_id in previous_ids,
+        "kind": kind,
+        "recoverable_projects": _recoverable_count(subtree),
     }
 
 
 def subtree_summary(item):
     count = "unreadable registry" if item["projects"] is None else "{} project(s)".format(item["projects"])
     parts = [count, "holds a signed-in session" if item["session"] else "no session"]
+    if item["recoverable_projects"]:
+        parts.insert(1, "{} recoverable".format(item["recoverable_projects"]))
     if item["earlier_identity"]:
         parts.append("an earlier identity of this machine")
     return "{} ({})".format(item["id"], ", ".join(parts))
@@ -250,37 +298,43 @@ def _source_entries(subtree):
     return data["projects"]
 
 
+def _taken_paths(mine):
+    return {entry.get("path"): project_id for project_id, entry in mine.items() if isinstance(entry, dict)}
+
+
+def _entry_problem(project_id, entry, mine, taken):
+    """Why this registry entry of another subtree cannot be taken, or None when it proves itself."""
+    path = entry.get("path") if isinstance(entry, dict) else None
+    if not _is_project_id(project_id):
+        return "the key is not a project id"
+    if project_id in mine:
+        return "already registered on this machine"
+    if not isinstance(path, str) or not path:
+        return "the entry has no usable path"
+    if entry.get("mode") not in registry.VALID_MODES:
+        return "unknown bind mode: {!r}".format(entry.get("mode"))
+    if path in taken:
+        return "{} is already registered as {}".format(path, taken[path])
+    return _identity_problem(project_id, path)
+
+
 def _plan(subtree, current):
     """What a merge of ``subtree`` would copy and what it would skip. Reads only."""
     source = _source_entries(subtree)
     mine = registry.entries()
-    taken = {
-        entry.get("path"): project_id for project_id, entry in mine.items() if isinstance(entry, dict)
-    }
+    taken = _taken_paths(mine)
     entries, folders, conflicts = {}, [], []
 
     def conflict(project_id, kind, reason):
         conflicts.append(_conflict(project_id, kind, reason))
 
     for project_id, entry in sorted(source.items()):
-        path = entry.get("path") if isinstance(entry, dict) else None
-        if not _is_project_id(project_id):
-            conflict(project_id, "registry", "the key is not a project id")
-        elif project_id in mine:
-            conflict(project_id, "registry", "already registered on this machine")
-        elif not isinstance(path, str) or not path:
-            conflict(project_id, "registry", "the entry has no usable path")
-        elif entry.get("mode") not in registry.VALID_MODES:
-            conflict(project_id, "registry", "unknown bind mode: {!r}".format(entry.get("mode")))
-        elif path in taken:
-            conflict(project_id, "registry", "{} is already registered as {}".format(path, taken[path]))
+        problem = _entry_problem(project_id, entry, mine, taken)
+        if problem:
+            conflict(project_id, "registry", problem)
         else:
-            problem = _identity_problem(project_id, path)
-            if problem:
-                conflict(project_id, "registry", problem)
-            else:
-                entries[project_id] = _with_own_worktrees(project_id, entry, conflicts)
-                taken[path] = project_id
+            entries[project_id] = _with_own_worktrees(project_id, entry, conflicts)
+            taken[entry["path"]] = project_id
 
     projects = subtree / "projects"
     names = sorted(os.listdir(str(projects))) if projects.is_dir() and not paths.is_link(projects) else []

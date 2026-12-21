@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from devteam_support import StoreTestCase
+from devteam_support import REPO_ROOT, StoreTestCase
 
-from devteam import bind, jsonio, paths, project, registry, store
+from devteam import bind, doctor, headless, jsonio, machine, paths, project, providers, registry, store
 from devteam.errors import EnvError
 
 OTHER_MACHINE = "11111111-2222-3333-4444-555555555555"
@@ -407,24 +408,263 @@ class NoMutationOnReadTest(StoreTestCase):
 
 
 class DoctorMachineReportTest(StoreTestCase):
-    def test_another_machines_record_set_is_a_warning_not_ok(self):
-        from devteam import doctor as doctor_module
+    OTHER = "99999999-8888-7777-6666-555555555555"
+    PROJECT = "aaaaaaaa-0000-4000-8000-000000000001"
 
-        current = paths.machine_id()
-        other = "99999999-8888-7777-6666-555555555555"
-        jsonio.ensure_dir(paths.machine_dir(other))
+    def setUp(self):
+        super().setUp()
+        self.current = paths.machine_id()
+        jsonio.ensure_dir(paths.machine_dir())
 
-        report = doctor_module.run(project_root=None)
+    def subtree(self, machine_id=OTHER, session=False):
+        directory = paths.machines_dir() / machine_id
+        jsonio.ensure_dir(directory)
+        if session:
+            (directory / machine.SESSION_FILE).write_text("{}", encoding="utf-8")
+        return directory
+
+    def register(self, machine_id, path):
+        jsonio.write_json_atomic(
+            self.subtree(machine_id) / "registry.json",
+            {"schema": 1, "projects": {self.PROJECT: {
+                "path": str(path), "providers": ["claude"], "mode": "link", "pin": None}}},
+        )
+
+    def checkout(self):
+        root = (self.tmp / "checkout").resolve()
+        root.mkdir()
+        project.ensure(root, project_id=self.PROJECT)
+        return root
+
+    def findings(self):
+        return [f for f in doctor.check_machine() if "subtrees" in f]
+
+    def only_finding(self):
+        found = self.findings()
+        self.assertEqual(len(found), 1, found)
+        return found[0]
+
+    def test_another_machines_empty_record_set_is_reported_ok_and_apart_from_this_one(self):
+        self.subtree()
+
+        report = doctor.run(project_root=None)
 
         machine_findings = [f for f in report["findings"] if f["category"] == "machine"]
-        self.assertTrue(any(f["level"] == "warn" for f in machine_findings), machine_findings)
-        self.assertTrue(any(other in f["message"] for f in machine_findings), machine_findings)
-        # This machine's own record set is still reported OK — the two must not be
-        # folded into a single finding that hides which set is the active one.
+        self.assertFalse([f for f in machine_findings if f["level"] != "ok"], machine_findings)
+        other = [f for f in machine_findings if "subtrees" in f]
+        self.assertEqual([info["id"] for info in other[0]["subtrees"]], [self.OTHER])
+        self.assertIn("1 empty", other[0]["message"])
+        # This machine's own record set stays a finding of its own.
         self.assertTrue(
-            any(f["level"] == "ok" and current in f["message"] for f in machine_findings),
+            any("subtrees" not in f and self.current in f["message"] for f in machine_findings),
             machine_findings,
         )
+
+    def test_many_sets_with_nothing_to_recover_are_one_ok_line(self):
+        for index in range(12):
+            self.subtree("99999999-8888-7777-6666-{:012d}".format(index))
+        # A session elsewhere is nothing to recover once this machine has its own,
+        # and neither is a project whose folder is not on this machine.
+        self.subtree(self.current, session=True)
+        self.subtree("88888888-0000-4000-8000-000000000001", session=True)
+        self.register("88888888-0000-4000-8000-000000000002", self.tmp / "gone")
+
+        finding = self.only_finding()
+
+        self.assertEqual(finding["level"], "ok", finding)
+        self.assertEqual(len(finding["subtrees"]), 14)
+        for count in ("14 other machine record set(s)", "12 empty", "1 session only", "1 with projects"):
+            self.assertIn(count, finding["message"])
+
+    def test_a_local_project_missing_from_this_set_is_a_warning(self):
+        self.register(self.OTHER, self.checkout())
+        self.subtree("88888888-0000-4000-8000-000000000001")
+
+        warned, inert = self.findings()
+
+        self.assertEqual((warned["level"], inert["level"]), ("warn", "ok"))
+        self.assertIn(self.OTHER, warned["message"])
+        self.assertIn("1 recoverable", warned["message"])
+        self.assertEqual([info["id"] for info in warned["subtrees"]], [self.OTHER])
+
+    def test_a_session_elsewhere_with_none_here_is_a_warning(self):
+        self.subtree(session=True)
+
+        finding = self.only_finding()
+
+        self.assertEqual(finding["level"], "warn", finding)
+        self.assertIn(self.OTHER, finding["message"])
+
+    def test_the_json_subtrees_carry_kind_and_recoverable_projects(self):
+        ids = ["88888888-0000-4000-8000-00000000000{}".format(n) for n in range(4)]
+        self.subtree(ids[0])
+        self.subtree(ids[1], session=True)
+        self.register(ids[2], self.checkout())
+        (self.subtree(ids[3]) / "registry.json").write_text("{broken", encoding="utf-8")
+
+        report = json.loads(json.dumps(doctor.run(project_root=None)))
+
+        seen = {
+            info["id"]: (info["kind"], info["recoverable_projects"])
+            for finding in report["findings"]
+            for info in finding.get("subtrees", [])
+        }
+        self.assertEqual(seen, {
+            ids[0]: ("empty", 0),
+            ids[1]: ("session-only", 0),
+            ids[2]: ("projects", 1),
+            ids[3]: ("projects", None),
+        })
+
+    def test_an_unreadable_set_is_counted_on_the_ok_line(self):
+        (self.subtree() / "registry.json").write_text("{broken", encoding="utf-8")
+
+        finding = self.only_finding()
+
+        self.assertEqual(finding["level"], "ok", finding)
+        self.assertIn("1 with a registry that cannot be read", finding["message"])
+
+    def test_an_unreadable_registry_here_makes_recoverable_unknown(self):
+        self.register(self.OTHER, self.checkout())
+        paths.registry_file().write_text("{broken", encoding="utf-8")
+
+        finding = self.only_finding()
+
+        self.assertIsNone(finding["subtrees"][0]["recoverable_projects"])
+        self.assertIn("because this machine's registry cannot be read", finding["message"])
+        self.assertNotIn("with a registry that cannot be read", finding["message"])
+
+    def test_an_unreadable_registry_here_leaves_an_empty_set_at_zero(self):
+        self.subtree()
+        paths.registry_file().write_text("{broken", encoding="utf-8")
+
+        finding = self.only_finding()
+
+        self.assertEqual(finding["subtrees"][0]["recoverable_projects"], 0)
+        self.assertIn("1 empty", finding["message"])
+
+    def test_a_network_path_in_another_set_is_not_touched_or_counted(self):
+        for path in (
+            r"\\server\share\app",
+            "//server/share/app",
+            r"\/server/share/app",
+            r"/\server\share\app",
+            r"\\\server\share\app",
+            "///server/share/app",
+            r"\\?\UNC\server\share\app",
+            r"\\.\UNC\server\share\app",
+        ):
+            with self.subTest(path=path):
+                self.register(self.OTHER, path)
+                with mock.patch.object(machine.os.path, "isabs", return_value=True), \
+                        mock.patch.object(machine.os.path, "isdir", return_value=True) as isdir, \
+                        mock.patch.object(machine.project, "load") as load:
+                    info = machine.describe_subtree(self.OTHER)
+                self.assertEqual((info["projects"], info["recoverable_projects"]), (1, 0))
+                self.assertNotIn(mock.call(path), isdir.call_args_list)
+                load.assert_not_called()
+
+    def test_merge_still_checks_a_network_path(self):
+        path = "//server/share/app"
+        self.register(self.OTHER, path)
+        real = os.path.isdir
+        with mock.patch.object(machine.os.path, "isdir", side_effect=lambda p: p != path and real(p)) as isdir:
+            machine.merge(self.OTHER)
+        self.assertIn(mock.call(path), isdir.call_args_list)
+
+    def test_a_signed_in_set_on_the_ok_line_says_how_to_sign_it_out(self):
+        self.subtree(self.current, session=True)
+        self.subtree(session=True)
+
+        finding = self.only_finding()
+
+        self.assertEqual(finding["level"], "ok", finding)
+        for text in (self.OTHER, "devteam auth logout", "devteam machine adopt " + self.current, "this store"):
+            self.assertIn(text, finding["hint"])
+        self.assertTrue((paths.machines_dir() / self.OTHER / machine.SESSION_FILE).is_file())
+
+    def test_sets_without_a_session_get_no_hint(self):
+        self.subtree()
+
+        self.assertFalse(self.only_finding().get("hint"))
+
+    def test_reporting_other_sets_does_not_mint_a_machine_id(self):
+        self.subtree()
+        paths.machine_id_file().unlink()
+        paths.reset_machine_id_cache()
+
+        doctor.check_machine()
+
+        self.assertFalse(paths.machine_id_file().exists(), "doctor minted a machine id")
+
+
+class UnknownHostTest(StoreTestCase):
+    PREVIOUS = [{"id": "22222222-3333-4444-5555-666666666666", "host": "old-host",
+                 "replaced_at": "2026-01-01T00:00:00Z"}]
+
+    def record(self, host):
+        jsonio.ensure_dir(paths.data_dir())
+        jsonio.write_json_atomic(
+            paths.machine_id_file(), {"id": OTHER_MACHINE, "created_on": host, "previous": self.PREVIOUS}
+        )
+        paths.reset_machine_id_cache()
+
+    def test_a_record_with_an_unknown_host_keeps_the_id_and_learns_the_host(self):
+        self.record("unknown")
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOSTNAME": "this-host"}):
+            self.assertEqual(paths.machine_id(), OTHER_MACHINE)
+        record = json.loads(paths.machine_id_file().read_text(encoding="utf-8"))
+        self.assertEqual((record["id"], record["created_on"]), (OTHER_MACHINE, "this-host"))
+        self.assertEqual(record["previous"], self.PREVIOUS)
+
+    def test_a_host_really_named_unknown_is_not_a_failed_lookup(self):
+        for override in (True, False):
+            with self.subTest(override=override):
+                self.record("laptop-a")
+                env = {"DEVTEAM_HOSTNAME": "unknown" if override else "", "COMPUTERNAME": "", "HOSTNAME": ""}
+                with mock.patch.dict(os.environ, env), \
+                        mock.patch.object(paths.socket, "gethostname", return_value="unknown"):
+                    self.assertNotEqual(paths.machine_id(), OTHER_MACHINE)
+
+    def test_a_failed_host_lookup_keeps_the_id_and_the_record(self):
+        self.record("laptop-a")
+        before = paths.machine_id_file().read_bytes()
+        with mock.patch.object(paths.socket, "gethostname", side_effect=OSError):
+            self.assertEqual(paths.machine_id(), OTHER_MACHINE)
+        self.assertEqual(paths.machine_id_file().read_bytes(), before)
+        # Not cached: once the host can be named again, the record is judged.
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOSTNAME": "laptop-b"}):
+            self.assertNotEqual(paths.machine_id(), OTHER_MACHINE)
+
+
+class HostnamePassthroughTest(StoreTestCase):
+    #: The standalone installer a bind runs per provider; Claude has none (bind.py writes it).
+    INSTALLERS = {"claude": None, "opencode": "install-opencode.sh", "codex": "install-codex.sh"}
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(self.INSTALLERS), set(providers.ALL_PROVIDERS))
+
+    def test_the_override_reaches_the_headless_child(self):
+        table = headless._load()["providers"]
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                with mock.patch.dict(os.environ, {"DEVTEAM_HOSTNAME": "this-host"}):
+                    env = headless.child_env(table[provider])
+                self.assertEqual(env["DEVTEAM_HOSTNAME"], "this-host")
+
+    def test_the_override_reaches_each_installer(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                script = self.INSTALLERS[provider]
+                self.assertEqual(providers.DELEGATED_INSTALLERS.get(provider), script)
+                if script is None:
+                    continue
+                done = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+                with mock.patch.dict(os.environ, {"DEVTEAM_HOSTNAME": "this-host"}), \
+                        mock.patch.object(providers.shells, "bash_path", return_value="bash"), \
+                        mock.patch.object(providers.subprocess, "run", return_value=done) as run:
+                    providers.delegated_targets(provider, REPO_ROOT, self.tmp)
+                self.assertEqual(run.call_args.kwargs["env"]["DEVTEAM_HOSTNAME"], "this-host")
 
 
 if __name__ == "__main__":

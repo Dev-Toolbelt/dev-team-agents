@@ -525,6 +525,9 @@ class DoctorHintTest(CombineTestCase):
         self.assertIn("devteam machine merge <id>", hint)
 
     def test_a_subtree_without_projects_does_not_suggest_copying(self):
+        # A session and none here, so there is a hint at all: an empty set gets none.
+        (self.source / machine.SESSION_FILE).write_text("{}", encoding="utf-8")
+
         hint = self.hint()
 
         self.assertIn("devteam machine adopt <id>", hint)

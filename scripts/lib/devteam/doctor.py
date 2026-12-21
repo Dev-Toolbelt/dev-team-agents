@@ -366,35 +366,87 @@ def check_machine():
         if entry.is_dir() and entry.name != current
     ]
     if other:
-        # Inert is not the same as expected. A second record set means the store was
-        # restored from elsewhere, or is reachable from more than one machine — a
-        # shared $DEVTEAM_HOME, a roaming profile, a restored image, a VM clone. None
-        # of it is read, and none of it is touched, but it is worth looking at.
+        # Inert is not the same as expected, but it is only worth a warning when this machine
+        # could get something back from a set: a project it lacks, or a session when it has none.
+        # Each set's registry and the local project paths it names are read; none of it is changed.
         _, _, history = paths.read_machine_record(paths.machine_id_file())
         earlier = {str(entry.get("id")) for entry in history}
         subtrees = [machine_module.describe_subtree(name, earlier) for name in other]
-        recover = "run `devteam machine adopt <id>` to use it again"
-        if any(info["projects"] for info in subtrees):
-            recover += (
-                ", or `devteam machine merge <id>` to preview copying its projects into this "
-                "machine's set (--apply copies them)"
-            )
-        item = _finding(
-            WARN,
-            "machine",
-            "{} other machine record set(s) in {}: {}".format(
-                len(other),
-                paths.machines_dir(),
-                "; ".join(machine_module.subtree_summary(info) for info in subtrees),
-            ),
-            "Nothing reads them. If one holds this machine's projects or signed-in session "
-            "(an earlier identity), " + recover + "; "
-            "nothing is deleted or moved. If this store is shared between machines or was "
-            "restored from another one, expect each machine to keep its own set.",
-        )
-        item["subtrees"] = subtrees
-        findings.append(item)
+        signed_in = current is not None and (paths.machine_dir(current) / machine_module.SESSION_FILE).is_file()
+        recoverable, rest = [], []
+        for info in subtrees:
+            wanted = info["recoverable_projects"] or (info["session"] and not signed_in)
+            (recoverable if wanted else rest).append(info)
+        if recoverable:
+            findings.append(_recoverable_sets_finding(recoverable))
+        if rest:
+            findings.append(_inert_sets_finding(rest, current))
     return findings
+
+
+def _recoverable_sets_finding(subtrees):
+    recover = "Run `devteam machine adopt <id>` to use that set again"
+    if any(info["recoverable_projects"] for info in subtrees):
+        recover += (
+            ", or `devteam machine merge <id>` to preview copying its projects into this "
+            "machine's set (--apply copies them)"
+        )
+    item = _finding(
+        WARN,
+        "machine",
+        "{} other machine record set(s) in {} hold something this machine can recover: {}".format(
+            len(subtrees),
+            paths.machines_dir(),
+            "; ".join(machine_module.subtree_summary(info) for info in subtrees),
+        ),
+        recover + "; nothing is deleted or moved. If this store is shared between machines, "
+        "the set may belong to another one and can be left as it is.",
+    )
+    item["subtrees"] = subtrees
+    return item
+
+
+def _inert_sets_finding(subtrees, current):
+    # `projects is None` is the set's own registry; otherwise the one that failed is this machine's.
+    unreadable = [info for info in subtrees if info["projects"] is None]
+    unchecked = [
+        info for info in subtrees if info["projects"] is not None and info["recoverable_projects"] is None
+    ]
+    kinds = [info["kind"] for info in subtrees if info["recoverable_projects"] is not None]
+    counts = [
+        "{} {}".format(kinds.count(kind), label)
+        for kind, label in (("empty", "empty"), ("session-only", "session only"), ("projects", "with projects"))
+        if kind in kinds
+    ]
+    if unreadable:
+        counts.append("{} with a registry that cannot be read".format(len(unreadable)))
+    if unchecked:
+        counts.append(
+            "{} with projects not checked because this machine's registry cannot be read".format(len(unchecked))
+        )
+    # This machine is signed in here: a set holding a session while it is not goes to the WARN.
+    signed = [info["id"] for info in subtrees if info["session"]]
+    hint = None
+    if signed:
+        hint = (
+            "Still holding a signed-in session: {}. Nothing removes it automatically. To sign one "
+            "out on purpose, run `devteam machine adopt <id>`, `devteam auth logout`, then "
+            "`devteam machine adopt {}` to come back. Where the OS keychain holds the token, the "
+            "record sets share it, so this signs this machine out too: run `devteam auth login` "
+            "afterwards. This applies to a session made from this store. One made from another "
+            "DEVTEAM_HOME or test server stays flagged, and these steps would still sign this "
+            "machine out.".format(", ".join(signed), current)
+        )
+    item = _finding(
+        OK,
+        "machine",
+        "{} other machine record set(s) in {} with nothing to recover: {}".format(
+            len(subtrees), paths.machines_dir(), ", ".join(counts)
+        ),
+        hint,
+    )
+    item["subtrees"] = subtrees
+    return item
 
 
 def check_registry():

@@ -87,7 +87,8 @@ _ENV_NAMES = frozenset(
         # Where the store is (`paths.py`). Without them the session's own `devteam` calls would
         # resolve the default store while `{store_secrets}` above names the overridden one. By
         # name, never the `DEVTEAM_` prefix: that would also pass escape hatches through.
-        "DEVTEAM_HOME", "DEVTEAM_MACHINE_ID", "DEVTEAM_PLATFORM",
+        # DEVTEAM_HOSTNAME goes with them: without it the child judges the machine id by another name.
+        "DEVTEAM_HOME", "DEVTEAM_MACHINE_ID", "DEVTEAM_PLATFORM", "DEVTEAM_HOSTNAME",
     }
 )
 _ENV_PREFIXES = ("LC_", "XDG_", "ANTHROPIC_", "OPENAI_", "CODEX_", "OPENCODE_")
