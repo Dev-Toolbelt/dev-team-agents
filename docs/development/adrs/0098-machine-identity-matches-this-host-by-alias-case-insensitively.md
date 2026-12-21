@@ -4,8 +4,8 @@
 **Status:** Accepted
 **Deciders:** Repository owner, software-architect
 **Amends:** [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md) — the host check behind `machine-id` and its "One store, two machines, one identity" risk row
-**Amended:** 2026-12-16 — `devteam machine merge` as a second recovery (see § Amendment)
-**Applies to:** `scripts/lib/devteam/paths.py`, `scripts/lib/devteam/machine.py`, `scripts/lib/devteam/doctor.py`, `app/src/cli/invoke.ts`
+**Amended:** 2026-12-16 — `devteam machine merge` as a second recovery (see § Amendment); 2026-12-21 — quieter `doctor` finding, `DEVTEAM_HOSTNAME` passed to every child environment, unknown host keeps the id (see § Amendment 2026-12-21)
+**Applies to:** `scripts/lib/devteam/paths.py`, `scripts/lib/devteam/machine.py`, `scripts/lib/devteam/doctor.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/providers.py`, `app/src/cli/invoke.ts`, `app/src/main/trustedUpdateProcess.ts`
 
 ## Context
 
@@ -120,3 +120,65 @@ projects into this machine's subtree under these rules:
 
 This amends the Consequences: a wrong `adopt` can still be undone by adopting again, and a wrong
 `merge` is undone by removing the copies it lists.
+
+## Amendment (2026-12-21) — quieter `doctor`, and the host override reaches every caller
+
+Three changes, found on a Windows machine that had accumulated many empty record sets. Only the
+`doctor` rule, the `subtrees[]` shape, the `DEVTEAM_HOSTNAME` pass-through and the handling of an
+unknown host are changed by this amendment. Decisions 2 to 5 stand. Decision 1 is narrowed by the
+unknown-host rule below: a record written when the host lookup failed is never judged by the alias set.
+
+### `doctor` warns only when another set can give something back
+
+- A record set other than this machine's is reported as a **WARN** only when it holds something
+  this machine could recover:
+  - **merge's entry proof:** it has at least one registry entry that `merge` would copy (the same
+    checks as `merge`, without the git worktree probe), or
+  - **a session:** it holds a signed-in session and the current set holds none.
+- Every other set is reported on the **OK** line, counted by kind, and does not warn. Those are
+  sets with no recoverable project and no session this machine lacks: empty sets, and session-only
+  sets when this machine already has a session. A set on the OK line that still holds a session
+  gets a hint that names it and points at `adopt`.
+- An unreadable registry only means that no project can be proved recoverable. The session rule
+  still applies to that set: it warns when it holds a session and the current set has none.
+- A network (UNC) path recorded in another set is not probed by `doctor`, and it is not counted as
+  recoverable. `merge` still checks it.
+- A finding carries only its own sets. The WARN lists the recoverable sets and the OK line lists
+  the rest, so no set appears in both.
+- The WARN text names `adopt` for a set and `merge` for one that holds recoverable projects.
+  Nothing is deleted or moved, as before.
+
+### `subtrees[]` gains two additive fields (ADR-0014)
+
+- `kind`: `projects` when the registry holds at least one project **or cannot be read**, which is
+  never reported as empty; `session-only` when it has no project and a session file; `empty`
+  otherwise.
+- `recoverable_projects`: the number of registry entries `merge` would copy from that set, or
+  `null` when that set's registry cannot be read, or when this machine's cannot be read and the
+  set has entries. Only this count is computed, with no worktree probe,
+  so it is an upper bound on what `merge --apply` copies. Network (UNC) paths in other sets are not
+  probed, so they add nothing to the count.
+
+### `DEVTEAM_HOSTNAME` reaches every environment that judges the machine id
+
+- The variable is now passed to the headless workflow child (`scripts/lib/devteam/headless.py`),
+  to the installer environment (`scripts/lib/devteam/providers.py`) and to the desktop app's
+  updater process (`app/src/main/trustedUpdateProcess.ts`).
+- Without it, a child process judged the machine id by a different name than the terminal that set
+  the override, and re-issued the id. This is the same failure as the 2.55.x split, reached through
+  a different caller.
+
+### An unknown host keeps the id and its history
+
+- When the OS host lookup fails, `machine_host()` answers `unknown`. That value is never evidence
+  that a record came from another host.
+- This machine's host name is never taken for a failed lookup, even when it is literally `unknown`.
+  A recorded `unknown` cannot be told apart from a failed lookup and always keeps its id. A re-issue by a later
+  call keeps the `previous` list. The check is not cached, so a later call in the same process
+  can still judge a record once the lookup works.
+
+### Consequences
+
+- Stores with many empty sets from 2.55.x no longer produce a WARN on every bind. They stay on
+  disk, untouched, and are described in `docs/wiki/windows/many-empty-machine-record-sets-are-leftovers.md`.
+- A new `subtrees[]` consumer must treat `recoverable_projects` as nullable.

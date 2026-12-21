@@ -620,12 +620,14 @@ Sem o app, as notificações e registros de tarefas esperam na fila: `devteam no
 **Meus projetos sumiram do app desktop ou do `devteam list`** — ids de máquina criados antes da CLI 2.56.0 podiam ser emitidos de novo sempre que o app e o terminal resolviam o nome do computador de formas diferentes. Assim, um mesmo computador pode ter vários conjuntos de registros (`data/machines/<id>/`), cada um com alguns dos seus projetos. Nada foi perdido; os registros estão sob outros ids. Para recuperar:
 
 1. Faça um backup do store antes: `devteam export --all --to <caminho>`. Rode `devteam path` para ver a localização do store.
-2. Rode `devteam doctor` para listar os conjuntos de registros e quantos projetos cada um tem.
+2. Rode `devteam doctor`. Ele avisa apenas sobre um conjunto de registros que tenha algo que esta máquina pode recuperar: um projeto que ela não tem, ou uma sessão quando esta máquina não tem nenhuma. Conjuntos vazios e conjuntos sem nada que esta máquina não tenha são contados na linha OK e não exigem ação. Um conjunto cujo registro não pode ser lido ainda avisa se tiver uma sessão e esta máquina não tiver nenhuma.
 3. Rode `devteam machine adopt <id>` para o conjunto que contém a maior parte dos seus projetos.
 4. Para cada outro conjunto, rode `devteam machine merge <id>`. Isso é uma simulação e não grava nada. Leia o plano e depois rode `devteam machine merge <id> --apply` para copiar. O merge nunca apaga, move nem sobrescreve; um registro em conflito é informado e ignorado.
 5. Rode `devteam sync --all`. Os projetos copiados mantêm ponteiros para o conjunto antigo até o sync rodar.
 
 Referência: `CLAUDE-md/cli.md`, os comandos `machine`.
+
+**Uma ferramenta de IA não consegue rodar um workflow sozinha no Windows** — o app desktop e o `devteam workflow run` rodam um workflow sem supervisão apenas dentro de uma sessão limitada. O Claude Code não consegue fazer isso no Windows nativo, porque não tem sandbox ali. O opencode não consegue fazer isso em nenhum sistema, porque recusa os comandos de shell que o devteam precisa. As duas ferramentas funcionam normalmente em uma sessão de terminal. Para rodar um workflow sem supervisão no Windows, use o Codex, que tem sandbox próprio no Windows e precisa de uma configuração única que o app mostra, ou rode o comando do workflow em uma sessão de terminal do Claude Code ou do opencode.
 
 **Uma pasta chamada `.dev-team-agents` foi vinculada como projeto** — a pasta do harness não é a raiz de um projeto. Desvincule pelo id, porque a forma por caminho recusa essa pasta: rode `devteam list` para achar o id e depois `devteam unbind --project-id <id>`. Vincular uma pasta `.dev-team-agents` agora vincula a pasta pai. O vínculo é recusado quando esse pai é a sua pasta pessoal ou a raiz do sistema de arquivos.
 

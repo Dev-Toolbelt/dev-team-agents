@@ -615,12 +615,14 @@ Without the app, notifications and task records wait in the queue: `devteam noti
 **My projects disappeared from the desktop app or `devteam list`** — machine ids created before CLI 2.56.0 could be issued again each time the app and the terminal resolved the computer's host name differently. One computer can then have several machine record sets (`data/machines/<id>/`), each holding some of your projects. Nothing is lost; the records sit under other ids. To recover:
 
 1. Back up the store first: `devteam export --all --to <path>`. Run `devteam path` to see the store location.
-2. Run `devteam doctor` to list the record sets and how many projects each one holds.
+2. Run `devteam doctor`. It warns only about a record set that holds something this machine can recover: a project it lacks, or a session when this machine has none. Empty sets and sets with nothing this machine lacks are counted on its OK line and need no action. A set whose registry cannot be read still warns if it holds a session and this machine has none.
 3. Run `devteam machine adopt <id>` for the record set that holds most of your projects.
 4. For each other record set, run `devteam machine merge <id>`. This is a dry run and writes nothing. Read the plan, then run `devteam machine merge <id> --apply` to copy. Merge never deletes, moves or overwrites; a conflicting record is reported and skipped.
 5. Run `devteam sync --all`. Copied projects keep pointers into the old record set until sync runs.
 
 Reference: `CLAUDE-md/cli.md`, the `machine` commands.
+
+**An AI tool cannot run a workflow on its own on Windows** — the desktop app and `devteam workflow run` run a workflow unattended only inside a bounded session. Claude Code cannot do that on native Windows, because it has no sandbox there. opencode cannot do it on any system, because it refuses the shell commands devteam needs. Both tools work normally in a terminal session. To run a workflow unattended on Windows, use Codex, which has its own Windows sandbox and needs a one-time setup that the app shows, or run the workflow command in a terminal session of Claude Code or opencode.
 
 **A folder named `.dev-team-agents` was bound as a project** — the harness folder is not a project root. Unbind it by id, because the path form refuses it: run `devteam list` to find the id, then `devteam unbind --project-id <id>`. Binding a `.dev-team-agents` folder now binds its parent instead. The bind is refused when that parent is your home folder or a filesystem root.
 

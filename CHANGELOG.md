@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`devteam doctor` warns about another machine record set only when this machine can recover something from it.** A set warns when it holds a recoverable project, or a session while this machine has none; an unreadable registry does not switch off the session rule. Other sets, including empty ones, are counted on the OK line. `subtrees[]` gains `kind` and `recoverable_projects` (additive, ADR-0014). Nothing is deleted or moved. ADR-0098, amendment of 2026-12-21.
+- **`DEVTEAM_HOSTNAME` reaches headless workflow runs, the installers and the app updater.** Without it, those callers judged the machine id by another host name and could re-issue it.
+- **An unknown host name keeps the machine id.** When the OS host lookup fails, a recorded id is kept with its `previous` history instead of being re-issued.
 - **`devteam sync --all` and `devteam update` print each failing project's remedy.** A project whose refusal carries a hint, such as a v2 copy of a skill folder that asks for `devteam migrate`, now prints its error and hint. In `--json`, each `problems` entry gains `hint`, which is `null` when the refusal has none.
 - **The legacy compact-rule migration no longer deletes your text.** A compact rule that differs from
   what a release shipped is now left as it is: text you added around it, edits inside it, or a quoted
@@ -53,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is replaced by the current rule. A project whose legacy block was edited keeps the old pre-compact
   rule until the current text from `templates/instruction-blocks/pre-compact-auto-summary.md` is merged
   by hand; bind and the installers now say so (`kept-legacy`).
+
+### Desktop app (unreleased)
+
+- **The updater passes `DEVTEAM_HOSTNAME` to the CLI.** An update judges the machine id by the same host name as a terminal does.
+- **The tool choice says why a tool cannot run workflows on its own.** An installed tool that cannot run workflows unattended is tagged "installed · terminal only here". Claude Code is named as lacking a sandbox on native Windows; opencode is named as unable to run them on any system. The "no tool found" alert becomes "none of the installed AI tools can run workflows on their own" when a tool is installed. No rule is loosened.
 
 ---
 

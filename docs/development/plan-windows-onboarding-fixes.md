@@ -1,6 +1,6 @@
 # Plan — Windows onboarding: machine-record noise and workflow tool wording
 
-**Status:** Approved — 2026-12-21, by the user. Runs in an isolated worktree cut from `main`.
+**Status:** Implemented — 2026-12-21 in the isolated worktree `fix/windows-onboarding`. Not committed. Approved by the user on 2026-12-21.
 
 Two independent fixes from a Windows user report (framework 2.58, app 0.13), approved on 2026-12-21.
 Decisions: leftover record sets are not touched or archived; record the change as an ADR-0098 amendment;
@@ -79,3 +79,22 @@ codex sandbox setup --help
 wsl -l -v
 ```
 `--current-user` in the Codex setup command the app shows has not been confirmed against current Codex docs.
+
+## Result (2026-12-21)
+
+**Machine records (CLI and app).** `doctor` warns about another record set only when it holds something
+`merge` could copy (no worktree probe) or a session while this machine has none. Other sets are counted on
+the OK line. `subtrees[]` gains `kind` and `recoverable_projects`. `DEVTEAM_HOSTNAME` now reaches the
+headless, installer and updater environments. An unknown host keeps the recorded id. Decisions: ADR-0098
+amendment of 2026-12-21; history of the empty sets: `docs/wiki/windows/many-empty-machine-record-sets-are-leftovers.md`.
+
+**Workflow tool wording (app).** Tags, the Claude Code and opencode notes and the alert wording changed.
+No rule was loosened and no CLI output changed. Commit `6131d35`.
+
+**Docs updated.** README and README.pt-BR (troubleshooting: doctor step, Windows workflow note), `CLAUDE-md/cli.md`
+(the `merge` row's doctor sentence), CHANGELOG (Unreleased), the ADR index row, and the wiki index.
+
+**Resolved on coordinator review.** `doctor.py` matches the approved rule and is unchanged: a set warns when it
+holds a recoverable project, or a session while the current set has none. An unreadable registry only means no
+project is provable recoverable; the session rule still applies to that set. The ADR, CHANGELOG, wiki and README
+say this. **Open:** scoped review not yet run; no commit made.
