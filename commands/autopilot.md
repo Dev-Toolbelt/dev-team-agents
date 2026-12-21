@@ -34,7 +34,7 @@ Read the first word of $ARGUMENTS:
 
 ## Start
 
-For a pending local retry, follow autopilot § Codex Desktop instead of steps 1–4. Continue at step 5 only after a successful retry.
+For a pending local retry, follow autopilot § Codex Desktop for both activation and continuation instead of starting a new workflow.
 
 1. **Approved plan.** Resolve it in this order:
    - a plan file in the arguments: it must exist; its `**Status:**` line (`.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Document Lifecycle) must say Approved, otherwise present it under the PLAN GATE below;

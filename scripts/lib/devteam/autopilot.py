@@ -597,11 +597,10 @@ def _forced(provider):
 def _prompt_command(prompt, providers):
     """``(provider, command)`` when the first token of ``prompt`` is a typed activation, else ``None``.
 
-    Only the user's own prompt is read, and only its first token, so a marker anywhere else (in a file
-    the agent read, in the middle of a sentence) never matches. ``--attended`` anywhere disables it.
+    The caller checks the full prompt for an opt-out before passing the bounded prefix here.
     """
     tokens = prompt.split()
-    if not tokens or ATTENDED_FLAG in tokens:
+    if not tokens:
         return None
     for provider in providers:
         prefix = TYPED_PREFIX[provider]
@@ -669,6 +668,9 @@ def typed_activation(payload, provider="auto", root=None):
     """``(provider, command)`` of a typed activation prompt, else ``None``."""
     prompt = _prompt_of(payload)
     if not prompt:
+        return None
+    # Only the activation prefix is bounded. The user can opt out anywhere.
+    if re.search(r"(?<!\S)" + re.escape(ATTENDED_FLAG) + r"(?!\S)", payload["prompt"]):
         return None
     if root is not None and prompt.startswith("[$devteam-") and provider in ("auto", "codex"):
         prompt = _codex_mention(prompt, root)

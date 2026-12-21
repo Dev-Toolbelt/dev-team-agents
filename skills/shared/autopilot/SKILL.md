@@ -103,11 +103,15 @@ revoke a previous remote grant.
 
 For that case or a local-only choice followed by `not_armed` without
 `details.unrouted`, this recovery replaces the general retry above.
-Keep the approved plan, worktree, remaining budget and steps.
+Keep the approved plan, original `--command`, branch and worktree pairs,
+remaining budget, ordered steps and the original orchestrator's continuation point.
 Ask the user to send `$devteam-autopilot start` as a
 new message in this conversation. Only their own prompt can activate the hook.
 On that fresh command for the same pending local run, check status and the
 unchanged pre-flight, then retry once without `--allow` or another chooser.
+On success, pass the run ID back to the original command at its execution
+step. Resume the same architect or the sprint's existing waves and claims
+as applicable. Only a standalone Autopilot start continues at its own step 5.
 Do not reuse a stale plan, an expired budget or a remote choice. If the retry
 fails, report the reason and offer attended execution. Check `UserPromptSubmit`
 for missing activation and `PreToolUse` for `not_claimed` in `/hooks`.
