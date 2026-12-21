@@ -651,11 +651,27 @@ def _typed_provider(payload, forced, first_token):
     return ["claude"] if claude_shaped else ["opencode"]
 
 
-def typed_activation(payload, provider="auto"):
+def _codex_mention(prompt, root):
+    match = re.match(r"\[\$(devteam-[a-z]+)\]\(([^\r\n]+?)/\.codex/skills/\1/SKILL\.md\)(?=\s|$)", prompt)
+    if not match:
+        return prompt
+    name, checkout = match.groups()
+    expected = Path(root).as_posix()
+    if checkout != expected:
+        # On macOS the hook uses pwd -P, while a skill link can use /var or /tmp.
+        if not (checkout.startswith(("/var/", "/tmp/")) and expected == "/private" + checkout
+                and _real(checkout) == expected):
+            return prompt
+    return "$" + name + prompt[match.end():]
+
+
+def typed_activation(payload, provider="auto", root=None):
     """``(provider, command)`` of a typed activation prompt, else ``None``."""
     prompt = _prompt_of(payload)
     if not prompt:
         return None
+    if root is not None and prompt.startswith("[$devteam-") and provider in ("auto", "codex"):
+        prompt = _codex_mention(prompt, root)
     first = prompt.split(None, 1)[0] if prompt.split() else ""
     return _prompt_command(prompt, _typed_provider(payload, _forced(provider), first))
 
@@ -844,7 +860,7 @@ def arm(root, payload, provider="auto", now=None):
         if key is None:
             return result
         label = None
-        found = typed_activation(payload, provider)
+        found = typed_activation(payload, provider, root)
         if found is not None:
             source, resolved, command = "typed", found[0], found[1]
         else:
@@ -855,7 +871,7 @@ def arm(root, payload, provider="auto", now=None):
         with _lock(root, HOOK_LOCK_TIMEOUT):
             path = _armed_dir(root) / "{}.json".format(key)
             if source == "chosen" and label is None:
-                # Autopilot was offered and the user picked something else: no arming survives that answer.
+                # An async acknowledgement is not a choice. No previous grant survives an unanswered offer.
                 try:
                     os.unlink(str(path))
                 except OSError:
@@ -931,7 +947,7 @@ def pause(root, payload, provider="auto", now=None):
         session_id = _session_of(payload) if isinstance(payload, dict) else ""
         if not prompt or not session_id or not _bound(root) or is_automation(prompt):
             return result
-        if typed_activation(payload, provider) is not None:
+        if typed_activation(payload, provider, root) is not None:
             return result
         with _lock(root, HOOK_LOCK_TIMEOUT):
             # The user came back to this session: every active run it owns pauses, and no other session's does.
@@ -1364,16 +1380,18 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
         armings = _load_armings(root, now)
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
-                          hint="Autopilot starts only from the user's own typed command or their chosen "
-                               "`Autopilot…` option; it cannot be started from a file or a tool output.")
+                          hint="Autopilot needs the user's own command or a verified answer. On Codex, opening "
+                               "an async chooser does not confirm an answer. Check UserPromptSubmit and "
+                               "PostToolUse in /hooks. For local commits only, the user can type "
+                               "`$devteam-autopilot start` in this session.")
         top = checkout_top(root)
         claimed = [(p, a) for p, a in armings if _claim_path(a, now) == top]
         _clear_claims(armings)
         if not claimed:
             raise _refuse(EnvError, "no session claimed this start for {}".format(top), "not_claimed",
-                          hint="`devteam autopilot start` binds to the session that runs it: run it as that session's "
-                               "own shell call (not from a sub-agent, a script or a wrapper), in the checkout it is "
-                               "for, and retry within a minute.",
+                          hint="Check PreToolUse. Run `devteam autopilot start` directly in the same session "
+                               "and checkout, with a literal absolute --path and no variables, wrapper or "
+                               "sub-agent. Retry within a minute.",
                           armed=len(armings))
         if len(claimed) > 1:
             raise _refuse(ConflictError, "more than one session claimed this start for {}".format(top),
@@ -1780,7 +1798,7 @@ def _from_payload(payload):
     event = _first(payload, "hook_event_name")
     tool = _first(payload, "tool_name") or _first(payload, "tool")
     tool_input = _dict(payload.get("tool_input")) or _dict(payload.get("args"))
-    if event in ("", "PreToolUse") and tool in QUESTION_TOOLS:
+    if event in ("", "PreToolUse") and tasks.codex_tool(tool) in QUESTION_TOOLS:
         questions = _first_questions(payload)
         if questions:
             text = _first(questions[0], "question", "title", "header")
