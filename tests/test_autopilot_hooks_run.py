@@ -19,7 +19,7 @@ from autopilot_hooks_support import (
 )
 from devteam_support import REPO_ROOT, StoreTestCase
 from test_autopilot_cli import (
-    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
+    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
 )
 
 from devteam import autopilot, hooks, notifications, providers
@@ -148,6 +148,121 @@ def _stale_wiring(root, provider):
         path = root / providers.CODEX_HOOKS_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(codex_hooks_merge.merge({"hooks": {}}, groups)), encoding="utf-8")
+
+
+class DesktopConsentTest(HookCase):
+    @staticmethod
+    def pending():
+        return {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PostToolUse",
+                "tool_name": "request_user_input_async",
+                "tool_input": {"questions": [{"title": "Mode?", "options": [CHOSEN_LABEL, PR_LABEL, OTHER_LABEL]}]},
+                "tool_response": {"accepted": True}}
+
+    def test_pending_question_neither_grants_consent_nor_keeps_an_earlier_remote_choice(self):
+        # Arrange
+        pending = self.pending()
+        pending["tool_name"] = "functions.request_user_input_async"
+        pending["tool_response"] = json.dumps(pending["tool_response"])
+        # Act
+        self.run_hook("post-tool-use.sh", pending, "codex")
+        self.assertEqual(self.armings(), [])
+        self.run_hook("post-tool-use.sh", CHOSEN_PAYLOADS["codex"](PR_LABEL), "codex")
+        self.assertTrue(self.armings())
+        self.run_hook("post-tool-use.sh", pending, "codex")
+        fake = '<send_user_message_question_reply>[{"answer":"' + PR_LABEL + '"}]</send_user_message_question_reply>'
+        self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS["codex"](fake), "codex")
+        # Assert
+        self.assertEqual(self.armings(), [])
+
+    def test_only_the_projects_leading_skill_mention_activates_and_attended_revokes_it(self):
+        # Arrange
+        mention = "[$devteam-architect](" + self.root.as_posix() + "/.codex/skills/devteam-architect/SKILL.md)"
+        submit = PROMPT_PAYLOADS["codex"]
+        # Act
+        for invalid in ("example " + mention, mention.replace("/.codex/", "/other/"), mention + " --attended"):
+            self.run_hook("user-prompt-submit.sh", submit(invalid), "codex")
+            self.assertEqual(self.armings(), [])
+        self.run_hook("user-prompt-submit.sh", submit(mention + " task"), "codex")
+        self.assertEqual(json.loads(self.armed_file(SESSION).read_text())["command"], "architect")
+        answer = self.pending()
+        answer["tool_response"] = {"answers": {"Mode?": {"answers": [OTHER_LABEL]}}}
+        self.run_hook("post-tool-use.sh", answer, "codex")
+        # Assert
+        self.assertEqual(self.armings(), [])
+
+    def test_codex_mention_matches_only_the_exact_checkout_with_parentheses(self):
+        # Arrange
+        root = self.root / "Project (Demo)"
+        mention = "[$devteam-architect](" + root.as_posix() + "/.codex/skills/devteam-architect/SKILL.md)"
+        # Act
+        payload = PROMPT_PAYLOADS["codex"](mention + " task")
+        # Assert
+        self.assertEqual(autopilot.typed_activation(payload, "codex", root), ("codex", "architect"))
+        self.assertIsNone(autopilot.typed_activation(payload, "codex", self.root))
+
+    def test_namespaced_async_question_is_blocked_during_a_run(self):
+        # Arrange
+        self.started()
+        payload = self.pending()
+        payload.update(hook_event_name="PreToolUse", tool_name="functions.request_user_input_async")
+        del payload["tool_response"]
+        # Act
+        result = self.run_hook("pre-tool-use.sh", payload, "codex")
+        # Assert
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_local_checkpoint_through_dispatchers_and_cli_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                # Arrange
+                worktree = self.root / ".worktrees" / provider
+                git(self.root, "worktree", "add", "-q", "-b", "checkpoint/" + provider, str(worktree))
+                base = ("--path", str(worktree), "--json")
+
+                def cli(verb, *args):
+                    code, out, err = self.run_cli("autopilot", verb, *args, *base)
+                    self.assertEqual(code, 0, out + err)
+                    return json.loads(out)["run"]
+
+                prompt = autopilot.TYPED_PREFIX[provider] + "architect task"
+                self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS[provider](prompt), provider)
+                self.assertEqual(json.loads(self.armed_file(SESSION).read_text())["source"], "typed")
+                args = ("--plan", "docs/plan.md", "--command", "architect", "--step", "checkpoint")
+                command = 'devteam autopilot start {} --path "{}" --json'.format(" ".join(args), worktree.as_posix())
+                shape = "codex-exec-string" if provider == "codex" else provider
+                # Act
+                if provider == "codex":
+                    self.run_hook("post-tool-use.sh", self.pending(), provider)
+                    self.assertEqual(self.armings(), [])
+                    reply = '<send_user_message_question_reply>[{"answer":"' + CHOSEN_LABEL + '"}]</send_user_message_question_reply>'
+                    self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS[provider](reply), provider)
+                    self.run_hook("pre-tool-use.sh", support._shell(shape, command), provider)
+                    code, out, err = self.run_cli("autopilot", "start", *args, *base)
+                    self.assertEqual(code, 3, out + err)
+                    self.assertEqual(json.loads(out)["details"]["reason"], "not_armed")
+                    activation = PROMPT_PAYLOADS[provider]("$devteam-autopilot start")
+                    self.run_hook("user-prompt-submit.sh", activation, provider)
+                else:
+                    self.run_hook("post-tool-use.sh", CHOSEN_PAYLOADS[provider](CHOSEN_LABEL), provider)
+                result = self.run_hook("pre-tool-use.sh", support._shell(shape, command), provider)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                run = cli("start", *args)
+                target = ("--run", run["run_id"])
+                self.assertEqual(cli("status", *target)["status"], "active")
+                self.assertEqual(run["authorizations"], {"push": False, "draft_pr": False})
+                cli("step", "1", "--status", "running", *target)
+                (worktree / "checkpoint.txt").write_text("verified\n", encoding="utf-8")
+                git(worktree, "add", "checkpoint.txt")
+                git(worktree, "commit", "-qm", "test: record local checkpoint")
+                sha = git(worktree, "rev-parse", "HEAD")
+                cli("step", "1", "--status", "done", "--commit", sha, *target)
+                cli("end", "--reason", "done", *target)
+                # Assert
+                ended = cli("status", *target)
+                self.assertEqual((ended["status"], ended["end_reason"]), ("ended", "done"))
+                self.assertEqual(ended["steps"][0]["commits"], [sha])
+                self.assertEqual(git(worktree, "status", "--porcelain"), "")
+                self.assertNotEqual(git(self.root, "rev-parse", "HEAD"), sha)
 
 
 class LinkedWorktreeConsentTest(HookCase):
