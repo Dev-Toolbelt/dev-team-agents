@@ -1,6 +1,6 @@
 ---
 name: docs-templates
-description: Templates for docs/ and the layout setup creates — development files or gated skeleton.
+description: Templates for docs/ and the layout setup creates — development, site or gated skeleton.
 disable-model-invocation: true
 ---
 
@@ -29,8 +29,9 @@ The layout is chosen once, on FIRST_RUN, from `PROJECT_TYPE` (`.dev-team-agents/
 |----------------|--------|--------------|
 | `new` | `gated` — record it (below), then create § Gated Skeleton | § Gated Skeleton |
 | `inherited`, `maintenance` | `development` — write no key; absent means `development` | § Development Docs, unchanged |
+| Any project with `docs_layout` recorded (`site` included) | Kept as recorded, on `FIRST_RUN` as well | Resolved through the map; never § Gated Skeleton unless the layout is `gated` |
 
-REFRESH never changes the layout. An existing project moves to `gated` only through the opt-in migration (`.dev-team-agents/skills/shared/doc-flow/references/migration.md`).
+REFRESH and FIRST_RUN never change a recorded layout. An existing project moves to `gated` only through the opt-in migration (`.dev-team-agents/skills/shared/doc-flow/references/migration.md`).
 
 ### Recording the layout
 
@@ -228,7 +229,7 @@ Omit section if no config files found.]
 
 ## `design-system` doc (UI projects only)
 
-`docs/design/design-system.md` in both layouts.
+`docs/design/design-system.md` in every layout.
 
 ```markdown
 <!-- last-updated: [YYYY-MM-DD] -->

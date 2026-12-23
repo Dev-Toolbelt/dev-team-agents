@@ -210,7 +210,7 @@ Skip the rest of the Context Loading Order (README, `project.md`, session summar
 
 ## Doc Layout
 
-Where each project document lives depends on `docs_layout` in `.dev-team-agents/project.json` (`development` when absent, `gated` for new projects). The canonical map is `.dev-team-agents/scripts/lib/doc-layouts.json`; the flow, owners and gates are `.dev-team-agents/skills/shared/doc-flow/SKILL.md`.
+Where each project document lives depends on `docs_layout` in `.dev-team-agents/project.json` (`development` when absent, `gated` for new projects set up by `/devteam:setup`, `site` for new static-site projects set up by their workflow). The canonical map is `.dev-team-agents/scripts/lib/doc-layouts.json`; the flow, owners and gates are `.dev-team-agents/skills/shared/doc-flow/SKILL.md`.
 
 | Rule | Detail |
 |------|--------|

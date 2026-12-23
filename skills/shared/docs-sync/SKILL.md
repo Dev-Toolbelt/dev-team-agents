@@ -27,7 +27,7 @@ Agents call this skill after completing any task that changes project state. It 
 ## Document Schemas
 
 Each schema is named by its key in `scripts/lib/doc-layouts.json` (canonical); paths are shown for
-the `development` layout (the default) and the `gated` layout where they differ. Resolve the actual
+the `development` layout (the default) and the `gated` layout where they differ. The `site` layout shares the `development` paths for these schemas. Resolve the actual
 path with `bash .dev-team-agents/scripts/doc-path.sh <key>` — rules in
 `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout. Facts follow § Owner Rule: one owning doc each.
 

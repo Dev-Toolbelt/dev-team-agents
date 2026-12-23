@@ -783,7 +783,7 @@ echo "DOCS_LAYOUT: $LAYOUT"
 
 ### When `DOCS_LAYOUT: development`
 
-Not a finding. Report `Docs layout — development` as OK and add **one** INFO line under *Recommendations*: the gated layout is available through the opt-in migration (`fix-patterns.md` § Docs layout migration). Do not ask, do not repeat it per document, never mark it WARN.
+Not a finding. Report `Docs layout — development` as OK and add **one** INFO line under *Recommendations*: the gated layout is available through the opt-in migration (`fix-patterns.md` § Docs layout migration). Do not ask, do not repeat it per document, never mark it WARN. `site` is reported as `Docs layout — site`, OK, with no migration line and no other finding for the layout itself.
 
 ### When `DOCS_LAYOUT: gated`
 

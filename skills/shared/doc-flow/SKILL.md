@@ -6,7 +6,7 @@ description: Gated pre-implementation doc flow — stages, owners, trace chain, 
 # Doc Flow
 
 The documentation flow a **new** system walks before and during implementation. It applies only when the
-project's layout is `gated` (§ Doc Layout); the `development` layout keeps today's flow unchanged.
+project's layout is `gated` (§ Doc Layout); the `development` and `site` layouts keep today's flow unchanged.
 `/devteam:plan` walks it (§ Stages); every other agent reads the rows that concern its role.
 
 ## Principles
@@ -23,7 +23,7 @@ project's layout is `gated` (§ Doc Layout); the `development` layout keeps toda
 
 | Item | Rule |
 |---|---|
-| Signal | `.dev-team-agents/project.json` key `docs_layout` ∈ {`development`, `gated`}. Absent means `development` |
+| Signal | `.dev-team-agents/project.json` key `docs_layout` ∈ {`development`, `gated`, `site`}. Absent means `development` |
 | Who sets `gated` | `/devteam:setup` on FIRST_RUN of a new project. An existing project switches only through the opt-in migration (§ Migration) |
 | Map | `.dev-team-agents/scripts/lib/doc-layouts.json` — one key per fact category, with its owning path per layout, owner agent and `readonly` flag. It is the only list of doc paths; this skill names keys and shows the gated path for orientation |
 | Resolve a path | `bash .dev-team-agents/scripts/doc-path.sh <key>` prints `<write-root>/<path>`, or nothing when the layout has no such doc. `--layout` prints the layout; `--readonly` prints the read-only paths and `--writable` the writable owner-doc paths, one per line |

@@ -40,7 +40,7 @@ Report the doc path, the `tokens.css` path, the approximations (what to confirm 
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### ui-ux-designer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc and `tokens.css` — never the image, which stays ignored and unstaged.
+2. **Hand off** — run on its own, the working tree is left dirty on purpose; inside the static-site workflow the engine commits this output instead. Close with one line: `/devteam:commit` to commit the generated doc and `tokens.css` — never the image, which stays ignored and unstaged.
 
 ## Unattended run
 

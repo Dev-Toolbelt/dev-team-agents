@@ -61,8 +61,8 @@ What an approved prototype (`.dev-team-agents/skills/design/site-prototype/SKILL
 | `data-system="cookie-banner" / "contact-fab" / "signature"` | `src/components/system/*`, rendered once by `BaseLayout.astro`; `signature` is `AstrotechSignature.astro` |
 | `data-system="404" / "legal-<slug>"` | `src/pages/404.astro` and the legal pages, with the site's standard legal templates |
 | `shared/scripts/<behavior>.js` | A plain `<script>` in the owning component importing typed logic from `src/utils/<behavior>.ts` |
-| `assets/` SVG logos and icons; raster logos the pages link in `kit-logomarca/` | `public/images/` (logo as `<img>` with an aspect-ratio var) |
-| The pages' favicon links to `kit-logomarca/icones/` | Copy `icones/favicon/` and `icones/web/` to `public/icones/favicon/` and `public/icones/web/`, keeping the subfolders, and paste `icones/web/trecho-head.html` as is into `BaseLayout.astro`'s `<head>` (its paths already point at `/icones/`); a kit with only `favicon/` has no snippet: write the tags by hand |
+| `assets/` SVG logos and icons; raster logos the pages link in the logo kit folder | `public/images/` (logo as `<img>` with an aspect-ratio var) |
+| The pages' favicon links to `icones/` in the logo kit folder | Copy `icones/favicon/` and `icones/web/` to `public/icones/favicon/` and `public/icones/web/`, keeping the subfolders, and paste `icones/web/trecho-head.html` as is into `BaseLayout.astro`'s `<head>` (its paths already point at `/icones/`); a kit with only `favicon/` has no snippet: write the tags by hand |
 | `assets/client/` photos | `src/assets/` through `astro:assets` `<Image>` (width, height, formats, lazy) |
 | Page `<title>` / meta description | `SEO.astro` props from `src/config/` or the CMS |
 

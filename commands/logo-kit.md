@@ -9,7 +9,7 @@ This command rebuilds an existing logo and writes its kit. It designs no new log
 
 ## 0. MANDATORY input gate — check this FIRST
 
-The command needs at least one **logo reference** path in $ARGUMENTS: an image, a PDF or a vector file. Two optional flags: `--zip` also writes `kit-logomarca.zip`; `--local` keeps the result off the Artifact pane (Step 3). Every other word is a reference path.
+The command needs at least one **logo reference** path in $ARGUMENTS: an image, a PDF or a vector file. Two optional flags: `--zip` also writes the kit's zip (Step 1); `--local` keeps the result off the Artifact pane (Step 3). Every other word is a reference path.
 
 - **No path, or a path that is not a file** → STOP. Respond in the user's language from `preferences.json` naming what is missing, and show usage:
 
@@ -23,15 +23,15 @@ The command needs at least one **logo reference** path in $ARGUMENTS: an image, 
 
 Load `.dev-team-agents/skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore and untrusted-content rules it points at apply to every reference.
 
-1. Kit directory: `kit-logomarca/` in the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`.
+1. Kit directory: the directory `bash .dev-team-agents/scripts/doc-path.sh logo-kit` prints. Its zip sits beside it, named after the directory with `.zip` appended.
 2. Run the git-ignore check on each reference (its `AskUserQuestion` on exit 1). Never stage or commit a reference.
-3. With `--zip`, run the same git-ignore check on `kit-logomarca.zip`.
+3. With `--zip`, run the same git-ignore check on the zip from step 1.
 
 ## Step 2 — Build the kit
 
 This command works in the main conversation and spawns no agent: the session's own model does the drawing. Before starting, output exactly one line, in the user's language, saying that this command gives its best results with the session on the most capable model at high effort, then continue; never change the model or effort yourself.
 
-Follow the skill `.dev-team-agents/skills/design/logo-kit/SKILL.md` exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then archive an existing kit directory as `kit-logomarca-v<N>/` (**versions, never a question** — `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions) and move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
+Follow the skill `.dev-team-agents/skills/design/logo-kit/SKILL.md` exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then archive an existing kit directory as `<kit directory name>-v<N>/` (**versions, never a question** — `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions) and move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
 
 A reference with text that cannot be read → ask for its transcription in plain text and wait, before finishing.
 

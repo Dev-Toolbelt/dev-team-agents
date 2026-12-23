@@ -50,7 +50,7 @@ Run the 15 health check categories from `setup-health-check/references/checks-li
 11. Memory Artifacts
 12. Python Prerequisite
 13. Helper Tools — missing tools are installed by `devteam tools install` without asking (ADR-0060)
-14. Docs Layout — `development` is reported once with the opt-in migration, never as an error; `gated` is validated
+14. Docs Layout — `development` is reported once with the opt-in migration, never as an error; `site` is reported as OK with no migration; `gated` is validated
 15. Docker — report only (engine reachability and orphan count); never stops or cleans
 
 For **Category 4**, run the check once for **each** provider in `<providers>`:

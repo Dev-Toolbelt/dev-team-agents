@@ -14,7 +14,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — covers README
 **Analyst-specific additions after project-context loads:**
 
 - Read the backlog (`backlog-index` doc and `docs/backlog/`) if it exists — current scope and sprints
-- Resolve the docs layout: `bash .dev-team-agents/scripts/doc-path.sh --layout` (`gated` or `development`). In `gated`, load `.dev-team-agents/skills/shared/doc-flow/SKILL.md` — it owns the stages, their exit gates, § Owner Rule and § Definition of Ready
+- Resolve the docs layout: `bash .dev-team-agents/scripts/doc-path.sh --layout` (`gated`, `development` or `site`). In `gated`, load `.dev-team-agents/skills/shared/doc-flow/SKILL.md` — it owns the stages, their exit gates, § Owner Rule and § Definition of Ready
 - Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` — **every** question with a finite set of answers must use `AskUserQuestion` (dynamic quiz), never plain `(yes/no)` text
 - If a requirement, acceptance criterion, or example you write includes a code or config snippet, follow `.dev-team-agents/skills/shared/comments-policy/SKILL.md`
 
@@ -90,7 +90,7 @@ For each finding: be specific, explain **why it matters** in 1–2 sentences, an
 
 ## Gated Layout — Stages 0 and 1
 
-Only when the layout is `gated`; stage order and exit gates belong to doc-flow § Stages. The `development` layout skips this section and keeps Step 5.
+Only when the layout is `gated`; stage order and exit gates belong to doc-flow § Stages. The `development` and `site` layouts skip this section and keep Step 5.
 
 - **Stage 0 — intake.** Save each raw input (meeting notes, brainstorm, scope doc, email) as a **new** `docs/source/` file — shape, name, `Q<n>` IDs and answers per doc-flow § Stages → Stages 0 and 1. Never edit or delete an existing file there (§ Read-only Inputs).
 - **Stage 1 — product.** Run Steps 1–4 on the source files, then write `docs/prd.md`, `docs/glossary.md` and `docs/nfr.md` as drafts from `.dev-team-agents/templates/prd-template.md`, `.dev-team-agents/templates/glossary-template.md` and `.dev-team-agents/templates/nfr-template.md` — write order, `[A<n>]` defaults and citations per Stages 0 and 1; PRD rules link `NFR-<nn>` for numbers (§ Owner Rule).

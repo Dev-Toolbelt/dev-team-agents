@@ -33,9 +33,9 @@ The kit is the client's own brand material, so it is **committed**; the referenc
 
 | Item | Where |
 |---|---|
-| Kit directory | `kit-logomarca/` beside the `brand-guide` doc: the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`. Never a literal path |
-| Existing kit | Archived as `kit-logomarca-v<N>/` per `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions, then the new one is written |
-| Zip, on request | `kit-logomarca.zip` beside the directory, holding exactly the directory's files. It duplicates them, so it is git-ignored through the check of `client-briefing` § Inputs |
+| Kit directory | The directory `bash .dev-team-agents/scripts/doc-path.sh logo-kit` prints. Its name follows the project's docs layout (`design/kit-logomarca/` in `development` and `gated`, `brand/logo-kit/` in `site`). Never a literal path |
+| Existing kit | Archived as `<kit directory name>-v<N>/` per `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § Archived Versions, then the new one is written |
+| Zip, on request | `<kit directory name>.zip` beside the directory, holding exactly the directory's files. It duplicates them, so it is git-ignored through the check of `client-briefing` § Inputs |
 | Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered. In a workflow run it is the one `interaction-patterns` § Unattended Run names |
 
 File names are a fixed standard and are not translated — the Portuguese words are identifiers:

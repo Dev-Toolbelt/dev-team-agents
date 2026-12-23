@@ -43,7 +43,7 @@ Report the generated path, the Open Items grouped by who answers them, and the s
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### seo-specialist` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:layout` for the layout proposals, which read the guide.
+2. **Hand off** — run on its own, the working tree is left dirty on purpose; inside the static-site workflow the engine commits this output instead. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:layout` for the layout proposals, which read the guide.
 
 ## Unattended run
 

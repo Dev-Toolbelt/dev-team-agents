@@ -120,7 +120,7 @@ Load `.dev-team-agents/skills/shared/auto-routing/SKILL.md` for the template and
 
 ### Step 6 — Generate Project Docs
 
-Load `.dev-team-agents/skills/shared/docs-templates/SKILL.md` for the templates and the Source Synthesis Rule; use real scan data. Its § Docs Layout on Setup decides layout and file list: a **new** project records `docs_layout: gated` in `.dev-team-agents/project.json` and gets § Gated Skeleton (the flow it starts: `.dev-team-agents/skills/shared/doc-flow/SKILL.md`); an inherited or maintenance project keeps § Development Docs exactly. **Never overwrite an existing file** — `docs/wiki/README.md` included.
+Load `.dev-team-agents/skills/shared/docs-templates/SKILL.md` for the templates and the Source Synthesis Rule; use real scan data. Its § Docs Layout on Setup decides layout and file list: a **new** project with no recorded `docs_layout` records `gated` in `.dev-team-agents/project.json` and gets § Gated Skeleton (the flow it starts: `.dev-team-agents/skills/shared/doc-flow/SKILL.md`); an inherited or maintenance project keeps § Development Docs exactly. A recorded layout, `site` included, is never replaced, and a `site` project gets the development document list resolved through the map. **Never overwrite an existing file** — `docs/wiki/README.md` included.
 
 ---
 

@@ -22,7 +22,7 @@ The `product-analyst` owns the content and the deliverable. Planning is business
 
 ## Layout — pick the sequence
 
-Run `bash .dev-team-agents/scripts/doc-path.sh --layout`. `development` (also empty output, or no script) → the **Sequence** below, unchanged. `gated` → the **Gated Sequence** instead; the Sequence does not run.
+Run `bash .dev-team-agents/scripts/doc-path.sh --layout`. `development` or `site` (also empty output, or no script) → the **Sequence** below, unchanged. `gated` → the **Gated Sequence** instead; the Sequence does not run.
 
 ## Sequence — the main conversation owns it
 

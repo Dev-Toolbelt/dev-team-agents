@@ -23,7 +23,7 @@ Resolve every doc by its map key (`bash .dev-team-agents/scripts/doc-path.sh <ke
 | Client briefing, SEO guide | `client-briefing`, `seo-guide` docs | Facts and copy; the page `<title>` and description |
 | Design tokens | `tokens.css` beside the `design-system-full` doc | Copied as the base of `shared/tokens.css`; names stay as they are |
 | Design system | `design-system-full` (or `design-system`) doc | Breakpoints, type scale, spacing, radius, motion |
-| Logo kit | `kit-logomarca/` beside the `brand-guide` doc | SVG logos copied into `assets/`; raster logos and the icons linked where they are (§ Images and Assets) |
+| Logo kit | The logo kit folder, `bash .dev-team-agents/scripts/doc-path.sh logo-kit` | SVG logos copied into `assets/`; raster logos and the icons linked where they are (§ Images and Assets) |
 | Client photos | The client inputs folder | Copied into `assets/client/` |
 | Approval notes (prototype mode) | `layout-approval.json` beside the `layout-proposals` doc when it exists, else the Approval section of the `layout-proposals` doc | The client's own words |
 
@@ -115,7 +115,7 @@ A label the map does not list gets an id in the same `system-<name>.<field>` for
 |---|---|
 | Element | `<img src alt width height loading>`, `width`/`height` the intrinsic size, `loading="lazy"` below the fold and `eager` for the hero |
 | Never | `background-image`, data URIs, hotlinked images |
-| Logo | SVG logos copied from the logo kit into `assets/`. Raster logos (PNG) and the icons (`icones/` in the kit) are never copied: the pages link them by a relative path to their committed place in `kit-logomarca/` beside the `brand-guide` doc, so a fresh clone resolves them. Never redrawn, recolored or cropped. Every page links `icones/favicon/favicon.svg`, `icones/favicon/favicon.ico`, `icones/favicon/favicon-32.png` and `icones/web/apple-touch-icon.png`; in a kit with only `favicon/`, link `favicon.svg`, `favicon.ico`, `favicon-48.png` and `apple-touch-icon.png` from there. The prototype never links the manifest or a `theme-color` (its CSP `default-src 'none'` blocks the manifest); both arrive at the port (`references/astro-target.md`).
+| Logo | SVG logos copied from the logo kit into `assets/`. Raster logos (PNG) and the icons (`icones/` in the kit) are never copied: the pages link them by a relative path to their committed place in the logo kit folder (`doc-path.sh logo-kit`), so a fresh clone resolves them. Never redrawn, recolored or cropped. Every page links `icones/favicon/favicon.svg`, `icones/favicon/favicon.ico`, `icones/favicon/favicon-32.png` and `icones/web/apple-touch-icon.png`; in a kit with only `favicon/`, link `favicon.svg`, `favicon.ico`, `favicon-48.png` and `apple-touch-icon.png` from there. The prototype never links the manifest or a `theme-color` (its CSP `default-src 'none'` blocks the manifest); both arrive at the port (`references/astro-target.md`).
 | Client photos | Copied into `assets/client/`, resized to at most 2560px on the long side with a tool already on the machine (none → copied as is); the originals stay untouched |
 | Missing image | A neutral box with a visible label naming the photo needed, sized as the final image; never a stand-in presented as the client's |
 | Icons | SVG files in `assets/`, referenced by `<img>` or `<use>`; from the project's set or drawn simply; no icon font, no CDN |
@@ -147,7 +147,7 @@ The record doc (`layout-proposals` or `site-prototype`) states that the pages lo
 
 ## Git
 
-- The folder's code is committed with its record doc, and only files of the kinds the commit allows: `.md`, `.html`, `.css`, `.js`, `.svg`, `.json`. That is why `assets/` holds SVG only and raster brand files stay linked in `kit-logomarca/` (§ Images and Assets).
+- The folder's code is committed with its record doc, and only files of the kinds the commit allows: `.md`, `.html`, `.css`, `.js`, `.svg`, `.json`. That is why `assets/` holds SVG only and raster brand files stay linked in the logo kit folder (§ Images and Assets).
 - `assets/client/` is never committed. **Client-photo ignore rule:** before copying a photo, run the git-ignore check of `.dev-team-agents/skills/shared/client-briefing/SKILL.md` § Inputs on the folder's `assets/client/` path; the line written is a glob that covers archived versions too (`<parent>/layouts*/assets/client/`, `<parent>/prototype*/assets/client/`, relative to the repository root). Never stage a file from it or from the client inputs.
 
 ## Record Doc — Prototype Mode
@@ -179,6 +179,6 @@ The `site-prototype` doc is the committed record of the prototype; the layout-mo
 - [ ] One `<h1>` per page, landmarks, alt text, visible focus, 44px targets, contrast checked
 - [ ] Desktop (1440) and Mobile (390) frames both look finished, not shrunk
 - [ ] Copy is real; nothing invented; no third-party material
-- [ ] `assets/` holds SVG only; raster logos and icons resolve through relative links into `kit-logomarca/`
+- [ ] `assets/` holds SVG only; raster logos and icons resolve through relative links into the logo kit folder
 - [ ] `assets/client/` is git-ignored and nothing from it or the client inputs is staged
 - [ ] Each HTML file carries the prototype header comment
