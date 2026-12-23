@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04 (amended and accepted 2026-12-05)  
 **Status:** Accepted  
-**Amended by:** [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) — the run history lists run folders again after a restart; in the app, a busy project queues a tool run instead of refusing it; [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) — `clarify` and `clarify_args` on a tool step and a pre-run check before the run (the resume rule of § 4 is unchanged)  
+**Amended by:** [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) — the run history lists run folders again after a restart; in the app, a busy project queues a tool run instead of refusing it; [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) — `clarify` and `clarify_args` on a tool step and a pre-run check before the run (the resume rule of § 4 is unchanged); [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) — the kit's folder in decision 7 follows the project's docs layout  
 **Deciders:** project maintainer, software-architect  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/inputs.py`, `app/src/renderer/tools/**`, `app/src/renderer/newProject/tool*.ts`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`
 
@@ -102,7 +102,8 @@ constraints:
    (`kit-logomarca/` beside `brand-guide`, the `seo-guide` doc, `design-system-full` and
    `tokens.css`), in the project or in the run folder, so a later site workflow or command finds them
    in a project. Client files enter through the same intake (`client-inputs/`, git-ignored in a
-   project).
+   project). **Amended 2026-12-23 (ADR-0122):** the kit's folder is the `logo-kit` map key, so it is
+   `brand/logo-kit/` in a `site` project and `design/kit-logomarca/` elsewhere, a run folder included.
 8. **Run folders are kept until the user deletes them.** No command, GC, `doctor` or `sync` removes
    one (No-Destruction Rule, `skills/shared/setup-health-check/SKILL.md`). The one exception is the
    CLI's own just-created folder when a run fails while it is still empty. The app offers **Reveal**

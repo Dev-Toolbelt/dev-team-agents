@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-01  
 **Status:** Accepted  
+**Amended by:** [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (where the site's files live, what the engine commits)  
 **Deciders:** dev-team-agents maintainers  
 **Amends:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md)  
 **Relates to:** [ADR-0032](0032-bind-writes-provider-native-ask-rules-for-integration-writes.md) (the `workflow answer` ask rule), [ADR-0045](0045-a-gated-pre-implementation-documentation-flow-is-the-default-docs-layout-for-new-projects.md) (the `content-map` and `site-prototype` doc keys, one owner each), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md) (client photos stay out of git), [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (the plan's page sprints run in parallel)  
@@ -109,6 +110,8 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   7 days earlier, with `npm audit signatures` and the lockfile committed, and wires it.
 
 **Amended 2026-12-04.** The logo kit step now produces the full icon kit (`icones/`: vectors, PNGs, favicons and `web/` with the manifest and the head tags), not only the favicon set named above. The prototype links the favicons from `icones/`. A kit made before that change falls back to `favicon/`, which the prototype links as `favicon.svg`, `favicon.ico`, `favicon-48.png` and `apple-touch-icon.png`. The prototype does not link the manifest, because its fixed content security policy would block it. The port to Astro wires the manifest in: it copies `icones/favicon` and `icones/web` to `public/icones/` and pastes `trecho-head.html` into `BaseLayout.astro`.
+
+**Amended 2026-12-23 (ADR-0122).** A new project uses the `site` docs layout: the layout proposals, `layouts/` and the directions and approval files live in `design/proposals/`, and the kit in `brand/logo-kit/`. The prototype stays in `design/`. The engine also commits the output of the briefing, SEO guide, content map, design system and plan steps. An existing project keeps its paths.
 
 ### 4. Amendment: a run outlives a change to its workflow, and keeps what each step reported
 

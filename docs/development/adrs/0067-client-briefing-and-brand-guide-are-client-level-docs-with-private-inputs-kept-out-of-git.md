@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-17  
 **Status:** Accepted  
+**Amended by:** [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (the kit's folder; the workflow commits the briefing)  
 **Deciders:** Maintainer  
 **Applies to:** `skills/shared/client-briefing/**`, `skills/design/brand-design-system/**`, `commands/brief.md`, `commands/brand.md`, `commands/design-system.md`, `commands/briefing.md`, `commands/layout.md`, `commands/seo-guide.md`, `skills/design/layout-flow-proposals/**`  
 **Relates to:** [ADR-0045](0045-a-gated-pre-implementation-documentation-flow-is-the-default-docs-layout-for-new-projects.md) (doc layout map, read-only inputs); [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (decision 3's consent in an unattended workflow run)
@@ -36,6 +37,8 @@ not archived as `-v<N>`: git history keeps the committed versions, and the step 
 uncommitted changes in that directory.
 
 **Amended 2026-12-04.** (Decision 10.) The kit is now the full icon kit, not only the master and its variants: `icones/` holds the vectors, PNGs, favicon files and `web/`, and two integration files, `icones/web/site.webmanifest` and `icones/web/trecho-head.html`, are text beside the images. The kit still has no written guide. Which icon goes where is recorded in the doc that owns the visual decisions: `brand-guide` (written by `/devteam:brand`) or `design-system-full` (written by `/devteam:design-system`). The capped `design-system` doc holds values only, as the 2026-11-29 amendment requires, and it does not carry icon usage.
+
+**Amended 2026-12-23 (ADR-0122).** The kit's folder is the `logo-kit` map key: `design/kit-logomarca/` in `development` and `gated`, `brand/logo-kit/` in `site`. Its file names do not change, and its archives and zip take the folder's name. In a static-site workflow run the engine commits the briefing, in public repositories too, so the redaction of decision 4 is the only check on personal data before it is published.
 
 ## Consequences
 

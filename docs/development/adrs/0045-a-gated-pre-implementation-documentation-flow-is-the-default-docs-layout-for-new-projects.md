@@ -2,6 +2,7 @@
 
 **Date:** 2026-10-23  
 **Status:** Accepted  
+**Amended by:** [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (a third layout, `site`)  
 **Deciders:** dev-team-agents maintainers  
 **Applies to:** `scripts/lib/doc-layouts.json`, `scripts/lib/docs_root.py`, `scripts/doc-path.sh`, `scripts/hooks/pre-tool-use/05-readonly-docs-guard.sh`, `skills/shared/doc-flow/**`, `templates/process-template.md`  
 **Relates to:** [ADR-0008](0008-project-identity-via-committed-project-json-and-three-personal-preference-layers.md) (`project.json`), [ADR-0035](0035-planning-sequence-owned-by-the-main-conversation-per-scope-backlog-and-routing-in-every-provider-s-instruction-file.md) (planning sequence), [ADR-0037](0037-spec-status-scenario-ids-and-a-mechanical-spec-lint-close-the-spec-driven-loop.md) (scenario IDs, spec-lint), [ADR-0039](0039-adrs-declare-the-paths-they-govern-and-a-stop-hook-names-them-when-those-paths-change.md) (Applies to), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (backlog graph)
@@ -20,6 +21,8 @@ Changing paths for every project would break the ones already bound, whose docs,
 4. **Raw inputs are immutable.** `docs/source/` and `docs/design/prototypes/` accept new dated files and refuse edits, by rule and by the PreToolUse guard `05-readonly-docs-guard.sh` on Claude Code, opencode and Codex. Like the credential guard, it is a hygiene gate, not a sandbox: a write through Bash is not covered.
 5. **Gaps block mechanically.** In the gated layout `scripts/spec-lint.sh` reports `[NOT-READY]` for a pending task whose contract has open points, whose frontend spec has no flow or an unapproved state screenshot, or whose AI spec has no eval section. spec-gate's Scope Lock refuses such a task before any code is written.
 6. **Existing mechanisms are reused, not replaced.** Scenario IDs stay `S<n>` and the global trace ID is `<feature>#S<n>` (ADR-0037). Amendment logs in owner docs use spec-gate's format. Sprint files stay in `docs/backlog/sprints/`, so the `devteam backlog` parser (ADR-0044) is untouched; in the gated layout `docs/backlog.md` becomes the single index, replacing both `backlog/README.md` and `sprints/sprints.md`. It keeps the `sprints.md` table format, so `devteam backlog prime` reads in-progress sprints from both indexes — the one change to ADR-0044's reader.
+
+**Amended 2026-12-23 (ADR-0122).** `docs_layout` takes a third value, `site`, which the static-site workflow records in a new project. It keeps the `development` flow and changes only the paths of the brand and layout-proposal files, so the gated rules of decisions 3 to 5 do not apply to it. `/devteam:setup` never replaces a recorded layout, on FIRST_RUN either.
 
 ## Consequences
 
