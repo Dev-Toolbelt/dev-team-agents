@@ -28,7 +28,7 @@ project's layout is `gated` (§ Doc Layout); the `development` and `site` layout
 | Map | `.dev-team-agents/scripts/lib/doc-layouts.json` — one key per fact category, with its owning path per layout, owner agent and `readonly` flag. It is the only list of doc paths; this skill names keys and shows the gated path for orientation |
 | Resolve a path | `bash .dev-team-agents/scripts/doc-path.sh <key>` prints `<write-root>/<path>`, or nothing when the layout has no such doc. `--layout` prints the layout; `--readonly` prints the read-only paths and `--writable` the writable owner-doc paths, one per line |
 | Write root | `context_paths[0]` of `project.json` (`docs` by default). Every path in the map is relative to it |
-| `development` layout | Today's behavior, byte for byte: `docs/development/…`, `docs/backlog/README.md`, `docs/backlog/sprints/sprints.md`. § Stages does not apply |
+| `development` layout | Today's behavior, byte for byte: `docs/development/…`, `docs/backlog/README.md`, `docs/backlog/sprints/sprints.md`. § Stages does not apply. `prd`, `trd`, `design-flows` and `design-map` have a path here and in `site` to locate the doc only; nothing generates `prd` or `trd` there. The flow still writes product rules to `backlog/overview-<scope-slug>.md`; an existing `prd.md` is supporting context, and the overview governs the scope it covers |
 | Hardcoded paths | A `docs/development/<x>` path written anywhere in an agent, skill or command means the path the map resolves for that key — `.dev-team-agents/skills/shared/project-context/SKILL.md` § Doc Layout |
 
 ## Stages

@@ -31,7 +31,9 @@ Projects already bound must keep their files where they are (No-Destruction Rule
    | `layout-proposals` | `design/layout-proposals.md` | `design/proposals/layout-proposals.md` |
    | `logo-kit` (new key) | `design/kit-logomarca/` | `brand/logo-kit/` |
 
-   `site` has none of the gated flow's stages or readiness checks.
+   `site` has none of the gated flow's stages or readiness checks. Amended 2026-12-23: `prd`, `trd`,
+   `design-flows` and `design-map` gained the same paths in `development` and `site` (ADR-0045), so the
+   three-key difference still holds.
 2. **The project step records it, for new projects only.** A definition declares `setup.docs_layout`. The
    `configure` sub-step writes it before any client file is copied, and only when `project.json` has no
    `docs_layout`, the repository has no commits, and no document or folder sits at a path `site` would move

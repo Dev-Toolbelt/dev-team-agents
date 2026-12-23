@@ -6,8 +6,8 @@ When work is delivered, patch the corresponding doc section immediately. Use the
 
 Every fact routes to exactly **one** owning doc (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Owner Rule). The
 "Doc to patch" column is a key from `scripts/lib/doc-layouts.json`; resolve its path with
-`bash .dev-team-agents/scripts/doc-path.sh <key>`. Rows marked *gated* apply only when that key
-resolves to a path (empty output = the layout has no such doc — skip the row).
+`bash .dev-team-agents/scripts/doc-path.sh <key>`. Rows marked *gated* apply only in the `gated` layout
+(`doc-path.sh --layout`), even when the key resolves in another. An empty path = the layout has no such doc — skip the row.
 
 | Work delivered | Doc to patch (key) | Section |
 |---------------|-------------|---------|
@@ -40,7 +40,7 @@ resolves to a path (empty output = the layout has no such doc — skip the row).
 | LLM task, eval case, metric, or threshold changed *(gated)* | `evals` | The AI task's section |
 | Test level, tooling, or fixture strategy changed | `testing` | relevant section |
 | Stage gate, Definition of Ready, or owner table changed *(gated)* | `process` | relevant section |
-| Sprint closed or global DoD/DoR changed *(gated)* | `backlog-index` | Sprint row · DoD · DoR |
+| Sprint closed or global DoD/DoR changed | `backlog-index` | Sprint row · DoD · DoR |
 | Non-obvious domain behavior discovered | `wiki` → `wiki/<domain>/<topic>.md` | New or updated wiki entry |
 | User designates a specific component/class/helper, file location, or design rule as mandatory going forward | `reuse-guidelines` | New registry row — see `.dev-team-agents/skills/shared/reuse-guidelines/SKILL.md` |
 | User explicitly asks to standardize, note, or remember something (general convention, not a specific reusable component/path/rule) | `wiki/<domain>/<topic>.md` or `code-standards` | User-triggered wiki write |

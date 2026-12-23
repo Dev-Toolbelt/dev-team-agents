@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`site` is not recorded over existing design files (ADR-0122).** A project with no commits that already holds documents or folders where `site` would look elsewhere keeps its layout, and the configure step says why.
 
 ### Changed
+- **`prd`, `trd`, `design-flows` and `design-map` now have a path in the `development` and `site` layouts (ADR-0045).** They resolve to `product/prd.md`, `development/trd.md`, `design/flows/` and `design/screen-map.md`. Nothing new is generated or moved; the opt-in gated migration now moves an existing PRD or TRD. `/devteam:layout` and `/devteam:seo-guide` now read an existing `docs/product/prd.md`.
 - **The static-site workflow commits every document it writes.** The briefing, SEO guide, content map, design system and implementation plan are committed in every repository, public ones included, with no review stop. A briefing in a public repository becomes public; the client's original files stay git-ignored. Sprints start from committed history.
 - **Every machine on a `site` project must update.** The CLI and the installed core update together. A CLI older than this release rejects the `site` layout.
 - **Commit size limits.** The new commit blocks take at most 1, 1, 1, 2 and 300 files, in the order briefing, SEO guide, content map, design system and implementation plan.

@@ -21,7 +21,7 @@ root (`docs/` by default). Layout rules: `.dev-team-agents/skills/shared/doc-flo
 
 | Key | `development` layout (default) | `gated` layout |
 |-----|-------------------------------|----------------|
-| `trd` | — | `docs/trd.md` |
+| `trd` | `docs/development/trd.md` (location only; written in `gated`) | `docs/trd.md` |
 | `architecture` | `docs/development/architecture.md` | `docs/architecture.md` |
 | `tech-stack` | `docs/development/tech-stack.md` | `docs/tech-stack.md` |
 | `code-standards` | `docs/development/code-standards.md` | `docs/code-standards.md` |

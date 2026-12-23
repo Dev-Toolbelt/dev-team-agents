@@ -24,6 +24,8 @@ Changing paths for every project would break the ones already bound, whose docs,
 
 **Amended 2026-12-23 (ADR-0122).** `docs_layout` takes a third value, `site`, which the static-site workflow records in a new project. It keeps the `development` flow and changes only the paths of the brand and layout-proposal files, so the gated rules of decisions 3 to 5 do not apply to it. `/devteam:setup` never replaces a recorded layout, on FIRST_RUN either.
 
+**Amended 2026-12-23 (locations only).** `prd`, `trd`, `design-flows` and `design-map` also have a path in `development` and `site`: `product/prd.md`, `development/trd.md`, `design/flows/`, `design/screen-map.md`. Those layouts' flow is unchanged and does not start generating them. The migration therefore moves an existing `product/prd.md` or `development/trd.md` to its gated path.
+
 ## Consequences
 
 ### Positive

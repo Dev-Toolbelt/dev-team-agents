@@ -55,7 +55,8 @@ Read-only. It prints:
 | `LAYOUT development -> gated` / `SUMMARY …` | The layout it records last, and the counts |
 
 Keys whose path is the same in both layouts (`specs`, `wiki`, `design-system`, `overview`, `sprints`,
-`project`, `infrastructure`) do not move.
+`project`, `infrastructure`, `design-flows`, `design-map`) do not move. An existing `docs/product/prd.md` or
+`docs/development/trd.md` moves to `docs/prd.md` or `docs/trd.md`.
 
 ## Step 3 — Consent
 
