@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Commands that watch stdin no longer hand its pipe to child processes.** Reported on Windows 11: `devteam workflow run static-site` stayed at "Project setup" while `git rev-parse --show-toplevel` hung with no CPU. `workflow run`, `workflow clarify`, `tasks watch` and `notifications watch` now read stdin from a private descriptor and leave the null device in its place, for Claude Code, opencode and Codex alike. The hang was not reproduced locally.
+- **A `git` that does not answer no longer hangs the project root lookup.** git's stdin is closed, and after 10 seconds the command fails with exit code 3 and a hint instead of waiting.
+
 ---
 
 ## [2.59.0] - 2026-12-21
