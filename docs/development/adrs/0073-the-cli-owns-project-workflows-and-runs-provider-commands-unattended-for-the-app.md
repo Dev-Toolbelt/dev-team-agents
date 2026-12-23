@@ -99,6 +99,20 @@ what a tool printed: client documents pass through these sessions. The one excep
 that ends `needs-input`: its `message` carries the agent's Open Decisions block, capped in length,
 because the user has to read the question to answer it.
 
+**Amended 2026-12-23.** `needs-input` is no longer the only `step` message with agent text. A
+provider step that ends without its result (a declared artifact missing or not written by this run,
+no result marker, a failed session, or `needs-input` with no Open Decisions block) adds an excerpt
+of the tool's final answer to its `message`. Without it the reason is lost: a session is not always
+saved (Codex runs `--ephemeral`), and "finished without writing" alone says nothing the user can act
+on. The excerpt goes through `tasks.clean_line` (one line, invisible and bidi characters deleted,
+secrets redacted), has result markers removed and is at most 1000 characters. It is not shown when
+the answer is the provider's own error text (compared with whitespace collapsed), when the step was
+stopped or ran out of time, after a sign-in failure (the message ends with the steps to resume), or
+by a pre-run check (ADR-0120).
+Accepted cost: the answer may quote a client document, and unlike `activity` it is kept in the run
+record, which is machine-local. Redaction matches the shape of a secret and can miss one. The field
+and the event shapes are unchanged; a message's wording is not part of the contract (ADR-0014).
+
 **Amended 2026-11-29.** The first version composed every line from the kind of tool call alone, so a
 run read as a column of "Ran a shell command" and nobody could tell what a step was doing. A line
 may now carry the short text the agent gave the call: a shell command's description (or the start of
@@ -129,7 +143,8 @@ time; the replay is a line of an existing kind, so a client that knows the strea
 
 The last run of a project is kept as `workflow-run.json` in that project's machine-local state
 directory: step states, timestamps, the provider, the repository, the bind mode, and the input paths as copied into
-the project. It holds no token and no file content. `workflow-run.json` joins
+the project. It holds no token and no file content (qualified on 2026-12-23: a step message may
+quote one in the excerpt of § 2's amendment). `workflow-run.json` joins
 `paths.MACHINE_LOCAL_RECORDS` and its mirrors.
 
 The record exists from the moment the project is bound. Every sub-step of the first step is
