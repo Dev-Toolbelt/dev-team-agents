@@ -322,7 +322,7 @@ jobs:
 
       - name: Keep the installers for the attach job
         if: ${{ env.ATTACH == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-cli-installers
           path: |
@@ -375,7 +375,7 @@ jobs:
             tar --sort=name --owner=0 --group=0 --numeric-owner -czf "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz" -C source scripts skills templates agents
             python3 -c "import sys,tarfile; t=tarfile.open(sys.argv[1]); m=t.getmembers(); assert any(x.name == 'scripts/install-cli.sh' and x.isfile() for x in m); assert all(x.isfile() or x.isdir() for x in m)" "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz"
           done
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-cli-payloads
           path: dist/devteam-cli-*-darwin-*.tar.gz
@@ -496,7 +496,7 @@ jobs:
           fi
 
       - name: Hand signed release assets to the publisher
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-cli-release-assets
           path: dist
