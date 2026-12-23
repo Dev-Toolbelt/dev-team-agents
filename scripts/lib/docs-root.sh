@@ -44,6 +44,7 @@ _devteam_doc_rel() {
         content-map) printf '%s' "product/content-map.md" ;;
         design-system) printf '%s' "design/design-system.md" ;;
         brand-guide) printf '%s' "design/brand-guide.md" ;;
+        logo-kit) printf '%s' "design/kit-logomarca/" ;;
         layout-proposals) printf '%s' "design/layout-proposals.md" ;;
         site-prototype) printf '%s' "design/site-prototype.md" ;;
         design-system-full) printf '%s' "design/design-system-full.md" ;;
@@ -101,7 +102,7 @@ devteam_doc_path() {
     if [ -n "$rel" ]; then printf '%s/%s\n' "$(devteam_docs_root "$root")" "$rel"; else printf '\n'; fi
 }
 
-# devteam_docs_layout <project-root> — `development` or `gated`.
+# devteam_docs_layout <project-root> — `development`, `gated` or `site`.
 devteam_docs_layout() {
     _devteam_doc_query "${1:-$PWD}" --layout || printf '%s\n' "development"
 }

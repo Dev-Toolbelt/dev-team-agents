@@ -1,16 +1,17 @@
 {
   "$schema": "internal://doc-layouts.json",
   "_comment": "Canonical docs layout map (ADR-0045). Each key is one fact category with exactly one owning document per layout. Paths are relative to the project's docs write root (the first context_paths entry, scripts/lib/docs_root.py). A null path means the layout has no such document. Read through scripts/lib/docs_root.py (doc_path) or scripts/doc-path.sh — never hardcode a path that this map owns. .dev-team-agents/templates/process-template.md mirrors the gated column and a test fails on drift.",
-  "_layout_key": "project.json `docs_layout`. Absent means `development`, so every project bound before this key existed keeps its layout unchanged. `/devteam:setup` writes `gated` for a new project only.",
+  "_layout_key": "project.json `docs_layout`. Absent means `development`, so every project bound before this key existed keeps its layout unchanged. `/devteam:setup` writes `gated` for a new project only. A workflow that declares `setup.docs_layout` records `site` for a repository with no commits (ADR-0122). A recorded layout is never replaced.",
   "default_layout": "development",
   "new_project_layout": "gated",
-  "layouts": ["development", "gated"],
+  "layouts": ["development", "gated", "site"],
   "docs": {
     "source": {
       "owns": "Raw inputs — meetings, brainstorms, scope docs, dated, never edited",
       "owner": "product-analyst",
       "development": null,
       "gated": "source/",
+      "site": null,
       "readonly": true
     },
     "prd": {
@@ -18,6 +19,7 @@
       "owner": "product-analyst",
       "development": null,
       "gated": "prd.md",
+      "site": null,
       "readonly": false
     },
     "glossary": {
@@ -25,6 +27,7 @@
       "owner": "product-analyst",
       "development": null,
       "gated": "glossary.md",
+      "site": null,
       "readonly": false
     },
     "nfr": {
@@ -32,6 +35,7 @@
       "owner": "product-analyst",
       "development": null,
       "gated": "nfr.md",
+      "site": null,
       "readonly": false
     },
     "client-briefing": {
@@ -39,6 +43,7 @@
       "owner": "product-analyst",
       "development": "product/briefing.md",
       "gated": "briefing.md",
+      "site": "product/briefing.md",
       "readonly": false
     },
     "seo-guide": {
@@ -46,6 +51,7 @@
       "owner": "seo-specialist",
       "development": "product/seo-guide.md",
       "gated": "seo-guide.md",
+      "site": "product/seo-guide.md",
       "readonly": false
     },
     "content-map": {
@@ -53,6 +59,7 @@
       "owner": "product-analyst",
       "development": "product/content-map.md",
       "gated": "content-map.md",
+      "site": "product/content-map.md",
       "readonly": false
     },
     "trd": {
@@ -60,6 +67,7 @@
       "owner": "software-architect",
       "development": null,
       "gated": "trd.md",
+      "site": null,
       "readonly": false
     },
     "architecture": {
@@ -67,6 +75,7 @@
       "owner": "software-architect",
       "development": "development/architecture.md",
       "gated": "architecture.md",
+      "site": "development/architecture.md",
       "readonly": false
     },
     "tech-stack": {
@@ -74,6 +83,7 @@
       "owner": "software-architect",
       "development": "development/tech-stack.md",
       "gated": "tech-stack.md",
+      "site": "development/tech-stack.md",
       "readonly": false
     },
     "code-standards": {
@@ -81,6 +91,7 @@
       "owner": "software-architect",
       "development": "development/code-standards.md",
       "gated": "code-standards.md",
+      "site": "development/code-standards.md",
       "readonly": false
     },
     "reuse-guidelines": {
@@ -88,6 +99,7 @@
       "owner": "software-architect",
       "development": "development/reuse-guidelines.md",
       "gated": "reuse-guidelines.md",
+      "site": "development/reuse-guidelines.md",
       "readonly": false
     },
     "data-model": {
@@ -95,6 +107,7 @@
       "owner": "software-architect",
       "development": "development/database.md",
       "gated": "data-model.md",
+      "site": "development/database.md",
       "readonly": false
     },
     "api-contracts": {
@@ -102,6 +115,7 @@
       "owner": "software-architect",
       "development": "development/api-contracts.md",
       "gated": "api-contracts.md",
+      "site": "development/api-contracts.md",
       "readonly": false
     },
     "threat-model": {
@@ -109,6 +123,7 @@
       "owner": "software-architect",
       "development": null,
       "gated": "security/threat-model.md",
+      "site": null,
       "readonly": false
     },
     "adr": {
@@ -116,6 +131,7 @@
       "owner": "software-architect",
       "development": "development/adrs/",
       "gated": "adr/",
+      "site": "development/adrs/",
       "readonly": false
     },
     "conformance-report": {
@@ -123,6 +139,7 @@
       "owner": "software-architect",
       "development": "development/conformance-report.md",
       "gated": "conformance-report.md",
+      "site": "development/conformance-report.md",
       "readonly": false
     },
     "design-tokens": {
@@ -130,6 +147,7 @@
       "owner": "ui-ux-designer",
       "development": null,
       "gated": "design/tokens.json",
+      "site": null,
       "readonly": false
     },
     "design-system": {
@@ -137,6 +155,7 @@
       "owner": "ui-ux-designer",
       "development": "design/design-system.md",
       "gated": "design/design-system.md",
+      "site": "design/design-system.md",
       "readonly": false
     },
     "brand-guide": {
@@ -144,6 +163,15 @@
       "owner": "ui-ux-designer",
       "development": "design/brand-guide.md",
       "gated": "design/brand-guide.md",
+      "site": "brand/brand-guide.md",
+      "readonly": false
+    },
+    "logo-kit": {
+      "owns": "Logo reconstruction and brand kit built from the client logo reference: vector master, variations, palette board and icon set (a folder)",
+      "owner": "ui-ux-designer",
+      "development": "design/kit-logomarca/",
+      "gated": "design/kit-logomarca/",
+      "site": "brand/logo-kit/",
       "readonly": false
     },
     "design-system-full": {
@@ -151,6 +179,7 @@
       "owner": "ui-ux-designer",
       "development": "design/design-system-full.md",
       "gated": "design/design-system-full.md",
+      "site": "design/design-system-full.md",
       "readonly": false
     },
     "layout-proposals": {
@@ -158,6 +187,7 @@
       "owner": "ui-ux-designer",
       "development": "design/layout-proposals.md",
       "gated": "design/layout-proposals.md",
+      "site": "design/proposals/layout-proposals.md",
       "readonly": false
     },
     "site-prototype": {
@@ -165,6 +195,7 @@
       "owner": "frontend-developer",
       "development": "design/site-prototype.md",
       "gated": "design/site-prototype.md",
+      "site": "design/site-prototype.md",
       "readonly": false
     },
     "design-prototypes": {
@@ -172,6 +203,7 @@
       "owner": "ui-ux-designer",
       "development": null,
       "gated": "design/prototypes/",
+      "site": null,
       "readonly": true
     },
     "design-screens": {
@@ -179,6 +211,7 @@
       "owner": "ui-ux-designer",
       "development": null,
       "gated": "design/screens/",
+      "site": null,
       "readonly": false
     },
     "layout-previews": {
@@ -186,6 +219,7 @@
       "owner": "ui-ux-designer",
       "development": "design/previews/",
       "gated": null,
+      "site": "design/previews/",
       "readonly": false
     },
     "design-flows": {
@@ -193,6 +227,7 @@
       "owner": "ui-ux-designer",
       "development": null,
       "gated": "design/flows/",
+      "site": null,
       "readonly": false
     },
     "design-map": {
@@ -200,6 +235,7 @@
       "owner": "ui-ux-designer",
       "development": null,
       "gated": "design/screen-map.md",
+      "site": null,
       "readonly": false
     },
     "specs": {
@@ -207,6 +243,7 @@
       "owner": "product-analyst",
       "development": "specs/",
       "gated": "specs/",
+      "site": "specs/",
       "readonly": false
     },
     "evals": {
@@ -214,6 +251,7 @@
       "owner": "software-architect",
       "development": null,
       "gated": "ai/evals.md",
+      "site": null,
       "readonly": false
     },
     "testing": {
@@ -221,6 +259,7 @@
       "owner": "software-architect",
       "development": "tests/testing-strategy.md",
       "gated": "testing.md",
+      "site": "tests/testing-strategy.md",
       "readonly": false
     },
     "process": {
@@ -228,6 +267,7 @@
       "owner": "software-architect",
       "development": null,
       "gated": "process.md",
+      "site": null,
       "readonly": false
     },
     "backlog-index": {
@@ -235,6 +275,7 @@
       "owner": "product-analyst",
       "development": "backlog/sprints/sprints.md",
       "gated": "backlog.md",
+      "site": "backlog/sprints/sprints.md",
       "readonly": false
     },
     "backlog-readme": {
@@ -242,6 +283,7 @@
       "owner": "product-analyst",
       "development": "backlog/README.md",
       "gated": null,
+      "site": "backlog/README.md",
       "readonly": false
     },
     "dod": {
@@ -249,6 +291,7 @@
       "owner": "product-analyst",
       "development": "backlog/dod.md",
       "gated": "backlog.md",
+      "site": "backlog/dod.md",
       "readonly": false
     },
     "overview": {
@@ -256,6 +299,7 @@
       "owner": "product-analyst",
       "development": "backlog/",
       "gated": "backlog/",
+      "site": "backlog/",
       "readonly": false
     },
     "sprints": {
@@ -263,6 +307,7 @@
       "owner": "product-analyst",
       "development": "backlog/sprints/",
       "gated": "backlog/sprints/",
+      "site": "backlog/sprints/",
       "readonly": false
     },
     "project": {
@@ -270,6 +315,7 @@
       "owner": "setup-assistant",
       "development": "project.md",
       "gated": "project.md",
+      "site": "project.md",
       "readonly": false
     },
     "wiki": {
@@ -277,6 +323,7 @@
       "owner": "technical-writer",
       "development": "wiki/",
       "gated": "wiki/",
+      "site": "wiki/",
       "readonly": false
     },
     "infrastructure": {
@@ -284,6 +331,7 @@
       "owner": "devops-specialist",
       "development": "devops/infrastructure.md",
       "gated": "devops/infrastructure.md",
+      "site": "devops/infrastructure.md",
       "readonly": false
     }
   }

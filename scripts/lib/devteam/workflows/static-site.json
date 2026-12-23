@@ -1,7 +1,7 @@
 {
-  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY, {option:KEY} to the run's value of the intake option KEY and {answer:STEP} to the id the user chose at the approval step STEP (ADR-0086). An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message. `options` lists intake options ({key, label, choices: [{value, label}], default}); the run records the resolved values and a resumed run keeps them. A step of `kind: \"approval\"` runs no command: `choices` ({beside, path}) names the JSON file an earlier step wrote with the options (schema 1, 2 to 4 `directions` of plain-text id, label and thesis, validated by the CLI), the run stops with `needs-input` until `devteam workflow answer` records the user's choice, and on resume the CLI writes the answer to `record` ({beside, path}) and the step is done; an optional `preview` ({step, key}) names the earlier artifact a client opens to choose. `html: \"prototype\"` commits HTML, JS and CSS only when they load and send nothing outside the project and each page carries the prototype CSP (project_step.file_problem). `setup.routing` holds the values of the `## dev-team-agents` routing template (skills/shared/auto-routing/SKILL.md), validated against the template's options and written by the project step's configure sub-step (ADR-0093).",
+  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY, {inside:KEY:PATH} to PATH inside the document KEY, which must be a folder, {option:KEY} to the run's value of the intake option KEY and {answer:STEP} to the id the user chose at the approval step STEP (ADR-0086). An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document, or, as {inside, path, key}, one inside a document that is a folder; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message. `options` lists intake options ({key, label, choices: [{value, label}], default}); the run records the resolved values and a resumed run keeps them. A step of `kind: \"approval\"` runs no command: `choices` ({beside, path}) names the JSON file an earlier step wrote with the options (schema 1, 2 to 4 `directions` of plain-text id, label and thesis, validated by the CLI), the run stops with `needs-input` until `devteam workflow answer` records the user's choice, and on resume the CLI writes the answer to `record` ({beside, path}) and the step is done; an optional `preview` ({step, key}) names the earlier artifact a client opens to choose. `html: \"prototype\"` commits HTML, JS and CSS only when they load and send nothing outside the project and each page carries the prototype CSP (project_step.file_problem). `setup.routing` holds the values of the `## dev-team-agents` routing template (skills/shared/auto-routing/SKILL.md), validated against the template's options and written by the project step's configure sub-step (ADR-0093). `setup.docs_layout` is a layout of doc-layouts.json that the same sub-step records, only for a project with no recorded layout and no commits (ADR-0122).",
   "name": "static-site",
-  "setup": {"routing": {"PROJECT_TYPE": "new", "TESTS_REQUIRED": "no", "CICD_PLATFORM": "github-actions", "BACKLOG_LOCATION": "local", "CLOUD_PROVIDER": "none", "ISSUE_TRACKER": "none", "INACTIVE_AGENTS": "mobile-developer"}},
+  "setup": {"docs_layout": "site", "routing": {"PROJECT_TYPE": "new", "TESTS_REQUIRED": "no", "CICD_PLATFORM": "github-actions", "BACKLOG_LOCATION": "local", "CLOUD_PROVIDER": "none", "ISSUE_TRACKER": "none", "INACTIVE_AGENTS": "mobile-developer"}},
   "title": "Static site",
   "description": "A client site project: repository, briefing, SEO guide, content map, logo kit, design system, social share image, three high-fidelity layout proposals, the client's approval, the prototype of the approved direction and the implementation plan.",
   "inputs": [
@@ -67,7 +67,18 @@
         {
           "doc": "client-briefing"
         }
-      ]
+      ],
+      "commit": {
+        "message": "docs(product): add the client briefing",
+        "paths": [
+          "{doc:client-briefing}"
+        ],
+        "extensions": [
+          "md"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 1
+      }
     },
     {
       "id": "seo-guide",
@@ -82,7 +93,18 @@
         {
           "doc": "seo-guide"
         }
-      ]
+      ],
+      "commit": {
+        "message": "docs(product): add the SEO guide",
+        "paths": [
+          "{doc:seo-guide}"
+        ],
+        "extensions": [
+          "md"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 1
+      }
     },
     {
       "id": "content-map",
@@ -100,7 +122,18 @@
         {
           "doc": "content-map"
         }
-      ]
+      ],
+      "commit": {
+        "message": "docs(product): add the content map",
+        "paths": [
+          "{doc:content-map}"
+        ],
+        "extensions": [
+          "md"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 1
+      }
     },
     {
       "id": "logo-kit",
@@ -114,25 +147,23 @@
       "profile": "max",
       "artifacts": [
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca",
-          "key": "logo-kit"
+          "doc": "logo-kit"
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/logo-principal.svg",
+          "inside": "logo-kit",
+          "path": "logo-principal.svg",
           "key": "logo-kit-master",
           "show": false
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/paleta-cores-marca.png",
+          "inside": "logo-kit",
+          "path": "paleta-cores-marca.png",
           "key": "logo-kit-board",
           "show": false
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/icones/web/trecho-head.html",
+          "inside": "logo-kit",
+          "path": "icones/web/trecho-head.html",
           "key": "logo-kit-icons",
           "show": false
         }
@@ -140,7 +171,7 @@
       "commit": {
         "message": "feat(brand): add the logo kit",
         "paths": [
-          "{beside:brand-guide:kit-logomarca}"
+          "{doc:logo-kit}"
         ],
         "extensions": [
           "svg",
@@ -161,7 +192,7 @@
       "kind": "command",
       "command": "design-system",
       "args": [
-        "{beside:brand-guide:kit-logomarca/logo-principal.svg}"
+        "{inside:logo-kit:logo-principal.svg}"
       ],
       "artifacts": [
         {
@@ -173,7 +204,21 @@
           "key": "tokens-css",
           "show": false
         }
-      ]
+      ],
+      "commit": {
+        "message": "docs(design): add the design system",
+        "paths": [
+          "{doc:design-system-full}",
+          "{beside:design-system-full:tokens.css}"
+        ],
+        "extensions": [
+          "md",
+          "css"
+        ],
+        "html": "prototype",
+        "max_file_bytes": 1048576,
+        "max_files": 2
+      }
     },
     {
       "id": "og-image",
@@ -182,7 +227,7 @@
       "kind": "command",
       "command": "og-image",
       "args": [
-        "{beside:brand-guide:kit-logomarca/logo-principal.svg}",
+        "{inside:logo-kit:logo-principal.svg}",
         "{doc:design-system-full}",
         "{doc:client-briefing}",
         "{doc:seo-guide}"
@@ -362,7 +407,20 @@
         {
           "doc": "overview"
         }
-      ]
+      ],
+      "commit": {
+        "message": "docs(backlog): add the implementation plan",
+        "paths": [
+          "{doc:specs}",
+          "{doc:overview}",
+          "{doc:reuse-guidelines}"
+        ],
+        "extensions": [
+          "md"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 300
+      }
     }
   ]
 }

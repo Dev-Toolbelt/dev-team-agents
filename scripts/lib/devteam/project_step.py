@@ -414,10 +414,35 @@ def _step_bind(ctx, emit):
     return "done", "Bound the project to dev-team-agents"
 
 
+def _record_docs_layout(root, value):
+    """Record the workflow's docs layout in a new project; True when it was written.
+
+    Only when ``project.json`` names no layout and the repository has no commits: any other
+    project keeps resolving its documents where they already are (ADR-0122). A git that cannot
+    answer writes nothing.
+    """
+    data = project.load(root)
+    if data is None or "docs_layout" in data:
+        return False
+    res = _git(root, "rev-list", "-n", "1", "--all")
+    if res.returncode != 0 or res.stdout.strip():
+        return False
+    project.set_docs_layout(root, value)
+    return True
+
+
 def _step_configure(ctx, emit):
     root = Path(ctx.root)
-    routing = ((ctx.workflow or {}).get("setup") or {}).get("routing")
+    setup = (ctx.workflow or {}).get("setup") or {}
+    routing, layout = setup.get("routing"), setup.get("docs_layout")
+    # Before any client file is copied and any document is written: both resolve through it.
+    recorded = bool(layout) and _record_docs_layout(root, layout)
+    note = "Recorded the {} docs layout".format(layout) if recorded else None
+    if recorded:
+        emit({"event": "activity", "level": "info", "message": note})
     if not routing:
+        if recorded:
+            return "done", note
         return "skipped", "The workflow declares no dev-team-agents settings"
     data = project.load(root)
     manifest = bind_module.read_manifest(data["project_id"]) if data is not None else {}
@@ -429,11 +454,14 @@ def _step_configure(ctx, emit):
     problems = result["problems"]
     if not result["written"]:
         if problems:
-            return "skipped", "Nothing written: {} problem{} found in the instruction files".format(
+            message = "Nothing written: {} problem{} found in the instruction files".format(
                 len(problems), "" if len(problems) == 1 else "s")
-        return "skipped", "The instruction files already have the dev-team-agents settings"
+        else:
+            message = "The instruction files already have the dev-team-agents settings"
+        return ("done", "{}. {}".format(note, message)) if recorded else ("skipped", message)
     parts = ["{} to {}".format(", ".join(item["blocks"]), item["path"]) for item in result["written"]]
-    return "done", "Wrote {}".format("; ".join(parts))
+    message = "Wrote {}".format("; ".join(parts))
+    return "done", "{}. {}".format(note, message) if recorded else message
 
 
 def _step_health(ctx, emit):

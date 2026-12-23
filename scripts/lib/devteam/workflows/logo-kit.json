@@ -34,25 +34,23 @@
       "profile": "max",
       "artifacts": [
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca",
-          "key": "logo-kit"
+          "doc": "logo-kit"
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/logo-principal.svg",
+          "inside": "logo-kit",
+          "path": "logo-principal.svg",
           "key": "logo-kit-master",
           "show": false
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/paleta-cores-marca.png",
+          "inside": "logo-kit",
+          "path": "paleta-cores-marca.png",
           "key": "logo-kit-board",
           "show": false
         },
         {
-          "beside": "brand-guide",
-          "path": "kit-logomarca/icones/web/trecho-head.html",
+          "inside": "logo-kit",
+          "path": "icones/web/trecho-head.html",
           "key": "logo-kit-icons",
           "show": false
         }

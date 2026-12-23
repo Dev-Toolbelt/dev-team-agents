@@ -80,7 +80,7 @@ DEFAULT_DOCS_LAYOUT = "development"
 #: ``scripts/lib/doc-layouts.json`` is the canonical list. This tuple is used only
 #: where that file is not shipped (the Homebrew payload stages ``devteam/*.py``
 #: alone); tests/test_doc_layouts.py fails when the two disagree.
-_FALLBACK_DOCS_LAYOUTS = ("development", "gated")
+_FALLBACK_DOCS_LAYOUTS = ("development", "gated", "site")
 _DOC_LAYOUTS_FILE = Path(__file__).resolve().parent.parent / "doc-layouts.json"
 
 # `fullmatch`, not `$`: `$` also matches before a trailing newline, so a
@@ -460,6 +460,19 @@ def docs_layout(root):
     if data is None:
         return DEFAULT_DOCS_LAYOUT
     return data.get("docs_layout", DEFAULT_DOCS_LAYOUT)
+
+
+def set_docs_layout(root, value):
+    """Record ``docs_layout`` in ``project.json``, keeping every other key."""
+    data = load(root)
+    if data is None:
+        raise UsageError("{} is not a bound project".format(root))
+    data["docs_layout"] = value
+    validate(data, source=str(project_file(root)))
+    jsonio.write_json_atomic(
+        project_file(root), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None
+    )
+    return data
 
 
 def layout(root):

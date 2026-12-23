@@ -5,7 +5,7 @@ Run from the project root:
 
     python3 -I .dev-team-agents/scripts/docs-migrate.py [plan]      dry run, read-only
     python3 -I .dev-team-agents/scripts/docs-migrate.py apply        re-plans, then executes
-    python3 -I .dev-team-agents/scripts/docs-migrate.py set-layout <development|gated>
+    python3 -I .dev-team-agents/scripts/docs-migrate.py set-layout <development|gated|site>
 
 The procedure around it is skills/shared/doc-flow/references/migration.md. `apply`
 never trusts an earlier plan: it recomputes every check on the tree as it is now.
@@ -407,14 +407,9 @@ def apply(root, plan):
 
 
 def set_layout(root, value):
-    data = _project(root)
-    if data is None:
+    if _project(root) is None:  # also refuses a symlinked or invalid project.json
         raise Refuse("not a bound project — run `devteam bind` first")
-    data["docs_layout"] = value
-    project.validate(data, source=str(project.project_file(root.path)))
-    jsonio.write_json_atomic(
-        project.project_file(root.path), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None
-    )
+    project.set_docs_layout(root.path, value)
     print("LAYOUT", value)
 
 

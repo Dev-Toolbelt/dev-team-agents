@@ -10,7 +10,7 @@ It also answers the docs layout (project.json `docs_layout`, ADR-0045) and the p
 `doc-layouts.json`, beside this file, maps a fact category to under that layout.
 
 Usage: python3 -I docs_root.py <project-root>                → the relative write root
-       python3 -I docs_root.py --layout <project-root>       → `development` or `gated`
+       python3 -I docs_root.py --layout <project-root>       → `development`, `gated` or `site`
        python3 -I docs_root.py --path <key> <project-root>   → `<write-root>/<path>`, or an
                                                                empty line when the layout has
                                                                no such doc; exit 2 on an unknown key

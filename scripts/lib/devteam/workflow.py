@@ -152,7 +152,7 @@ _EXT = re.compile(r"^[a-z0-9]+$")
 _NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _TOKEN = re.compile(
-    r"^\{(?P<kind>inputs|doc|inputs_dir|beside|option|answers|answer)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
+    r"^\{(?P<kind>inputs|doc|inputs_dir|beside|inside|option|answers|answer)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
 )
 _BESIDE_PATH = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 _REPOSITORY = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -276,9 +276,9 @@ def _validate_definition(data, name):
                 bad("step {!r} may not use the placeholder {!r} here".format(sid, arg))
             if match and match["kind"] == "inputs" and match["key"] not in input_keys:
                 bad("step {!r} names the unknown input {!r}".format(sid, match["key"]))
-            if match and match["kind"] in ("doc", "beside") and match["key"] not in docs:
+            if match and match["kind"] in ("doc", "beside", "inside") and match["key"] not in docs:
                 bad("step {!r} names the unknown document {!r}".format(sid, match["key"]))
-            if match and match["kind"] in ("inputs", "doc", "beside", "option", "answer") and not match["key"]:
+            if match and match["kind"] in ("inputs", "doc", "beside", "inside", "option", "answer") and not match["key"]:
                 bad("step {!r} has a placeholder without a key".format(sid))
             if match and match["kind"] == "option" and match["key"] not in option_keys:
                 bad("step {!r} names the unknown option {!r}".format(sid, match["key"]))
@@ -290,6 +290,8 @@ def _validate_definition(data, name):
                 bad("step {!r}: {{answers}} takes no key or mode".format(sid))
             if match and not _mode_ok(match):
                 bad("step {!r} has a placeholder with a bad suffix {!r}".format(sid, arg))
+            if match and match["kind"] == "inside" and not _is_folder_doc(docs, match["key"]):
+                bad("step {!r}: {!r} is not a folder, so nothing is inside it".format(sid, match["key"]))
 
     for step in steps:
         sid = step.get("id") if isinstance(step, dict) else None
@@ -314,7 +316,7 @@ def _validate_definition(data, name):
                 wanted = preview.get("step") if isinstance(preview, dict) else None
                 source = next((s for s in steps if isinstance(s, dict) and s.get("id") == wanted), None)
                 keys = [_artifact_key(a) for a in (source or {}).get("artifacts") or [] if isinstance(a, dict)
-                        and ("beside" in a or "doc" in a)] if source else []
+                        and ("beside" in a or "inside" in a or "doc" in a)] if source else []
                 if not isinstance(preview, dict) or preview.get("step") not in seen or preview.get("key") not in keys:
                     bad("approval step {!r} has a `preview` that is not an artifact of an earlier step".format(sid))
             approvals.add(sid)
@@ -357,13 +359,20 @@ def _validate_definition(data, name):
                     bad("step {!r} has a commit `html` that is not a known mode".format(sid))
                 for path in paths:
                     match = _TOKEN.match(path) if isinstance(path, str) else None
-                    if not match or match["kind"] not in ("doc", "beside") or match["key"] not in docs or not _mode_ok(match):
-                        bad("step {!r} commits a path that is not a {{doc:…}} or {{beside:…}} placeholder".format(sid))
+                    if (not match or match["kind"] not in ("doc", "beside", "inside") or match["key"] not in docs
+                            or not _mode_ok(match)
+                            or (match["kind"] == "inside" and not _is_folder_doc(docs, match["key"]))):
+                        bad("step {!r} commits a path that is not a {{doc:…}}, {{beside:…}} or {{inside:…}} "
+                            "placeholder".format(sid))
         keys = set()
         for artifact in step.get("artifacts") or []:
             if not isinstance(artifact, dict):
                 bad("step {!r} has a malformed artifact".format(sid))
-            if "beside" in artifact:
+            if "inside" in artifact:
+                ok = ("beside" not in artifact and artifact["inside"] in docs
+                      and _is_folder_doc(docs, artifact["inside"]) and isinstance(artifact.get("key"), str)
+                      and _safe_relative(artifact.get("path")))
+            elif "beside" in artifact:
                 ok = (artifact["beside"] in docs and isinstance(artifact.get("key"), str)
                       and _safe_relative(artifact.get("path")))
             else:
@@ -382,8 +391,11 @@ def _validate_definition(data, name):
     if setup is not None:
         if not any(isinstance(s, dict) and s.get("kind") == "builtin" and s.get("id") == "project" for s in steps):
             bad("`setup` needs a builtin step with the id `project`")
-        if not isinstance(setup, dict) or set(setup) != {"routing"}:
-            bad("`setup` takes only `routing`")
+        if not isinstance(setup, dict) or "routing" not in setup or set(setup) - {"routing", "docs_layout"}:
+            bad("`setup` takes only `routing` and an optional `docs_layout`")
+        layouts = docs_root.layouts_map().get("layouts") or []
+        if "docs_layout" in setup and setup["docs_layout"] not in layouts:
+            bad("`setup.docs_layout` must be one of {}".format(", ".join(layouts)))
         from . import instruction_setup
 
         try:
@@ -406,13 +418,19 @@ def _mode_ok(match):
     mode = match["mode"]
     if match["kind"] == "inputs":
         return mode in (None, "first-image")
-    if match["kind"] == "beside":
+    if match["kind"] in ("beside", "inside"):
         return _safe_relative(mode)
     return mode is None  # {option:KEY} and {answer:STEP} take no suffix
 
 
+def _is_folder_doc(docs, key):
+    """Whether every layout that has the document ``key`` maps it to a folder (a trailing ``/``)."""
+    paths_by_layout = [docs.get(key, {}).get(name) for name in docs_root.layouts_map().get("layouts") or []]
+    return any(paths_by_layout) and all(path.endswith("/") for path in paths_by_layout if path)
+
+
 def _artifact_key(artifact):
-    if "beside" in artifact:
+    if "beside" in artifact or "inside" in artifact:
         return artifact["key"]
     return artifact["doc"] + ("." + artifact["ext"] if artifact.get("ext") else "")
 
@@ -424,6 +442,16 @@ def _beside(doc_path, key, relative):
         raise UsageError("the document {!r} has no path under this docs layout".format(key))
     parent = Path(path).parent.as_posix()
     return relative if parent in ("", ".") else "{}/{}".format(parent, relative)
+
+
+def _inside(doc_path, key, relative):
+    """``relative`` inside the folder that the document ``key`` is."""
+    path = doc_path(key)
+    if not path:
+        raise UsageError("the document {!r} has no path under this docs layout".format(key))
+    if not path.endswith("/"):
+        raise UsageError("the document {!r} is not a folder under this docs layout".format(key))
+    return "{}/{}".format(path.rstrip("/"), relative)
 
 
 def load_definition(name):
@@ -660,9 +688,12 @@ def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None, 
             path = doc_path(match["key"])
             if not path:
                 raise UsageError("the document {!r} has no path under this docs layout".format(match["key"]))
-            out.append(path)
+            # A folder is named without its trailing slash, as a path beside a document is.
+            out.append(path.rstrip("/"))
         elif match["kind"] == "beside":
             out.append(_beside(doc_path, match["key"], match["mode"]))
+        elif match["kind"] == "inside":
+            out.append(_inside(doc_path, match["key"], match["mode"]))
         else:
             files = list(inputs.get(match["key"]) or [])
             if match["mode"] == "first-image":
@@ -2029,6 +2060,8 @@ def _inputs_relative(seams, root):
 
 
 def _artifact_path(root, artifact):
+    if "inside" in artifact:
+        return _inside(lambda key: doc_relative_path(root, key), artifact["inside"], artifact["path"])
     if "beside" in artifact:
         return _beside(lambda key: doc_relative_path(root, key), artifact["beside"], artifact["path"])
     rel = doc_relative_path(root, artifact["doc"])
@@ -2036,7 +2069,7 @@ def _artifact_path(root, artifact):
         return None
     if artifact.get("ext"):
         rel = Path(rel).with_suffix("." + artifact["ext"]).as_posix()
-    return rel
+    return rel.rstrip("/")
 
 
 def _newest_mtime(path):
