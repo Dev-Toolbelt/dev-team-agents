@@ -122,7 +122,7 @@ Every coding agent (`backend-developer`, `frontend-developer`, `mobile-developer
   writing code, check the task against doc-flow § Definition of Ready — `bash
   .dev-team-agents/scripts/spec-lint.sh` reports a failing task as `[NOT-READY]`. A Not Ready task is
   refused: write no code, name the unmet items, and hand it back to the owner of each (doc-flow §
-  Owner Rule). The `development` layout has no Ready check. A frontend task reads its design
+  Owner Rule). The `development` and `site` layouts have no Ready check. A frontend task reads its design
   artifacts per `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Design Consumption.
 
 <HARD-GATE>

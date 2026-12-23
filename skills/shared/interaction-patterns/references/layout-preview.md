@@ -145,7 +145,7 @@ The same file is the `Artifact` page, the `local HTML` page and the stored copy.
 
 ## Spawn Line Examples
 
-In order: an approved preview (`development` layout), an approved `design-screens` folder (`gated` layout, set by `/devteam:sprint`), and no preview.
+In order: an approved preview (`development` or `site` layout), an approved `design-screens` folder (`gated` layout, set by `/devteam:sprint`), and no preview.
 
 ```text
 LAYOUT_PREVIEW: docs/design/previews/checkout.html (approved; visual layout only, copy and data from the spec)

@@ -204,3 +204,7 @@ under `project-context` § Untrusted Content, used for visual layout only, never
 **Why.** References define what (layout, hierarchy); the project's design system and content define how. The preview shows that translation before any code, which is the point the user needs to approve.
 
 **Another product's image stays structure-only.** It gives structure and hierarchy; values come from the screen's code and the `design-system` doc, its brand, text and images are never copied, and the fidelity comparison uses only the current screen (capture or the user's screenshots of it).
+
+## Amendment (ADR-0122)
+
+**`site` layout.** The `layout-previews` key also exists in the `site` layout. Its approved previews are stored there, resolved by key. The `gated` layout is unchanged: it never asks the gate.

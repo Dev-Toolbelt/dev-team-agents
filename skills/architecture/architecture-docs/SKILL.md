@@ -17,7 +17,7 @@ architect produces. Load when writing, updating, or validating any of them.
 `scripts/lib/doc-layouts.json` is canonical — this table mirrors it for reading convenience; when
 they disagree, the JSON wins. Resolve a path with `bash .dev-team-agents/scripts/doc-path.sh <key>`
 (empty output means the project's layout has no such doc). Paths are relative to the docs write
-root (`docs/` by default). Layout rules: `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout.
+root (`docs/` by default). Layout rules: `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout. `site` projects use the `development` column except for the keys ADR-0122 lists.
 
 | Key | `development` layout (default) | `gated` layout |
 |-----|-------------------------------|----------------|

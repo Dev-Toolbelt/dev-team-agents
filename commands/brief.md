@@ -42,7 +42,7 @@ Report the generated path and the briefing's Open Items (what to collect from th
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to commit the generated doc — never the input file, which stays ignored and unstaged. Then `/devteam:brand` for the visual identity and `/devteam:briefing` to plan the first project from the briefing.
+2. **Hand off** — run on its own, the working tree is left dirty on purpose; inside the static-site workflow the engine commits this output instead. Close with one line naming the next step: `/devteam:commit` to commit the generated doc — never the input file, which stays ignored and unstaged. Then `/devteam:brand` for the visual identity and `/devteam:briefing` to plan the first project from the briefing.
 
 ## Unattended run
 

@@ -69,6 +69,7 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `design-tokens` | `design/tokens.json` | `ui-ux-designer` | no |
 | `design-system` | `design/design-system.md` | `ui-ux-designer` | no |
 | `brand-guide` | `design/brand-guide.md` | `ui-ux-designer` | no |
+| `logo-kit` | `design/kit-logomarca/` | `ui-ux-designer` | no |
 | `design-system-full` | `design/design-system-full.md` | `ui-ux-designer` | no |
 | `layout-proposals` | `design/layout-proposals.md` | `ui-ux-designer` | no |
 | `site-prototype` | `design/site-prototype.md` | `frontend-developer` | no |

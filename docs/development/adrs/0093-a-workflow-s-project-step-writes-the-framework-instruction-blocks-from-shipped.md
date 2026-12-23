@@ -105,3 +105,7 @@ unedited-only rule of ADR-0065 applied to rule blocks.
 | A builtin step right after `approval` | Needs a builtin-step registry. Also needs a deliberate protected-path re-baseline after seven LLM sessions have read untrusted files, and an engine-owned commit of the instruction files. The project already exists from step 1, and approval decides nothing here. |
 | A builtin step at the end of the workflow | Same costs as the step after approval. |
 | A command step that runs `/devteam:setup` or `/devteam:health-check` | Breaks the `PROTECTED_PATHS` barrier: the command writes files the protected baseline guards. Neither command has an `## Unattended run` section, so preflight's `core` check refuses it, and a question with no declared default would stop the run with Open Decisions (`interaction-patterns` § Unattended Run). |
+
+## Amendment (ADR-0122)
+
+**`docs_layout` from the `configure` sub-step.** The sub-step also records `docs_layout` from the workflow's `setup` block (`_record_docs_layout` in `project_step.py`) when the project has none recorded. The static-site workflow records `site` this way.

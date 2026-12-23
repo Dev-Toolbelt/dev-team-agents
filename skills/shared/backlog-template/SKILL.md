@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## Document Structure
 
-The structure below is the `development` layout. In the `gated` layout (`bash .dev-team-agents/scripts/doc-path.sh --layout`) it is replaced where § Gated Layout says so — everything that section does not name stays as written here.
+The structure below is the `development` layout, which the `site` layout shares. In the `gated` layout (`bash .dev-team-agents/scripts/doc-path.sh --layout`) it is replaced where § Gated Layout says so — everything that section does not name stays as written here.
 
 Generate under `docs/backlog/`:
 

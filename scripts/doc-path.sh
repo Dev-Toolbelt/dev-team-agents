@@ -6,11 +6,12 @@
 # Usage: bash .dev-team-agents/scripts/doc-path.sh <key>       → <write-root>/<path>, or an
 #                                                                 empty line when the layout
 #                                                                 has no such doc
-#        bash .dev-team-agents/scripts/doc-path.sh --layout    → development | gated
+#        bash .dev-team-agents/scripts/doc-path.sh --layout    → development | gated | site
 #        bash .dev-team-agents/scripts/doc-path.sh --readonly  → read-only paths, one per line
 #        bash .dev-team-agents/scripts/doc-path.sh --writable  → writable owner-doc paths, one per line
 # Exit: 0 answered, 2 usage error or unknown key. Without Python it answers the
-# `development` column under `docs` (lib/docs-root.sh).
+# `development` column under `docs` (lib/docs-root.sh), which is wrong for `site`
+# projects: their paths differ in three keys (ADR-0122).
 set -euo pipefail
 
 # shellcheck source=scripts/lib/docs-root.sh

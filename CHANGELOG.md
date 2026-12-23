@@ -9,11 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`site` docs layout for static-site projects (ADR-0122).** A new static-site project records `"docs_layout": "site"`. Brand material goes in `brand/`, the layout proposals and prototype in `design/`, and the logo kit in `brand/logo-kit/`. Existing projects keep their folders; nothing moves.
+- **`site` is not recorded over existing design files (ADR-0122).** A project with no commits that already holds documents or folders where `site` would look elsewhere keeps its layout, and the configure step says why.
+
+### Changed
+- **The static-site workflow commits every document it writes.** The briefing, SEO guide, content map, design system and implementation plan are committed in every repository, public ones included, with no review stop. A briefing in a public repository becomes public; the client's original files stay git-ignored. Sprints start from committed history.
+- **Every machine on a `site` project must update.** The CLI and the installed core update together. A CLI older than this release rejects the `site` layout.
+- **Commit size limits.** The new commit blocks take at most 1, 1, 1, 2 and 300 files, in the order briefing, SEO guide, content map, design system and implementation plan.
+- **The implementation plan commits only what its step wrote.** Files under the specs and backlog folders that the step did not create or change (written or edited by hand, for example) stay uncommitted, are named in the step message and do not count toward the 300.
+- **The desktop app's Library tab lists the specs and backlog folders.**
+
 ### Fixed
 
 - **A workflow step that ends without its result says what the tool answered.** "The step finished without writing docs/product/briefing.md." now ends with an excerpt of the tool's final answer, also when the session ends without a result marker or fails. The excerpt is one line of at most 1000 characters, with secrets redacted, and it is kept in the run record. It is not shown when the answer is the provider's own error text, when the step is stopped or runs out of time, or after a sign-in failure. It applies to Claude Code, opencode and Codex (ADR-0073, amendment of 2026-12-23).
 - **Commands that watch stdin no longer hand its pipe to child processes.** Reported on Windows 11: `devteam workflow run static-site` stayed at "Project setup" while `git rev-parse --show-toplevel` hung with no CPU. `workflow run`, `workflow clarify`, `tasks watch` and `notifications watch` now read stdin from a private descriptor and leave the null device in its place, for Claude Code, opencode and Codex alike. The hang was not reproduced locally.
 - **A `git` that does not answer no longer hangs the project root lookup.** git's stdin is closed, and after 10 seconds the command fails with exit code 3 and a hint instead of waiting.
+
+### JSON contract
+- **`--json` artifact paths.** In `--json` output, the `specs` and `overview` artifact paths lose their trailing slash.
 
 ---
 

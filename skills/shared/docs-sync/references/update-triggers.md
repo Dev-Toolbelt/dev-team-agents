@@ -36,7 +36,7 @@ resolves to a path (empty output = the layout has no such doc — skip the row).
 | Screen map changed *(gated)* | `design-map` | `screen-map.md` |
 | Prototype pin bumped *(gated)* | `design-flows` | `<feature>.md` — pin, state rows back to draft (doc-flow § Canonical Version) |
 | State screenshot approved *(gated)* | `design-screens` | `<feature>/<screen>--<state>.png` |
-| Layout preview approved *(development layout only)* | `layout-previews` | `<slug>.html` or `<slug>.png` |
+| Layout preview approved *(development and site layouts only)* | `layout-previews` | `<slug>.html` or `<slug>.png` |
 | LLM task, eval case, metric, or threshold changed *(gated)* | `evals` | The AI task's section |
 | Test level, tooling, or fixture strategy changed | `testing` | relevant section |
 | Stage gate, Definition of Ready, or owner table changed *(gated)* | `process` | relevant section |

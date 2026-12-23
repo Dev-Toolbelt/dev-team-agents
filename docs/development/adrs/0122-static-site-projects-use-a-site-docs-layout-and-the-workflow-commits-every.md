@@ -3,7 +3,7 @@
 **Date:** 2026-12-23  
 **Status:** Accepted  
 **Deciders:** project maintainer, software-architect  
-**Amends:** [ADR-0045](0045-a-gated-pre-implementation-documentation-flow-is-the-default-docs-layout-for-new-projects.md) (a third layout), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md) (decision 10, the kit's folder), [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (which documents the engine commits), [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md) (§ 3, where the site's files live), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md) (decision 7, the kit's folder)  
+**Amends:** [ADR-0045](0045-a-gated-pre-implementation-documentation-flow-is-the-default-docs-layout-for-new-projects.md) (a third layout), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md) (decision 10, the kit's folder), [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (which documents the engine commits), [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md) (§ 3, where the site's files live), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md) (decision 7, the kit's folder), [ADR-0093](0093-a-workflow-s-project-step-writes-the-framework-instruction-blocks-from-shipped.md) (the `configure` sub-step, which now also writes `docs_layout`), [ADR-0096](0096-layout-changes-are-previewed-before-implementation-through-a-runtime-capability.md) (`layout-previews` also exists in `site`)  
 **Relates to:** [ADR-0093](0093-a-workflow-s-project-step-writes-the-framework-instruction-blocks-from-shipped.md) (the `configure` sub-step)  
 **Applies to:** `scripts/lib/doc-layouts.json`, `scripts/lib/devteam/project.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/docs-migrate.py`, `commands/setup.md`, `skills/shared/docs-templates/**`
 
@@ -34,7 +34,9 @@ Projects already bound must keep their files where they are (No-Destruction Rule
    `site` has none of the gated flow's stages or readiness checks.
 2. **The project step records it, for new projects only.** A definition declares `setup.docs_layout`. The
    `configure` sub-step writes it before any client file is copied, and only when `project.json` has no
-   `docs_layout` and the repository has no commits. One function in `project.py` writes the key, for this
+   `docs_layout`, the repository has no commits, and no document or folder sits at a path `site` would move
+   (the three keys above, what is written beside them and their archived versions). A project with such files
+   keeps its layout, and the step message says why. One function in `project.py` writes the key, for this
    step and for `docs-migrate.py set-layout`.
 3. **Setup never replaces a recorded layout**, on `FIRST_RUN` as well as `REFRESH`. The health check reports
    `site` as OK and offers it no migration.
@@ -60,6 +62,11 @@ Projects already bound must keep their files where they are (No-Destruction Rule
   and an agent redacts the personal data, so it can miss something; removing it later means rewriting git
   history. The maintainer chose this over a private-only condition. The client's original files stay
   git-ignored, and byte-for-byte copies of them are refused.
+- **Accepted risk: injected instructions in a client file.** A malicious client file could instruct the agent to
+  copy local data into the briefing, which is committed and pushed with no review, public repositories
+  included. The user accepted this risk.
+- **Known limit: the implementation plan's commit is per file.** A user's uncommitted draft inside a file the
+  step also edits, or saved while the step runs, is committed with it.
 - Three layouts to keep working, and the kit has two folder names across projects.
 - An older CLI rejects `site` as an unknown layout: every machine that uses the project must be updated.
 
