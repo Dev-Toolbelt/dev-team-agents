@@ -137,6 +137,25 @@ class DocsMigrateTest(StoreTestCase):
         self.assertIn("# Database", self.read(root, quarantine))
         self.assertIn("migration-", self.read(root, "docs/architecture.md"))
 
+    def test_the_prd_and_trd_move_and_the_design_docs_stay(self):
+        files = dict(DEV_FILES, **{
+            "docs/product/prd.md": "# PRD\n\nSee [trd](../development/trd.md).\n",
+            "docs/development/trd.md": "# TRD\n\n[prd](../product/prd.md) [map](../design/screen-map.md)\n",
+            "docs/design/flows/a.md": "# Flow\n",
+            "docs/design/screen-map.md": "# Screen map\n",
+        })
+        root = self.make_repo(files)
+        code, out, err = self.run_script(root, "apply")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("MOVE prd docs/product/prd.md -> docs/prd.md", out)
+        self.assertIn("MOVE trd docs/development/trd.md -> docs/trd.md", out)
+        self.assertNotIn("MOVE design-", out)
+        self.assertNotIn("CONFLICT", out)
+        self.assertIn("[trd](trd.md)", self.read(root, "docs/prd.md"))
+        self.assertIn("[prd](prd.md) [map](design/screen-map.md)", self.read(root, "docs/trd.md"))
+        self.assertTrue((root / "docs/design/flows/a.md").exists())
+        self.assertTrue((root / "docs/design/screen-map.md").exists())
+
     # -- refusals -------------------------------------------------------------
 
     def assert_refused(self, root, *args, reason=""):

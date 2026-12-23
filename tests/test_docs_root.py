@@ -88,7 +88,8 @@ class DocLayoutTest(StoreTestCase):
         root = self.project()
         self.assertEqual(docs_root.doc_path(root, "adr"), "docs/development/adrs/")
         self.assertEqual(docs_root.doc_path(root, "data-model"), "docs/development/database.md")
-        self.assertEqual(docs_root.doc_path(root, "prd"), "")
+        self.assertEqual(docs_root.doc_path(root, "prd"), "docs/product/prd.md")
+        self.assertEqual(docs_root.doc_path(root, "glossary"), "")
         self.assertEqual(docs_root.readonly_paths(root), [])
 
     def test_the_gated_layout_resolves_under_the_write_root(self):

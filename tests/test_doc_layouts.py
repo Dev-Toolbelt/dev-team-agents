@@ -172,13 +172,21 @@ class SpecLintTriggerDriftTest(unittest.TestCase):
                     self.assertRegex(sample, trigger)
 
 
-class DesignMapKeyTest(unittest.TestCase):
-    def test_design_map_resolves_only_in_the_gated_layout(self):
-        entry = layout_map()["docs"]["design-map"]
-        self.assertEqual(entry["gated"], "design/screen-map.md")
-        self.assertIsNone(entry["development"])
-        self.assertEqual(entry["owner"], "ui-ux-designer")
-        self.assertFalse(entry["readonly"])
+class LocationOnlyKeysTest(unittest.TestCase):
+    """Keys that `development` and `site` locate without their flow generating them (ADR-0045)."""
+
+    def test_each_has_a_path_in_every_layout(self):
+        expected = {
+            "prd": ("product/prd.md", "prd.md"),
+            "trd": ("development/trd.md", "trd.md"),
+            "design-flows": ("design/flows/", "design/flows/"),
+            "design-map": ("design/screen-map.md", "design/screen-map.md"),
+        }
+        for key, (plain, gated) in expected.items():
+            with self.subTest(key=key):
+                entry = layout_map()["docs"][key]
+                self.assertEqual((entry["development"], entry["gated"], entry["site"]), (plain, gated, plain))
+                self.assertFalse(entry["readonly"])
 
 
 @requires_bash()
