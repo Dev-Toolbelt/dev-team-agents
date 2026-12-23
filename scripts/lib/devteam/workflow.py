@@ -1800,6 +1800,13 @@ def _is_bound(root):
         return False
 
 
+def _with_final_answer(message, result):
+    """``message`` followed by the excerpt of the tool's final answer, when the runner kept one."""
+    if not result.get("answer"):
+        return message
+    return "{}\n\nThe tool's final answer: {}".format(message, result["answer"])
+
+
 def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, should_stop, pre_answers=None):
     """One provider command: ``(status, message)``."""
     from . import clarify
@@ -1847,15 +1854,16 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
         return "failed", _drift_message(changed, "were changed by the step")
     if _inputs_exposed(seams, data, root):
         return "failed", _exposed_message(inputs_rel, "stopped being ignored by git during the step")
+    # A step message carries agent text in two cases only (ADR-0073 § 2): the question of a
+    # `needs-input` step, and the excerpt that says why a step ended without its result.
     if status == "needs-input" and result.get("decisions"):
-        # The one place agent text reaches the stream: the user has to read the question to
-        # answer it. The runner caps its length.
-        message = "{}\n\n{}".format(message or "The step needs a decision.", result["decisions"])
+        # The user has to read the question to answer it. The runner caps its length.
+        return status, "{}\n\n{}".format(message or "The step needs a decision.", result["decisions"])
     if status != "done":
-        return status, message
+        return status, _with_final_answer(message, result)
     problems = _artifact_problems(root, step, entry["started_at"])
     if problems:
-        return "failed", problems
+        return "failed", _with_final_answer(problems, result)
     if step.get("commit"):
         if should_stop():
             return "done", "The run was stopped before the files were committed."

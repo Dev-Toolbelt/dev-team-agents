@@ -656,6 +656,80 @@ class ParserTests(unittest.TestCase):
         self.assertLessEqual(len(events[0]["message"]), headless.MESSAGE_MAX)
 
 
+#: How each provider's stream carries the final answer. A provider added to ALL_PROVIDERS needs a row.
+FINAL_ANSWER_LINES = {
+    "claude": lambda text: {"type": "result", "result": text},
+    "codex": lambda text: {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
+    "opencode": lambda text: {"type": "text", "part": {"text": text}},
+}
+
+
+def provider_outcome(provider, text, returncode=0):
+    """The outcome of a session of ``provider`` whose final answer is ``text``."""
+    run, _ = _parse(provider, [json.dumps(FINAL_ANSWER_LINES[provider](text))], Path("."))
+    return headless.outcome(run.final, run.error, returncode)
+
+
+class AnswerExcerptTests(unittest.TestCase):
+    def test_every_provider_keeps_the_final_answer_when_the_result_is_lost(self):
+        self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        cases = (
+            ("I cannot write there.\n<!-- unattended-result: done -->", 0, "done"),
+            ("I cannot write there.", 0, "failed"),
+            ("I cannot write there.", 3, "failed"),
+            ("I cannot write there.\n<!-- unattended-result: needs-input -->", 0, "needs-input"),
+        )
+        for provider in providers.ALL_PROVIDERS:
+            for text, returncode, status in cases:
+                with self.subTest(provider=provider, status=status, returncode=returncode):
+                    result = provider_outcome(provider, text, returncode)
+                    self.assertEqual((result["status"], result["answer"]), (status, "I cannot write there."))
+                    self.assertNotIn("I cannot write", result["message"])
+
+    def test_the_excerpt_is_one_safe_and_capped_line(self):
+        token = "sk-ant-api03-" + "a1B2" * 12
+        excerpt = headless.answer_excerpt(
+            "Stopped\u202e here\x1b.\n\ntoken: {}\n<!-- unattended-result: done -->\n\ud800".format(token))
+        self.assertNotIn(token, excerpt)
+        self.assertIn("[redacted]", excerpt)
+        for unwanted in ("\u202e", "\x1b", "\n", "unattended-result"):
+            self.assertNotIn(unwanted, excerpt)
+        excerpt.encode("utf-8")
+        self.assertEqual(len(headless.answer_excerpt("word " * 5000)), headless.ANSWER_MAX)
+        self.assertIsNone(headless.answer_excerpt("<!-- unattended-result: done -->"))
+        self.assertIsNone(headless.answer_excerpt(None))
+
+    def test_an_error_text_and_a_pre_run_check_pass_on_no_answer(self):
+        self.assertNotIn("answer", headless.outcome(SENTINEL, SENTINEL, 1))
+        self.assertNotIn("answer", headless.clarify_outcome(SENTINEL, "error", 1))
+        self.assertNotIn("answer", headless.outcome("  API Error:\n" + SENTINEL, "API Error: " + SENTINEL, 1))
+
+    def test_a_sign_in_failure_ends_on_the_resume_steps_with_no_answer(self):
+        self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        cwd = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cwd, ignore_errors=True)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                line = json.dumps(FINAL_ANSWER_LINES[provider](SENTINEL))
+                script = _child_script(cwd, """
+                    import sys
+                    print({!r}, flush=True)
+                    sys.stderr.write("401 unauthorized\\n")
+                    sys.exit(1)
+                """.format(line))
+
+                def spawn(argv, cwd, env, script=script):
+                    return headless._spawn_process([sys.executable, script], cwd, env)
+
+                resolved = mock.patch.object(headless.provider_binary, "resolve",
+                                             return_value=([sys.executable], None))
+                with resolved, mock.patch.object(headless, "_sandbox_ready", return_value=None):
+                    result = headless.run_command(provider, "layout", [], cwd, lambda event: None,
+                                                  lambda: False, spawn=spawn, timeout=30)
+                self.assertEqual(result["message"], headless.signin_failure(provider))
+                self.assertNotIn("answer", result)
+
+
 class OutcomeTests(unittest.TestCase):
     def test_done(self):
         result = headless.outcome("Plan.\nWrote it.\n<!-- unattended-result: done -->\n", None, 0)

@@ -1813,6 +1813,27 @@ class BaselineTest(StoreTestCase):
         args.update(extra)
         return workflow.run(self.root, "static-site", **args)
 
+    def test_a_step_without_its_artifact_shows_the_final_answer_of_every_provider(self):
+        from devteam import cli, providers
+        from test_headless import provider_outcome
+
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.events.clear()
+                self.root = _bind(self.tmp / "answer-{}".format(provider))
+                seams = self.seams(write_docs=False)
+                text = "The folder is read-only.\n<!-- unattended-result: done -->"
+                seams.results["brief"] = provider_outcome(provider, text)
+                result = self.go(seams, provider=provider)
+                failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+                self.assertIn("without writing", failed["message"])
+                self.assertTrue(failed["message"].endswith("The tool's final answer: The folder is read-only."))
+                # The run record and the human line carry the same message.
+                record = workflow.RunRecord.load(self.root).data
+                self.assertIn(failed["message"], [step.get("message") for step in record["steps"]])
+                self.assertIn(failed["message"], cli._workflow_line(failed))
+                self.assertEqual(result["failed_step"], "briefing")
+
     def tamper(self, root):
         (Path(root) / ".git" / "hooks" / "pre-push").write_text("#!/bin/sh\n")
 

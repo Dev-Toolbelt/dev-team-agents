@@ -71,6 +71,12 @@ EXCERPT_MAX = 100
 DETAIL_MAX = 2000
 DECISIONS_MAX = 4000
 STDERR_TAIL_MAX = 4000
+#: The excerpt of the tool's final answer a failed step shows (ADR-0073, amendment of 2026-12-23). Under the
+#: app's 2000-character limit for a message, with the sentence before it.
+ANSWER_MAX = 1000
+#: How much of a final answer is read before the excerpt is cut.
+_ANSWER_SCAN = 20000
+_ANSWER_MARKER_RE = re.compile(r"<!--\s*(?:unattended|clarify)-result:.*?-->")
 
 _RESULT_RE = re.compile(r"^<!--\s*unattended-result:\s*(done|needs-input)\s*-->$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,59}$")
@@ -827,9 +833,33 @@ def _decisions(final):
     return None
 
 
+def answer_excerpt(final):
+    """The tool's final answer as one short line that is safe to show, or ``None``.
+
+    Result markers are removed; ``tasks.clean_line`` deletes control and bidi characters, redacts
+    anything shaped like a secret and cuts to ``ANSWER_MAX``.
+    """
+    if not isinstance(final, str):
+        return None
+    # A lone surrogate from a JSON escape cannot be written to a UTF-8 stream.
+    text = final[:_ANSWER_SCAN].encode("utf-8", "replace").decode("utf-8")
+    text = tasks.clean_line(text, _ANSWER_SCAN)
+    return tasks.clean_line(_ANSWER_MARKER_RE.sub("", text), ANSWER_MAX) if text else None
+
+
+def _with_answer(result, final):
+    excerpt = answer_excerpt(final)
+    if excerpt:
+        result["answer"] = excerpt
+    return result
+
+
 def outcome(final, error, returncode, stderr_tail=""):
     """The result of a session. A failure the tool blamed on its sign-in carries ``"signin": True``,
-    so the caller can say which tool and how to sign in instead of this generic sentence."""
+    so the caller can say which tool and how to sign in instead of this generic sentence.
+
+    ``answer`` is the excerpt of the final answer, for a caller that has to say why a step failed;
+    it is never part of ``message``."""
     if returncode not in (0, None) or error:
         default = "the tool exited with code %s" % returncode if returncode not in (0, None) else "the tool reported an error"
         # After a failed exit the tail of stderr stands in for an error the tool did not report.
@@ -838,21 +868,26 @@ def outcome(final, error, returncode, stderr_tail=""):
         result = {"status": "failed", "message": "The step failed: %s." % reason}
         if reason == _SIGNIN_ERROR:
             result["signin"] = True
-        return result
+        # A final answer that is the error itself (Claude Code) is the provider's error text, not passed on.
+        same = " ".join((final or "").split()) == " ".join((error or "").split())
+        return result if same else _with_answer(result, final)
     last = ""
     for line in (final or "").splitlines():
         if line.strip():
             last = line.strip()
     found = _RESULT_RE.match(last)
     if not found:
-        return {"status": "failed", "message": "The step failed: the session ended without saying whether it finished."}
+        return _with_answer(
+            {"status": "failed", "message": "The step failed: the session ended without saying whether it finished."},
+            final)
     if found.group(1) == "done":
-        return {"status": "done", "message": "The step finished."}
+        return _with_answer({"status": "done", "message": "The step finished."}, final)
     result = {"status": "needs-input", "message": "The step stopped on a decision only you can make."}
     decisions = _decisions(final)
     if decisions:
         result["decisions"] = decisions
-    return result
+        return result
+    return _with_answer(result, final)
 
 
 def clarify_outcome(final, error, returncode, stderr_tail=""):
@@ -866,6 +901,7 @@ def clarify_outcome(final, error, returncode, stderr_tail=""):
     if returncode not in (0, None) or error:
         failed = outcome(final, error, returncode, stderr_tail)
         failed["message"] = failed["message"].replace("The step failed", "The check failed", 1)
+        failed.pop("answer", None)
         return failed
     from . import clarify
 
@@ -1467,4 +1503,6 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
     result = outcome(run.final, run.error, returncode, "".join(stderr_tail))
     if result.pop("signin", False):
         result["message"] = signin_failure(provider, table)
+        # The resume steps end the message: the tool's answer must not follow them.
+        result.pop("answer", None)
     return result
