@@ -38,6 +38,10 @@ _devteam_doc_rel() {
         data-model) printf '%s' "development/database.md" ;;
         api-contracts) printf '%s' "development/api-contracts.md" ;;
         adr) printf '%s' "development/adrs/" ;;
+        prd) printf '%s' "product/prd.md" ;;
+        trd) printf '%s' "development/trd.md" ;;
+        design-flows) printf '%s' "design/flows/" ;;
+        design-map) printf '%s' "design/screen-map.md" ;;
         conformance-report) printf '%s' "development/conformance-report.md" ;;
         client-briefing) printf '%s' "product/briefing.md" ;;
         seo-guide) printf '%s' "product/seo-guide.md" ;;
@@ -59,8 +63,8 @@ _devteam_doc_rel() {
         wiki) printf '%s' "wiki/" ;;
         layout-previews) printf '%s' "design/previews/" ;;
         infrastructure) printf '%s' "devops/infrastructure.md" ;;
-        source|prd|glossary|nfr|trd|threat-model|design-tokens|design-prototypes) ;;
-        design-screens|design-flows|design-map|evals|process) ;;
+        source|glossary|nfr|threat-model|design-tokens|design-prototypes) ;;
+        design-screens|evals|process) ;;
         *) return 2 ;;
     esac
 }

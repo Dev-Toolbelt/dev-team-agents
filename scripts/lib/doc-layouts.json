@@ -17,9 +17,9 @@
     "prd": {
       "owns": "Product rules with stable IDs PRD-<section>-R<n>, each citing its source",
       "owner": "product-analyst",
-      "development": null,
+      "development": "product/prd.md",
       "gated": "prd.md",
-      "site": null,
+      "site": "product/prd.md",
       "readonly": false
     },
     "glossary": {
@@ -65,9 +65,9 @@
     "trd": {
       "owns": "Index of the technical documents — links only, no rule-level detail",
       "owner": "software-architect",
-      "development": null,
+      "development": "development/trd.md",
       "gated": "trd.md",
-      "site": null,
+      "site": "development/trd.md",
       "readonly": false
     },
     "architecture": {
@@ -225,17 +225,17 @@
     "design-flows": {
       "owns": "Per-feature screen flows — route, states, elements, navigation",
       "owner": "ui-ux-designer",
-      "development": null,
+      "development": "design/flows/",
       "gated": "design/flows/",
-      "site": null,
+      "site": "design/flows/",
       "readonly": false
     },
     "design-map": {
       "owns": "Cross-feature screen map — roles, entry points, global navigation, screen inventory by <feature>/<screen> ID, journeys and design gaps G<n>",
       "owner": "ui-ux-designer",
-      "development": null,
+      "development": "design/screen-map.md",
       "gated": "design/screen-map.md",
-      "site": null,
+      "site": "design/screen-map.md",
       "readonly": false
     },
     "specs": {
