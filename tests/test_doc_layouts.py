@@ -7,6 +7,7 @@ development column in lib/docs-root.sh — from drifting.
 
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ import unittest
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
-from devteam import project, shells
+from devteam import project, project_step, shells
 from devteam.errors import EnvError
 
 MAP_FILE = REPO_ROOT / "scripts" / "lib" / "doc-layouts.json"
@@ -89,6 +90,37 @@ class DocLayoutsSchemaTest(unittest.TestCase):
         self.assertEqual(tuple(self.layouts), project._FALLBACK_DOCS_LAYOUTS)
         self.assertEqual(project.docs_layouts(), tuple(self.layouts))
         self.assertEqual(project.DEFAULT_DOCS_LAYOUT, self.data["default_layout"])
+
+
+class SiteLayoutTest(unittest.TestCase):  # ADR-0122
+    def setUp(self):
+        self.docs = layout_map()["docs"]
+
+    def test_site_differs_from_development_in_three_keys_only(self):
+        different = {key: (entry["development"], entry["site"]) for key, entry in self.docs.items()
+                     if entry["development"] != entry["site"]}
+        self.assertEqual(different, {
+            "brand-guide": ("design/brand-guide.md", "brand/brand-guide.md"),
+            "layout-proposals": ("design/layout-proposals.md", "design/proposals/layout-proposals.md"),
+            "logo-kit": ("design/kit-logomarca/", "brand/logo-kit/"),
+        })
+
+    def test_the_other_layouts_keep_the_kit_beside_the_brand_guide(self):
+        for layout in ("development", "gated"):
+            with self.subTest(layout=layout):
+                parent = self.docs["brand-guide"][layout].rsplit("/", 1)[0]
+                self.assertEqual(self.docs["logo-kit"][layout], parent + "/kit-logomarca/")
+
+    def test_a_relative_link_from_a_site_proposal_page_reaches_the_kit_and_may_be_committed(self):
+        proposals = posixpath.dirname(self.docs["layout-proposals"]["site"])
+        page = posixpath.join(proposals, "layouts", "direction-a", "index.html")
+        kit = self.docs["logo-kit"]["site"].rstrip("/")
+        link = posixpath.relpath(kit + "/icones/favicon/favicon.svg", posixpath.dirname(page))
+        self.assertEqual(link, "../../../../brand/logo-kit/icones/favicon/favicon.svg")
+        html = ('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="{}">'
+                '<link rel="icon" href="{}"></head><body></body></html>').format(
+                    "; ".join(project_step.PROTOTYPE_CSP), link)
+        self.assertIsNone(project_step.file_problem("docs/" + page, html.encode(), "prototype"))
 
 
 class DocsLayoutKeyTest(StoreTestCase):

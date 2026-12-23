@@ -20,13 +20,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devteam_support import StoreTestCase, make_git_project, rmtree  # noqa: E402
 
-from devteam import bind, lock, paths, project, workflow  # noqa: E402
+from devteam import bind, lock, paths, project, project_step, workflow  # noqa: E402
 from devteam.errors import ConflictError, EnvError, UsageError  # noqa: E402
 
 INPUTS = {"briefing": ["client-inputs/briefing/brief.pdf"], "logo-reference": ["client-inputs/logo-reference/a.pdf", "client-inputs/logo-reference/b.PNG"]}
 #: The steps up to the approval, where a run without an answer stops (ADR-0086).
 BEFORE_APPROVAL = ["project", "briefing", "seo-guide", "content-map", "logo-kit", "design-system", "og-image", "layouts"]
 ALL_STEPS = BEFORE_APPROVAL + ["approval", "prototype", "site-plan"]
+#: The engine's commits before the logo kit step, and every commit up to the approval (ADR-0122).
+BEFORE_KIT_COMMITS = ["docs(product): add the client briefing", "docs(product): add the SEO guide",
+                      "docs(product): add the content map"]
+COMMITS_BEFORE_APPROVAL = BEFORE_KIT_COMMITS + [
+    "feat(brand): add the logo kit", "docs(design): add the design system", "feat(brand): add the social share image",
+    "feat(design): add the layout proposals"]
 #: What the layout step writes for the approval step to offer.
 DIRECTIONS = json.dumps({"schema": 1, "directions": [
     {"id": "a", "label": "Editorial", "thesis": "Large type and calm rhythm.", "folder": "direction-a"},
@@ -104,12 +110,16 @@ class FakeSeams:
             def head(r):
                 return outer.head
 
+            file_digests = staticmethod(project_step.file_digests)
+
             @staticmethod
             def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None,
-                             forbid_copies_of=None, max_files=None, max_text_bytes=None, html=None):
+                             forbid_copies_of=None, max_files=None, max_text_bytes=None, html=None, only=None):
                 outer.commits.append({"paths": list(paths), "message": message, "allow_extensions": allow_extensions,
                                       "max_file_bytes": max_file_bytes, "forbid_copies_of": forbid_copies_of, "html": html})
                 outer.commit_limits.append({"max_files": max_files, "max_text_bytes": max_text_bytes})
+                if only is not None:
+                    outer.commits[-1]["only"] = sorted(only)
                 if outer.commit_error:
                     raise outer.commit_error
                 return dict(outer.commit_result)
@@ -202,7 +212,7 @@ class OgImageStepTest(unittest.TestCase):
         self.assertEqual((self.step["kind"], self.step["command"], self.step.get("profile")), ("command", "og-image", "max"))
 
     def test_args_are_the_kit_master_and_three_documents(self):
-        self.assertEqual(self.step["args"], ["{beside:brand-guide:kit-logomarca/logo-principal.svg}", "{doc:design-system-full}",
+        self.assertEqual(self.step["args"], ["{inside:logo-kit:logo-principal.svg}", "{doc:design-system-full}",
                                              "{doc:client-briefing}", "{doc:seo-guide}"])
 
     def test_the_image_is_shown_and_its_tags_and_source_are_required_but_hidden(self):
@@ -232,7 +242,7 @@ class SeoGuideStepTest(unittest.TestCase):
         self.assertEqual((step["kind"], step["command"]), ("command", "seo-guide"))
         self.assertEqual(step["args"], ["{doc:client-briefing}"])
         self.assertEqual(step["artifacts"], [{"doc": "seo-guide"}])
-        self.assertNotIn("commit", step, "the guide is left for the user to commit, like the briefing")
+        self.assertEqual(step["commit"]["paths"], ["{doc:seo-guide}"])
         args = workflow.expand_args(step["args"], {}, "in", {"client-briefing": "docs/product/briefing.md"}.get)
         self.assertEqual(args, ["docs/product/briefing.md"])
 
@@ -471,28 +481,28 @@ class RunTest(StoreTestCase):
         seams = FakeSeams(self.root)
         self.run_workflow(seams)
         args = dict(c for c in seams.calls if isinstance(c, tuple))["design-system"]
-        kit = Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca"
-        self.assertEqual(args, [(kit / "logo-principal.svg").as_posix()])
+        kit = workflow.doc_relative_path(self.root, "logo-kit")
+        self.assertEqual(args, [kit.rstrip("/") + "/logo-principal.svg"])
 
     def test_logo_kit_and_og_image_ask_for_the_max_profile_and_are_committed(self):
         seams = FakeSeams(self.root)
         self.run_workflow(seams)
         self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "content-map": None, "logo-kit": "max",
                                           "design-system": None, "og-image": "max", "layout": "max"})
-        kit = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca").as_posix()
-        self.assertEqual(len(seams.commits), 3)
-        commit = seams.commits[0]
+        kit = workflow.doc_relative_path(self.root, "logo-kit").rstrip("/")
+        self.assertEqual([c["message"] for c in seams.commits], COMMITS_BEFORE_APPROVAL)
+        commit = seams.commits[3]
         self.assertEqual((commit["paths"], commit["message"]), ([kit], "feat(brand): add the logo kit"))
         self.assertEqual(commit["allow_extensions"], ["svg", "png", "ico", "html", "webmanifest"])
         self.assertGreater(commit["max_file_bytes"], 0)
         self.assertEqual(commit["forbid_copies_of"], "client-inputs")
         self.assertEqual(commit["html"], "icon-links")
         og_dir = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "og-image").as_posix()
-        og = seams.commits[1]
+        og = seams.commits[5]
         self.assertEqual((og["paths"], og["message"]), ([og_dir], "feat(brand): add the social share image"))
         self.assertEqual(og["allow_extensions"], ["png", "svg", "html"])
         self.assertEqual((og["max_file_bytes"], og["html"], og["forbid_copies_of"]), (1048576, "meta-tags", "client-inputs"))
-        layouts = seams.commits[2]
+        layouts = seams.commits[6]
         design = Path(workflow.doc_relative_path(self.root, "layout-proposals")).parent.as_posix()
         self.assertEqual(layouts["paths"], [workflow.doc_relative_path(self.root, "layout-proposals"),
                                             design + "/layouts", design + "/layout-directions.json"])
@@ -736,12 +746,12 @@ class ProtectedFilesTest(StoreTestCase):
                 self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
                 failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
                 self.assertIn(path, failed["message"])
-                self.assertEqual(seams.commits, [])
+                self.assertEqual([c["message"] for c in seams.commits], BEFORE_KIT_COMMITS)
 
     def test_an_unchanged_run_is_not_affected(self):
         seams, result = self.run_with(lambda root: None)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
-        self.assertEqual(len(seams.commits), 3)
+        self.assertEqual([c["message"] for c in seams.commits], COMMITS_BEFORE_APPROVAL)
 
     def test_ctrl_c_ends_the_run_as_interrupted_with_an_end_event(self):
         self.count += 1
@@ -774,13 +784,13 @@ class ProtectedFilesTest(StoreTestCase):
         self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
         failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
         self.assertIn("history", failed["message"])
-        self.assertEqual(seams.commits, [])
+        self.assertEqual([c["message"] for c in seams.commits], BEFORE_KIT_COMMITS)
 
     def test_the_kit_commit_carries_the_limits_of_the_definition(self):
         seams, result = self.run_with(lambda root: None)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
-        self.assertEqual(seams.commit_limits, [{"max_files": 130, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None},
-                                               {"max_files": 300, "max_text_bytes": None}])
+        self.assertEqual(seams.commit_limits, [{"max_files": n, "max_text_bytes": None}
+                                               for n in (1, 1, 1, 130, 2, 5, 300)])
 
     def test_a_step_may_add_to_gitignore(self):
         seams, result = self.run_with(lambda root: (root / ".gitignore").write_text("layout-proposals*.html\n"))
@@ -841,7 +851,7 @@ class ProtectedFilesTest(StoreTestCase):
         self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
         failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
         self.assertIn("CLAUDE.md", failed["message"])
-        self.assertEqual(seams.commits, [])
+        self.assertEqual([c["message"] for c in seams.commits], BEFORE_KIT_COMMITS)
 
     def test_snapshot_covers_the_fixed_set_and_detects_removal(self):
         root = self.tmp / "snap"
@@ -984,8 +994,33 @@ class SetupDefinitionTest(unittest.TestCase):
 
     def test_static_site_declares_valid_setup(self):
         definition = workflow.load_definition("static-site")
-        self.assertEqual(set(definition["setup"]), {"routing"})
+        self.assertEqual(set(definition["setup"]), {"routing", "docs_layout"})
+        self.assertEqual(definition["setup"]["docs_layout"], "site")
         workflow._validate_definition(self.definition(), "static-site")
+
+    def test_docs_layout_is_optional_but_must_be_a_layout_of_the_map(self):
+        definition = self.definition()
+        del definition["setup"]["docs_layout"]
+        workflow._validate_definition(definition, "static-site")
+        for bad in ("flat", "", None, ["site"]):
+            with self.subTest(bad=bad):
+                definition = self.definition()
+                definition["setup"]["docs_layout"] = bad
+                self.assertRefused(definition)
+
+    def test_an_inside_placeholder_or_artifact_needs_a_folder_and_a_safe_path(self):
+        for args in (["{inside:brand-guide:a.svg}"], ["{inside:logo-kit:../a.svg}"], ["{inside:logo-kit}"]):
+            with self.subTest(args=args):
+                definition = self.definition()
+                definition["steps"][5]["args"] = args
+                self.assertRefused(definition)
+        for artifact in ({"inside": "brand-guide", "path": "a", "key": "x"},
+                         {"inside": "logo-kit", "path": "../a", "key": "x"},
+                         {"inside": "logo-kit", "path": "a"}):
+            with self.subTest(artifact=artifact):
+                definition = self.definition()
+                definition["steps"][4]["artifacts"].append(artifact)
+                self.assertRefused(definition)
 
     def test_setup_needs_the_project_builtin_step(self):
         definition = self.definition()
@@ -2209,7 +2244,7 @@ class KitFixture(StoreTestCase):
         root = self.new_project(name)
         bind.bind(root, provider_names=["claude"], mode="link")
         workflow.RunRecord(root, workflow._new_record(workflow.load_definition("static-site"), "claude", "a/b", "private")).save()
-        kit = root / workflow._beside(lambda k: workflow.doc_relative_path(root, k), "brand-guide", "kit-logomarca")
+        kit = root / workflow.doc_relative_path(root, "logo-kit")
         kit.mkdir(parents=True)
         return root, kit
 
@@ -2222,7 +2257,7 @@ class KitFixture(StoreTestCase):
 class DirectoryFilesTest(KitFixture):
     def test_definition_has_the_shown_kit_and_the_hidden_master(self):
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
-        self.assertEqual([(a["key"], a.get("show", True)) for a in step["artifacts"]],
+        self.assertEqual([(workflow._artifact_key(a), a.get("show", True)) for a in step["artifacts"]],
                          [("logo-kit", True), ("logo-kit-master", False), ("logo-kit-board", False),
                           ("logo-kit-icons", False)])
 
@@ -2306,6 +2341,15 @@ class ExportTest(KitFixture):
 
     def leftovers(self, to):
         return [n for n in os.listdir(os.path.dirname(to)) if n.startswith(".devteam-export-")]
+
+    def test_the_zip_of_a_site_layout_kit_is_named_after_its_folder(self):  # ADR-0122
+        project.set_docs_layout(self.root, "site")
+        kit = self.root / workflow.doc_relative_path(self.root, "logo-kit")
+        kit.mkdir(parents=True)
+        (kit / "logo-principal.svg").write_text("<svg>main</svg>")
+        to = self.dest()
+        self.assertEqual(workflow.export(self.root, "logo-kit", to)["files"], 1)
+        self.assertEqual(self.names_in(to), ["logo-kit/logo-principal.svg"])
 
     def test_zip_holds_every_regular_file_under_the_folder_name(self):
         outside = self.tmp / "outside.txt"
@@ -2821,6 +2865,64 @@ class _ApprovalFixture(StoreTestCase):
 
 class ApprovalStepTest(_ApprovalFixture):
     """The approval step, `workflow answer` and the intake options (ADR-0086)."""
+
+    def test_the_five_documents_are_committed_with_their_own_filters(self):  # ADR-0122
+        """In a public repository too: there is no visibility condition."""
+        for count, visibility in enumerate(("private", "public")):
+            with self.subTest(visibility=visibility):
+                self.root = self.tmp / "commits{}".format(count)
+                first = self.seams()
+                self.go(first, visibility=visibility)
+                workflow.answer(self.root, "approval", "a")
+                seams, result = self.resume()
+                self.assertEqual(result["reason"], "completed")
+                by_message = {c["message"]: (c, limits) for c, limits in zip(
+                    first.commits + seams.commits, first.commit_limits + seams.commit_limits)}
+
+                def doc(key):
+                    return workflow.doc_relative_path(self.root, key).rstrip("/")
+
+                system = doc("design-system-full")
+                expected = {
+                    "docs(product): add the client briefing": ([doc("client-briefing")], ["md"], None, 1),
+                    "docs(product): add the SEO guide": ([doc("seo-guide")], ["md"], None, 1),
+                    "docs(product): add the content map": ([doc("content-map")], ["md"], None, 1),
+                    "docs(design): add the design system": (
+                        [system, system.rsplit("/", 1)[0] + "/tokens.css"], ["md", "css"], "prototype", 2),
+                    "docs(backlog): add the implementation plan": (
+                        [doc("specs"), doc("overview"), doc("reuse-guidelines")], ["md"], None, 300),
+                }
+                for message, (files, extensions, html, max_files) in expected.items():
+                    with self.subTest(message=message):
+                        commit, limits = by_message[message]
+                        self.assertEqual((commit["paths"], commit["allow_extensions"], commit["html"]),
+                                         (files, extensions, html))
+                        self.assertEqual((commit["max_file_bytes"], limits["max_files"], commit["forbid_copies_of"]),
+                                         (1048576, max_files, "client-inputs"))
+
+    def test_the_plan_commit_takes_only_what_its_attempts_wrote(self):
+        self.go(self.seams())
+        workflow.answer(self.root, "approval", "a")
+        specs = self.root / workflow.doc_relative_path(self.root, "specs")
+        specs.mkdir(parents=True, exist_ok=True)
+        (specs / "hand.md").write_text("mine\n")
+
+        def writes(*names):
+            return lambda root: [(specs / name).write_text(name) for name in names]
+
+        def resume(**kwargs):
+            seams = self.seams(**kwargs)
+            return seams, self.go(seams, provider=None, repository=None, inputs=None, resume=True)
+
+        _, result = resume(mutate={"site-plan": writes("first.md", "edited.md")},
+                           results={"site-plan": {"status": "failed", "message": "boom"}})
+        self.assertEqual(result["reason"], "failed")
+        (specs / "edited.md").write_text("now mine\n")
+        seams, result = resume(mutate={"site-plan": writes("second.md")})
+        self.assertEqual(result["reason"], "completed")
+        only = {Path(rel).name for rel in seams.commits[-1]["only"] if "/specs/" in rel}
+        self.assertEqual(only, {"first.md", "second.md"})
+        self.assertNotIn("step_writes", workflow.status(self.root)["run"])
 
     def test_the_run_stops_at_the_approval_then_an_answer_and_a_resume_finish_it(self):
         result = self.go(self.seams())

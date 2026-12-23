@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -327,6 +328,8 @@ CONFIGURE_EXPECTED = {
     "opencode": ("AGENTS.md", ("routing", "pre-compact-auto-summary")),
     "codex": ("AGENTS.md", ("routing", "pre-compact-auto-summary")),
 }
+#: Per provider, the name its bind manifest holds: one case for each of `ALL_PROVIDERS`.
+CONFIGURE_PROVIDER = {"claude": "claude", "opencode": "opencode", "codex": "codex"}
 BLOCK_MARKERS = {"pre-compact-auto-summary": "dev-team-agents: pre-compact-auto-summary",
                  "commit-rule": "dev-team-agents: commit-rule"}
 
@@ -380,6 +383,57 @@ class ConfigureSubstepTest(ProjectStepCase):
         self.run_step(self.ctx)
         self.assertIn(("configure", "skipped"), self.substeps())
         self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_configure_keeps_the_layout_when_site_would_lose_files(self):  # ADR-0122
+        files = ("design/brand-guide.md", "design/brand-guide-v1.md", "design/og-image/og-tags.html",
+                 "design/kit-logomarca/logo.svg", "design/kit-logomarca-v1/logo.svg",
+                 "design/layout-proposals.md", "design/layouts/index.html", "design/layout-directions.json",
+                 "design/layout-approval-v1.json")
+        for provider in ALL_PROVIDERS:
+            for index, name in enumerate(files):
+                with self.subTest(provider=provider, file=name):
+                    root = self.tmp / "kept-{}-{}".format(provider, index)
+                    self.assertIsNone(self.configure_docs_layout(
+                        root, CONFIGURE_PROVIDER[provider], existing="docs/" + name))
+                    self.assertIn("Kept the current docs layout: docs/design/", self.status[1])
+            with self.subTest(provider=provider, file="a path both layouts share"):
+                root = self.tmp / "shared-{}".format(provider)
+                self.assertEqual(self.configure_docs_layout(
+                    root, CONFIGURE_PROVIDER[provider], existing="docs/design/design-system.md"), "site")
+
+    def configure_docs_layout(self, root, provider, commits=False, recorded=None, existing=None):
+        """Run ``configure`` alone for a workflow that declares ``site``; returns project.json's layout."""
+        root.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=str(root), check=True)
+        if commits:
+            subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "c"], cwd=str(root), check=True)
+        project.ensure(root)
+        if existing:
+            (root / existing).parent.mkdir(parents=True, exist_ok=True)
+            (root / existing).write_text("x", encoding="utf-8")
+        if recorded:
+            project.set_docs_layout(root, recorded)
+        before = project.load(root)
+        ctx = make_ctx(root)
+        ctx.workflow = {"setup": dict(SETUP, docs_layout="site")}
+        with mock.patch.object(project_step.bind_module, "read_manifest", return_value={"providers": [provider]}):
+            self.status = project_step._step_configure(ctx, self.emit)
+        after = project.load(root)
+        self.assertEqual({k: v for k, v in after.items() if k != "docs_layout"},
+                         {k: v for k, v in before.items() if k != "docs_layout"})
+        return after.get("docs_layout")
+
+    def test_configure_records_the_docs_layout_of_a_new_project_only(self):  # ADR-0122
+        cases = {"new": ({}, "site"),
+                 "has-commits": ({"commits": True}, None),
+                 "recorded": ({"recorded": "gated"}, "gated"),
+                 "recorded-default": ({"recorded": "development"}, "development")}
+        for provider in ALL_PROVIDERS:
+            for name, (kwargs, expected) in cases.items():
+                with self.subTest(provider=provider, case=name):
+                    root = self.tmp / "layout-{}-{}".format(provider, name)
+                    self.assertEqual(self.configure_docs_layout(root, CONFIGURE_PROVIDER[provider], **kwargs), expected)
+                    self.assertEqual("site docs layout" in self.status[1], name == "new")
 
     def test_each_problem_is_a_warn_activity(self):
         problems = [{"path": "CLAUDE.md", "error": "is a symbolic link out of the project"},
@@ -519,6 +573,26 @@ class CommitPathsTest(ProjectStepCase):
     def committed_files(self):
         out = project_step._run_process(["git", "show", "--name-only", "--format=", "HEAD"], self.root).stdout
         return out.split()
+
+    def test_only_what_the_step_wrote_is_committed_and_counted(self):
+        docs = self.root / "docs"
+        docs.mkdir()
+        (docs / "old.md").write_text("old\n")
+        self.commit(["docs"])
+        (docs / "hand.md").write_text("mine\n")
+        before = project_step.file_digests(self.root, ["docs"])
+        (docs / "new.md").write_text("new\n")
+        (docs / "later.md").write_text("step\n")
+        only = {rel: digest for rel, digest in project_step.file_digests(self.root, ["docs"]).items()
+                if before.get(rel) != digest}
+        (docs / "later.md").write_text("edited\n")
+
+        result, events = self.commit(["docs"], only=only, max_files=1)
+
+        self.assertEqual(self.committed_files(), ["docs/new.md"])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["left_out"], ["docs/hand.md", "docs/later.md"], "old.md is unchanged, not left out")
+        self.assertEqual(len([e for e in events if "not written by this step" in e["message"]]), 2)
 
     def test_a_directory_is_walked_and_a_symlink_inside_is_skipped(self):
         (self.root / "docs").mkdir()

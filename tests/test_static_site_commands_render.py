@@ -110,7 +110,7 @@ class StaticSiteCommandsRenderTest(unittest.TestCase):
         "seo-guide": "seo-guide-v<N>.md",
         "prototype": "prototype-v<N>/",
         "layout": "layouts-v<N>/",
-        "logo-kit": "kit-logomarca-v<N>/",
+        "logo-kit": "<kit directory name>-v<N>/",
     }
 
     def test_the_archive_rule_keeps_its_one_home(self):

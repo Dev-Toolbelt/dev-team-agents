@@ -218,6 +218,12 @@ class DocsMigrateTest(StoreTestCase):
             self.assertEqual(os.stat(str(root / ".dev-team-agents/project.json")).st_mode & 0o777, 0o644)
         self.assertEqual([p.name for p in (root / ".dev-team-agents").iterdir()], ["project.json"])
 
+    def test_set_layout_accepts_site(self):
+        root = self.make_repo()
+        code, out, err = self.run_script(root, "set-layout", "site")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.layout(root), "site")
+
     def test_set_layout_rejects_an_unknown_value(self):
         root = self.make_repo()
         before = self.read(root, ".dev-team-agents/project.json")

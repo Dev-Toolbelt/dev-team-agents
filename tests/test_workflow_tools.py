@@ -58,12 +58,15 @@ def _logo_tool():
 
 
 def _pair_tool():
+    steps = [_step("briefing"), _step("seo-guide")]
+    for step in steps:
+        del step["commit"]
     return {
         "name": "pair-tool", "kind": "tool", "title": "Pair tool",
         "inputs": [i for i in _static()["inputs"] if i["key"] == "briefing"],
         "options": [{"key": "depth", "label": "Depth", "default": "short",
                      "choices": [{"value": "short", "label": "Short"}, {"value": "long", "label": "Long"}]}],
-        "steps": [_step("briefing"), _step("seo-guide")],
+        "steps": steps,
     }
 
 

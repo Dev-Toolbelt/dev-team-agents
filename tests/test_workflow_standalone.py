@@ -33,6 +33,8 @@ PROVIDER_MARKER = {
 }
 #: The tools each provider's installer needs; a provider added without a case fails the parity test.
 PROVIDER_TOOLS = {"claude": (), "opencode": ("bash", "python3", "jq"), "codex": ("bash", "python3")}
+#: Per provider, where a standalone Logo Kit lands: a run folder records no layout, so `development` (ADR-0122).
+STANDALONE_KIT = {provider: "docs/design/kit-logomarca" for provider in ("claude", "opencode", "codex")}
 STANDALONE_ORDER = ["workspace", "input:logo-reference", "provider", "provider-auth", "core"]
 
 
@@ -258,6 +260,19 @@ class StandaloneRunTest(Standalone):
         self.assertTrue(any("Preparing" in m for m in activity))
         self.assertNotIn("project", seams.calls)
         self.assertEqual(seams.commits, [])
+
+    def test_the_logo_kit_outside_a_project_lands_in_the_development_folder(self):  # ADR-0122
+        self.assertEqual(set(STANDALONE_KIT), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                before = set(self.folders())
+                self.events.clear()
+                _, result = self.run_standalone(provider=provider)
+                self.assertEqual(result["reason"], "completed")
+                (folder,) = set(self.folders()) - before
+                self.assertNotIn("docs_layout", project.load(folder))
+                self.assertTrue((folder / STANDALONE_KIT[provider] / "logo-principal.svg").is_file())
+                self.assertEqual(self.events[-1]["written"][0], STANDALONE_KIT[provider])
 
     def test_end_lists_written_relative_to_the_folder_and_the_record_keeps_it(self):
         self.run_standalone()

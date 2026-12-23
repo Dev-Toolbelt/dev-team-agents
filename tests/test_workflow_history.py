@@ -834,9 +834,18 @@ class OutputsTest(HistoryFixture):
         self.assertEqual(result["count"], len(group["items"]))
         listed = {i["path"] for i in group["items"]}
         self.assertNotIn("tokens.css", listed, "an artifact with show false is not listed")
-        self.assertNotIn("kit-logomarca/logo-principal.svg", listed)
+        self.assertFalse([p for p in listed if p.endswith("logo-principal.svg")])
         self.assertTrue(all(i["step"] for i in group["items"]))
         self.assertFalse(any(i["exists"] for i in group["items"]), "nothing was written to disk")
+
+    def test_the_plan_folders_are_listed_without_a_trailing_slash(self):
+        self.make_project_record()
+        (group,) = run_history.outputs(self.root)["groups"]
+        items = {i["key"]: i for i in group["items"] if i["step"] == "site-plan"}
+        self.assertEqual(set(items), {"specs", "overview"})
+        for key, item in items.items():
+            self.assertEqual(item["path"], workflow.doc_relative_path(self.root, key).rstrip("/"))
+            self.assertFalse(item["path"].endswith("/"))
 
     def test_a_step_that_is_not_done_lists_nothing(self):
         data = self.make_project_record()
