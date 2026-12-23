@@ -1,7 +1,7 @@
 {
   "$schema": "internal://doc-layouts.json",
   "_comment": "Canonical docs layout map (ADR-0045). Each key is one fact category with exactly one owning document per layout. Paths are relative to the project's docs write root (the first context_paths entry, scripts/lib/docs_root.py). A null path means the layout has no such document. Read through scripts/lib/docs_root.py (doc_path) or scripts/doc-path.sh — never hardcode a path that this map owns. .dev-team-agents/templates/process-template.md mirrors the gated column and a test fails on drift.",
-  "_layout_key": "project.json `docs_layout`. Absent means `development`, so every project bound before this key existed keeps its layout unchanged. `/devteam:setup` writes `gated` for a new project only. A workflow that declares `setup.docs_layout` records `site` for a repository with no commits (ADR-0122). A recorded layout is never replaced.",
+  "_layout_key": "project.json `docs_layout`. Absent means `development`, so every project bound before this key existed keeps its layout unchanged. `/devteam:setup` writes `gated` for a new project only. A workflow that declares `setup.docs_layout` records `site` for a repository with no commits and no files at a path `site` would move (ADR-0122). A recorded layout is never replaced.",
   "default_layout": "development",
   "new_project_layout": "gated",
   "layouts": ["development", "gated", "site"],

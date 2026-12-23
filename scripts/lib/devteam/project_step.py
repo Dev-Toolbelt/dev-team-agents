@@ -57,6 +57,8 @@ from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .integrations import github as github_module
 from .integrations import http
 
+import docs_root  # noqa: E402  (scripts/lib, on sys.path as in check.py)
+
 GIT_TIMEOUT = 120
 PUSH_TIMEOUT = 600
 BOOTSTRAP_MESSAGE = "chore: bootstrap project with dev-team-agents"
@@ -414,21 +416,49 @@ def _step_bind(ctx, emit):
     return "done", "Bound the project to dev-team-agents"
 
 
-def _record_docs_layout(root, value):
-    """Record the workflow's docs layout in a new project; True when it was written.
+#: What is written beside a document that ``site`` moves, archived versions included.
+_BESIDE_MOVED = {
+    "brand-guide": ("brand-guide-v*.md", "og-image", "og-image-v*"),
+    "logo-kit": ("kit-logomarca-v*",),
+    "layout-proposals": ("layout-proposals-v*", "layout-proposals.html", "layouts", "layouts-v*",
+                         "layout-directions*.json", "layout-approval*.json"),
+}
 
-    Only when ``project.json`` names no layout and the repository has no commits: any other
-    project keeps resolving its documents where they already are (ADR-0122). A git that cannot
-    answer writes nothing.
+
+def _left_behind(root, value):
+    """The first document or folder ``value`` would stop finding, project-relative, or None."""
+    current, base = docs_root.layout(str(root)), Path(root) / docs_root.write_root(str(root))
+    for key, entry in docs_root.layouts_map()["docs"].items():
+        if not entry.get(current) or entry.get(current) == entry.get(value):
+            continue
+        old = base / entry[current].rstrip("/")
+        found = [old] if os.path.lexists(str(old)) else []
+        for pattern in _BESIDE_MOVED.get(key, ()):
+            found += sorted(old.parent.glob(pattern))
+        if found:
+            return found[0].relative_to(root).as_posix()
+    return None
+
+
+def _record_docs_layout(root, value):
+    """Record the workflow's docs layout in a new project: ``(written, note)``.
+
+    Only when ``project.json`` names no layout, the repository has no commits and nothing sits
+    at a path ``value`` would move: any other project keeps resolving its documents where they
+    already are (ADR-0122). A git that cannot answer writes nothing. ``note`` is None unless the
+    layout was written, or was kept because of such files.
     """
     data = project.load(root)
     if data is None or "docs_layout" in data:
-        return False
+        return False, None
     res = _git(root, "rev-list", "-n", "1", "--all")
     if res.returncode != 0 or res.stdout.strip():
-        return False
+        return False, None
+    existing = _left_behind(root, value)
+    if existing:
+        return False, "Kept the current docs layout: {} exists and {} would not find it".format(existing, value)
     project.set_docs_layout(root, value)
-    return True
+    return True, "Recorded the {} docs layout".format(value)
 
 
 def _step_configure(ctx, emit):
@@ -436,13 +466,12 @@ def _step_configure(ctx, emit):
     setup = (ctx.workflow or {}).get("setup") or {}
     routing, layout = setup.get("routing"), setup.get("docs_layout")
     # Before any client file is copied and any document is written: both resolve through it.
-    recorded = bool(layout) and _record_docs_layout(root, layout)
-    note = "Recorded the {} docs layout".format(layout) if recorded else None
-    if recorded:
+    recorded, note = _record_docs_layout(root, layout) if layout else (False, None)
+    if note:
         emit({"event": "activity", "level": "info", "message": note})
     if not routing:
-        if recorded:
-            return "done", note
+        if note:
+            return "done" if recorded else "skipped", note
         return "skipped", "The workflow declares no dev-team-agents settings"
     data = project.load(root)
     manifest = bind_module.read_manifest(data["project_id"]) if data is not None else {}
@@ -458,10 +487,10 @@ def _step_configure(ctx, emit):
                 len(problems), "" if len(problems) == 1 else "s")
         else:
             message = "The instruction files already have the dev-team-agents settings"
-        return ("done", "{}. {}".format(note, message)) if recorded else ("skipped", message)
+        return "done" if recorded else "skipped", "{}. {}".format(note, message) if note else message
     parts = ["{} to {}".format(", ".join(item["blocks"]), item["path"]) for item in result["written"]]
     message = "Wrote {}".format("; ".join(parts))
-    return "done", "{}. {}".format(note, message) if recorded else message
+    return "done", "{}. {}".format(note, message) if note else message
 
 
 def _step_health(ctx, emit):
@@ -644,6 +673,47 @@ def _walk_files(root, rel, skip):
                 skip(Path(os.path.relpath(full, str(root))).as_posix(), "is a symlink")
                 dirs.remove(name)
     return found
+
+
+def _digest(root, rel):
+    """SHA-256 of the regular file ``rel``, read without following a link; None when it cannot be."""
+    try:
+        fd = _open_under(root, rel)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: os.read(fd, 1 << 20), b""):
+            digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def file_digests(root, paths):
+    """``{project-relative path: SHA-256}`` of the files under ``paths``, as ``commit_paths`` walks them."""
+    root = Path(root)
+    found = {}
+    for rel in paths:
+        bind_module.require_inside(root / rel, root, what="path")
+        for name in _walk_files(root, rel, lambda *_: None):
+            digest = _digest(root, name)
+            if digest is not None:
+                found[name] = digest
+    return found
+
+
+def _uncommitted(root, paths):
+    """The files under ``paths`` that git reports as new or modified (ignored ones are not)."""
+    res = _git(root, "--literal-pathspecs", "status", "--porcelain", "-z", "--no-renames",
+               "--untracked-files=all", "--", *paths)
+    if res.returncode != 0:
+        raise EnvError("git status failed: {}".format(_scrub(res.stderr)))
+    return {entry[3:] for entry in res.stdout.split("\0") if entry}
 
 
 def head(root):
@@ -1224,7 +1294,7 @@ def webmanifest_problem(data):
 
 
 def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None, forbid_copies_of=None,
-                 max_files=None, max_text_bytes=None, html=None):
+                 max_files=None, max_text_bytes=None, html=None, only=None):
     """Commit exactly the files under ``paths`` (project-relative) and push that one commit.
 
     Returns ``{"committed", "pushed", "skipped", "error"}``. A failed push does not raise: the
@@ -1239,6 +1309,10 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
     HTML, JS and CSS that load or send anything outside the project (``file_problem``),
     git-ignored files and files gitleaks flags. More than ``max_files`` files, a missing gitleaks or
     changes somebody else staged commit nothing (fail closed).
+
+    ``only`` maps a project-relative path to the SHA-256 the step left in it (``file_digests``). Any
+    other file, or one whose bytes differ by now, is not committed and does not count toward
+    ``max_files``; those git reports as new or modified are listed in an extra ``left_out`` key.
     """
     root = Path(ctx.root)
     result = {"committed": False, "pushed": False, "skipped": [], "error": None}
@@ -1264,6 +1338,14 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
         for found in _walk_files(root, rel, skip):
             if found not in candidates:
                 candidates.append(found)
+    if only is not None:
+        others = {rel for rel in candidates
+                  if only.get(rel) is None or only[rel] != _digest(root, rel)}
+        candidates = [rel for rel in candidates if rel not in others]
+        result["left_out"] = sorted(others & _uncommitted(root, paths))
+        for rel in result["left_out"]:
+            emit({"event": "activity", "level": "warn",
+                  "message": "{} was not written by this step, not committed".format(rel)})
     chosen = []
     for rel in candidates:
         extension = os.path.splitext(rel)[1].lstrip(".").lower()
@@ -1276,6 +1358,8 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
         data, why = _read_regular(root, rel, max_file_bytes)
         if data is None:
             skip(rel, why)
+        elif only is not None and hashlib.sha256(data).hexdigest() != only[rel]:
+            skip(rel, "changed after the step wrote it")
         elif max_text_bytes is not None and extension == "md" and len(data) > max_text_bytes:
             skip(rel, "is larger than the size limit for a text file")
         elif forbidden and hashlib.sha256(data).hexdigest() in forbidden:

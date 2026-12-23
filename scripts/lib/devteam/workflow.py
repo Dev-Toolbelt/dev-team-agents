@@ -354,6 +354,8 @@ def _validate_definition(data, name):
                     limit = commit.get(option)
                     if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
                         bad("step {!r} has a commit `{}` that is not a positive integer".format(sid, option))
+                if not isinstance(commit.get("only_written", False), bool):
+                    bad("step {!r} has a commit `only_written` that is not true or false".format(sid))
                 html_mode = commit.get("html")
                 if html_mode is not None and html_mode not in _html_modes():
                     bad("step {!r} has a commit `html` that is not a known mode".format(sid))
@@ -1873,7 +1875,17 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     if _inputs_exposed(seams, data, root):
         return "failed", _exposed_message(inputs_rel, "is no longer ignored by git")
     tip = seams.project_step.head(root)
-    result = seams.headless.run_command(ctx.provider, step["command"], args, root, emit, should_stop, **options)
+    written_paths = None
+    if (step.get("commit") or {}).get("only_written"):
+        written_paths = expand_args(step["commit"]["paths"], {}, "", lambda key: doc_relative_path(root, key))
+        found_before = seams.project_step.file_digests(root, written_paths)
+    try:
+        result = seams.headless.run_command(ctx.provider, step["command"], args, root, emit, should_stop, **options)
+    finally:
+        if written_paths is not None:
+            _record_writes(data, step["id"], found_before,
+                           seams.project_step.file_digests(root, written_paths))
+            ctx.record.save()
     status, message = result["status"], result.get("message")
     if seams.project_step.head(root) != tip:
         # An unattended step never commits (the engine does, after its own checks). A branch tip
@@ -2111,10 +2123,13 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
     it again over a push that can be repeated by hand.
     """
     commit = step["commit"]
+    extra = {}
+    if commit.get("only_written"):
+        extra["only"] = (ctx.record.data.get("step_writes") or {}).get(step["id"]) or {}
     try:
         paths = expand_args(commit["paths"], {}, "", lambda key: doc_relative_path(root, key))
         result = seams.project_step.commit_paths(
-            ctx, paths, commit["message"], emit,
+            ctx, paths, commit["message"], emit, **extra,
             allow_extensions=commit.get("extensions"),
             max_file_bytes=commit.get("max_file_bytes"),
             forbid_copies_of=inputs_rel,
@@ -2134,7 +2149,23 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
     skipped = result.get("skipped") or []
     if skipped:
         parts.append("{} file{} left out of the commit.".format(len(skipped), "" if len(skipped) == 1 else "s"))
+    left_out = result.get("left_out") or []
+    if left_out:
+        shown = ", ".join(left_out[:10]) + (" and {} more".format(len(left_out) - 10) if len(left_out) > 10 else "")
+        parts.append("Left uncommitted, not written by this step: {}.".format(shown))
     return " ".join(parts) or None
+
+
+def _record_writes(data, step_id, before, after):
+    """Keep, per step, the files its attempts created or changed, with the digest each was left in.
+
+    An entry from an earlier attempt stays only while the file still has that digest, so a file the
+    user edits between attempts is theirs again.
+    """
+    writes = data.setdefault("step_writes", {})
+    kept = writes.get(step_id) or {}
+    writes[step_id] = {rel: digest for rel, digest in after.items()
+                       if digest != before.get(rel) or kept.get(rel) == digest}
 
 
 # ── status and artifacts ────────────────────────────────────────────────────
@@ -2142,7 +2173,7 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
 
 #: Record fields the engine keeps for itself. `--json` output is a public contract (ADR-0014), and
 #: these are bookkeeping no client should come to depend on.
-INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored")
+INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored", "step_writes")
 
 
 def _workspace_record_path(identity, tool):
