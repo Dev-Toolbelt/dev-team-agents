@@ -38,7 +38,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import branch_overlap, jsonio, lock, paths, pr_refs, project, review_triggers
+from . import branch_overlap, console, jsonio, lock, paths, pr_refs, project, review_triggers
 from .errors import ConflictError, DevteamError
 from .shellwords import shell_words
 
@@ -4283,11 +4283,12 @@ class _Stop:
         self.event.set()
 
 
-def _watch_stdin(stop):
+def _watch_stdin(stop, stream=None):
     # EOF means the app is gone; an Electron crash sends no SIGTERM, and a watcher that
     # outlives its reader would poll the disk forever for nobody.
+    stream = sys.stdin if stream is None else stream
     try:
-        while sys.stdin.read(4096):
+        while stream.read(4096):
             pass
     except (OSError, ValueError):
         pass
@@ -4334,7 +4335,8 @@ def watch(
     """
     stop = stop or _Stop()
     if watch_stdin:
-        threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
+        # This loop starts git while the watcher reads: no child may inherit the pipe.
+        threading.Thread(target=_watch_stdin, args=(stop, console.detach_stdin()), daemon=True).start()
     previous = None
     if threading.current_thread() is threading.main_thread():
         previous = signal.signal(signal.SIGTERM, lambda *_: stop.set("sigterm"))

@@ -22,6 +22,7 @@ import os
 import posixpath
 import re
 import subprocess
+import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
 
@@ -53,6 +54,8 @@ DEFAULT_CONTEXT_PATHS = ["docs"]
 LAYOUT_MEMORY_IN_PROJECT = 1
 LAYOUT_MEMORY_IN_STORE = 2
 CURRENT_LAYOUT = LAYOUT_MEMORY_IN_STORE
+#: How long ``git rev-parse`` may take before the project root is reported as unresolvable.
+GIT_ROOT_TIMEOUT_SECONDS = 10
 #: The pointers the bash hooks and the agent context order read, each in one file
 #: read instead of a subprocess per lookup. Two, because layout 2 has two
 #: directories: `state-dir` names the machine-local one (`state.json`, the markers)
@@ -192,18 +195,40 @@ def resolve_root(start=None):
     for candidate in [base] + list(base.parents):
         if project_file(candidate).exists():
             return candidate
+    # git's stdout goes to a file, never a pipe: on Windows the kill at the time limit ends only the
+    # `git.exe` launcher, and `run` would then wait on a pipe the real git still holds.
     try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=str(base),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
+        captured = tempfile.TemporaryFile()
+    except OSError as exc:
+        # Not the "git cannot start" case below: git was never asked, so `base` would be a guess.
+        raise EnvError(
+            "no temporary file could be created to find the project root: {}".format(exc),
+            hint="Free disk space or fix the permissions of the temporary folder, then run the command again.",
+        )
+    try:
+        with captured:
+            out = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"],
+                cwd=str(base),
+                stdin=subprocess.DEVNULL,
+                stdout=captured,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=GIT_ROOT_TIMEOUT_SECONDS,
+            )
+            captured.seek(0)
+            output = captured.read()
+    except subprocess.TimeoutExpired:
+        # Guessing `base` here could give one repository a second identity from a subfolder.
+        raise EnvError(
+            "git did not answer within {} seconds in {}".format(GIT_ROOT_TIMEOUT_SECONDS, base),
+            hint="Run `git rev-parse --show-toplevel` in that folder to see what holds git, "
+                 "then run the command again.",
         )
     except OSError:
         return base
     if out.returncode == 0:
-        top = out.stdout.decode("utf-8", "replace").strip()
+        top = output.decode("utf-8", "replace").strip()
         if top:
             return Path(top).resolve()
     return base

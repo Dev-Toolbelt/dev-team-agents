@@ -29,7 +29,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -632,6 +631,5 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
 def watch_stdin():
     """A ``StopFlag`` set when stdin closes or a stop line arrives (``workflow._watch_stdin``), as a run does."""
     stop = workflow.StopFlag()
-    if workflow._stdin_watchable():
-        threading.Thread(target=workflow._watch_stdin, args=(stop,), daemon=True).start()
+    workflow.start_stdin_watch(stop)
     return stop

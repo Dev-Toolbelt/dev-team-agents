@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import jsonio, lock, project, registry
+from . import console, jsonio, lock, project, registry
 from .errors import UsageError
 
 QUEUE_FILE = "notifications.jsonl"
@@ -226,12 +226,13 @@ class _Stop:
         self.event.set()
 
 
-def _watch_stdin(stop):
+def _watch_stdin(stop, stream=None):
     # The app keeps our stdin open for as long as it wants the stream. EOF means the
     # parent is gone — an Electron crash leaves no one to send SIGTERM, and a watcher
     # that outlives its reader is a process polling the disk forever for nobody.
+    stream = sys.stdin if stream is None else stream
     try:
-        while sys.stdin.read(4096):
+        while stream.read(4096):
             pass
     except (OSError, ValueError):
         pass
@@ -257,7 +258,7 @@ def watch(emit, interval=1.0, heartbeat=30.0, rescan=10.0, stop=None, watch_stdi
     """
     stop = stop or _Stop()
     if watch_stdin:
-        threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
+        threading.Thread(target=_watch_stdin, args=(stop, console.detach_stdin()), daemon=True).start()
     previous = None
     if threading.current_thread() is threading.main_thread():
         previous = signal.signal(signal.SIGTERM, lambda *_: stop.set("sigterm"))

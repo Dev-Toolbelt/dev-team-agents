@@ -774,12 +774,19 @@ STOP_LINE_MAX = 16
 _STOP_READ = STOP_LINE_MAX + 48
 
 
-def _watch_stdin(stop):
+def start_stdin_watch(stop):
+    """Watch stdin on a daemon thread for stop lines and close, when closing it can mean "stop"."""
+    if _stdin_watchable():
+        threading.Thread(target=_watch_stdin, args=(stop, console.detach_stdin()), daemon=True).start()
+
+
+def _watch_stdin(stop, stream=None):
     """Read stdin line by line: a stop line sets the cause, closing stdin stops the run (ADR-0094)."""
+    stream = sys.stdin if stream is None else stream
     discarding = False
     try:
         while True:
-            line = sys.stdin.readline(_STOP_READ)
+            line = stream.readline(_STOP_READ)
             if not line:
                 break
             complete = line.endswith("\n")
@@ -1497,8 +1504,8 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
     if should_stop is None:
         stop = StopFlag()
         should_stop = stop
-        if watch_stdin and _stdin_watchable():
-            threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
+        if watch_stdin:
+            start_stdin_watch(stop)
 
     owner = name if tool else None
     pinned = None
