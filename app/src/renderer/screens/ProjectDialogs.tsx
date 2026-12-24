@@ -19,6 +19,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { Notice } from '../WriteButton.js';
@@ -32,6 +33,7 @@ export function PinDialog({
   name,
   currentPin,
   onChanged,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,8 +41,11 @@ export function PinDialog({
   name: string;
   currentPin: string | null;
   onChanged: () => void;
+  /** Where focus goes when the dialog closes, for an opener that is gone by then. */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const [version, setVersion] = useState('');
   const pin = useAction((v: string | null) => window.devteam.setPin(projectId, v));
 
@@ -58,7 +63,7 @@ export function PinDialog({
         else if (pin.state.phase !== 'pending') close();
       }}
     >
-      <DialogContent>
+      <DialogContent {...(onCloseAutoFocus !== undefined ? { onCloseAutoFocus } : {})}>
         <DialogHeader>
           <DialogTitle>{t('projects.pin.title', { name })}</DialogTitle>
           <DialogDescription>
@@ -70,9 +75,9 @@ export function PinDialog({
 
         <DialogBody className="space-y-4">
           <div className="grid gap-2">
-            <Label htmlFor="pin-version">{t('projects.pin.version')}</Label>
+            <Label htmlFor={scoped('pin-version')}>{t('projects.pin.version')}</Label>
             <Input
-              id="pin-version"
+              id={scoped('pin-version')}
               value={version}
               onChange={(event) => setVersion(event.target.value)}
               placeholder={t('projects.pin.placeholder')}
@@ -129,14 +134,17 @@ export function UnbindDialog({
   project,
   name,
   onUnbound,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: ProjectRecord;
   name: string;
   onUnbound: () => void;
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const unbind = useAction(() => window.devteam.unbindProject(project.project_id));
   const [understood, setUnderstood] = useState(false);
   const pending = unbind.state.phase === 'pending';
@@ -156,7 +164,7 @@ export function UnbindDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
-      <DialogContent>
+      <DialogContent {...(onCloseAutoFocus !== undefined ? { onCloseAutoFocus } : {})}>
         <DialogHeader>
           <DialogTitle>{t('projects.unbind.title', { name })}</DialogTitle>
           <DialogDescription>
@@ -177,12 +185,12 @@ export function UnbindDialog({
               </ul>
               <div className="flex items-start gap-2">
                 <Checkbox
-                  id="unbind-confirm"
+                  id={scoped('unbind-confirm')}
                   checked={understood}
                   disabled={pending}
                   onCheckedChange={(checked) => setUnderstood(checked === true)}
                 />
-                <Label htmlFor="unbind-confirm" className="font-normal leading-snug">
+                <Label htmlFor={scoped('unbind-confirm')} className="font-normal leading-snug">
                   {t('projects.unbind.confirm', { name })}
                 </Label>
               </div>

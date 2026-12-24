@@ -19,6 +19,9 @@ export const PROJECT_ICON_COLORS = {
   slate: '#475569',
 } as const;
 
+/** The largest image file accepted. */
+export const PROJECT_ICON_MAX_BYTES = 1024 * 1024;
+
 export type ProjectIconColor = keyof typeof PROJECT_ICON_COLORS;
 
 export const PROJECT_ICON_COLOR_KEYS: readonly ProjectIconColor[] = Object.freeze(

@@ -10,7 +10,11 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { PageLayout } from '../PageLayout.js';
 import { SaveBar } from '../SaveBar.js';
+import { ProjectIconField } from '../navigation/ProjectIconField.js';
+import { useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { Loading, Problem } from '../Problem.js';
 import { useAction, useOperation } from '../useOperation.js';
@@ -85,7 +89,6 @@ interface AwaitingReload {
  * were written before it — the batch is not a transaction and the screen does not pretend
  * otherwise.
  *
- * Renders a fragment, so the host's panel owns the spacing between its parts.
  */
 export function ProjectPreferences({
   projectId,
@@ -106,6 +109,7 @@ export function ProjectPreferences({
   onVersionChange: (version: string | null) => void;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const { state, refreshing, reload } = useOperation(() => window.devteam.projectPreferences(projectId), [projectId]);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [resets, setResets] = useState<ReadonlySet<string>>(new Set());
@@ -134,11 +138,12 @@ export function ProjectPreferences({
   useEffect(() => {
     if (!active) return;
     const update = () => {
-      const sections = GROUPS.map((group) => document.getElementById(`settings-${group.id}`)).filter(
-        (element): element is HTMLElement => element !== null,
-      );
+      const sections = GROUPS.flatMap((group) => {
+        const element = document.getElementById(scoped(`settings-${group.id}`));
+        return element === null ? [] : [{ id: group.id, element }];
+      });
       if (sections.length === 0) return;
-      const scroller = sections[0]!.closest('main') ?? document.scrollingElement ?? null;
+      const scroller = sections[0]!.element.closest('main') ?? document.scrollingElement ?? null;
       // "At the bottom" only means something when there is anything to scroll.
       const atBottom =
         scroller != null &&
@@ -146,13 +151,13 @@ export function ProjectPreferences({
         scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
       const current = atBottom
         ? sections[sections.length - 1]!
-        : (sections.filter((section) => section.getBoundingClientRect().top <= 140).pop() ?? sections[0]!);
-      setActiveSection(current.id.replace(/^settings-/, ''));
+        : (sections.filter((section) => section.element.getBoundingClientRect().top <= 140).pop() ?? sections[0]!);
+      setActiveSection(current.id);
     };
     update();
     document.addEventListener('scroll', update, { capture: true, passive: true });
     return () => document.removeEventListener('scroll', update, { capture: true });
-  }, [loaded !== null, active]);
+  }, [loaded !== null, active, scoped]);
 
   // A saved draft is dropped only once the reload has brought the value back from the CLI,
   // so the form never flashes the old value between the save and the reload.
@@ -329,7 +334,9 @@ export function ProjectPreferences({
   const lastSave = save.state.phase === 'done' ? save.state.result : null;
 
   return (
-    <>
+    <PageLayout trail={[{ label: t('nav.section.preferences') }]} className="gap-5">
+      <IconOfProject projectId={projectId} />
+
       {/* Mounted for the screen's whole life, so a change of text is announced; a region
           created together with its text is often missed by screen readers. */}
       <p aria-live="polite" className="sr-only">
@@ -392,12 +399,12 @@ export function ProjectPreferences({
                   return (
                     <li key={group.id}>
                       <a
-                        href={`#settings-${group.id}`}
+                        href={`#${scoped(`settings-${group.id}`)}`}
                         aria-current={activeSection === group.id ? 'location' : undefined}
                         onClick={(event) => {
                           event.preventDefault();
                           setActiveSection(group.id);
-                          document.getElementById(`settings-${group.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          document.getElementById(scoped(`settings-${group.id}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                         }}
                         className={cn(
                           'flex items-center justify-between rounded-md border-l-2 px-2 py-1.5 hover:bg-accent hover:text-accent-foreground',
@@ -425,12 +432,12 @@ export function ProjectPreferences({
               {groups.map(({ group, fields }) => (
                 <section
                   key={group.id}
-                  id={`settings-${group.id}`}
-                  aria-labelledby={`settings-${group.id}-title`}
+                  id={scoped(`settings-${group.id}`)}
+                  aria-labelledby={scoped(`settings-${group.id}-title`)}
                   className="scroll-mt-4 rounded-xl border bg-card text-card-foreground shadow-sm"
                 >
                   <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
-                    <h3 id={`settings-${group.id}-title`} className="text-base font-semibold tracking-tight">
+                    <h3 id={scoped(`settings-${group.id}-title`)} className="text-base font-semibold tracking-tight">
                       {t(group.title)}
                     </h3>
                     <p className="text-sm text-muted-foreground">{t(group.description)}</p>
@@ -462,11 +469,11 @@ export function ProjectPreferences({
 
               {others.length > 0 ? (
                 <section
-                  aria-labelledby="settings-other-title"
+                  aria-labelledby={scoped('settings-other-title')}
                   className="rounded-xl border bg-card text-card-foreground shadow-sm"
                 >
                   <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
-                    <h3 id="settings-other-title" className="text-base font-semibold tracking-tight">
+                    <h3 id={scoped('settings-other-title')} className="text-base font-semibold tracking-tight">
                       {t('projects.settings.other')}
                     </h3>
                     <p className="text-sm text-muted-foreground">
@@ -503,8 +510,16 @@ export function ProjectPreferences({
           />
         </>
       ) : null}
-    </>
+    </PageLayout>
   );
+}
+
+/** Nothing until the project is listed: the field is named after it. */
+function IconOfProject({ projectId }: { projectId: string }) {
+  const { projects, nameOf } = useProjectsDirectory();
+  const project = projects?.find((entry) => entry.project_id === projectId);
+  if (project === undefined) return null;
+  return <ProjectIconField projectId={projectId} name={nameOf(project.path, projectId)} />;
 }
 
 // ── a field ──────────────────────────────────────────────────────────────────────
@@ -562,7 +577,7 @@ function FieldRow({
 }) {
   const t = useT();
   const appLanguageEnabled = useAppLanguage().enabled;
-  const id = `pref-${field.key}`;
+  const id = useScopedId()(`pref-${field.key}`);
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [helpId, state.error !== null ? errorId : null].filter(Boolean).join(' ');

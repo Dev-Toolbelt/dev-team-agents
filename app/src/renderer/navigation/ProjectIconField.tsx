@@ -8,7 +8,7 @@ import { Upload } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import type { ProjectIconAnswer, ProjectIconChoice } from '../../shared/projectIcons.js';
+import { PROJECT_ICON_MAX_BYTES, type ProjectIconAnswer, type ProjectIconChoice } from '../../shared/projectIcons.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { unreachable } from '../useOperation.js';
 import { ProjectIcon } from './ProjectIcon.js';
@@ -72,7 +72,11 @@ function IconField({ projectId, name }: ProjectIconFieldProps) {
     setOver(false);
     const file = event.dataTransfer.files[0];
     if (file === undefined) return;
-    void change(async () => window.devteam.setProjectIcon(projectId, new Uint8Array(await file.arrayBuffer())), 'updated');
+    void change(async () => {
+      // Refused before it is read: the main process checks again, but only after the bytes crossed to it.
+      if (file.size > PROJECT_ICON_MAX_BYTES) return { ok: false, reason: 'too-large', message: t('dialog.icon.tooLarge') };
+      return window.devteam.setProjectIcon(projectId, new Uint8Array(await file.arrayBuffer()));
+    }, 'updated');
   }
 
   return (

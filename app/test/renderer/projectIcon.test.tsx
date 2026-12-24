@@ -98,6 +98,19 @@ describe('ProjectIconField', () => {
     expect(setProjectIcon).toHaveBeenCalledWith('proj-1', new Uint8Array([1, 2, 3]));
   });
 
+  it('refuses a dropped file over 1 MB without reading it', async () => {
+    const setProjectIcon = vi.fn(() => Promise.resolve(WITH_IMAGE));
+    mount({ setProjectIcon });
+    const file = new File([new Uint8Array(1024 * 1024 + 1)], 'huge.png', { type: 'image/png' });
+    const arrayBuffer = vi.spyOn(file, 'arrayBuffer');
+
+    fireEvent.drop(uploadButton(), { dataTransfer: { types: ['Files'], files: [file] } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is larger than 1 MB. Choose a smaller image.');
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(setProjectIcon).not.toHaveBeenCalled();
+  });
+
   it('shows the message it received when the file is refused', async () => {
     const user = userEvent.setup();
     const chooseProjectIcon = vi.fn(() =>

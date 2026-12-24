@@ -28,6 +28,8 @@ import {
 } from './ProjectWorkspace.js';
 import { BackNav } from '../BackNav.js';
 import { bindModeDescription, bindModeLabel } from '../bindModes.js';
+import { EnsureProjectsDirectory } from '../navigation/ProjectsDirectory.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { useOnDeactivate } from '../useOnDeactivate.js';
 import { WriteButton } from '../WriteButton.js';
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
@@ -89,6 +91,7 @@ export function ProjectSettings({
   onLibraryRequestHandled?: (() => void) | undefined;
 }) {
   const t = useT();
+  const headingId = useScopedId()('settings-heading');
   const [dialog, setDialog] = useState<'pin' | 'unbind' | null>(null);
   const projectId = project.project_id;
   const healthCheck = useProjectHealthCheck(projectId, healthCheckNonce, onHealthCheckConsumed ?? (() => undefined), environment);
@@ -123,7 +126,7 @@ export function ProjectSettings({
             folderName={basename(project.path)}
             storedName={storedName}
             onRenamed={onRenamed ?? (() => undefined)}
-            headingId="settings-heading"
+            headingId={headingId}
             headingRef={headingRef}
             suffix={<span className="font-normal text-muted-foreground">{t('projects.settings.suffix')}</span>}
           />
@@ -169,7 +172,9 @@ export function ProjectSettings({
   );
 
   return (
-    <section aria-labelledby="settings-heading" className="space-y-5">
+    // For the icon field in Preferences, when this screen is mounted on its own.
+    <EnsureProjectsDirectory>
+    <section aria-labelledby={headingId} className="space-y-5">
       {header}
 
       <Tabs
@@ -278,6 +283,7 @@ export function ProjectSettings({
         onUnbound={onUnbound}
       />
     </section>
+    </EnsureProjectsDirectory>
   );
 }
 

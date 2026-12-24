@@ -10,11 +10,12 @@ import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { replaceFile } from '../cli/replaceFile.js';
-import { AVATAR_MAX_BYTES, AVATAR_MAX_PIXELS, pngDataUrl, squarePng, type AvatarImage } from './accountAvatar.js';
+import { PROJECT_ICON_MAX_BYTES } from '../shared/projectIcons.js';
+import { AVATAR_MAX_PIXELS, pngDataUrl, squarePng, type AvatarImage } from './accountAvatar.js';
 import { imageDimensions } from './workflowThumbnail.js';
 
+export { PROJECT_ICON_MAX_BYTES };
 export const PROJECT_ICON_SIZE = 128;
-export const PROJECT_ICON_MAX_BYTES = AVATAR_MAX_BYTES;
 export const PROJECT_ICON_DIR = 'project-icons';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -124,7 +124,7 @@ export function EditableProjectTitle({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="space-y-1" noValidate>
         {/* The heading stays in the outline while the name is edited; the field is its content. */}
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('projects.title.withSettings', { name: shown })}
+          {suffix === undefined ? shown : t('projects.title.withSettings', { name: shown })}
         </h2>
         <Input
           id={inputId}
