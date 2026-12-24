@@ -27,6 +27,7 @@ import { useAction } from '../useOperation.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon } from '../providers/ProviderIcon.js';
 import { ProjectIcon } from '../navigation/ProjectIcon.js';
+import { NARROW_ONLY, NARROW_WRAP_NAME, NARROW_WRAP_ROW, WIDE_ONLY } from './projectColumns.js';
 import { STATUS_TONES } from '../runs/runTones.js';
 import { useRunsOptional } from '../runs/RunsProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
@@ -151,6 +152,38 @@ function notificationsBadge(value: boolean | readonly string[] | null | undefine
   return <PreferenceBadge on detail={t('projects.row.muted', { list: value.join(', ') })} />;
 }
 
+function Providers({ providers }: { providers: ProjectRecord['providers'] }) {
+  if (providers.length === 0) return '—';
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {providers.map((provider) => (
+        <ProviderIcon key={provider} provider={provider} withLabel />
+      ))}
+    </span>
+  );
+}
+
+/** The values of the columns the narrow table hides, each named since no header sits above it. */
+function NarrowDetails({ project }: { project: ProjectRecord }) {
+  const t = useT();
+  const details: readonly (readonly [string, ReactNode])[] = [
+    [t('projects.list.colMode'), project.mode ?? '—'],
+    [t('projects.list.colProviders'), <Providers providers={project.providers} />],
+    [t('projects.list.colWorktree'), <PreferenceBadge on={project.preferences?.worktree_active ?? null} />],
+    [t('projects.list.colNotifications'), notificationsBadge(project.preferences?.suppress_notifications, t)],
+  ];
+  return (
+    <dl data-narrow-details className={cn('mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs whitespace-normal', NARROW_ONLY)}>
+      {details.map(([label, value]) => (
+        <div key={label} className="flex items-center gap-1.5">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function settingsButtonId(projectId: string): string {
   return `open-settings-${projectId}`;
 }
@@ -244,7 +277,7 @@ export function ProjectRow({
         {/* The name only. `project_id` is a UUID that means nothing to the reader and is
             never rendered — `devteam list` in a terminal is where a debugger gets it. The
             name is the way into the project's settings, so it is a real button. */}
-        <span className="flex items-center gap-2">
+        <span className={cn('flex items-center gap-2', NARROW_WRAP_ROW)}>
           <ProjectIcon icon={icon} name={name} />
           <Hint
             content={
@@ -258,7 +291,7 @@ export function ProjectRow({
               type="button"
               id={settingsButtonId(project.project_id)}
               onClick={onOpenSettings}
-              className="group inline-flex items-center gap-1 rounded-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className={cn('group inline-flex items-center gap-1 rounded-sm text-left font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50', NARROW_WRAP_NAME)}
               aria-label={t('projects.row.openSettingsAria', { name })}
             >
               {name}
@@ -268,6 +301,7 @@ export function ProjectRow({
           <PathState exists={project.path_exists} />
           <RunChip path={project.path} name={name} />
         </span>
+        <NarrowDetails project={project} />
       </TableCell>
       <TableCell>
         <span className="flex items-center gap-2 whitespace-nowrap">
@@ -282,22 +316,14 @@ export function ProjectRow({
           {project.pin !== null ? <Badge variant="secondary">{t('projects.row.pinned', { version: project.pin })}</Badge> : null}
         </span>
       </TableCell>
-      <TableCell>{project.mode ?? '—'}</TableCell>
-      <TableCell>
-        {project.providers.length === 0 ? (
-          '—'
-        ) : (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {project.providers.map((provider) => (
-              <ProviderIcon key={provider} provider={provider} withLabel />
-            ))}
-          </span>
-        )}
+      <TableCell className={WIDE_ONLY}>{project.mode ?? '—'}</TableCell>
+      <TableCell className={WIDE_ONLY}>
+        <Providers providers={project.providers} />
       </TableCell>
-      <TableCell>
+      <TableCell className={WIDE_ONLY}>
         <PreferenceBadge on={project.preferences?.worktree_active ?? null} />
       </TableCell>
-      <TableCell>{notificationsBadge(project.preferences?.suppress_notifications, t)}</TableCell>
+      <TableCell className={WIDE_ONLY}>{notificationsBadge(project.preferences?.suppress_notifications, t)}</TableCell>
       <TableCell>
         <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
           <WriteButton

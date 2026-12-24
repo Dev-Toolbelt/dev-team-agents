@@ -32,6 +32,7 @@ import {
   useProjectFolders,
   type BulkSyncState,
 } from './ProjectFolders.js';
+import { WIDE_ONLY } from './projectColumns.js';
 import { displayName, ProjectRow, type RowSyncState } from './ProjectRow.js';
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
 import type { ProjectIcon } from '../../shared/projectIcons.js';
@@ -527,6 +528,8 @@ export function ProjectList({
               onClear={() => setSelected(new Set())}
             />
           ) : null}
+          {/* The columns follow the room the table has, not the window's: the sidebar takes part of it. */}
+          <div className="@container">
           <Table>
             <TableHeader>
               <TableRow>
@@ -539,10 +542,10 @@ export function ProjectList({
                 </TableHead>
                 <TableHead scope="col">{t('projects.list.colProject')}</TableHead>
                 <TableHead scope="col">{t('projects.list.colVersion')}</TableHead>
-                <TableHead scope="col">{t('projects.list.colMode')}</TableHead>
-                <TableHead scope="col">{t('projects.list.colProviders')}</TableHead>
-                <TableHead scope="col">{t('projects.list.colWorktree')}</TableHead>
-                <TableHead scope="col">{t('projects.list.colNotifications')}</TableHead>
+                <TableHead scope="col" className={WIDE_ONLY}>{t('projects.list.colMode')}</TableHead>
+                <TableHead scope="col" className={WIDE_ONLY}>{t('projects.list.colProviders')}</TableHead>
+                <TableHead scope="col" className={WIDE_ONLY}>{t('projects.list.colWorktree')}</TableHead>
+                <TableHead scope="col" className={WIDE_ONLY}>{t('projects.list.colNotifications')}</TableHead>
                 <TableHead scope="col">{t('projects.list.colActions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -555,6 +558,7 @@ export function ProjectList({
               <TableBody>{filteredProjects.map((project) => renderRow(project))}</TableBody>
             )}
           </Table>
+          </div>
         </>
       )}
 

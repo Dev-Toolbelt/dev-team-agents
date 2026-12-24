@@ -54,6 +54,7 @@ import {
   type ProjectFolders,
   type ProjectFoldersAnswer,
 } from '../../shared/projectFolders.js';
+import { WIDE_ONLY, WIDE_ONLY_COLUMNS } from './projectColumns.js';
 
 /** The drop-target key for "no folder". Never a valid folder id (ids have no underscore). */
 export const NO_FOLDER_KEY = '__none__';
@@ -432,7 +433,8 @@ export function FolderHeaderRow({
           aria-label={t('projects.folders.selectAll', { name: folder.name })}
         />
       </TableCell>
-      <TableCell colSpan={columns - 2}>
+      {/* Split like the data rows' columns, so the actions stay under theirs in both layouts. */}
+      <TableCell colSpan={columns - 2 - WIDE_ONLY_COLUMNS}>
         <button
           type="button"
           onClick={() => {
@@ -457,6 +459,7 @@ export function FolderHeaderRow({
           </span>
         </button>
       </TableCell>
+      <TableCell colSpan={WIDE_ONLY_COLUMNS} className={WIDE_ONLY} />
       <TableCell className="text-right">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -490,9 +493,12 @@ export function FolderHeaderRow({
 export function EmptyGroupRow({ columns, children }: { columns: number; children: ReactNode }) {
   return (
     <TableRow className="hover:bg-transparent">
-      <TableCell colSpan={columns} className="py-3 text-center text-xs text-muted-foreground">
+      {/* Half of the hidden span on each side keeps the message centred in both layouts. */}
+      <TableCell colSpan={WIDE_ONLY_COLUMNS / 2} className={WIDE_ONLY} />
+      <TableCell colSpan={columns - WIDE_ONLY_COLUMNS} className="py-3 text-center text-xs text-muted-foreground">
         {children}
       </TableCell>
+      <TableCell colSpan={WIDE_ONLY_COLUMNS / 2} className={WIDE_ONLY} />
     </TableRow>
   );
 }
