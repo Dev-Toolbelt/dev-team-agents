@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.60.0] - 2026-12-24
+
 ### Added
 - **`scripts/tree-state.sh`.** Prints one git tree hash of the working tree content (tracked changes and untracked non-ignored files), or `unavailable`, without touching the index, HEAD or the working tree.
 - **`site` docs layout for static-site projects (ADR-0122).** A new static-site project records `"docs_layout": "site"`. Brand material goes in `brand/`, the layout proposals and prototype in `design/`, and the logo kit in `brand/logo-kit/`. Existing projects keep their folders; nothing moves.
