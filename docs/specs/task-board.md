@@ -514,11 +514,11 @@ Implementation details:
 
 #### Desktop app
 
-- **Board (overview):** only projects with ≥ 1 task. Card: display name, provider icons (the set used
-  by its sessions), sessions `total (N active)`, counts and percentages for To do / In progress /
-  In Review / PR/MR Created / Done, a stacked progress bar, and badges for stale and abandoned tasks,
-  tasks with findings, and sessions with PR/MR Created tasks. Period filter
-  (today / 7 days / 30 days / all).
+- **Board (one project):** the Board is a section of a project's workspace tab (ADR-0124). It shows
+  that project's kanban, and a period filter (today / 7 days / 30 days / all). The cross-project overview
+  is removed: no card per project, no per-project provider icons, session counts, percentages, stacked
+  bar, stale or abandoned counts, findings badge or PR/MR badge. A project with no tasks shows an empty
+  state. The Board / Canvas switch sits in the page header.
 - **Project kanban:** five columns — To do, In progress, **In Review**, **PR/MR Created**, Done — with
   In Review and PR/MR Created empty when no task enters them. The columns sit side by side in one
   row that never stacks: they share the width when it fits and the row scrolls horizontally when it
@@ -539,14 +539,11 @@ Implementation details:
   branch, and status; the branch beside a title and the per-session counts are in the chip's tooltip
   and accessible text; the session filter names a session by its title (40 characters), or by its
   short id when it has none. The Done column carries a faint success tint.
-- **Tabs (amendment 2026-10-20):** a project kanban opens in a browser-style tab. **Overview** is the first tab and cannot be closed; one tab per project, and opening an open project
-  shows its tab. Project tabs reorder by drag and drop or `Ctrl/⌘+Shift+←/→`, close by their ×, a
-  middle click or `Delete`; closing the tab on show moves to its right-hand neighbour, else its
-  left-hand one, else the overview. Each kanban keeps its filters while its tab is open; only the
-  tab on show runs its clocks. Leaving the Board app tab keeps the tabs and the one on show. A
-  project that stops having tasks has its tab closed for good (a later snapshot does not reopen it),
-  and when that tab was on show the overview says "That project no longer has tasks." Tabs live in
-  memory only and do not survive an app restart.
+- **Tabs (2026-12-24):** the Board has no tabs of its own. The app's one strip of workspace tabs
+  holds every project's Board, one section per tab (ADR-0124). A tab closes when its project is
+  unbound, with a message. It does not close when its project runs out of tasks. The keys of the
+  strip, the restore after a restart and the sidebar are in `app/README.md` § Navigation. Only the
+  tab on show runs its clocks.
 - **Settings (app-local, `settings.ts`):** stale threshold (minutes, default 60), done retention
   (hours, 1–8760, default 24, stored as `boardDoneRetentionHours`; the earlier day-based key is no
   longer read, and the same value drives the canvas), *Keep unanswered direct work for* (hours, 1–720, default 24). Not
@@ -569,7 +566,7 @@ Implementation details:
    with its own list, **Then** neither list removes the other's tasks.
 5. **Given** a replace-style call omits a task, **Then** the task is marked removed and kept in the file.
 6. **Given** a task in progress longer than the stale threshold in a non-ended session, **Then** it
-   is flagged stale on the card and counted on the project card.
+   is flagged stale on the card.
 7. **Given** a session ends with open tasks, **Then** those tasks are flagged abandoned, and on
    Claude Code a `tasks.session_abandoned` notification is raised.
 8. **Given** a session's last open task is completed, **Then** a `tasks.session_done` notification
@@ -721,3 +718,4 @@ Implementation details:
 | 2026-12-05 | Session chips filter the kanban (toggle, synced with the select); cards show tokens and cost above the title (from the shared task graph, nothing when absent), a badge row under the title with findings as icon + count and abandoned as an icon, and open a read-only details dialog (fixed header, muted "-" for empty values) that now holds Time per step; added criteria 28-30 | User request; approved plan-board-canvas-ux-polish.md (D1, D3-D7) |
 | 2026-12-05 | The Session select is removed; the session chips are the only session selector. The **All sessions** chip is the first chip in the strip, is selected when no session is selected, and clears the filter when clicked; clicking the selected session chip clears it too. The *Hide done older than …* and *With findings* checkboxes sit in one filter group at the right end of the chip row and wrap below the chips at narrow widths | The select duplicated the chips |
 | 2026-12-09 | A subagent's hand-back is injected too: a prompt opening with `Another Claude session sent a message:` or `<agent-message ` (trailing space) continues the previous turn like the other injected prompts, so it is no turn entry; the same list (`tasks._INJECTED_PROMPTS`) keeps a run from pausing on it | The desktop app delivers a subagent's final report to the main session as a prompt, which the board counted as a new user turn |
+| 2026-12-24 | The Board overview (one card per project, with counts, percentages and badges) and the Board's own tab strip are removed. A project's Board is one section of a workspace tab in the app's one strip (ADR-0124), with a Board / Canvas switch in its header and an empty state for a project with no tasks. A tab closes when its project is unbound, not when it runs out of tasks. The 2026-10-20 tab rule and the "Board (overview)" bullet are superseded in the live text above; their dated rows stay | The sidebar and workspace tabs replace the Board's own navigation (ADR-0124, plan-app-navigation-workspace-tabs.md, approved 2026-12-24) |

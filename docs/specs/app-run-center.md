@@ -26,7 +26,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 
 **Scenario S1: The Execuções segment in the status bar**
 - Given at least one run is running, waiting, queued, not started or unseen
-- When the user is on any top-level tab (Projetos, Quadro, Execuções, Integrações, or any other)
+- When the user is on any screen, in any tab of the workspace strip
 - Then the status bar shows an **Execuções** (en **Runs**) segment on its right side with the count of running runs ("2 em andamento"), of waiting runs ("1 aguardando você", highlighted), of queued runs ("1 na fila"), and a mark for ended runs not yet opened; a part whose count is zero is not shown
 
 **Scenario S2: The segment is hidden when there is nothing to show**
@@ -57,7 +57,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S7: Two runs of the same tool with no project**
 - Given a Design System run with no project is running
 - When the user starts another Design System run with no project
-- Then both run at the same time, each has its own card with its own label, and each card opens its own run detail, from any top-level tab
+- Then both run at the same time, each has its own card with its own label, and each card opens its own run detail, from any screen
 
 **Scenario S8: Unseen cards do not survive a restart**
 - Given the panel holds unseen ended cards
@@ -68,7 +68,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 
 **Scenario S9: Minimizing a run**
 - Given a run's detail is on screen, running or waiting
-- When the user presses **Minimizar** (en **Minimize**) or opens another top-level tab
+- When the user presses **Minimizar** (en **Minimize**) or opens another section or tab
 - Then the app returns to the screen the user came from (or shows the chosen tab), the run continues, its card is in the run panel, and on **Minimizar** the panel opens on its own
 
 **Scenario S10: Starting a run**
@@ -162,10 +162,10 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 
 #### Execuções screen
 
-**Scenario S27: The Execuções tab**
-- Given the app's top-level navigation
-- When the user looks at its tabs
-- Then **Execuções** sits between **Quadro** and **Integrações**, and its screen opens with the line "O que está rodando agora e tudo o que já rodou neste computador, inclusive as execuções iniciadas pela CLI.", an **Em andamento** (en **In progress**) section with its count, and a **Histórico** (en **History**) section
+**Scenario S27: The Execuções section**
+- Given the sidebar of any tab (ADR-0124)
+- When the user looks at its foot
+- Then **Execuções** (en **Runs**) sits at the foot of the sidebar, after the project and extension groups, in both scopes, and its screen opens with the line "O que está rodando agora e tudo o que já rodou neste computador, inclusive as execuções iniciadas pela CLI.", an **Em andamento** (en **In progress**) section with its count, and a **Histórico** (en **History**) section
 
 **Scenario S28: Em andamento**
 - Given runs that are running, waiting, queued or not started
@@ -269,22 +269,22 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - When the user opens its detail, live or past
 - Then below **Atividade** it shows a section **Respostas antes da execução** (en **Answers before the run**), folded behind **Ver respostas** / **Ocultar respostas** and announced as expanded or collapsed; a line under its title says **Verificada N vezes antes de executar** (en "Checked N times before running") when the check cleared, **Executada com dúvidas em aberto** (en "Ran with open questions") when the user ran anyway at the cap, or **Executada sem verificar** (en "Ran without checking") when the check was skipped, and a skipped run shows no list; each question is a numbered list item followed by the answer the run used, which is the user's own text, or the recommendation marked **Recomendação usada** (en **Recommendation used**) when the question took it, or **Sem resposta** (en **No answer**) when it had neither; everything is shown as plain text, with no Markdown rendering; a run with no recorded check, or a check that cleared with no questions, shows no such section
 
-#### Biblioteca tab
+#### Biblioteca section
 
-**Scenario S47: The tab shows when the project has outputs**
-- Given a project for which at least one tool or Static site run produced a file that the project's records still point at
-- When the user opens the project's detail screen
-- Then a **Biblioteca** (en **Library**) tab is offered among its tabs; while the outputs are being read, no **Biblioteca** tab is shown, so it never appears and then disappears
+**Scenario S47: The section is always in the project's menu**
+- Given a project, with or without outputs
+- When the user looks at the sidebar of its tab
+- Then **Biblioteca** (en **Library**) is listed in the Project group; it is never hidden, so its place does not change with the outputs. While the outputs are being read, its page shows "Lendo os arquivos…" (en "Reading the files…")
 
-**Scenario S48: The tab is hidden when there is nothing**
+**Scenario S48: An empty project shows an empty state**
 - Given a project with no output from a tool or the Static site workflow
-- When the user opens the project's detail screen
-- Then no **Biblioteca** tab is shown
+- When the user opens its **Biblioteca** section
+- Then the page shows the heading and the line "Este projeto ainda não tem arquivos gerados." (en "This project has no generated files yet."), and no list
 
-**Scenario S49: Tab content**
-- Given the **Biblioteca** tab is open
+**Scenario S49: Section content**
+- Given the **Biblioteca** section is open
 - When the user reads it
-- Then the current outputs are grouped by source (**Logo kit**, **Guia de SEO**, **Design system**, **Briefing**, and the Static site steps: brand guide, content map, layouts, prototype, social share image), each item with its name, type, when it was produced, a link to the run that produced it (opening that run's detail; absent when that run is not in the Histórico), **Abrir** and **Mostrar na pasta**; images and the prototype show thumbnails; an item whose file was moved or deleted shows **Não encontrado** instead of disappearing, with **Abrir** and **Mostrar na pasta** visible but disabled, as in S46; a run detail's **Ver na Biblioteca do projeto** opens this tab; when a run on the project ends, the tab updates and appears if it was hidden
+- Then the current outputs are grouped by source (**Logo kit**, **Guia de SEO**, **Design system**, **Briefing**, and the Static site steps: brand guide, content map, layouts, prototype, social share image), each item with its name, type, when it was produced, a link to the run that produced it (opening that run's detail; absent when that run is not in the Histórico), **Abrir** and **Mostrar na pasta**; images and the prototype show thumbnails; an item whose file was moved or deleted shows **Não encontrado** instead of disappearing, with **Abrir** and **Mostrar na pasta** visible but disabled, as in S46; a run detail's **Ver na Biblioteca do projeto** opens this section; when a run on the project ends, the list is read again and updates in place
 
 #### Polish (baseline for the design audit)
 
@@ -338,11 +338,11 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S59: A newer app with an older devteam**
 - Given the installed devteam does not offer the run history
 - When the user uses the app
-- Then queueing, labels and the run surfaces work for this app session, the **Histórico** shows this session's ended runs with a notice that the full history needs a devteam update, the **Biblioteca** tab is hidden rather than showing an error, and nothing fails
+- Then queueing, labels and the run surfaces work for this app session, the **Histórico** shows this session's ended runs with a notice that the full history needs a devteam update, the **Biblioteca** section stays in the menu and shows the read error with a **Tentar de novo** (en **Try again**) button rather than hiding, and nothing fails
 
 **Scenario S60: Interface language**
 - Given the app language is Portuguese, then English
-- When the user opens the status bar segment, the run panel, the Execuções screen, a run detail, the queue texts, the quit confirmation and the **Biblioteca** tab
+- When the user opens the status bar segment, the run panel, the Execuções screen, a run detail, the queue texts, the quit confirmation and the **Biblioteca** section
 - Then every new text shows in that language, and the file-location action reads **Mostrar na pasta** in Portuguese on every platform
 
 **Scenario S61: A run started outside the app while it runs**
@@ -356,7 +356,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - Reordering a project's queue; keeping the queue across a quit or restart
 - Runs that outlive the app: quitting stops every run and drops the queue
 - Deleting run folders, kept run records or history entries, from the app or the CLI
-- Earlier numbered versions (`-v<N>`) of an output in the **Biblioteca** tab: current outputs only
+- Earlier numbered versions (`-v<N>`) of an output in the **Biblioteca** section: current outputs only
 - Runs that ended before this feature shipped: the history starts with the first run after the update
 - New tools or new Static site steps, and any change to what a tool writes
 - Minimizing the app window itself (OS-level minimize)

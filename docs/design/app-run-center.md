@@ -149,10 +149,9 @@ Tool icons come from `toolIcon()`; **Site estático** uses `Globe`. AI-tool name
 
 ### 4.3 Frames without a status bar
 
-On the Board tab the segment is a **floating pill**: `fixed bottom-3 right-3 h-8 rounded-full border
-bg-card px-3 shadow-md`, same content and behaviour, and the dock anchors above it (`bottom-14`). The
-Account page and onboarding show neither; a run keeps running there, and its end still raises the native
-notification and, on return, the segment.
+The floating pill that the Board used is removed (ADR-0124). The footer shows on every signed-in screen,
+the Board and Account included, so the segment is always in the footer. A run keeps running on any
+screen, and its end still raises the native notification.
 
 ### 4.4 Project row chip (board A, project list)
 
@@ -204,7 +203,8 @@ finished-unseen by `run_id` (plan, design decision 3).
 
 ## 7. Execuções screen (boards "Execuções — histórico")
 
-New top-level tab, `value="runs"`, **Execuções** / **Runs**, between Board and Integrations.
+A section, not a tab: **Execuções** / **Runs** sits at the foot of the sidebar in both scopes (ADR-0124). Its
+page is the one the section table in `navigation/sections.ts` names as `runs`.
 
 ### 7.1 Frame
 
@@ -448,13 +448,13 @@ states and their `aria-disabled` wording stay as they are.
 
 The Runs start cards (§ 7.3) reuse these strings, so the copy exists once.
 
-## 12. Biblioteca tab (project detail, D2)
+## 12. Biblioteca section (project detail, D2)
 
-- **Tab:** trigger **Biblioteca** / **Library** at the **end** of the strip, after Git, so showing it never
-  moves another tab. It is hidden, not disabled, while the read loads, when it fails (older CLI) and when
-  it returns nothing: no tab appears and then disappears. Panels use `forceMount` like their siblings; the
-  list renders on first visit, the non-empty check runs when the project screen opens and again when a run
-  for the project ends.
+- **Section:** **Biblioteca** / **Library** sits in the Project group of the sidebar, after Board and before Git (ADR-0124).
+  It is always listed. The page reads the outputs when it is first opened, and again when a run for the
+  project ends. While it reads, it shows "Reading the files…". When the read fails it shows the problem
+  with a **Try again** button. When the project has no outputs it shows the empty state. Nothing is hidden,
+  so the sidebar does not change with the outputs.
 - **Header:** `h3` **Biblioteca**, one line "Arquivos gerados pelas ferramentas e pelo fluxo de site para
   este projeto." and the total.
 - **Groups**, in this order, each a `<section>` with an `h4` and a count, only when it has items:
@@ -538,7 +538,7 @@ Reuse, do not rebuild: `Button`, `Badge`, `Alert`, `Dialog`, `DropdownMenu`, `Co
 
 | Plan step | Files this spec feeds | Sections |
 |---|---|---|
-| 6 shell surface | `App.tsx` (`StatusBar`, Toaster position, Board pill), `runs/RunSurface*.tsx`, `ProjectRow.tsx` chip | 3, 4, 9, 14 |
+| 6 shell surface | `App.tsx` (`StatusBar`, Toaster position), `runs/RunSurface*.tsx`, `ProjectRow.tsx` chip | 3, 4, 9, 14 |
 | 7 run state and Runs screen | tab strip and `NavMenu`, `runs/**`, `RunCard`, `RunScreen.tsx` header and Minimizar, `ToolIntakeScreen.tsx` label, notice, button, draft | 3, 5, 6, 7, 8, 10 |
 | 8 content | `ProjectSettings.tsx` tab, `ProjectRunOutputs.tsx`, `RunScreen.tsx` results and failure blocks, `IntakeScreen.tsx`, `tools/**` (menu hints; `ToolResults` folds into the gallery) | 2 (A5 to A7, A13, A14, A16), 8, 10, 11, 12 |
 
