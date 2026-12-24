@@ -53,6 +53,18 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 | The `design-system-full` doc already exists | **keep the old one as a version** — archive the doc and `tokens.css` together as `-v<N>` (archive rule, Step 1.4), then write the new pair from the image given, also when `tokens.css` is missing beside the existing doc. **write `tokens.css` only** is never the unattended default: it would ignore the image of a re-run |
 | `brand-guide` or `design-system` already exists | **derived snapshot** — the owners stay untouched |
 
+## Pre-run check
+
+When $ARGUMENTS ends with the marker `[DEVTEAM:CLARIFY]`, this section applies, and `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` governs it: write nothing, and end with the questions block.
+
+| Case | Question | Recommended answer |
+|---|---|---|
+| Brand name not legible in the image, or ambiguous | Which brand name the document uses | None |
+| Colors or typefaces that can only be approximated | Accept the approximation, or give exact values | Accept |
+| Anything else the designer would return as an Open Decision | The question the designer states | The designer's own recommendation, or none |
+
+An argument `answers=<path>` names the user's pre-run answers; `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` § In the Real Run governs how the run reads them.
+
 ---
 
 **PLAN GATE — mandatory for every spawned agent:**

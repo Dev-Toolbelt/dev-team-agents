@@ -61,6 +61,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | `JWT_SECRET`, `jsonwebtoken` / `PyJWT` / `golang-jwt`, or any bearer-token issuance | `.dev-team-agents/skills/integrations/jwt/SKILL.md` |
 | `kong` compose service, `KONG_*` env vars, or `volumes/api/kong.yml` | `.dev-team-agents/skills/integrations/kong/SKILL.md` |
 | `supabase.channel()`, `REALTIME_*` env vars, `realtime` service, or `ws://` / `wss://` | `.dev-team-agents/skills/integrations/realtime/SKILL.md` |
+| `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter | `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` — work on the `BRANCH` the spawn prompt gives; name it from the key per § Conventions only when you run as the main session; never write to the tracker: report the key and the event inputs, the command runs the event |
 | A Jira issue key (`PROJ-123`), board or sprint in the request | `.dev-team-agents/skills/integrations/jira/SKILL.md` |
 | `queue` / `worker` / `job` dirs, `laravel/horizon`, `sidekiq`, `celery`, `bullmq`, or `QUEUE_*` / `SQS_*` / `REDIS_QUEUE_*` | `.dev-team-agents/skills/architecture/async-jobs/SKILL.md` |
 | `wp-config.php`, `wp-content/`, a `Plugin Name:` header, or a theme's `functions.php` | `.dev-team-agents/skills/integrations/wordpress/SKILL.md` |

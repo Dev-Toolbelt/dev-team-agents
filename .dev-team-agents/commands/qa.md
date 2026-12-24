@@ -19,6 +19,8 @@ Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, conc
 
 If UI changed, ask the **Visual Check Gate** from the interaction-patterns skill loaded above, built from the agent's **Screens to check** list.
 
+**Tracker** (only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter, per `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): when the validated work has a tracker key — named in $ARGUMENTS, or the resolved task's `**Issue**` — this command runs the `qa` event of § Events with the agent's verdict; a FAIL whose bug is security-relevant goes through the `security_finding` event instead. The spawn prompt says not to write to the tracker and to report the verdict, the scenarios checked and the bugs found as the event inputs. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
 ---
 
 **PLAN GATE — mandatory for every spawned agent:**

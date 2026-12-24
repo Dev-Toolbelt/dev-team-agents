@@ -176,11 +176,11 @@ Status values: **Planned → In progress → Done**. Whenever a sprint is finali
 The `setup-assistant` configures where the backlog lives — respect it:
 
 - **Local mode** — write markdown to `docs/backlog/` (requirements) and `docs/backlog/sprints/` (sprints).
-- **Remote mode** (GitHub/GitLab/Bitbucket Issues) — create issues/milestones/labels via the configured tool. Only create with explicit user consent.
+- **Remote mode** — `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): write the local files as above and return the `plan` event inputs; never write to the tracker, the command runs the event. Any other remote value: § Issue Tracker Integration below.
 
 ## Issue Tracker Integration
 
-Load `.dev-team-agents/skills/integrations/jira/SKILL.md` or `.dev-team-agents/skills/integrations/linear/SKILL.md` when the project registers that tracker, the user mentions it or an issue key, or remote mode targets it. Fetch existing issues before generating anything to avoid duplicates; create issues only with explicit user approval.
+For a tracker without a conforming adapter, load `.dev-team-agents/skills/integrations/jira/SKILL.md` or `.dev-team-agents/skills/integrations/linear/SKILL.md` when the project registers that tracker, the user mentions it or an issue key, or remote mode targets it. Fetch existing issues before generating anything to avoid duplicates; create issues only with explicit user approval.
 
 **Any other tracker** (ClickUp, Trello, Asana, Azure Boards, Shortcut, …) has no skill — do not improvise one and do not silently fall back to local files. Instead:
 

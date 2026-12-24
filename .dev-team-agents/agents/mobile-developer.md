@@ -111,9 +111,11 @@ Each platform has an **engineering** skill (permissions, signing, distribution, 
 
 ---
 
-## Jira Integration
+## Issue Tracker Integration
 
-**Detection**: the user mentions a Jira issue key (e.g., `MOB-123`, `PROJ-456`) or references a Jira board.
+**Tracker protocol**: `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter → load `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md`; work on the `BRANCH` the spawn prompt gives; name it from the key per § Conventions only when you run as the main session. Never write to the tracker: report the key and the event inputs, the command runs the event.
+
+**Jira detection**: the user mentions a Jira issue key (e.g., `MOB-123`, `PROJ-456`) or references a Jira board.
 
 Load: `.dev-team-agents/skills/integrations/jira/SKILL.md`
 

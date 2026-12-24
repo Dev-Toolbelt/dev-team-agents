@@ -74,6 +74,12 @@ Before drafting the PR body:
 
 ---
 
+## Step 0c — Tracker keys
+
+Only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): the `technical-writer` spawn prompt says not to write to the tracker and to link each task key in the body per § Conventions, inside the Step 0b template when one exists. After `gh pr create` succeeds, this command runs the `open_pr` event of § Events for those keys. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
+---
+
 **MANDATORY:** Use the Task tool to spawn the agent below. Do NOT write the PR description inline — always delegate. The only exception is if the user explicitly asks not to use agents.
 
 Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."

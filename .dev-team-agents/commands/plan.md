@@ -43,6 +43,10 @@ The main conversation walks `.dev-team-agents/skills/shared/doc-flow/SKILL.md` �
 4. **Stage 4, per feature** — continue `product-analyst` for the spec; then, in parallel, `software-architect` (contract, evals when the product uses LLMs, testing) and `ui-ux-designer` (flow). Relay the gate for each feature.
 5. **Stage 5 and close** — offer sprint generation with `AskUserQuestion`, never unasked; on yes, continue `product-analyst` for the backlog index, overview and sprints, and relay its gate. Report the dependency frontiers and conflicts, then offer `/devteam:sprint --orchestrate --all <scope-slug>`, never starting it unasked.
 
+## Tracker — after the sprints are written
+
+In either sequence, only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Adapter Selection): once the sprint files exist, the main conversation runs the `plan` event of § Events, with its batch confirmation (§ Consent) and the keys written back to the sprint files (§ Local Mirror), before it reports the frontiers or offers `/devteam:sprint`. The `product-analyst` spawn prompt says not to write to the tracker and to return the `plan` event inputs. Under an unattended or autopilot run, its remote writes are deferred per § Consent.
+
 ## Conditional — software-architect
 
 Spawn `software-architect` **explicitly** when the user asks for technical input in `$ARGUMENTS` — after step 1, never in parallel with the scope conversation — **or automatically** at step 3 per the `spec-gate` rule: any spec whose `touches` field spans more than one layer, or that introduces a new API/schema/integration point, gets its `<feature>-contract.md` written by `software-architect` without waiting for the user to ask. Either way it contributes the technical layer **on top of** the product-analyst's business scope; it does not replace the product-analyst as lead.

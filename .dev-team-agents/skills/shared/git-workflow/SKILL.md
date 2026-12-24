@@ -34,6 +34,7 @@ Always follow the project's established pattern. Only fall back to Conventional 
 
 - Branch names: lowercase, hyphens only, no spaces (e.g., `feature/user-auth-refresh`).
 - Keep names short but descriptive; include a ticket ID when the project uses one (e.g., `fix/PROJ-123-null-pointer`).
+- A branch named from a tracker key follows `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Conventions.
 
 ---
 

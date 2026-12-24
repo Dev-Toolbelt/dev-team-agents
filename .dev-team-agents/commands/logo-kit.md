@@ -63,6 +63,16 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 | Text in the reference cannot be read | No default — stop with an Open Decision asking for the transcription |
 | Show the kit (Step 3) | Nothing is shown |
 
+## Pre-run check
+
+When $ARGUMENTS ends with the marker `[DEVTEAM:CLARIFY]`, this section applies, and `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` governs it: write nothing, and end with the questions block.
+
+| Case | Question | Recommended answer |
+|---|---|---|
+| Text in a reference that cannot be read | Its transcription in plain text | None |
+
+An argument `answers=<path>` names the user's pre-run answers; `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` § In the Real Run governs how the run reads them.
+
 ---
 
 **PLAN GATE:**

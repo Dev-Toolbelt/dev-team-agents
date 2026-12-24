@@ -58,6 +58,19 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 
 A guide that was written is a finished run. The decisions it lists for the client are its content, answered later by whoever reads it, so the run ends on the `done` result line however long its Open Items are. `needs-input` is for a run that could not write the guide.
 
+## Pre-run check
+
+When $ARGUMENTS ends with the marker `[DEVTEAM:CLARIFY]`, this section applies, and `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` governs it: write nothing, and end with the questions block. The check reads the raw briefing files, not the `client-briefing` doc, which does not exist before the run.
+
+| Case | Question | Recommended answer |
+|---|---|---|
+| AI-crawler policy is a decision the guide would leave open | Which AI-crawler policy the site applies | None |
+| Target search engines are a decision the guide would leave open | Which search engines the guide targets | None |
+| Production domain is a decision, and the briefing has none | The production domain | None |
+| `fb:app_id` is a decision, when the client wants Facebook Insights | The Facebook app id, or none | None |
+
+An argument `answers=<path>` names the user's pre-run answers; `.dev-team-agents/skills/shared/interaction-patterns/references/pre-run-check.md` § In the Real Run governs how the run reads them.
+
 ---
 
 **PLAN GATE — mandatory for every spawned agent:**
