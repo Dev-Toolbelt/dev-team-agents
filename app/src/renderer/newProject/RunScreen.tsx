@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowHistoryEntry, WorkflowRunRecord, WorkflowSnapshot, WorkflowStepState } from '../../shared/api.js';
 import { formatDuration } from '../boardModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { PageLayout } from '../PageLayout.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
@@ -117,6 +118,7 @@ export function RunScreen({
 }) {
   const t = useT();
   const COPY = useCopy();
+  const scopedId = useScopedId();
   const TOOLS = useToolsCopy();
   const readOnly = past !== null;
   const standalone = snapshot.destination === 'standalone' || past?.entry?.destination === 'standalone';
@@ -159,7 +161,7 @@ export function RunScreen({
   const producedCount = stepArtifacts.reduce((sum, step) => sum + (step.state?.phase === 'done' ? step.state.artifacts.length : 0), 0);
   const resumable = !isTool && kind !== null && kind !== 'completed' && (record?.resumable ?? past?.entry?.resumable ?? true);
   const showActivity = activityOpen ?? (kind !== null && kind !== 'completed');
-  const activityId = 'run-activity-body';
+  const activityId = scopedId('run-activity-body');
 
   async function stop() {
     setConfirmStop(false);
@@ -418,16 +420,16 @@ export function RunScreen({
               </Alert>
             ) : null}
 
-            <section aria-labelledby="run-done-heading" className="space-y-2">
-              <h3 id="run-done-heading" className="text-sm font-semibold">
+            <section aria-labelledby={scopedId('run-done-heading')} className="space-y-2">
+              <h3 id={scopedId('run-done-heading')} className="text-sm font-semibold">
                 {t('runs.detail.done')}
               </h3>
               <p className="text-sm">{summary}</p>
             </section>
 
             {kind !== null || producedCount > 0 ? (
-              <section aria-labelledby="run-files-heading" className="space-y-2">
-                <h3 id="run-files-heading" className="text-sm font-semibold">
+              <section aria-labelledby={scopedId('run-files-heading')} className="space-y-2">
+                <h3 id={scopedId('run-files-heading')} className="text-sm font-semibold">
                   {producedCount > 0 ? t('runs.detail.filesCount', { count: producedCount }) : t('runs.detail.files')}
                 </h3>
                 <p className="text-xs text-muted-foreground">{standalone ? t('runs.detail.filesStandalone') : t('runs.detail.filesProject')}</p>
@@ -435,9 +437,9 @@ export function RunScreen({
               </section>
             ) : null}
 
-            <section aria-labelledby="run-activity-heading" className="space-y-2">
+            <section aria-labelledby={scopedId('run-activity-heading')} className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h3 id="run-activity-heading" className="text-sm font-semibold">
+                <h3 id={scopedId('run-activity-heading')} className="text-sm font-semibold">
                   {t('runs.detail.activity')}
                 </h3>
                 <Button type="button" variant="ghost" size="xs" aria-expanded={showActivity} aria-controls={activityId} onClick={() => setActivityOpen(!showActivity)}>
@@ -469,8 +471,8 @@ export function RunScreen({
           </div>
 
           <aside className="mt-5 space-y-5 lg:mt-0">
-            <section aria-labelledby="run-steps-heading" className="space-y-2 rounded-lg border bg-card p-4">
-              <h3 id="run-steps-heading" className="text-sm font-semibold">
+            <section aria-labelledby={scopedId('run-steps-heading')} className="space-y-2 rounded-lg border bg-card p-4">
+              <h3 id={scopedId('run-steps-heading')} className="text-sm font-semibold">
                 {t('runs.detail.steps')}
               </h3>
               <ol className="space-y-2">
@@ -498,8 +500,8 @@ export function RunScreen({
               ) : null}
             </section>
 
-            <section aria-labelledby="run-inputs-heading" className="space-y-2 rounded-lg border bg-card p-4">
-              <h3 id="run-inputs-heading" className="text-sm font-semibold">
+            <section aria-labelledby={scopedId('run-inputs-heading')} className="space-y-2 rounded-lg border bg-card p-4">
+              <h3 id={scopedId('run-inputs-heading')} className="text-sm font-semibold">
                 {t('runs.detail.inputs')}
               </h3>
               <dl className="space-y-2 text-sm">

@@ -200,6 +200,10 @@ function Filters({ history }: { history: History }) {
         <select id={projectId} className={NATIVE_SELECT_CLASS} value={filters.project} onChange={(event) => setFilters((previous) => ({ ...previous, project: event.target.value }))}>
           <option value="all">{t('runs.history.allProjects')}</option>
           <option value="none">{t('runs.noProject')}</option>
+          {/* A starting project with no run yet is not among the facets, and the select must still name it. */}
+          {filters.project !== 'all' && filters.project !== 'none' && history.facets.projects.every((project) => project.project_id !== filters.project) ? (
+            <option value={filters.project}>{names.directory.find((entry) => entry.id === filters.project)?.name ?? filters.project}</option>
+          ) : null}
           {history.facets.projects.map((project) => (
             <option key={project.project_id} value={project.project_id}>
               {names.nameOf(project.path, project.project_id)}

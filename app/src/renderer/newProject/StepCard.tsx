@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronRight, CircleSlash, Loader2, Lock, XCircle, type L
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry, WorkflowStepState, WorkflowSubstepState } from '../../shared/api.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { ActivityLog } from './ActivityLog.js';
 import { ArtifactPanel } from './ArtifactPanel.js';
 import { useCopy } from './copy.js';
@@ -50,7 +51,7 @@ export const StepCard = memo(function StepCard({
   workflow?: string | undefined;
 }) {
   const COPY = useCopy();
-  const bodyId = `step-body-${step.id}`;
+  const bodyId = useScopedId()(`step-body-${step.id}`);
   // A step that has not started is locked: there is nothing in it to open yet. It reads as a
   // dashed, flat card with a lock in place of the chevron and a muted title, and it is not a
   // control (no button, so no tab stop and nothing announced as expandable).

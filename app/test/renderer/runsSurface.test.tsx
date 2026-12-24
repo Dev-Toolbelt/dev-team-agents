@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from '../../src/renderer/runs/RunSurface.js';
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
+import { placeOfTab, tabOfPlace } from '../../src/renderer/runs/tabPlaces.js';
 import { toastInfo } from '../../src/renderer/toasts.js';
 import type { WorkflowEventMessage, WorkflowQueueEntry, WorkflowSnapshot } from '../../src/shared/api.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
@@ -34,7 +35,7 @@ function Grab() {
 function Shell({ initialTab = 'projects' }: { initialTab?: string }) {
   const [tab, setTab] = useState(initialTab);
   return (
-    <RunsProvider tab={tab} onNavigate={setTab}>
+    <RunsProvider place={placeOfTab(tab)} onNavigate={(place) => setTab(tabOfPlace(place))}>
       <Grab />
       <p data-testid="tab">{tab}</p>
       <input aria-label="a field" />
@@ -425,7 +426,7 @@ describe('several runs of the same tool', () => {
     const second = screen.getByText('Design System · a.png (2)').closest('li') as HTMLElement;
     await user.click(within(second).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Design System · a.png (2)' })).toBeInTheDocument();
-    expect(api.detail?.path).toBe('/runs/2');
+    expect(api.detailOf(null)?.path).toBe('/runs/2');
   });
 });
 

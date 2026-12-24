@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Globe } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +46,8 @@ export const RunCard = memo(function RunCard({ card, variant = 'dock' }: { card:
   const TOOLS = useToolsCopy();
   const runs = useRuns();
   const names = useRunNames();
+  // The dock and each tab's Runs screen may show the same card at once.
+  const headingId = useId();
   const now = useNow(card.state === 'running' || card.state === 'queued' || card.state === 'unseen');
   const [confirm, setConfirm] = useState<'stop' | 'release' | 'remove' | null>(null);
   const status = statusOf(card);
@@ -142,7 +144,6 @@ export const RunCard = memo(function RunCard({ card, variant = 'dock' }: { card:
     }
   })();
 
-  const headingId = ['run-card', card.key].join('-');
   return (
     <li aria-labelledby={headingId} className={cn('space-y-3 rounded-lg border', wide ? 'p-4' : 'p-3', CARD_SURFACE[card.state], ended && tone.border)}>
       <div className="flex items-start gap-3">

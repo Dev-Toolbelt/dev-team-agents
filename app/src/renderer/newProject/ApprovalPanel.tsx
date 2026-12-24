@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { WORKFLOW_NOTES_MAX, type WorkflowApproval, type WorkflowSnapshot } from '../../shared/api.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastAnswer } from '../toasts.js';
 import { useCopy } from './copy.js';
@@ -27,7 +28,8 @@ export function ApprovalPanel({
   onResumed: (snapshot: WorkflowSnapshot) => void;
 }) {
   const COPY = useCopy();
-  const [choice, setChoice] = useState<string | null>(null);
+  const scopedId = useScopedId();
+  const [choice,setChoice] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [problem, setProblem] = useState<string | null>(null);
@@ -88,9 +90,9 @@ export function ApprovalPanel({
   const over = notes.length > WORKFLOW_NOTES_MAX;
   const atLimit = notes.length >= WORKFLOW_NOTES_MAX;
   return (
-    <section aria-labelledby="approval-heading" className="space-y-4 rounded-md border border-amber-600/50 p-4 dark:border-amber-400/50">
+    <section aria-labelledby={scopedId('approval-heading')} className="space-y-4 rounded-md border border-amber-600/50 p-4 dark:border-amber-400/50">
       <header className="space-y-1">
-        <h3 id="approval-heading" ref={headingRef} tabIndex={-1} className="flex outline-hidden items-center gap-2 text-sm font-semibold">
+        <h3 id={scopedId('approval-heading')} ref={headingRef} tabIndex={-1} className="flex outline-hidden items-center gap-2 text-sm font-semibold">
           <Hand className="size-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
           {COPY.run.approval.title}
         </h3>
@@ -114,8 +116,8 @@ export function ApprovalPanel({
             key={entry.id}
             className={cn('flex items-start gap-3 rounded-md border p-3', choice === entry.id && 'border-primary bg-primary/5')}
           >
-            <RadioGroupItem id={`approval-choice-${entry.id}`} value={entry.id} className="mt-0.5" />
-            <Label htmlFor={`approval-choice-${entry.id}`} className="block min-w-0 cursor-pointer space-y-1 leading-snug">
+            <RadioGroupItem id={scopedId(`approval-choice-${entry.id}`)} value={entry.id} className="mt-0.5" />
+            <Label htmlFor={scopedId(`approval-choice-${entry.id}`)} className="block min-w-0 cursor-pointer space-y-1 leading-snug">
               <span className="block text-sm font-medium break-words">{entry.label}</span>
               <span className="block text-sm font-normal break-words text-muted-foreground">{entry.thesis}</span>
             </Label>
@@ -123,26 +125,26 @@ export function ApprovalPanel({
         ))}
       </RadioGroup>
       <div className="space-y-1">
-        <Label htmlFor="approval-notes">{COPY.run.approval.notes}</Label>
+        <Label htmlFor={scopedId('approval-notes')}>{COPY.run.approval.notes}</Label>
         <textarea
-          id="approval-notes"
+          id={scopedId('approval-notes')}
           value={notes}
           rows={3}
           disabled={busy}
           maxLength={WORKFLOW_NOTES_MAX}
-          aria-describedby={`approval-notes-hint approval-notes-count${atLimit ? ' approval-notes-limit' : ''}`}
+          aria-describedby={['approval-notes-hint', 'approval-notes-count', ...(atLimit ? ['approval-notes-limit'] : [])].map(scopedId).join(' ')}
           aria-invalid={over}
           onChange={(event) => setNotes(event.target.value)}
           className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive dark:bg-input/30"
         />
         <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-          <span id="approval-notes-hint">{COPY.run.approval.notesHint}</span>
-          <span id="approval-notes-count" className={cn('shrink-0 tabular-nums', over && 'text-destructive')}>
+          <span id={scopedId('approval-notes-hint')}>{COPY.run.approval.notesHint}</span>
+          <span id={scopedId('approval-notes-count')} className={cn('shrink-0 tabular-nums', over && 'text-destructive')}>
             {COPY.run.approval.notesCount(notes.length, WORKFLOW_NOTES_MAX)}
           </span>
         </div>
         {atLimit ? (
-          <p id="approval-notes-limit" className="text-xs text-muted-foreground">
+          <p id={scopedId('approval-notes-limit')} className="text-xs text-muted-foreground">
             {COPY.run.approval.notesLimit}
           </p>
         ) : null}

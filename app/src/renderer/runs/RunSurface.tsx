@@ -99,7 +99,7 @@ export function RunDock({ floatingPill = false }: { floatingPill?: boolean }) {
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element | null>(null);
-  const { dockOpen, setDockOpen, cards, navigate, closeDetail } = runs;
+  const { dockOpen, setDockOpen, cards, navigate, closeDetail, place } = runs;
 
   // Cmd/Ctrl+J, from anywhere but a text field.
   useEffect(() => {
@@ -193,7 +193,7 @@ export function RunDock({ floatingPill = false }: { floatingPill?: boolean }) {
           className="h-auto p-0"
           onClick={() => {
             closeDetail();
-            navigate('runs');
+            navigate({ tabId: place.tabId, section: 'runs' });
             setDockOpen(false);
           }}
         >

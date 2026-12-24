@@ -21,10 +21,12 @@ type Phase = 'loading' | 'ready' | 'error';
  * The Histórico: search and filters go to the CLI, so they cover the whole history and not only the pages loaded (S34).
  * A CLI that keeps no history lists this session's ended runs instead (contract fallback, S59).
  */
-export function useRunHistory(active: boolean) {
+export function useRunHistory(active: boolean, initialProjectId?: string) {
   const t = useT();
   const runs = useRuns();
-  const [filters, setFilters] = useState<HistoryFilters>(NO_FILTERS);
+  // What the filters start on, and go back to when the screen is left. Clearing them shows every project.
+  const [start] = useState<HistoryFilters>(() => (initialProjectId === undefined ? NO_FILTERS : { ...NO_FILTERS, project: initialProjectId }));
+  const [filters, setFilters] = useState<HistoryFilters>(start);
   const [phase, setPhase] = useState<Phase>('loading');
   const [message, setMessage] = useState('');
   const [entries, setEntries] = useState<readonly WorkflowHistoryEntry[]>([]);
@@ -79,7 +81,7 @@ export function useRunHistory(active: boolean) {
       });
   }, [active, known, oldCli, filterKey, endedCount, nonce]);
 
-  useOnDeactivate(active, () => setFilters(NO_FILTERS));
+  useOnDeactivate(active, () => setFilters(start));
 
   const loadMore = useCallback(() => {
     if (cursor === null || loadingMore) return;
@@ -127,7 +129,8 @@ export function useRunHistory(active: boolean) {
     filters,
     setFilters,
     clear: () => setFilters(NO_FILTERS),
-    filtersActive: filtersActive(filters),
+    // An older CLI shows no filters and applies none.
+    filtersActive: !oldCli && filtersActive(filters),
     phase: known ? phase : 'loading',
     message,
     rows,

@@ -2,6 +2,7 @@ import { Globe } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { useToolsCopy } from '../tools/copy.js';
 import { toolIcon } from '../tools/toolIcons.js';
 import { useRuns } from './RunsProvider.js';
@@ -11,13 +12,14 @@ export function RunsStartCards() {
   const t = useT();
   const TOOLS = useToolsCopy();
   const runs = useRuns();
+  const scopedId = useScopedId();
   const tools = runs.tools !== null && runs.tools.ok ? runs.tools.data.workflows : [];
   const sites = runs.workflows !== null && runs.workflows.ok ? runs.workflows.data.workflows : [];
   const site = sites[0];
   return (
-    <section aria-labelledby="runs-start-heading" className="space-y-3">
+    <section aria-labelledby={scopedId('runs-start-heading')} className="space-y-3">
       <p className="text-sm">{t('runs.screen.nothing')}</p>
-      <h4 id="runs-start-heading" className="text-sm font-medium">
+      <h4 id={scopedId('runs-start-heading')} className="text-sm font-medium">
         {t('runs.screen.startHere')}
       </h4>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

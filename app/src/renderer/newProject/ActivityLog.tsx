@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry } from '../../shared/api.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { useCopy } from './copy.js';
 
 /** Within this many pixels of the end counts as "at the bottom". */
@@ -21,6 +22,7 @@ const LEVEL_CLASS = {
  */
 export const ActivityLog = memo(function ActivityLog({ entries, label }: { entries: readonly WorkflowActivityEntry[]; label: string }) {
   const COPY = useCopy();
+  const scopedId = useScopedId();
   const box = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   // Where the box was at its last scroll, to tell the reader scrolling up from the content growing.
@@ -99,7 +101,7 @@ export const ActivityLog = memo(function ActivityLog({ entries, label }: { entri
               );
             }
             const expanded = open.has(entry.seq);
-            const detailId = `activity-detail-${String(entry.seq)}`;
+            const detailId = scopedId(`activity-detail-${String(entry.seq)}`);
             return (
               <li key={entry.seq} className={LEVEL_CLASS[entry.level]}>
                 <button

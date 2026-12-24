@@ -35,7 +35,7 @@ import { useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import { runAt } from '../newProject/findRun.js';
 import type { FlowView } from '../newProject/flowView.js';
-import { EnsureRuns, useRuns } from '../runs/RunsProvider.js';
+import { EnsureRuns, useRuns, type ShellPlace } from '../runs/RunsProvider.js';
 import { PageLayout } from '../PageLayout.js';
 import { EnsureProjectsDirectory, useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
@@ -140,8 +140,8 @@ function ProjectsScreen({
   const runsCtx = useRuns();
   const { workflows, tools } = runsCtx;
   const [flow, setFlow] = useState<FlowView | null>(null);
-  // The tab the intake was opened from (the Runs start cards): closing it goes back there.
-  const flowReturnTab = useRef<string | null>(null);
+  // Where the intake was opened from (the Runs start cards): closing it goes back there.
+  const flowReturnPlace = useRef<ShellPlace | null>(null);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
 
@@ -151,7 +151,7 @@ function ProjectsScreen({
     const request = runsCtx.intakeRequest;
     if (request === null || request.nonce === handledIntake.current) return;
     handledIntake.current = request.nonce;
-    flowReturnTab.current = request.returnTab;
+    flowReturnPlace.current = request.returnPlace;
     setFlow(request.view.kind === 'intake' ? request.view : { ...request.view, prefill: request.prefill });
   }, [runsCtx.intakeRequest]);
 
@@ -174,7 +174,7 @@ function ProjectsScreen({
     runsCtx.adoptRun(snapshot, provider);
     const path = snapshot.projectPath;
     if (name !== undefined) keepPendingName(path, name);
-    flowReturnTab.current = null;
+    flowReturnPlace.current = null;
     setFlow(null);
     runsCtx.openDetail({ path, workflow: snapshot.workflow, runId: snapshot.run_id });
   }
@@ -185,8 +185,8 @@ function ProjectsScreen({
 
   // A tool run that joined a busy project's queue: back to where the user was, and the dock shows the queued card.
   function queuedToolRun(entry: WorkflowQueueEntry) {
-    const back = flowReturnTab.current;
-    flowReturnTab.current = null;
+    const back = flowReturnPlace.current;
+    flowReturnPlace.current = null;
     setFlow(null);
     returnFocus.current = true;
     if (back !== null) runsCtx.navigate(back);
@@ -272,8 +272,8 @@ function ProjectsScreen({
             bound={(listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }))}
             onClose={() => {
               setFlow(null);
-              if (flowReturnTab.current !== null) runsCtx.navigate(flowReturnTab.current);
-              flowReturnTab.current = null;
+              if (flowReturnPlace.current !== null) runsCtx.navigate(flowReturnPlace.current);
+              flowReturnPlace.current = null;
               returnFocus.current = true;
               reload();
             }}

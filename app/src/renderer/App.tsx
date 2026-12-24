@@ -16,6 +16,7 @@ import { Projects } from './screens/Projects.js';
 import { RunsProvider } from './runs/RunsProvider.js';
 import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from './runs/RunSurface.js';
 import { RunsScreen } from './runs/RunsScreen.js';
+import { placeOfTab, tabOfPlace } from './runs/tabPlaces.js';
 import { Settings } from './screens/Settings.js';
 import { NavMenu, focusActivePanel, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
@@ -464,7 +465,7 @@ export function App() {
         <CloseProfileWhenLocked onLocked={closeProfile} />
         <AccountGate enabled={cliFound}>
           {/* Inside the gate and behind a found CLI: nothing of the run center mounts, or asks the CLI anything, before the account is let through. */}
-          <RunsGate enabled={cliFound} tab={tab} onNavigate={setTab} onOpenProject={openProjectFromRuns}>
+          <RunsGate enabled={cliFound} place={placeOfTab(tab)} onNavigate={(place) => setTab(tabOfPlace(place))} onOpenProject={openProjectFromRuns}>
             <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
             {frame}
             {profileShown ? (
