@@ -124,14 +124,14 @@ process and leaves nothing to undo, which is why it beats putting `devteam` on `
 a one-off run.
 
 The CLI checkout and installed cores are separate. `DEVTEAM_CLI_PATH` changes the executable.
-The top-level **Plugins** catalog reads global manifests from the store's current core; a project's
-**Plugins** tab reads its selected core and shows project-scoped entries. Rebuilding the app alone
+The **Plugins** catalog (All projects scope) reads global manifests from the store's current core; a project's
+**Plugins** section reads its selected core and shows project-scoped entries. Rebuilding the app alone
 cannot add plugins to an older installed core. For unpublished plugins, install a distinct
 pre-release following [the versioning policy](../CLAUDE-md/versioning.md#builds-ahead-of-a-release-are-pre-releases),
 then select it without overwriting an existing release. `devteam plugin global list --json` and
 `devteam plugin list --path <project> --json` expose the catalogs used by the app.
 
-RTK and Context Mode are managed in the global tab next to Integrations. Their settings apply
+RTK and Context Mode are global plugins. They are listed in the **Plugins** section (All projects scope). Their settings apply
 across bound projects on this machine; CodeGraph remains project-scoped. Install, verification,
 success and failure stay visible in the details dialog. Global reconciliation problems are shown
 so an unsupported pinned project is not mistaken for a successfully updated one.
@@ -140,11 +140,9 @@ Finding a file named `devteam` is not enough: the app runs `devteam version --js
 each candidate and rejects anything that answers without a `compat` block, so another
 program with the same name cannot be mistaken for the CLI.
 
-The ☰ menu shows the app's own version (`app 0.1.0`, from `app/package.json`) and the
-harness's (`harness 2.49.0-dev.1`, the store version the CLI reports) at its bottom, on every
-screen. The status bar at the bottom of the other tabs shows the same two versions. The Board
-tab hides the status bar, because the task board and its Canvas use a layout with only the
-fixed header, so the body gets the full height. Both are semantic versions on separate lines;
+The status bar at the foot of every screen, the Board included, shows the app's own version
+(`app 0.1.0`, from `app/package.json`) and the harness's (`harness 2.49.0-dev.1`, the store
+version the CLI reports). Both are semantic versions on separate lines;
 the app's is bumped
 with the app change it describes (`CLAUDE-md/versioning.md`). While the app version is a pre-release — `0.x`, or any version
 with a suffix such as `-beta.1` — a **beta** badge sits next to it; the first stable
@@ -174,16 +172,98 @@ and does not shrink below 1024 × 680 — the size the kanban and the project ta
 for. Each figure is clamped to the work area, so a small display still gets a window that fits
 (`src/main/windowSize.ts`).
 
+## Navigation (ADR-0124)
+
+The window has a sidebar on the left and one strip of tabs on top. There is no menu button and
+no tab bar inside a project. Each tab is either **All projects** or one project.
+
+### Sidebar and scopes
+
+- The sidebar lists the sections of the tab on show. The list depends on the tab's scope.
+- A project tab shows the **Project** group (Metrics, Board, Library, Git, Docker) and the
+  **Configure** group (Preferences, Plugins, Integrations, Credentials).
+- The **All projects** tab shows **Projects** and **Extensions** (Integrations, Plugins, Catalog,
+  Global Skills).
+- **Runs**, **Settings** and **Account** sit at the foot of the sidebar in both scopes.
+- The sidebar collapses to icons. Its state is kept across restarts.
+
+### Tabs
+
+- **All projects** is always the first tab. It cannot be closed.
+- Each other tab holds one project and one section. The same project may be open in several tabs.
+  Each tab keeps its own section, Board or Canvas view and unsaved edits.
+- A new tab opens on **Board** of the project the picker selects. The **+** button opens the project
+  picker. The bell sits at the right end of the strip.
+- The app keeps at most 50 project tabs. A new tab past that limit is refused with a message.
+- A dot marks a tab with unsaved edits. Changing section keeps the edits. Closing the tab, or
+  changing its project, asks first. A running action in the tab also makes the app ask first. Leaving
+  does not stop the action; it keeps running in the background.
+- When a project is unbound, its tabs close and a message says so. If one of them was on show,
+  **All projects** opens. A failed project list closes no tab. A bound project whose folder is missing
+  keeps its tab.
+
+### Project switcher and project menu
+
+- The switcher at the top of the sidebar shows the project of the tab on show. Choosing another project
+  changes that tab's project and keeps its section.
+- In the **All projects** tab, the switcher focuses the project's tab if one is open, or opens one.
+- The project picker lists the bound projects. It has a search field. Its keyboard keys are arrows and
+  Enter.
+- The project menu sits beside the project's name. It shows the folder, the bind mode and the harness
+  version. It also has **Rename**, **Health check**, **Pin…** and **Unbind…**.
+
+### Project icon
+
+- The icon is shown in the project switcher, the project picker, the tab strip and the Projects table.
+- With no image, the icon shows the project's initials on a color. The app picks the color at random
+  once, and keeps it.
+- Initials use the first letters of the first two words (`my-app` gives MA). A name with one word uses
+  its first two letters (`nuvicms` gives NU).
+- An image is PNG or JPEG, up to 1 MB. Click the icon, or drop an image on it, to upload. The app
+  re-encodes it to a square 128 px PNG. **Remove image** returns the icon to its initials.
+- The field sits at the top of **Preferences**.
+- The icon is app-local. The color is stored in `settings.json`, and the image in the app's data
+  folder. Teammates do not see it. It is kept after an unbind, so binding the project again restores it.
+
+### Restored after a restart
+
+- The app restores the open tabs and their order, the tab on show, each tab's section, each Board or
+  Canvas view, and the sidebar state.
+- Drafts and unsaved edits are not restored.
+- Only the tab on show loads at start. Another tab loads its section when the user first opens it.
+- Tabs of projects that are no longer bound are dropped once the project list has been read. A failed
+  read drops nothing.
+
+### Shortcuts
+
+| Action | macOS | Windows and Linux |
+|---|---|---|
+| New tab (opens the project picker) | Cmd+T | Ctrl+T |
+| Close the tab on show | Cmd+W | Ctrl+W |
+| Next tab | Ctrl+Tab | Ctrl+Tab |
+| Previous tab | Ctrl+Shift+Tab | Ctrl+Shift+Tab |
+
+Close asks first when the tab holds unsaved edits or a running action. On **All projects** it does
+nothing. The tab shortcuts do nothing while a dialog is open. On Windows and Linux, Ctrl+W no longer
+closes the window; Alt+F4 still does.
+
+Inside the tab strip:
+
+- Left and Right arrows move the focus. Home and End go to the first and last tab.
+- Enter or Space opens the focused tab.
+- Delete or a middle click closes it.
+- Ctrl or Cmd with Shift and the arrow keys moves the tab.
+
 ## The Integrations screens
 
-A top-level **Integrations** tab lists every integration the CLI knows about (GitHub, Jira) in
+The **Integrations** section (All projects scope, Extensions group) lists every integration the CLI knows about (GitHub, Jira) in
 account mode. You see the token status (stored in the OS keychain), the account fields (API URL,
 site, email, etc.), and buttons to test the connection and disconnect. Each card is rendered
 generically from the adapter's descriptor in the CLI, so adding a new integration means adding
 one Python adapter to `scripts/lib/devteam/integrations/`.
 
-Per-project bindings (which repository, which Jira project) appear in an **Integrations** tab
-alongside Preferences on each project's screen. It identifies the account on one line — "Signed in
+Per-project bindings (which repository, which Jira project) appear in the project's
+**Integrations** section, in the Configure group next to Preferences. It identifies the account on one line — "Signed in
 as …" and the person's name (GitHub) or account and email (Jira) — and lists the project fields
 with each control under its label. A `connect-here` hint appears when an integration is not yet connected
 at the account level.
@@ -198,8 +278,8 @@ in a shell history or a process listing. See ADR-0023.
 Accounts are mandatory (ADR-0029). The app asks the CLI `devteam auth check` once a CLI is found,
 and the answer decides what the window shows. **The CLI owns the session**: the app only calls
 named `devteam auth` commands, so no token, refresh token or licence ever reaches the renderer,
-and the renderer's CSP stays `connect-src 'none'` / `img-src 'self' data:` (the avatar is the
-person's initials, never a picture).
+and the renderer's CSP stays `connect-src 'none'` / `img-src 'self' data:` (the avatar is a picture
+the main process hands over as a `data:` URL, or the person's initials when there is none).
 
 - **Sign in** — Google and GitHub (the CLI opens the system browser and waits up to five minutes
   for its loopback callback; **Cancel** ends the wait, and so does quitting the app), an emailed 8-digit code, or email and password, with sign-up
@@ -213,8 +293,11 @@ person's initials, never a picture).
   into the CLI's `auth-config.json` and reported in the `auth status` and `auth check` documents;
   the app reads it from there and acts as `warn` until the first document arrives. The check
   re-runs when the window regains focus (at most once a minute) and every 15 minutes, so a trial
-  that ends or a ban is seen without a restart; a failed check shows a neutral "Account" button.
-- **Account screen** (opened from the initials button in the header; it has no tab) — display name, email change (a code to
+  that ends or a ban is seen without a restart. A check that fails before any answer shows the blocked
+  screen: "Your account could not be checked", "Try again in a moment.", with **Check again** and
+  **Sign out**. A failed background check keeps an entitled view as it is. The sidebar's **Account**
+  item shows only its icon and label.
+- **Account screen** (the Account item at the foot of the sidebar, in both scopes; it is a section, not a tab) — display name, email change (a code to
   the new address, optionally one to the old), linked providers (link and unlink, which asks for a
   second click; the last one cannot be removed), password change, sign out, and account deletion, which needs the typed word
   "delete" and a fresh emailed code before anything is sent.
@@ -325,7 +408,7 @@ echo '{"id":"'$(date +%s)'-1-1","ts":'$(date +%s)',"project_id":"<id>","session_
 change lands in the store's project layer and in the project's `resolved/preferences.json`,
 exactly as if it had been made in a terminal. The app keeps no copy of any preference.
 
-The first project tab is **Metrics**. It reads the bounded `project_metrics` projection from
+The first section of a project is **Metrics**. It reads the bounded `project_metrics` projection from
 `devteam insights report --project <id> --json`: completed-activity averages and percentiles,
 all-status totals, coverage, a time trend, failed or interrupted cost, provider/model distribution,
 cache savings, the five most expensive fully priced completed activities, and agent usage. Costs are
@@ -452,7 +535,7 @@ folder's basename. Display names are stored app-locally in `settings.json` and n
 - A sync's result — a row's, the selection's or **Sync all** — is a toast at the bottom right,
   never text inside the table. A failure stays until it is closed; a success that reported a
   notice keeps it for a while.
-- Leaving the Projects tab closes an open project's settings unless they hold unsaved changes.
+- Leaving the Projects section keeps the open project tabs and their unsaved edits.
 - A collapsed folder stays collapsed across restarts; a text filter opens it while it has matches,
   and hides folders that have none.
 
@@ -471,16 +554,11 @@ Agents keep a todo list through their provider's own tool; hooks record it per s
 latest snapshot per project, and pushes it to the window, so the board is current with the window
 closed and reopened. It is read-only: nothing here edits, moves or deletes a task.
 
-- **Overview.** One card per project that has at least one task: its name, the providers its
-  sessions used, `N sessions (M active)`, To do / In progress / In Review / PR/MR Created / Done with counts and
-  percentages, a stacked bar, and stale / abandoned badges. A period filter (today, 7 days, 30 days, all)
-  narrows it by each session's last activity.
-- **Tabs.** Clicking a project card opens its kanban in a tab, browser-style: **Overview** is the first tab and cannot be closed; each project gets one tab, and clicking an open project's card shows its tab
-  again. Drag a tab to reorder it (or `Ctrl/⌘+Shift+←/→`), close it with its **×**, a middle click or `Delete`,
-  and move between tabs with the arrow keys, `Home` and `End`. Each kanban keeps its filters while its tab is
-  open, and only the tab on show runs its clocks. Leaving the Board screen keeps the tabs; a project that stops
-  having tasks has its tab closed, and the overview says so if that tab was on show.
-- **Kanban.** Each project tab shows five columns — To do, In progress, **In Review**, **PR/MR Created**, and Done —
+- **One project per Board section.** The Board is a section of a project's tab (see
+  [Navigation](#navigation-adr-0124)). It shows that project's kanban. The cross-project overview is gone:
+  there is no card list, no per-project counts and no percentages across projects. A project with no tasks
+  shows an empty state. The tab does not close on its own when the project runs out of tasks.
+- **Kanban.** The Board section shows five columns — To do, In progress, **In Review**, **PR/MR Created**, and Done —
   side by side in one row that scrolls horizontally when the window is too narrow for them, never stacking; each
   column scrolls its own cards under a heading that stays in view. The **PR/MR Created** column is always
   there and stays empty until a PR or MR is created; it shows tasks that have reached a pull request
@@ -504,7 +582,7 @@ closed and reopened. It is read-only: nothing here edits, moves or deletes a tas
 
 ### The Canvas view
 
-Each project tab has a **Board / Canvas** toggle. The Canvas draws the same project as nested
+The Board section has a **Board / Canvas** switch in its page header. The Canvas draws the same project as nested
 frames: session → turn → the main session (labelled *Orchestrator* when a turn ran
 `/devteam:orchestrate`) → the agents it spawned → their nested sub-agents. It is a client of
 `devteam tasks graph --project <id> --json` (ADR-0063): the CLI joins the board with the
@@ -534,7 +612,7 @@ execution trace, so the renderer never re-derives a link.
 
 ## The Global Skills screen
 
-The **Global Skills** screen, opened from the header menu, manages the *global* (user-level) skills of Claude Code, Codex and opencode:
+The **Global Skills** section, in the Extensions group of the All projects scope, manages the *global* (user-level) skills of Claude Code, Codex and opencode:
 list, inspect, install and remove. It is a client of `devteam skills list|show|install|remove`
 and writes only through `install` and `remove`, both in `compat.MUTATING`, so they are
 withheld like every other write action when the schema declaration could not be written.

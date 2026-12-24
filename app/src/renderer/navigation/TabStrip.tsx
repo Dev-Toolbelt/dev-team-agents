@@ -4,9 +4,9 @@
  *
  * Activation is manual, so passing over a tab starts nothing: arrows, Home and End move focus,
  * Enter or Space opens. Project tabs close by their × button, a middle click or Delete, and move by
- * drag and drop or Ctrl/⌘+Shift+←/→.
+ * drag and drop or Ctrl/⌘+Shift+←/→. The window-wide shortcuts are in `useTabShortcuts`.
  */
-import { useId, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Folders, Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import { ProjectIcon } from './ProjectIcon.js';
 import { ProjectPicker, useProjectEntries } from './ProjectPicker.js';
 import { useProjectsDirectory } from './ProjectsDirectory.js';
 import { sectionById } from './sections.js';
+import { tabShortcutLabel } from './useTabShortcuts.js';
 
 const DRAG_TYPE = 'application/x-devteam-workspace-tab';
 
@@ -52,6 +53,8 @@ export interface TabStripProps {
   readonly onMove: (tabId: string, toIndex: number) => void;
   /** "+" picked a project: open a new tab for it. */
   readonly onOpenProject: (projectId: string) => void;
+  /** The "+" button, for the new-tab shortcut. */
+  readonly newTabRef?: Ref<HTMLButtonElement>;
   readonly onNewProject?: () => void;
   readonly onBindProject?: () => void;
   /** The notification bell, at the right end. */
@@ -68,6 +71,7 @@ export function TabStrip({
   onClose,
   onMove,
   onOpenProject,
+  newTabRef,
   onNewProject,
   onBindProject,
   bell,
@@ -199,11 +203,13 @@ export function TabStrip({
 
   const allSelected = activeTabId === null;
   const modifierName = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl';
+  const newKeys = tabShortcutLabel('T');
+  const closeKeys = tabShortcutLabel('W');
 
   return (
     // The empty part of the row drags the window; every control opts back out.
     <div ref={root} className={cn('app-drag flex h-11 shrink-0 items-end gap-1 border-b bg-card/60 px-2', className)}>
-      <div role="tablist" aria-label={t('nav.tabs.list')} className="flex min-w-0 items-end gap-1">
+      <div role="tablist" aria-label={t('nav.tabs.list')} aria-keyshortcuts="Control+Tab Control+Shift+Tab" className="flex min-w-0 items-end gap-1">
         <Hint content={t('nav.allProjects')} side="bottom">
           <button
             ref={register(null)}
@@ -271,7 +277,8 @@ export function TabStrip({
                   aria-selected={selected}
                   aria-controls={panelId(tab.id)}
                   aria-describedby={keysId}
-                  aria-keyshortcuts="Delete Control+Shift+ArrowLeft Control+Shift+ArrowRight Meta+Shift+ArrowLeft Meta+Shift+ArrowRight"
+                  // The close-tab key acts on the tab on show only.
+                  aria-keyshortcuts={`Delete ${selected ? `${closeKeys.aria} ` : ''}Control+Shift+ArrowLeft Control+Shift+ArrowRight Meta+Shift+ArrowLeft Meta+Shift+ArrowRight`}
                   tabIndex={selected ? 0 : -1}
                   title={title}
                   onClick={() => onSelect(tab.id)}
@@ -288,7 +295,7 @@ export function TabStrip({
                   tabIndex={-1}
                   aria-hidden="true"
                   aria-label={t('nav.tabs.close', { name: title })}
-                  title={t('nav.tabs.closeTitle')}
+                  title={selected ? t('nav.tabs.closeShortcut', { shortcut: closeKeys.shown }) : t('nav.tabs.closeTitle')}
                   onClick={() => close(tab.id, false)}
                   className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
@@ -300,12 +307,19 @@ export function TabStrip({
         </div>
       </div>
       <ProjectPicker
-        hint={t('nav.tabs.new')}
+        hint={t('nav.tabs.newShortcut', { shortcut: newKeys.shown })}
         onPick={onOpenProject}
         {...(onNewProject !== undefined ? { onNewProject } : {})}
         {...(onBindProject !== undefined ? { onBindProject } : {})}
         trigger={
-          <Button variant="ghost" size="icon-sm" aria-label={t('nav.tabs.new')} className="no-drag mb-1 shrink-0">
+          <Button
+            ref={newTabRef}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('nav.tabs.new')}
+            aria-keyshortcuts={newKeys.aria}
+            className="no-drag mb-1 shrink-0"
+          >
             <Plus aria-hidden="true" />
           </Button>
         }

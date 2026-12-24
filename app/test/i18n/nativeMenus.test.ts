@@ -59,6 +59,24 @@ describe('application menu [spec:app-native-surfaces-translation#S1]', () => {
     expect(labels(build(pt, 'darwin'))).toContain('Sobre o Dev Team Agents');
   });
 
+  it.each(['win32', 'linux'] as const)('%s binds no Ctrl+W and keeps the other Window items', (platform) => {
+    const menu = build(en, platform);
+    const windowMenu = menu.find((m) => m.role === 'windowMenu')!;
+    expect(windowMenu.submenu!.map((m) => m.role)).toEqual(['minimize', 'zoom', 'close']);
+    expect(windowMenu.submenu![2]).toEqual({ role: 'close', accelerator: 'Alt+F4', registerAccelerator: false });
+    // `fileMenu` is quit only off macOS; no other role menu brings a Close item.
+    expect(menu.map((m) => m.role).filter(Boolean)).toEqual(['fileMenu', 'editMenu', 'viewMenu', 'windowMenu']);
+    expect(JSON.stringify(menu)).not.toMatch(/(Ctrl|Control|CmdOrCtrl|CommandOrControl)\+W/i);
+  });
+
+  it('macOS has no item that would bind ⌘W', () => {
+    const menu = build(en, 'darwin');
+    const roles = (items: readonly Item[]): string[] => items.flatMap((i) => [i.role ?? '', ...roles(i.submenu ?? [])]);
+    // On macOS the default `fileMenu` is Close; the default `windowMenu` holds none.
+    expect(roles(menu)).not.toContain('fileMenu');
+    expect(roles(menu)).not.toContain('close');
+  });
+
   it('About still opens the About window', () => {
     const onAbout = vi.fn();
     build(pt, 'win32', onAbout)[4]!.submenu![0]!.click!();

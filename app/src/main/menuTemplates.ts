@@ -21,6 +21,10 @@ export interface ApplicationMenuOptions {
 /**
  * macOS keeps Electron's default app menu, with About added under the app's name. Elsewhere the
  * default roles are kept and a Help menu holding About is appended, since the default has none.
+ *
+ * Ctrl+W closes a workspace tab, so the Window menu spells out its items off macOS: the default
+ * Close item would take the key and close the window. It shows the system's Alt+F4 and registers
+ * nothing. On macOS no item here binds ⌘W (Close is in the File menu, which this one omits).
  */
 export function applicationMenuTemplate(t: Translate, options: ApplicationMenuOptions): MenuItemConstructorOptions[] {
   const about: MenuItemConstructorOptions = { label: t('menu.about', { app: options.appName }), click: options.onAbout };
@@ -49,7 +53,10 @@ export function applicationMenuTemplate(t: Translate, options: ApplicationMenuOp
     { role: 'fileMenu' },
     { role: 'editMenu' },
     { role: 'viewMenu' },
-    { role: 'windowMenu' },
+    {
+      role: 'windowMenu',
+      submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'close', accelerator: 'Alt+F4', registerAccelerator: false }],
+    },
     { label: t('menu.help'), submenu: [about] },
   ];
 }

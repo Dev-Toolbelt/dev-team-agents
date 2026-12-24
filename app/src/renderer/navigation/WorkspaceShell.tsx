@@ -23,6 +23,7 @@ import { ProjectsDirectoryProvider, useProjectsDirectory } from './ProjectsDirec
 import { ProjectSwitcher } from './ProjectSwitcher.js';
 import { Sidebar } from './Sidebar.js';
 import { stripTabId, TabStrip } from './TabStrip.js';
+import { useTabShortcuts } from './useTabShortcuts.js';
 import { useWorkspace } from './WorkspaceProvider.js';
 import { AllProjectsTab, ProjectTab, workspacePanelId, type WorkspaceShared } from './WorkspaceTab.js';
 import { activeTab } from './workspaceTabs.js';
@@ -151,6 +152,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
 
   const [guard, setGuard] = useState<Guard | null>(null);
   const focusAfterGuard = useRef<(() => HTMLElement | null) | null>(null);
+  const heldBeforeGuard = useRef<HTMLElement | null>(null);
   const switcher = useRef<HTMLDivElement>(null);
   const switcherButton = () => switcher.current?.querySelector('button') ?? null;
 
@@ -167,8 +169,12 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   }
 
   function requestClose(tabId: string) {
-    if (needsAsking(tabId)) setGuard({ kind: 'close', tabId });
-    else closeNow(tabId);
+    if (!needsAsking(tabId)) {
+      closeNow(tabId);
+      return;
+    }
+    heldBeforeGuard.current = document.activeElement as HTMLElement | null;
+    setGuard({ kind: 'close', tabId });
   }
 
   function pickProject(projectId: string) {
@@ -199,8 +205,41 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
 
   function cancelGuard() {
     if (guard?.kind === 'switch') focusAfterGuard.current = switcherButton;
+    else if (guard?.kind === 'close') {
+      // The dialog has no trigger to give the focus back to.
+      const held = heldBeforeGuard.current;
+      focusAfterGuard.current = () =>
+        held !== null && held !== document.body && held.isConnected ? held : document.getElementById(stripTabId(guard.tabId));
+    }
     setGuard(null);
   }
+
+  // ── keyboard shortcuts ─────────────────────────────────────────────────────
+
+  const newTabButton = useRef<HTMLButtonElement>(null);
+  useTabShortcuts({
+    onNewTab: () => {
+      // A second press must not toggle the open list shut.
+      if (newTabButton.current?.getAttribute('aria-expanded') !== 'true') newTabButton.current?.click();
+    },
+    onCloseTab: () => {
+      const { tabs, activeTabId } = workspace.read();
+      if (activeTabId === null) return;
+      // Focus on the tab itself moves to its neighbor before the tab goes; anywhere else it stays,
+      // or follows the page.
+      const onItsTab = document.getElementById(stripTabId(activeTabId))?.parentElement?.contains(document.activeElement) === true;
+      if (onItsTab && !needsAsking(activeTabId)) {
+        const index = tabs.findIndex((each) => each.id === activeTabId);
+        document.getElementById(stripTabId(tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null))?.focus();
+      }
+      requestClose(activeTabId);
+    },
+    onStepTab: (step) => {
+      const { tabs, activeTabId } = workspace.read();
+      const ids = [null, ...tabs.map((each) => each.id)];
+      workspace.focus(ids[(ids.indexOf(activeTabId) + step + ids.length) % ids.length] ?? null);
+    },
+  });
 
   const nameOfTab = (each: NavigationTab) => entries.find((entry) => entry.id === each.projectId)?.name ?? directory.projectNames[each.projectId] ?? t('nav.picker.loading');
   const guarded = guard === null ? undefined : state.tabs.find((each) => each.id === guard.tabId);
@@ -345,6 +384,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
           onClose={requestClose}
           onMove={workspace.move}
           onOpenProject={workspace.open}
+          newTabRef={newTabButton}
           onNewProject={() => openOnProjects('new')}
           onBindProject={() => openOnProjects('bind')}
           // The window buttons reach past the collapsed sidebar.
