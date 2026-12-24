@@ -1,7 +1,8 @@
 """The provider-native "ask" rules that put an external write before the user.
 
 Several kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
-(ADR-0073), which creates a GitHub repository and pushes through the stored token, the four Docker
+(ADR-0073), which creates a GitHub repository and pushes through the stored token, `devteam workflow clarify`
+(ADR-0120), which sends the client's files to the chosen AI tool for a read-only check and spends its tokens, the four Docker
 writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
 which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084),
 `devteam docker map --apply` (ADR-0085) and `devteam workflow answer` (ADR-0086), which records the
@@ -47,6 +48,9 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 CALL_PREFIX = "devteam integration call"
 ALLOW_WRITE_FLAG = "--allow-write"
 WORKFLOW_RUN_PREFIX = "devteam workflow run"
+#: The pre-run check of a tool (ADR-0120) writes nothing in a project, but it sends the client's files to a provider
+#: and spends its tokens, so it asks like a run does, on every provider.
+WORKFLOW_CLARIFY_PREFIX = "devteam workflow clarify"
 #: The Docker writes (ADR-0081). `clean` and `up` without `--apply` are previews and match nothing.
 DOCKER_STOP_PREFIX = "devteam docker stop"
 DOCKER_CLEAN_APPLY_PREFIX = "devteam docker clean --apply"
@@ -87,6 +91,8 @@ def command_patterns():
     patterns.append("{} * {} *".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
     patterns.append(WORKFLOW_RUN_PREFIX)
     patterns.append("{} *".format(WORKFLOW_RUN_PREFIX))
+    patterns.append(WORKFLOW_CLARIFY_PREFIX)
+    patterns.append("{} *".format(WORKFLOW_CLARIFY_PREFIX))
     for prefix in DOCKER_WRITE_PREFIXES + LOCAL_WRITE_PREFIXES:
         patterns.append(prefix)
         patterns.append("{} *".format(prefix))
@@ -233,7 +239,7 @@ def codex_rules(callable_names):
     lines = [
         CODEX_RULES_MARKER + " Rewritten on every install and sync: edits here are lost.",
         "# A write through `devteam integration call` asks the user first. Reads are not matched.",
-        "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
+        "# So do `devteam workflow run` (ADR-0073) and `devteam workflow clarify` (ADR-0120); the other workflow subcommands are not matched.",
         "# So do `devteam docker stop`, `clean --apply`, `up --apply` and `down` (ADR-0081); every other docker",
         "# subcommand, and a `clean` or `up` without `--apply`, is not matched.",
         "# So do `devteam git cleanup --apply` (ADR-0084) and `devteam docker map --apply` (ADR-0085); their previews are not matched.",
@@ -270,6 +276,8 @@ def codex_rules(callable_names):
         "",
     ]
     for prefix, why, match, not_match in (
+        (WORKFLOW_CLARIFY_PREFIX, "Checking a tool before its run sends the client's files to the AI tool you chose and spends its tokens, which needs your approval.",
+         "devteam workflow clarify design-system --standalone --json", ("devteam workflow list", "devteam workflow preflight design-system")),
         (DOCKER_STOP_PREFIX, "Stopping this project's Docker stack stops its running containers, which needs your approval.",
          "devteam docker stop --json", ("devteam docker status", "devteam docker logs web")),
         (DOCKER_CLEAN_APPLY_PREFIX, "Applying a Docker clean force-removes an orphan stack's containers and networks, and with --volumes its volumes, which needs your approval.",

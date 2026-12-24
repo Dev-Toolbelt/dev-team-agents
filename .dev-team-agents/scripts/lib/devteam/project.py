@@ -90,6 +90,88 @@ def project_file(root):
     return Path(root) / PROJECT_DIR / PROJECT_FILE
 
 
+def outside_project_dir(path):
+    """``path``, or the parent of the outermost :data:`PROJECT_DIR` folder it is or sits in.
+
+    ``path`` must be absolute. Components that belong to the data store's own location are
+    not looked at: with ``$DEVTEAM_HOME`` inside a folder of that name, a run folder
+    (ADR-0092) is still its own root. Neither are the components of a git top level that
+    carries its own ``project.json``: it is a project wherever it is kept.
+    """
+    from . import paths
+
+    path = Path(path)
+    data_dir = paths.data_dir()
+    floor = 0
+    for store in (Path(os.path.abspath(str(data_dir))), Path(os.path.realpath(str(data_dir)))):
+        if path == store or store in path.parents:
+            floor = len(store.parts)
+            break
+    floor = max(floor, _own_checkout_depth(path))
+    for index in range(floor, len(path.parts)):
+        if path.parts[index].casefold() == PROJECT_DIR:
+            return Path(*path.parts[:index])
+    return path
+
+
+def _own_checkout_depth(path):
+    """Component count of the innermost bound git top level below a :data:`PROJECT_DIR` folder, or 0.
+
+    The walk stops at a link: what a link inside that folder leads to is not kept there.
+    """
+    from . import paths
+
+    names = [part.casefold() for part in path.parts]
+    if PROJECT_DIR not in names:
+        return 0
+    depth = 0
+    for index in range(names.index(PROJECT_DIR) + 1, len(names)):
+        candidate = Path(*path.parts[: index + 1])
+        if paths.is_link(candidate):
+            break
+        if names[index] == PROJECT_DIR or not project_file(candidate).is_file():
+            continue
+        if not os.path.lexists(str(candidate / ".git")):
+            continue
+        top = git_lines(candidate, "rev-parse", "--show-toplevel")
+        try:
+            if top and os.path.samefile(top[0].strip(), str(candidate)):
+                depth = index + 1
+        except OSError:
+            continue
+    return depth
+
+
+def is_inside_project_dir(start=None):
+    """Whether ``start`` is, or is inside, a :data:`PROJECT_DIR` folder, lexically or through links."""
+    given = Path(start) if start else Path.cwd()
+    lexical = Path(os.path.abspath(str(given)))
+    if outside_project_dir(lexical) != lexical:
+        return True
+    resolved = given.resolve()
+    return outside_project_dir(resolved) != resolved
+
+
+def _is_home_or_filesystem_root(path):
+    if path.parent == path:
+        return True
+    home = os.path.expanduser("~")
+    try:
+        return os.path.samefile(str(path), home)
+    except OSError:
+        return os.path.normcase(str(path)) == os.path.normcase(os.path.abspath(home))
+
+
+def _root_outside_project_dir(path):
+    outside = outside_project_dir(path)
+    if outside != path and _is_home_or_filesystem_root(outside):
+        raise UsageError(
+            "{} is in the {} folder of {}, which is not a project".format(path, PROJECT_DIR, outside),
+            hint="Pass the path of the project folder itself.",
+        )
+    return outside
+
+
 def resolve_root(start=None):
     """Find the project root for ``start``.
 
@@ -97,8 +179,16 @@ def resolve_root(start=None):
     the git top level, then ``start`` itself. Looking for the marker first means
     running the CLI from a subdirectory of an already-bound project never
     creates a second identity.
+
+    A ``start`` that is, or is inside, a ``.dev-team-agents`` folder is resolved from
+    that folder's parent. Checked before and after symlinks are followed: the links
+    inside that folder lead into the store, and a link elsewhere can lead into it.
+    It is refused when that parent is the home folder or a filesystem root.
     """
-    base = Path(start).resolve() if start else Path.cwd().resolve()
+    given = Path(start) if start else Path.cwd()
+    lexical = Path(os.path.abspath(str(given)))
+    outside = _root_outside_project_dir(lexical)
+    base = _root_outside_project_dir((given if outside == lexical else outside).resolve())
     for candidate in [base] + list(base.parents):
         if project_file(candidate).exists():
             return candidate

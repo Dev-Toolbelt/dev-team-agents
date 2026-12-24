@@ -26,8 +26,10 @@
       "approx_minutes": 15,
       "kind": "command",
       "command": "logo-kit",
+      "clarify": true,
       "args": [
-        "{inputs:logo-reference}"
+        "{inputs:logo-reference}",
+        "{answers}"
       ],
       "profile": "max",
       "artifacts": [

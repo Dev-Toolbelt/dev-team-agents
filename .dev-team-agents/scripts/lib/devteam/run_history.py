@@ -44,7 +44,7 @@ STOP_CAUSES = ("cancel", "app-quit")
 KINDS = ("project", "tool")
 
 #: What ``workflow list`` reports so a client of an older CLI can tell what is missing (S59).
-FEATURES = ("history", "outputs", "run-ref", "label", "origin", "stop-cause")
+FEATURES = ("history", "outputs", "run-ref", "label", "origin", "stop-cause", "clarify")
 
 
 # ── labels ──────────────────────────────────────────────────────────────────
@@ -184,10 +184,15 @@ END_STATUS = {"completed": "completed", "failed": "failed", "needs-input": "need
 
 
 def start_line(data, definition_kind, destination, path, project_id):
-    return {"v": INDEX_VERSION, "e": "start", "run_id": data["run_id"], "workflow": data["workflow"],
+    line = {"v": INDEX_VERSION, "e": "start", "run_id": data["run_id"], "workflow": data["workflow"],
             "kind": definition_kind, "destination": destination, "path": path, "project_id": project_id,
             "provider": data.get("provider"), "label": data.get("label"), "origin": data.get("origin") or "cli",
             "at": time.time()}
+    clarification = data.get("clarification")
+    if isinstance(clarification, dict) and isinstance(clarification.get("items"), list):
+        # Only how many questions were asked before the run, never their text or the user's answers (ADR-0120 § 9).
+        line["clarified_questions"] = len(clarification["items"])
+    return line
 
 
 def end_line(data, reason, failed_step, waiting_on):

@@ -152,6 +152,8 @@ _ENV_PASSTHROUGH = (
     "LC_ALL",
     "TMPDIR",
     "DEVTEAM_HOME",
+    # The host name override: without it the installer judges the machine id by another name.
+    "DEVTEAM_HOSTNAME",
     # Test-only: makes po_link_skills skip `ln -s`, so a Windows runner (which holds the
     # symlink privilege) exercises the junction branch (ADR-0069).
     "DEVTEAM_TEST_NO_SYMLINK",

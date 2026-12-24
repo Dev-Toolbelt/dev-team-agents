@@ -47,6 +47,13 @@ UNATTENDED_MARKER = "[DEVTEAM:UNATTENDED]"
 #: below and for the contract the launch line hands the session.
 RESULT_DONE = "<!-- unattended-result: done -->"
 RESULT_NEEDS_INPUT = "<!-- unattended-result: needs-input -->"
+#: The pre-run check (ADR-0120): the marker that makes a session a read-only check, as the last argument of the
+#: command; only `devteam workflow clarify` writes it. The result line it ends on is read by `clarify.parse_result`.
+CLARIFY_MARKER = "[DEVTEAM:CLARIFY]"
+RESULT_CLARIFY_QUESTIONS = "<!-- clarify-result: questions -->"
+RESULT_CLARIFY_CLEAR = "<!-- clarify-result: clear -->"
+#: The mode value of `run_command` and `build_argv` that launches a pre-run check.
+CLARIFY_MODE = "clarify"
 
 #: One run is bounded in time. Intake and layout steps take up to tens of minutes.
 RUN_TIMEOUT_SECONDS = 2 * 60 * 60
@@ -80,7 +87,8 @@ _ENV_NAMES = frozenset(
         # Where the store is (`paths.py`). Without them the session's own `devteam` calls would
         # resolve the default store while `{store_secrets}` above names the overridden one. By
         # name, never the `DEVTEAM_` prefix: that would also pass escape hatches through.
-        "DEVTEAM_HOME", "DEVTEAM_MACHINE_ID", "DEVTEAM_PLATFORM",
+        # DEVTEAM_HOSTNAME goes with them: without it the child judges the machine id by another name.
+        "DEVTEAM_HOME", "DEVTEAM_MACHINE_ID", "DEVTEAM_PLATFORM", "DEVTEAM_HOSTNAME",
     }
 )
 _ENV_PREFIXES = ("LC_", "XDG_", "ANTHROPIC_", "OPENAI_", "CODEX_", "OPENCODE_")
@@ -91,6 +99,10 @@ _CLOUD_ENV = (
 )
 #: Set in the child of every provider: the Unattended Run rule needs this and the marker.
 UNATTENDED_ENV = "DEVTEAM_UNATTENDED_RUN"
+#: Set in the child of a pre-run check (ADR-0120) as well as `UNATTENDED_ENV`: the hooks that stay quiet in an
+#: unattended session (the Stop hook's session-summary demand, the waiting notice) key on that one, and nobody
+#: is at the keyboard of a check either. The marker, not this variable, is what makes the session a check.
+CLARIFY_ENV = "DEVTEAM_CLARIFY_RUN"
 #: Read by `devteam workflow run` and removed from the provider child's environment.
 RUN_ENV = ("DEVTEAM_RUN_LABEL", "DEVTEAM_RUN_ORIGIN")
 
@@ -230,9 +242,26 @@ def contract():
     )
 
 
-def build_prompt(entry, command, args):
+def clarify_contract():
+    """What a pre-run check session is told through its launch line, outside the command's arguments.
+
+    The result format is the engine's to say (as ``contract`` does for a run); what to ask lives in the
+    command's Pre-run check section and the shared rules of the interaction-patterns skill.
+    """
+    return (
+        "This session is a pre-run check (a devteam workflow started it): it only asks, nobody can answer, and the "
+        "command's real work is not done now. Write no file and change nothing. Follow the Pre-run check section of "
+        "the command you were told to run and references/pre-run-check.md of the interaction-patterns skill. End "
+        "your final message with a fenced `json` block `{\"schema\": 1, \"questions\": [{\"id\", \"text\", "
+        "\"recommended\"}]}`, then, as the last line, exactly `%s` when it lists questions or `%s` when nothing is "
+        "left to ask. If the check failed, say why in one paragraph and write neither line."
+        % (RESULT_CLARIFY_QUESTIONS, RESULT_CLARIFY_CLEAR)
+    )
+
+
+def build_prompt(entry, command, args, marker=UNATTENDED_MARKER):
     """The provider's command form with every argument quoted, then the marker as the last one."""
-    quoted = " ".join([_quote(arg) for arg in args] + [UNATTENDED_MARKER])
+    quoted = " ".join([_quote(arg) for arg in args] + [marker])
     return entry["prompt"].format(command=command, args=quoted).strip()
 
 
@@ -384,29 +413,75 @@ def _with_store_rules(part):
     return text
 
 
-def build_argv(provider, command, args, profile=None, table=None, cwd=None, platform=None):
-    """``(argv, notes)`` for one run; ``notes`` are composed sentences worth an activity line."""
+def read_only_why(provider, table=None):
+    """None when ``provider`` has a read-only launch entry (ADR-0120), else the sentence that says it has none."""
+    entry = _entry(provider, table)
+    if not isinstance(entry, dict):
+        return "this tool is not one devteam knows how to run without a terminal"
+    if isinstance(entry.get("read_only"), dict):
+        return None
+    return entry.get("_why_read_only") or "this tool has no read-only mode, so it cannot check a tool before its run"
+
+
+def _swapped(argv, spec):
+    """``argv`` with the one run of arguments ``spec["from"]`` replaced by ``spec["to"]``; ValueError otherwise."""
+    old, new = list(spec["from"]), list(spec["to"])
+    at = [i for i in range(len(argv) - len(old) + 1) if argv[i:i + len(old)] == old]
+    if len(at) != 1:
+        raise ValueError("the read-only entry does not match the launch line exactly once (%s)" % " ".join(old[:2]))
+    return argv[:at[0]] + new + argv[at[0] + len(old):]
+
+
+def _edited(argv, spec):
+    """``argv`` with ``spec["from"]`` replaced by ``spec["to"]`` inside the launch line's text, once."""
+    old, new = spec["from"], spec["to"]
+    if sum(part.count(old) for part in argv) != 1:
+        raise ValueError("the read-only entry's text edit does not match the launch line exactly once")
+    return [part.replace(old, new) for part in argv]
+
+
+def read_only_argv(entry):
+    """The launch argv of a pre-run check: the bounded entry's, changed by the entry's ``read_only`` edits."""
+    spec = entry.get("read_only")
+    if not isinstance(spec, dict):
+        raise ValueError("this tool has no read-only launch entry")
+    argv = list(entry["argv"])
+    for swap in spec.get("swap") or []:
+        argv = _swapped(argv, swap)
+    for edit in spec.get("text") or []:
+        argv = _edited(argv, edit)
+    return argv
+
+
+def build_argv(provider, command, args, profile=None, table=None, cwd=None, platform=None, mode=None):
+    """``(argv, notes)`` for one run; ``notes`` are composed sentences worth an activity line.
+
+    ``mode="clarify"`` is a pre-run check (ADR-0120): the read-only entry, the check's marker and contract,
+    and no step profile.
+    """
     entry = _entry(provider, table)
     if not entry:
         raise ValueError("no headless entry for %s" % provider)
+    checking = mode == CLARIFY_MODE
     notes = []
     fragment = []
-    if profile:
+    if profile and not checking:
         fragment = (entry.get("profiles") or {}).get(profile) or []
         if not fragment:
             notes.append("This tool has no %s profile, so the step runs on its default model." % profile)
-    prompt = build_prompt(entry, command, args)
+    prompt = build_prompt(entry, command, args, CLARIFY_MARKER if checking else UNATTENDED_MARKER)
+    said = clarify_contract() if checking else contract()
     tokens = _tokens(cwd)
     extra = list(_on_platform(entry.get("extra_argv"), platform) or [])
     argv = []
-    for part in entry["argv"]:
+    for part in (read_only_argv(entry) if checking else entry["argv"]):
         if part == "{profile}":
             argv.extend(extra + fragment)
             extra = []
             continue
         # Every placeholder of the map is filled while the part is still the map's own text, and
         # the prompt goes in last: nothing a file name in it holds can then be taken for one.
-        part = part.replace("{contract_toml}", json.dumps(contract())).replace("{contract}", contract())
+        part = part.replace("{contract_toml}", json.dumps(said)).replace("{contract}", said)
         part = _with_store_rules(part).replace("{command}", command)
         for token, value in tokens.items():
             part = part.replace(token, value)
@@ -424,7 +499,7 @@ def _git_ceiling(cwd):
     return workflow.git_ceiling(cwd)
 
 
-def child_env(entry=None):
+def child_env(entry=None, checking=False):
     prefixes = list(_ENV_PREFIXES)
     for flag, extra in _CLOUD_ENV:
         if os.environ.get(flag, "").strip().lower() not in ("", "0", "false"):
@@ -438,6 +513,8 @@ def child_env(entry=None):
     for name in RUN_ENV:
         env.pop(name, None)
     env[UNATTENDED_ENV] = "1"
+    if checking:
+        env[CLARIFY_ENV] = "1"
     return env
 
 
@@ -778,10 +855,34 @@ def outcome(final, error, returncode, stderr_tail=""):
     return result
 
 
+def clarify_outcome(final, error, returncode, stderr_tail=""):
+    """The result of a pre-run check session (ADR-0120): ``{"status": "clear" | "questions" | "failed", ...}``.
+
+    ``questions`` holds the validated ``{"id", "text", "recommended"}`` of a ``questions`` result. A failure
+    keeps ``"signin": True`` when the tool blamed its sign-in; its message is the sentence ``outcome`` composes,
+    never the tool's own words, and a block that does not validate is a failure that names what is wrong
+    without quoting it (``clarify.parse_result``).
+    """
+    if returncode not in (0, None) or error:
+        failed = outcome(final, error, returncode, stderr_tail)
+        failed["message"] = failed["message"].replace("The step failed", "The check failed", 1)
+        return failed
+    from . import clarify
+
+    try:
+        parsed = clarify.parse_result(final)
+    except clarify.ResultError as exc:
+        return {"status": "failed", "message": "The check failed: %s." % exc}
+    return {"status": parsed["status"], "questions": parsed["questions"],
+            "message": "The check finished." if parsed["status"] == "clear" else "The check has questions."}
+
+
 # ── the commands a workflow runs ──────────────────────────────────────────────
 
 #: The section every command that can run in a workflow carries (interaction-patterns § Unattended Run).
 _UNATTENDED_HEADING = re.compile(r"^## Unattended run\s*$", re.MULTILINE)
+#: The section a command carries to be checked before a run (ADR-0120, interaction-patterns § Pre-run check).
+_PRE_RUN_CHECK_HEADING = re.compile(r"^## Pre-run check\s*$", re.MULTILINE)
 
 
 #: A command is named like its file: nothing that could leave ``commands/``.
@@ -808,6 +909,20 @@ def unattended_support(commands, core=None, root=None):
     ``core`` is the version directory to read (default: the one ``root`` is or will be bound to).
     Reads only.
     """
+    return _command_support(commands, _UNATTENDED_HEADING, "cannot run without someone answering", core, root)
+
+
+def pre_run_check_support(commands, core=None, root=None):
+    """Whether the installed devteam can check each of ``commands`` before a run (ADR-0120).
+
+    The same read as ``unattended_support``, for the ``## Pre-run check`` section: a core older than
+    the tool would start a read-only session whose command does not know the check, and the session
+    would run the whole command instead.
+    """
+    return _command_support(commands, _PRE_RUN_CHECK_HEADING, "has no pre-run check", core, root)
+
+
+def _command_support(commands, heading, lacking, core, root):
     update = {"fix": "Update devteam (`devteam update`), then run the checks again.", "command": "devteam update"}
     version = None
     if core is None:
@@ -828,7 +943,7 @@ def unattended_support(commands, core=None, root=None):
                 text = None
         if text is None:
             missing.append(command)
-        elif not _UNATTENDED_HEADING.search(text):
+        elif not heading.search(text):
             attended.append(command)
     if not missing and not attended:
         return {"ok": True, "message": "The installed devteam can run this workflow.", "fix": None, "command": None}
@@ -837,7 +952,7 @@ def unattended_support(commands, core=None, root=None):
     if missing:
         parts.append("it has no %s" % ", ".join("`%s`" % tasks.clean_line(name, 64) for name in missing))
     if attended:
-        parts.append("its %s cannot run without someone answering" % ", ".join("`%s`" % name for name in attended))
+        parts.append("its %s %s" % (", ".join("`%s`" % name for name in attended), lacking))
     return dict(update, ok=False, message="The installed devteam%s is older than this workflow needs: %s."
                 % (named, " and ".join(parts)))
 
@@ -943,6 +1058,12 @@ def signin(provider, table=None, ask=None, root=None):
     if rule.get("note"):
         message += " " + rule["note"]
     return {"ok": False, "message": message, "fix": signin_steps(provider, table), "command": rule["login"]}
+
+
+def signin_command(provider, table=None):
+    """The command a person runs to sign ``provider`` in, or None."""
+    rule = _signin_entry(provider, table)
+    return rule["login"] if rule else None
 
 
 def signin_failure(provider, table=None):
@@ -1235,29 +1356,42 @@ def _pump_stderr(stream, tail):
 
 
 def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
-                table=None, spawn=None, timeout=None, platform=None):
-    """Run one devteam command headless and return its outcome (see the module docstring)."""
+                table=None, spawn=None, timeout=None, platform=None, mode=None):
+    """Run one devteam command headless and return its outcome (see the module docstring).
+
+    ``mode="clarify"`` runs a pre-run check (ADR-0120): the provider's read-only entry, the check's
+    marker and contract, no step profile, and ``clarify_outcome`` for the result (``clear``,
+    ``questions`` or ``failed``; a sign-in failure keeps ``signin: True``).
+    """
     table = table if table is not None else _load()
+    checking = mode == CLARIFY_MODE
+    what = "check" if checking else "step"
     why = _why_not(provider, table, platform, [str(cwd)] if cwd else ()) if spawn is None else None
+    if why is None and checking:
+        why = read_only_why(provider, table)
     if why:
-        return {"status": "failed", "message": "The step cannot run: %s." % why}
+        return {"status": "failed", "message": "The %s cannot run: %s." % (what, why)}
     try:
-        argv, notes = build_argv(provider, command, list(args), profile, table, cwd, platform)
+        argv, notes = build_argv(provider, command, list(args), None if checking else profile, table, cwd, platform,
+                                 mode)
     except (ValueError, DevteamError) as error:
-        return {"status": "failed", "message": "The step cannot start: %s." % error}
+        return {"status": "failed", "message": "The %s cannot start: %s." % (what, error)}
     entry = _entry(provider, table)
     parser = PARSERS.get(entry.get("events"))
     if parser is None:
-        return {"status": "failed", "message": "The step cannot run: this tool's output format is not supported."}
+        return {"status": "failed", "message": "The %s cannot run: this tool's output format is not supported." % what}
 
     run = _Run(cwd, emit)
     for note in notes:
         run.activity(note, "warn")
-    run.activity("Running %s on %s" % (command, provider))
+    run.activity("Checking %s on %s (read-only)" % (command, provider) if checking
+                 else "Running %s on %s" % (command, provider))
 
     try:
-        env = child_env(entry)
-        ceiling = _git_ceiling(cwd)
+        env = child_env(entry, checking)
+        # A check's folder is not a run folder, so `workflow.git_ceiling` does not know it: its parent is
+        # the ceiling here, and an enclosing repository (a store under a versioned home) is never found.
+        ceiling = str(Path(os.path.realpath(str(cwd))).parent) if checking else _git_ceiling(cwd)
         if ceiling:
             env["GIT_CEILING_DIRECTORIES"] = ceiling
         # The session and the checks start programs by name too (`#!/usr/bin/env node`): the project's own PATH
@@ -1266,14 +1400,14 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         if spawn is None:
             prefix, problem = _launch_prefix(argv[0], env, cwd, platform)
             if problem:
-                return {"status": "failed", "message": "The step cannot run: %s." % problem}
+                return {"status": "failed", "message": "The %s cannot run: %s." % (what, problem)}
             not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity)
             if not_ready:
                 return not_ready
             argv = prefix + argv[1:]
         proc = (spawn or _spawn_process)(argv, cwd, env)
     except OSError:
-        return {"status": "failed", "message": "The step failed: the tool could not be started."}
+        return {"status": "failed", "message": "The %s failed: the tool could not be started." % what}
 
     lines = queue.Queue()
     stderr_tail = []
@@ -1292,7 +1426,7 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
                 return {"status": "failed", "message": "stopped"}
             if time.monotonic() >= deadline:
                 _terminate(proc)
-                return {"status": "failed", "message": "The step failed: it ran longer than the time limit."}
+                return {"status": "failed", "message": "The %s failed: it ran longer than the time limit." % what}
             try:
                 line = lines.get(timeout=POLL_SECONDS)
             except queue.Empty:
@@ -1327,6 +1461,9 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
                 stream.close()
             except (AttributeError, OSError, ValueError):
                 pass
+    if checking:
+        # The sign-in command is the caller's to give (`clarify-end.signin`): no resume steps apply to a check.
+        return clarify_outcome(run.final, run.error, returncode, "".join(stderr_tail))
     result = outcome(run.final, run.error, returncode, "".join(stderr_tail))
     if result.pop("signin", False):
         result["message"] = signin_failure(provider, table)

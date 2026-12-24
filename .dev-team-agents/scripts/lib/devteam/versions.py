@@ -150,10 +150,20 @@ def version_from_tree(src):
 
 
 def install_from_tree(src, version=None, force=False, make_current=None):
+    """``install`` for callers that only need the version it resolved."""
+    return install(src, version=version, force=force, make_current=make_current)["version"]
+
+
+def install(src, version=None, force=False, make_current=None, activate_if_newer=False):
     """Copy a canonical source tree into ``core/versions/<version>``.
 
-    Used by the installer, by ``devteam update`` after a download, and by the
-    test suite. A version already installed is left alone unless ``force``.
+    Used by the installers, by ``devteam update`` after a download, and by the
+    test suite. A version already installed is left alone unless ``force``: that
+    is a conflict, except under ``activate_if_newer`` (ADR-0121), which keeps the
+    installed copy and activates it only when it sorts above ``current``.
+
+    Returns ``version``, ``installed_now`` and ``activated`` (the version this
+    call made current, or ``None``).
     """
     source = Path(src).resolve()
     if not source.is_dir():
@@ -177,47 +187,64 @@ def install_from_tree(src, version=None, force=False, make_current=None):
 
     with store_lock("core"):
         target = version_dir(resolved_version)
-        if target.exists() and not force:
+        installed_now = force or not target.exists()
+        if not installed_now and not activate_if_newer:
             raise ConflictError(
                 "version {} is already installed".format(resolved_version),
                 hint="Pass --force to replace it.",
                 details={"version": resolved_version, "path": str(target)},
             )
+        if installed_now:
+            _copy_tree(source, target, resolved_version)
 
-        # Staging is built BEFORE the old tree is touched. Removing it up front
-        # meant a failed copy left `current` pointing at a version that no longer
-        # existed on disk.
-        staging = target.with_name(target.name + ".incoming")
-        if staging.exists():
-            shutil.rmtree(str(staging))
-        staging.mkdir(parents=True)
-        try:
-            for name in CORE_TREES:
-                # symlinks=False: a symlink inside a downloaded archive would be
-                # preserved into the store, and `providers` executes scripts from
-                # there. Copy content, never links.
+        # Compared and written under the lock, so two installers running at once
+        # cannot move `current` back to the older of their versions.
+        active = current()
+        if activate_if_newer:
+            activate = active is None or sort_key(resolved_version) > sort_key(active)
+        else:
+            activate = bool(make_current) or (make_current is None and active is None)
+        if activate:
+            set_current(resolved_version)
+
+    return {
+        "version": resolved_version,
+        "installed_now": installed_now,
+        "activated": resolved_version if activate else None,
+    }
+
+
+def _copy_tree(source, target, version):
+    # Staging is built BEFORE the old tree is touched. Removing it up front
+    # meant a failed copy left `current` pointing at a version that no longer
+    # existed on disk.
+    staging = target.with_name(target.name + ".incoming")
+    if staging.exists():
+        shutil.rmtree(str(staging))
+    staging.mkdir(parents=True)
+    try:
+        for name in CORE_TREES:
+            # symlinks=False: a symlink inside a downloaded archive would be
+            # preserved into the store, and `providers` executes scripts from
+            # there. Copy content, never links.
+            shutil.copytree(str(source / name), str(staging / name), symlinks=False)
+        for name in OPTIONAL_TREES:
+            if (source / name).is_dir():
                 shutil.copytree(str(source / name), str(staging / name), symlinks=False)
-            for name in OPTIONAL_TREES:
-                if (source / name).is_dir():
-                    shutil.copytree(str(source / name), str(staging / name), symlinks=False)
-            for name in INSTALLED_ROOT_FILES:
-                candidate = source / name
-                if candidate.is_file():
-                    shutil.copy2(str(candidate), str(staging / name))
-            (staging / "VERSION").write_text(resolved_version + "\n", encoding="utf-8")
-            # Only now is the tree complete: promote it in one move so a killed
-            # copy never leaves a half-populated version for bind to resolve.
-            if target.exists():
-                shutil.rmtree(str(target))
-            staging.replace(target)
-        except Exception:
-            if staging.exists():
-                shutil.rmtree(str(staging), ignore_errors=True)
-            raise
-
-    if make_current or (make_current is None and current() is None):
-        set_current(resolved_version)
-    return resolved_version
+        for name in INSTALLED_ROOT_FILES:
+            candidate = source / name
+            if candidate.is_file():
+                shutil.copy2(str(candidate), str(staging / name))
+        (staging / "VERSION").write_text(version + "\n", encoding="utf-8")
+        # Only now is the tree complete: promote it in one move so a killed
+        # copy never leaves a half-populated version for bind to resolve.
+        if target.exists():
+            shutil.rmtree(str(target))
+        staging.replace(target)
+    except Exception:
+        if staging.exists():
+            shutil.rmtree(str(staging), ignore_errors=True)
+        raise
 
 
 def pinned_versions():

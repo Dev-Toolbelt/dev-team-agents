@@ -31,6 +31,7 @@ _ecf_ignore_credentials() {
     command -v cygpath >/dev/null 2>&1 && { native_root="$(cygpath -m "$project_root")"; lib_dir="$(cygpath -m "$lib_dir")"; }
     if python3 - "$native_root" "$lib_dir" <<'PY'
 import sys
+sys.path[:] = [entry for entry in sys.path if entry]
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 from devteam import credentials_local

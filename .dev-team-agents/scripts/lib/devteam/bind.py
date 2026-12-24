@@ -1557,6 +1557,17 @@ def sync_project(project_id, emitter=None):
             "bound path no longer exists: {}".format(root),
             hint="Run `devteam doctor` from the project's new location to reconcile it.",
         )
+    # An entry recorded before `resolve_root` skipped the harness folder. Binding it now
+    # would resolve to the parent, which nobody asked to bind.
+    if project.outside_project_dir(root.resolve()) != root.resolve():
+        raise EnvError(
+            "bound path {} is inside a {} folder, which cannot be a project root".format(
+                root, project.PROJECT_DIR
+            ),
+            hint="Run `devteam unbind --project-id {}`, then bind the folder above it.".format(
+                project_id
+            ),
+        )
     # All of it or none of it: a run in a linked worktree has its own run lock, and a sync that
     # re-pointed the main checkout before being refused there would leave the project on two
     # core versions, with its registry entry never touched.
@@ -1599,19 +1610,27 @@ def sync_all(emitter=None):
         try:
             results.append(sync_project(project_id, emitter=emitter))
         except (EnvError, ConflictError) as exc:
-            # `reason` is on every entry, null when the refusal carries none, so the entry's shape
-            # never depends on the data. A client can act on a known one (a running workflow: sync
-            # the project again once the run has ended).
-            problems.append({"project_id": project_id, "error": exc.message, "reason": exc.details.get("reason")})
+            # `reason` and `hint` are on every entry, null when the refusal carries none, so the
+            # entry's shape never depends on the data. A client can act on a known reason (a
+            # running workflow: sync the project again once the run has ended).
+            problems.append(
+                {
+                    "project_id": project_id,
+                    "error": exc.message,
+                    "reason": exc.details.get("reason"),
+                    "hint": exc.hint or None,
+                }
+            )
             if emitter:
-                emitter.warn("{}: {}".format(project_id, exc.message))
+                hint = " (hint: {})".format(exc.hint) if exc.hint else ""
+                emitter.warn("{}: {}{}".format(project_id, exc.message, hint))
         except OSError as exc:
             # A read-only mount, an unmounted volume or a permission change is the
             # likeliest failure across many projects. Escaping as a traceback
             # aborted every project after this one and emitted zero bytes on
             # stdout, breaking the --json contract.
             message = "{}: {}".format(type(exc).__name__, exc)
-            problems.append({"project_id": project_id, "error": message, "reason": None})
+            problems.append({"project_id": project_id, "error": message, "reason": None, "hint": None})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, message))
     return {"synced": results, "problems": problems}
@@ -1670,6 +1689,15 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
     to quarantine rather than deleted.
     """
     if project_id is None:
+        # `resolve_root` would answer with the folder above, unbinding a project nobody named.
+        if project.is_inside_project_dir(root):
+            raise UsageError(
+                "{} is inside a {} folder, so it does not name a project to unbind".format(
+                    root or Path.cwd(), project.PROJECT_DIR
+                ),
+                hint="Run `devteam unbind --project-id <id>` (`devteam list` shows the ids), "
+                "or pass the project folder itself.",
+            )
         project_root = project.resolve_root(root)
         data = project.load(project_root)
         if data is None:

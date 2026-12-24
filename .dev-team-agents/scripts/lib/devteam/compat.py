@@ -403,6 +403,9 @@ MUTATING = {
     ("plugin", "global", "config", "unset"): "writes global settings and reconciles projects",
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("workflow", "answer"): "records the user's answer to an approval step in the run record",
+    ("workflow", "clarify"): "binds a throwaway workspace under the machine's tool-clarify directory, writes the "
+    "bind manifest and machine-local state for it, and removes both when the check ends (ADR-0120); a client the "
+    "gate marked incompatible must not trigger those writes",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
@@ -462,6 +465,8 @@ MUTATING = {
     "data/insights-decisions.json (ADR-0042)",
     ("tasks", "trace-record"): "writes a session's execution trace beside its task record "
     "in the machine-local state directory (hook-only, ADR-0041)",
+    ("machine", "merge"): "copies registry entries and machine-local project folders from another machine "
+    "subtree with --apply; one leaf, classified by what it can do",
     ("upgrade",): "relocates this project's memory into the store",
     ("export",): "creates an archive — durable state outside the store, and a restorable "
     "copy of shapes the declaring client just said it cannot read, which `import` on the "

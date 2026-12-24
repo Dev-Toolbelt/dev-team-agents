@@ -369,19 +369,29 @@ def machine_id_file():
     return data_dir() / MACHINE_ID_FILE
 
 
+#: What ``machine_host`` answers when the OS gives no host name.
+_UNKNOWN_HOST = "unknown"
+
+
 def machine_host():
     """The name recorded as ``created_on``: ``DEVTEAM_HOSTNAME``, else the OS host name.
 
     Deliberately not ``COMPUTERNAME``/``HOSTNAME``: an app that runs the CLI with an
     allowlisted environment would otherwise record a different spelling than a terminal.
     """
+    return _lookup_host() or _UNKNOWN_HOST
+
+
+def _lookup_host():
+    """``machine_host`` before the placeholder: None when the lookup failed, so that a host
+    really named ``unknown`` is not taken for a failure."""
     value = os.environ.get("DEVTEAM_HOSTNAME")
     if value and value.strip():
         return value.strip()
     try:
-        return socket.gethostname() or "unknown"
+        return socket.gethostname() or None
     except OSError:
-        return "unknown"
+        return None
 
 
 #: Windows NetBIOS names are cut to this many characters.
@@ -446,20 +456,25 @@ def machine_id(create=True):
     if cached:
         return cached
     recorded, host, history = read_machine_record(path)
-    if recorded and host is None:
-        # A bare-UUID record from before the host was tracked. It cannot be judged to
+    if recorded and (host is None or host == _UNKNOWN_HOST):
+        # A record written when the host name lookup failed, or a bare-UUID one from before the
+        # host was tracked. It cannot be judged to
         # have travelled, so it is adopted, not re-issued — re-issuing would orphan the
         # records this id already names. The host is filled in so the next open can
         # judge it.
         if create:
             try:
-                _write_machine_record(path, recorded, exclusive=False)
+                _write_machine_record(path, recorded, exclusive=False, previous=history)
             except OSError:
                 pass
         _MACHINE_ID_CACHE[key] = recorded
         return recorded
     if recorded and isinstance(host, str) and host.strip().casefold() in machine_host_aliases():
         _MACHINE_ID_CACHE[key] = recorded
+        return recorded
+    if recorded and _lookup_host() is None:
+        # A failed lookup is not evidence that the record came from another host. Not cached,
+        # so a later call in this process can still judge it.
         return recorded
     if not create:
         # A read-only caller gets the recorded id even when the host does not match;
@@ -640,6 +655,18 @@ TOOL_OUTPUTS_DIR = "tool-outputs"
 def tool_outputs_dir(machine=None):
     """``<machine dir>/tool-outputs/``: a ``<tool>/<run>/`` folder per run with no project."""
     return machine_dir(machine) / TOOL_OUTPUTS_DIR
+
+
+#: The throwaway folders `devteam workflow clarify` runs its read-only sessions in (ADR-0120). Beside
+#: ``tool-outputs/``, never inside it: ``workflow.is_workspace`` asks for a folder exactly two levels
+#: below ``tool-outputs/``, so a clarify folder is never taken for a run folder. Not a
+#: ``MACHINE_LOCAL_RECORDS`` entry, for the same reason as ``TOOL_OUTPUTS_DIR``.
+TOOL_CLARIFY_DIR = "tool-clarify"
+
+
+def tool_clarify_dir(machine=None):
+    """``<machine dir>/tool-clarify/``: a ``<tool>/<id>/`` folder per pre-run check, removed when it ends."""
+    return machine_dir(machine) / TOOL_CLARIFY_DIR
 
 
 def locks_dir():
