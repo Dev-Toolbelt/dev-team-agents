@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from devteam_support import REPO_ROOT, requires_bash
+from devteam_support import BASH, REPO_ROOT, requires_bash
 from test_autopilot_cli import PROMPT_PAYLOADS, SESSION, AutopilotCase
 
 from devteam import autopilot, project, providers
@@ -159,6 +159,9 @@ CASES = {
 class HookCase(AutopilotCase):
     """A bound, committed project on a feature branch; the hooks run against the real store."""
 
+    #: Absolute, so a subclass that also runs on Windows never reaches WSL's launcher. None only without bash.
+    bash = BASH
+
     def setUp(self):
         super().setUp()
         # The hooks read the wall clock, so the run and its armings are made with it too.
@@ -178,7 +181,7 @@ class HookCase(AutopilotCase):
             path.write_text(text, encoding="utf-8")
             environ["DEVTEAM_HOOK_PAYLOAD"] = str(path)
             text = ""
-        return subprocess.run(["bash", str(Path(hooks) / script)], input=text, capture_output=True, text=True,
+        return subprocess.run([self.bash, str(Path(hooks) / script)], input=text, capture_output=True, text=True,
                               cwd=str(cwd or self.root), env=environ, timeout=120)
 
     def entries(self, run):

@@ -42,7 +42,7 @@ CLI = REPO_ROOT / "scripts" / "cli" / "devteam"
 # mode that matters, because a seam that stops being neutralised does not announce itself:
 # it changes what the whole suite exercises. `DEVTEAM_HOSTNAME` is still a literal because
 # `paths.machine_host()` reads it from an inline tuple and exports no constant for it.
-from devteam import compat, entitlement, global_skills, paths, tools, update  # noqa: E402  (needs the sys.path bootstrap above)
+from devteam import compat, entitlement, global_skills, paths, shells, tools, update  # noqa: E402  (needs the sys.path bootstrap above)
 # Aliased, not imported bare: `secrets` is also a stdlib module name, and the shadowing
 # trap `creds.py` documents at its own import of this module applies here identically.
 from devteam import secrets as secrets_module  # noqa: E402  (same bootstrap as above)
@@ -96,6 +96,15 @@ def requires_bash():
         os.name == "posix" and shutil.which("bash") is not None,
         "no POSIX bash to run the shell script under test",
     )
+
+
+#: The ``bash`` to run a script with: PATH's on POSIX, Git Bash on Windows, never WSL's launcher.
+BASH = shells.bash_path()
+
+
+def requires_git_bash():
+    """Skip only when there is no usable ``bash``; unlike :func:`requires_bash`, Windows runs with Git Bash."""
+    return unittest.skipUnless(BASH is not None, "no bash (Git Bash on Windows) to run the shell script under test")
 
 
 def _clear_readonly_and_retry(func, path, exc):
