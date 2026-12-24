@@ -9,8 +9,8 @@
 #   ~/.local/share/devteam/scripts/{cli,lib/devteam}   the CLI, laid out as the Homebrew formula does
 #   ~/.local/bin/devteam                               a launcher running it with the verified Python
 # then installs that release's framework into the store (`devteam store install`) and the
-# pinned helper tools (`devteam tools install`, ADR-0060; DEVTEAM_SKIP_TOOLS=1 skips them). An
-# already-installed version is left alone and an existing `current` is never moved. Safe to
+# pinned helper tools (`devteam tools install`, ADR-0060; DEVTEAM_SKIP_TOOLS=1 skips them). A
+# newer framework becomes `current` and projects are synced; never a downgrade. Safe to
 # re-run — which is also how the CLI itself is upgraded: `devteam update` moves the
 # framework, not the CLI. It replaces only the CLI directory it owns, never the store.
 #
@@ -103,10 +103,12 @@ main() {
     if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         printf '{"version":"%s"}\n' "${version#v}" > "$stage/lib/cli-version.json"
     fi
-    # Top-level siblings of the package that `devteam check` imports (docs layout resolver,
-    # its layout map, and the index lint's ADR filename rule).
+    # Top-level siblings the package imports, and the layout map they read. An older tree may
+    # not have the last two modules.
     cp "$source/scripts/lib/docs_root.py" "$source/scripts/lib/index_lint.py" \
         "$source/scripts/lib/doc-layouts.json" "$stage/lib/"
+    [ ! -f "$source/scripts/lib/design_flows.py" ] || cp "$source/scripts/lib/design_flows.py" "$stage/lib/"
+    [ ! -f "$source/scripts/lib/recall.py" ] || cp "$source/scripts/lib/recall.py" "$stage/lib/"
     # Data files the package reads as its own siblings (detect, start, the command catalog,
     # skills install, cred local). Keep in step with CLI_LIB_FILES in
     # packaging/windows-cli/build.py and the Homebrew formula.
@@ -148,17 +150,7 @@ main() {
     fi
 
     # ── The framework ─────────────────────────────────────────────────────────
-    local output status
-    set +e
-    output="$("$launcher" store install --from "$source" 2>&1)"
-    status=$?
-    set -e
-    case "$status" in
-        0) say "$output" ;;
-        "$exit_conflict") say "That framework version is already in the store; left as it is." ;;
-        *) printf '%s\n' "$output" >&2; die "devteam store install failed (exit $status)." ;;
-    esac
-    hint_current "$launcher" "$python" "$source"
+    install_framework "$launcher" "$python" "$source" "$exit_conflict"
 
     # ── The helper tools (ADR-0060) ───────────────────────────────────────────
     # Listed as they install. Never fatal: a tool that cannot be installed is reported as
@@ -190,7 +182,7 @@ shell_quote() {
 # a bare tag has no release, and anyone who can push a tag would otherwise choose what this
 # installs. Not `releases/latest`: `app-v*` releases share this repository (ADR-0027).
 newest_release() {
-    "$1" -c '
+    "$1" -I -c '
 import json, re, sys
 tags = [r.get("tag_name", "") for r in json.load(sys.stdin) if not r.get("draft") and not r.get("prerelease")]
 tags = [t for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
@@ -198,13 +190,91 @@ print(max(tags, key=lambda t: tuple(int(p) for p in t[1:].split("."))) if tags e
 '
 }
 
-# An install never moves `current`; say how, when the store's current is not this release.
+# Install the release's framework; activate it and sync projects when it is newer than
+# `current` (ADR-0121).
+install_framework() {
+    local launcher="$1" python="$2" source="$3" exit_conflict="$4"
+    local output status=0 help
+    # An older release (--version) installs a CLI without the flag; it never moves `current`.
+    help="$("$launcher" store install --help 2>/dev/null || true)"
+    case "$help" in
+        *--activate-if-newer*) ;;
+        *)
+            output="$("$launcher" store install --from "$source" 2>&1)" || status=$?
+            case "$status" in
+                0) say "$output" ;;
+                "$exit_conflict") say "That framework version is already in the store; left as it is." ;;
+                *) printf '%s\n' "$output" >&2; die "devteam store install failed (exit $status)." ;;
+            esac
+            hint_current "$launcher" "$python" "$source"
+            return 0
+            ;;
+    esac
+
+    output="$("$launcher" store install --from "$source" --activate-if-newer --json 2>"$WORK/install.err")" || status=$?
+    if [ "$status" -ne 0 ]; then
+        printf '%s\n' "$output" >&2
+        cat "$WORK/install.err" >&2
+        die "devteam store install failed (exit $status)."
+    fi
+
+    cat "$WORK/install.err" >&2
+
+    printf '%s' "$output" | "$python" -I -c '
+import json, sys
+report = json.load(sys.stdin)
+for key in ("version", "current", "activated"):
+    print(report.get(key) or "")
+print("yes" if report.get("installed_now") else "")
+' > "$WORK/install.report"
+    local version current activated installed_now
+    { read -r version; read -r current; read -r activated; read -r installed_now; } < "$WORK/install.report"
+
+    if [ -n "$installed_now" ]; then
+        say "Installed framework $version into the store."
+    else
+        say "That framework version is already in the store; left as it is."
+    fi
+    if [ -n "$activated" ]; then
+        say "Framework $activated is now active."
+        sync_projects "$launcher" "$python"
+    elif [ -n "$current" ] && [ "$version" != "$current" ]; then
+        say_switch "$current" "$version"
+    fi
+}
+
+# Never fatal. `sync --all` exits 1 when a project refuses; each one and its hint is a warning
+# on stderr, and the JSON gives the counts.
+sync_projects() {
+    local launcher="$1" python="$2" status=0
+    "$launcher" sync --all --json </dev/null >"$WORK/sync.json" 2>"$WORK/sync.err" || status=$?
+    cat "$WORK/sync.err" >&2
+    "$python" -I -c '
+import json, sys
+try:
+    report = json.load(sys.stdin)
+except ValueError:
+    sys.exit("devteam sync --all gave no readable report")
+if "synced" not in report:
+    # A command-level error: {"ok": false, "error": ..., "hint": ...}.
+    hint = report.get("hint")
+    sys.exit("{}{}".format(report.get("error"), "\n  hint: " + hint if hint else ""))
+synced, problems = len(report["synced"]), len(report["problems"])
+print("synced {} project(s){}".format(synced, "; {} problem(s)".format(problems) if problems else ""))
+sys.exit(1 if problems else 0)
+' < "$WORK/sync.json" || status=1
+    [ "$status" -eq 0 ] || say "Warning: some projects were not synced. Run \`devteam sync --all\` to retry." >&2
+}
+
+say_switch() { say "The store's current framework is $1. To use $2: devteam store use $2 && devteam sync --all"; }
+
+# For a CLI without --activate-if-newer: say how to switch when `current` is not this release.
 hint_current() {
     local launcher="$1" python="$2" source="$3" installed current
-    installed="$(PYTHONPATH="$source/scripts/lib" "$python" -c 'import sys; from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
-    current="$("$launcher" store list --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
+    installed="$("$python" -I -c 'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
+    current="$("$launcher" store list --json 2>/dev/null | "$python" -I -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
     if [ -n "$installed" ] && [ -n "$current" ] && [ "$installed" != "$current" ]; then
-        say "The store's current framework is $current. To use $installed: devteam store use $installed && devteam sync --all"
+        say_switch "$current" "$installed"
     fi
 }
 

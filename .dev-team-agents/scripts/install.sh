@@ -1053,11 +1053,13 @@ _DTA_COMPACT_TEMPLATE="$INSTALL_DIR/templates/instruction-blocks/pre-compact-aut
 if [ ! -f "$_DTA_COMPACT_TEMPLATE" ]; then
     echo "→ NOTE: canonical pre-compact checkpoint template is unavailable (skipped)." >&2
 elif command -v python3 >/dev/null 2>&1; then
-    _DTA_COMPACT_RESULT="$(PYTHONPATH="$INSTALL_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
+    _DTA_COMPACT_RESULT="$(python3 - "$INSTALL_DIR/scripts/lib" "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
 import sys
+sys.path[:] = [entry for entry in sys.path if entry]
+sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 
-print(sync_compact_rule(sys.argv[1], sys.argv[2], sys.argv[3]))
+print(sync_compact_rule(sys.argv[2], sys.argv[3], sys.argv[4]))
 PYEOF
 )"
     case "$_DTA_COMPACT_RESULT" in
@@ -1065,6 +1067,7 @@ PYEOF
         migrated) echo "→ Migrated pre-compact session checkpoint rule in CLAUDE.md" ;;
         rejected|changed) echo "→ NOTE: pre-compact session checkpoint rule was not updated safely." >&2 ;;
         not-utf8) echo "→ NOTE: CLAUDE.md is not valid UTF-8; it was left as it is. Save it as UTF-8 and run the install again." >&2 ;;
+        kept-legacy) echo "→ NOTE: CLAUDE.md keeps an edited legacy pre-compact rule; it was not replaced. Merge the current text from .dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md by hand." >&2 ;;
         *) echo "→ Pre-compact session checkpoint rule already present in CLAUDE.md (preserved)" ;;
     esac
 else

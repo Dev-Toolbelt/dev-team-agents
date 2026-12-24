@@ -10,9 +10,17 @@
 #     push, merge, publish, deploy, release, upload, update-ref, send-pack or http-push (one simple call of
 #     an in-run `devteam autopilot` leaf or of `devteam backlog claim|release|prime|ready` excepted); a git
 #     config/remote change of where a push goes; a write to .git/config, .git/hooks, the hooks path or the
-#     global git config; a delivery command with a substitution in it; a
+#     global git config; a delivery command with a substitution (`$(`, a backtick, `${`, `$'`, `$"`) in it; a
 #     destructive command outside the run's worktrees; an MCP tool whose name carries merge, push, release,
-#     publish, deploy, create_or_update_file, update_ref or create_pull_request. Each refusal is logged.
+#     publish, deploy, create_or_update_file, update_ref, create_pull_request, remove_sub_issue,
+#     delete_project_item, projects_write, copilot, update_pull_request, pull_request_review, pending_review,
+#     pull_request_comment or review_write. Each refusal is logged.
+#   A GitHub tracker write is DEFERRED, not parked (ADR-0116): a command whose program is gh and whose noun and
+#     first verb are issue create|new|edit|close|reopen|comment, label create|edit or project item-add|item-edit,
+#     and the GitHub MCP tools create_issue, update_issue, add_issue_comment, add_sub_issue and issue_write,
+#     label_write or sub_issue_write with a method of create, update or add. No gh api or graphql call is
+#     deferred: a writing one is parked, and so is a write to the GitHub API by curl, wget or httpie. The hook's log entry is the deferral; the call is still refused so the
+#     agent does the local part and continues. Any class C hit or substitution in the same call wins.
 # A best-effort defence against an injected or mistaken one-line call, not a boundary against a determined
 # agent with the same OS account. A refusal exits 2 with the reason on stderr; the dispatcher propagates it
 # and the opencode plugin turns it into a thrown Error. This runs on EVERY tool call, so the gates are bash
@@ -34,8 +42,8 @@ INPUT="$(cat)"
 QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
 SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|exec_command|write_stdin|shell|local_shell)"'
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
-MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request)[^"]*"'
-SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include)'
+MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request|remove_sub_issue|delete_project_item|projects_write|copilot|update_pull_request|pull_request_review|pending_review|pull_request_comment|review_write|create_issue|update_issue|add_issue_comment|add_sub_issue|issue_write|label_write|sub_issue_write|reprioritize_sub_issue|create_label|update_label|add_project_item|update_project_item)[^"]*"'
+SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|gh|issue|label|project|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include)'
 # The guard matches a record name case-folded and without format characters, so the prefilter must not be
 # narrower. `print-orche` is the part of sprint-orchestrations that survives `ſ` for an s and `ﬅ`/`ﬆ` for st
 # (`autopilot-run` survives the same way). A code point HFS+ ignores in a name can split any stem, so a payload
@@ -68,6 +76,14 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     # A substitution in a delivery command is judged during a run (ADR-0089 § 4).
     # shellcheck disable=SC2016 # the literal `$(`, `${` and backtick are what is looked for
     [[ "$NCOMMAND" == *'$('* || "$NCOMMAND" == *'${'* || "$NCOMMAND" == *'`'* ]] && NEED_RUN=1
+    # ANSI-C and locale quoting (`$'\x70ush'`, `$"..."`) build a word from escapes; NCOMMAND has lost its quotes, so
+    # the raw payload is read (`$"` is `$\"` in JSON).
+    # shellcheck disable=SC2016
+    [[ "$INPUT" == *"\$'"* || "$INPUT" == *'$\"'* ]] && NEED_RUN=1
+    # A backslash-newline inside a word is deleted by the shell (`pu\<NL>sh` is `push`); in the JSON payload it is a
+    # backslash pair then `n`, `r` or a `\u000a`/`\u000d` escape.
+    # shellcheck disable=SC2016
+    [[ "$INPUT" == *'\\\n'* || "$INPUT" == *'\\\r'* || "$INPUT" == *'\\\u000'[aAdD]* ]] && NEED_RUN=1
 elif [[ "$INPUT" =~ $EDIT_RE ]]; then
     [[ "$INPUT" == *autopilot-run* || "$INPUT" == *print-orche* || "$INPUT" =~ $IGNORABLE_RE ]] && ALWAYS=1
     # During a run every file write is checked (.git/config, .git/hooks, the hooks path, a records symlink).
