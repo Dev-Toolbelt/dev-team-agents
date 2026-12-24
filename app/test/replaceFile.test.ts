@@ -58,6 +58,17 @@ describe('replaceFile', () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it('writes bytes as they are', async () => {
+    const dir = await scratch();
+    const target = join(dir, 'image.png');
+    const bytes = new Uint8Array([0x89, 0x50, 0x00, 0xff]);
+
+    await replaceFile(target, bytes);
+
+    expect(new Uint8Array(await readFile(target))).toEqual(bytes);
+    expect(await readdir(dir)).toEqual(['image.png']);
+  });
+
   it('does not retry outside Windows', async () => {
     const dir = await scratch();
     const fake = failing('EPERM', 1);

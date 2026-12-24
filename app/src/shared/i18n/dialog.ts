@@ -334,6 +334,16 @@ export const en = {
   'dialog.runs.quit.note': 'Running runs are stopped and show as Interrupted in the history. A run waiting for you stays waiting. Queued runs are dropped.',
   'dialog.runs.quit.confirm': 'Quit and stop runs',
   'dialog.runs.quit.cancel': 'Keep the app open',
+  'dialog.icon.chooseImage': 'Choose a project image',
+  'dialog.icon.images': 'PNG or JPEG image',
+  'dialog.icon.wrongType': 'Only PNG and JPEG images can be used. Choose another file.',
+  'dialog.icon.tooLarge': 'That file is larger than 1 MB. Choose a smaller image.',
+  'dialog.icon.tooManyPixels': 'That image has too many pixels. Resize it and try again.',
+  'dialog.icon.unreadable': 'That image could not be read. Choose another file.',
+  'dialog.icon.projectListUnreadable': 'The project list could not be read, so the icon was not changed.',
+  'dialog.icon.notSaved': 'The image could not be saved: {reason}',
+  'dialog.icon.notRemoved': 'The image could not be removed: {reason}',
+  'dialog.navigation.notSaved': 'The tabs could not be saved: {reason}',
 } as const;
 
 export const ptBR: Record<keyof typeof en, string> = {
@@ -670,4 +680,14 @@ export const ptBR: Record<keyof typeof en, string> = {
   'dialog.runs.quit.note': 'As execuções em andamento são interrompidas e aparecem como Interrompida no histórico. Uma execução aguardando você continua aguardando. As da fila são descartadas.',
   'dialog.runs.quit.confirm': 'Sair e interromper',
   'dialog.runs.quit.cancel': 'Manter o app aberto',
+  'dialog.icon.chooseImage': 'Escolha uma imagem para o projeto',
+  'dialog.icon.images': 'Imagem PNG ou JPEG',
+  'dialog.icon.wrongType': 'Só é possível usar imagens PNG e JPEG. Escolha outro arquivo.',
+  'dialog.icon.tooLarge': 'Esse arquivo tem mais de 1 MB. Escolha uma imagem menor.',
+  'dialog.icon.tooManyPixels': 'Essa imagem tem pixels demais. Redimensione-a e tente de novo.',
+  'dialog.icon.unreadable': 'Não foi possível ler essa imagem. Escolha outro arquivo.',
+  'dialog.icon.projectListUnreadable': 'Não foi possível ler a lista de projetos, então o ícone não foi alterado.',
+  'dialog.icon.notSaved': 'Não foi possível salvar a imagem: {reason}',
+  'dialog.icon.notRemoved': 'Não foi possível remover a imagem: {reason}',
+  'dialog.navigation.notSaved': 'Não foi possível salvar as abas: {reason}',
 };

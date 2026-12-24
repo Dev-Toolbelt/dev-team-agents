@@ -12,7 +12,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SETTINGS_FILE_NAME, clearProjectName, readSettings, writeAutomaticUpdates, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
+import { SETTINGS_FILE_NAME, assignProjectIconColors, clearProjectName, readSettings, writeAutomaticUpdates, writeNavigationState, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
+import { DEFAULT_NAVIGATION_STATE } from '../src/shared/navigationState.js';
+import { derivedProjectIconColor } from '../src/shared/projectIcons.js';
 
 let dir: string;
 
@@ -402,5 +404,43 @@ describe('clearProjectName', () => {
 
     // Assert
     expect((await readSettings(dir)).projectNames).toEqual({});
+  });
+});
+
+describe('icon colors and workspace tabs', () => {
+  it('draws once per project under concurrent reads, keeping the other settings', async () => {
+    await writeFile(join(dir, SETTINGS_FILE_NAME), JSON.stringify({ cliPath: '/usr/local/bin/devteam' }), 'utf8');
+    const draw = vi.fn(() => 'teal' as const);
+
+    const [first, second] = await Promise.all([assignProjectIconColors(dir, ['p1'], draw), assignProjectIconColors(dir, ['p1'], draw)]);
+
+    expect(first).toEqual({ p1: 'teal' });
+    expect(second).toEqual({ p1: 'teal' });
+    expect(draw).toHaveBeenCalledTimes(1);
+    await expect(readSettings(dir)).resolves.toMatchObject({ cliPath: '/usr/local/bin/devteam', projectIconColors: { p1: 'teal' } });
+  });
+
+  it('drops an unusable color and draws it again', async () => {
+    await writeFile(join(dir, SETTINGS_FILE_NAME), JSON.stringify({ projectIcons: { p1: 'chartreuse', p2: 'red' } }), 'utf8');
+
+    await expect(assignProjectIconColors(dir, ['p1', 'p2'], () => 'blue')).resolves.toEqual({ p1: 'blue', p2: 'red' });
+  });
+
+  it('answers the derived color for a damaged file, which is left as it is', async () => {
+    await writeFile(join(dir, SETTINGS_FILE_NAME), '{{{', 'utf8');
+
+    await expect(assignProjectIconColors(dir, ['p1'], () => 'teal')).resolves.toEqual({ p1: derivedProjectIconColor('p1') });
+    await expect(readFile(join(dir, SETTINGS_FILE_NAME), 'utf8')).resolves.toBe('{{{');
+    await expect(readSettings(dir)).resolves.toMatchObject({ navigation: DEFAULT_NAVIGATION_STATE });
+  });
+
+  it('keeps colors and tabs through a later write of another setting', async () => {
+    const navigation = { ...DEFAULT_NAVIGATION_STATE, sidebarCollapsed: true };
+    await assignProjectIconColors(dir, ['p1'], () => 'pink');
+    await writeNavigationState(dir, navigation);
+
+    await writeOpenAtLogin(dir, true);
+
+    await expect(readSettings(dir)).resolves.toMatchObject({ openAtLogin: true, projectIconColors: { p1: 'pink' }, navigation });
   });
 });

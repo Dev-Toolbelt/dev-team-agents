@@ -22,11 +22,14 @@ import { join } from 'node:path';
 import { replaceFile } from '../cli/replaceFile.js';
 import { BOARD_SETTING_BOUNDS, type BoardSettings } from '../shared/api.js';
 import { APP_LANGUAGE_CHOICES, createTranslator, type AppLanguageChoice, type Translate } from '../shared/i18n/index.js';
+import { DEFAULT_NAVIGATION_STATE, normalizeNavigationState, type NavigationState } from '../shared/navigationState.js';
 import { isEmptyFolders, normalizeProjectFolders, NO_FOLDERS, type ProjectFolders } from '../shared/projectFolders.js';
+import { derivedProjectIconColor, isProjectIconColor, type ProjectIconColor } from '../shared/projectIcons.js';
 
 export const SETTINGS_FILE_NAME = 'settings.json';
 
 const NO_NAMES: Readonly<Record<string, string>> = Object.freeze({});
+const NO_COLORS: Readonly<Record<string, ProjectIconColor>> = Object.freeze({});
 
 export interface AppSettings {
   readonly cliPath: string | undefined;
@@ -67,6 +70,10 @@ export interface AppSettings {
   readonly appLanguage: AppLanguageChoice;
   /** App-local update consent. A missing value from an existing install means no. */
   readonly automaticUpdates: boolean;
+  /** Each project's icon color (ADR-0124), kept after an unbind. Unusable entries are dropped. */
+  readonly projectIconColors: Readonly<Record<string, ProjectIconColor>>;
+  /** The workspace tabs (ADR-0124), always normalized. */
+  readonly navigation: NavigationState;
 }
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettings = Object.freeze({
@@ -125,6 +132,31 @@ function readAppLanguage(value: unknown): AppLanguageChoice {
   return APP_LANGUAGE_CHOICES.find((choice) => choice === value) ?? 'auto';
 }
 
+/** What is read from a file that is absent or cannot be used. */
+function withoutSettings(path: string, problem: string | undefined): AppSettings {
+  return {
+    cliPath: undefined,
+    path,
+    problem,
+    projectNames: NO_NAMES,
+    openAtLogin: false,
+    board: DEFAULT_BOARD_SETTINGS,
+    projectFolders: NO_FOLDERS,
+    onboardingCompleted: false,
+    appLanguage: 'auto',
+    automaticUpdates: false,
+    projectIconColors: NO_COLORS,
+    navigation: DEFAULT_NAVIGATION_STATE,
+  };
+}
+
+function readProjectIconColors(value: unknown): Readonly<Record<string, ProjectIconColor>> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return NO_COLORS;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, ProjectIconColor] => isProjectIconColor(entry[1])),
+  );
+}
+
 export async function readSettings(userDataDir: string): Promise<AppSettings> {
   const path = join(userDataDir, SETTINGS_FILE_NAME);
   let raw: string;
@@ -132,27 +164,16 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
     raw = await readFile(path, 'utf8');
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    return {
-      cliPath: undefined,
-      path,
-      problem: code === 'ENOENT' ? undefined : `could not be read: ${String(error)}`,
-      projectNames: NO_NAMES,
-      openAtLogin: false,
-      board: DEFAULT_BOARD_SETTINGS,
-      projectFolders: NO_FOLDERS,
-      onboardingCompleted: false,
-      appLanguage: 'auto',
-      automaticUpdates: false,
-    };
+    return withoutSettings(path, code === 'ENOENT' ? undefined : `could not be read: ${String(error)}`);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    return { cliPath: undefined, path, problem: `is not valid JSON: ${String(error)}`, projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto', automaticUpdates: false };
+    return withoutSettings(path, `is not valid JSON: ${String(error)}`);
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { cliPath: undefined, path, problem: 'is not a JSON object', projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto', automaticUpdates: false };
+    return withoutSettings(path, 'is not a JSON object');
   }
   const record = parsed as Record<string, unknown>;
   // Read independently of the `cliPath` checks below, so a bad `cliPath` never costs the
@@ -168,12 +189,16 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
   const appLanguage = readAppLanguage(record['appLanguage']);
   const automaticUpdates = record['automaticUpdates'] === true;
 
+  const projectIconColors = readProjectIconColors(record['projectIcons']);
+  const navigation = normalizeNavigationState(record['navigation']);
+  const rest = { path, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates, projectIconColors, navigation };
+
   const value = record['cliPath'];
-  if (value === undefined) return { cliPath: undefined, path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
+  if (value === undefined) return { ...rest, cliPath: undefined, problem: undefined };
   if (typeof value !== 'string' || value.trim() === '') {
-    return { cliPath: undefined, path, problem: '`cliPath` is not a non-empty string', projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
+    return { ...rest, cliPath: undefined, problem: '`cliPath` is not a non-empty string' };
   }
-  return { cliPath: value.trim(), path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
+  return { ...rest, cliPath: value.trim(), problem: undefined };
 }
 
 /**
@@ -241,6 +266,43 @@ export async function writeBoardSettings(userDataDir: string, board: BoardSettin
 }
 
 /**
+ * The icon color of every given project, drawing and keeping one for a project that has none.
+ * The draw happens inside the write chain, so two concurrent reads cannot draw twice. When the
+ * file cannot be written, a color that was not stored falls back to the one derived from the
+ * id, which is the same on every read. Never rejects. The caller checks the ids first.
+ */
+export async function assignProjectIconColors(
+  userDataDir: string,
+  projectIds: readonly string[],
+  draw: () => ProjectIconColor,
+): Promise<Readonly<Record<string, ProjectIconColor>>> {
+  const pick = (colors: Readonly<Record<string, ProjectIconColor>>): Record<string, ProjectIconColor> =>
+    Object.fromEntries(
+      projectIds.map((id) => [id, Object.hasOwn(colors, id) ? (colors[id] as ProjectIconColor) : derivedProjectIconColor(id)]),
+    );
+  const stored = (await readSettings(userDataDir)).projectIconColors;
+  if (projectIds.every((id) => Object.hasOwn(stored, id))) return pick(stored);
+
+  let next = stored;
+  try {
+    await writeSettings(userDataDir, (current) => {
+      const drawn = projectIds.filter((id) => !Object.hasOwn(current.projectIconColors, id)).map((id) => [id, draw()] as const);
+      next = { ...current.projectIconColors, ...Object.fromEntries(drawn) };
+      return drawn.length === 0 ? {} : { projectIconColors: next };
+    });
+  } catch {
+    // Not stored, so not shown: a random color nobody kept would change on the next read.
+    return pick((await readSettings(userDataDir)).projectIconColors);
+  }
+  return pick(next);
+}
+
+/** Record the workspace tabs. The caller passes `normalizeNavigationState`'s result. */
+export async function writeNavigationState(userDataDir: string, navigation: NavigationState): Promise<void> {
+  await writeSettings(userDataDir, () => ({ navigation }));
+}
+
+/**
  * Every write, one after another. The read-modify-write below is not atomic on its own:
  * two concurrent callers (a bind naming a project while the user flips start-at-login)
  * would both read the same file and the second rename would erase the first's field.
@@ -263,20 +325,21 @@ let writeChain: Promise<unknown> = Promise.resolve();
  * one project name. The caller gets the reason instead; both callers already treat a failed
  * write as non-fatal.
  */
-function writeSettings(
-  userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage' | 'automaticUpdates'>>,
-): Promise<void> {
+type SettingsPatch = Partial<
+  Pick<
+    AppSettings,
+    'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage' | 'automaticUpdates' | 'projectIconColors' | 'navigation'
+  >
+>;
+
+function writeSettings(userDataDir: string, patchFrom: (current: AppSettings) => SettingsPatch): Promise<void> {
   const run = writeChain.then(() => writeSettingsNow(userDataDir, patchFrom));
   // The chain continues past a failure; the failure itself still reaches this caller.
   writeChain = run.catch(() => undefined);
   return run;
 }
 
-async function writeSettingsNow(
-  userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage' | 'automaticUpdates'>>,
-): Promise<void> {
+async function writeSettingsNow(userDataDir: string, patchFrom: (current: AppSettings) => SettingsPatch): Promise<void> {
   const path = join(userDataDir, SETTINGS_FILE_NAME);
   const current = await readSettings(userDataDir);
   if (current.problem !== undefined) {
@@ -304,6 +367,9 @@ async function writeSettingsNow(
   setOrDrop('appLanguage', appLanguage !== 'auto', appLanguage);
   // Keep an explicit opt-out: a missing key means "not opted in", never consent.
   if (patch.automaticUpdates !== undefined) setOrDrop('automaticUpdates', true, patch.automaticUpdates);
+  // Left as found unless this write changes them.
+  if (patch.projectIconColors !== undefined) setOrDrop('projectIcons', true, patch.projectIconColors);
+  if (patch.navigation !== undefined) setOrDrop('navigation', true, patch.navigation);
 
   await replaceFile(path, `${JSON.stringify(payload, null, 2)}\n`);
 }

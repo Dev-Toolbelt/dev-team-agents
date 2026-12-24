@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell, webContents } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
 import { autoUpdater } from 'electron-updater';
 
 import { APP_ID, DISPLAY_NAME, type AboutFacts } from './about.js';
@@ -25,7 +25,7 @@ import { CLI_UPDATE_PUBLIC_KEY, WINDOWS_CLI_SIGNER_SUBJECT } from './updateTrust
 import { compareSemver } from './integratedUpdateSecurity.js';
 import { installAfterSafeShutdown } from './updateInstall.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
-import { GATED_COMMANDS, ackNotification, checkForUpdate, collectOldVersions, listTasks, projectMetrics, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
+import { GATED_COMMANDS, ackNotification, checkForUpdate, collectOldVersions, listProjects, listTasks, projectMetrics, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
 import { CliUpdateInstaller, installLocalCliArchive, runWindowsNsisInstaller, upgradeHomebrewCli, verifyWindowsAuthenticode } from './cliUpdateInstaller.js';
 import { registerIpc } from './ipc.js';
 import { createSecretClipboard, settleSecretClipboard } from './secretClipboard.js';
@@ -40,7 +40,9 @@ import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
 import { nativeNotificationOptions } from './nativeNotification.js';
 import { registerAppLanguageIpc } from './appLanguageIpc.js';
+import { registerNavigationIpc } from './navigationIpc.js';
 import { registerNotificationIpc } from './notificationIpc.js';
+import { registerProjectIconIpc } from './projectIconIpc.js';
 import { KeepAwakeController, registerKeepAwakeIpc, releaseKeepAwakeOnAppQuit, releaseKeepAwakeOnSessionEnd } from './keepAwake.js';
 import { TaskBoard, saveBoardSettings } from './taskBoard.js';
 import { registerTaskBoardIpc } from './taskBoardIpc.js';
@@ -708,6 +710,23 @@ function onReady(): void {
     ipcMain,
     rendererTarget: RENDERER_TARGET,
     controller: keepAwake,
+  });
+
+  registerNavigationIpc({ ipcMain, rendererTarget: RENDERER_TARGET, userDataDir: app.getPath('userData') });
+  registerProjectIconIpc({
+    ipcMain,
+    rendererTarget: RENDERER_TARGET,
+    userDataDir: app.getPath('userData'),
+    listProjectIds: async () => {
+      const context = await ipc.context();
+      const listed = context === null ? null : await listProjects(context);
+      return listed === null || !listed.ok ? null : new Set(listed.data.projects.map((project) => project.project_id));
+    },
+    showOpenDialog: (event: IpcMainInvokeEvent, options) => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      return owner === null ? dialog.showOpenDialog(options) : dialog.showOpenDialog(owner, options);
+    },
+    decode: (bytes) => nativeImage.createFromBuffer(bytes),
   });
 
   let cliManifest: Awaited<ReturnType<CliUpdateInstaller['fetchManifest']>> | null = null;

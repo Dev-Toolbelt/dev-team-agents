@@ -71,19 +71,28 @@ function hasCacheShape(root: string, path: string): boolean {
   return parts.length === 2 && UUID.test(parts[0] as string) && parts[1] === AVATAR_FILE_NAME;
 }
 
-/** The largest centred square of the image, resized to `AVATAR_SIZE`, as a PNG `data:` URL. */
-function encode(image: AvatarImage): string | null {
+/** The largest centred square of the image, resized to `size`, as PNG bytes; `null` when it cannot be. */
+export function squarePng(image: AvatarImage, size: number): Buffer | null {
   if (image.isEmpty()) return null;
   const { width, height } = image.getSize();
   const side = Math.min(width, height);
   if (side <= 0) return null;
   const square = image.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side });
-  const png = square.resize({ width: AVATAR_SIZE, height: AVATAR_SIZE, quality: 'best' }).toPNG();
-  return png.length === 0 ? null : `${PNG_PREFIX}${png.toString('base64')}`;
+  const png = square.resize({ width: size, height: size, quality: 'best' }).toPNG();
+  return png.length === 0 ? null : png;
+}
+
+export function pngDataUrl(png: Buffer): string {
+  return `${PNG_PREFIX}${png.toString('base64')}`;
+}
+
+function encode(image: AvatarImage): string | null {
+  const png = squarePng(image, AVATAR_SIZE);
+  return png === null ? null : pngDataUrl(png);
 }
 
 /** At most `AVATAR_MAX_BYTES + 1` bytes from the handle, so a file that grew is seen as too big. */
-async function readCapped(handle: AvatarHandle): Promise<Buffer | null> {
+export async function readCapped(handle: AvatarHandle): Promise<Buffer | null> {
   const stat = await handle.stat();
   if (!stat.isFile() || stat.size > AVATAR_MAX_BYTES) return null;
   const buffer = Buffer.alloc(AVATAR_MAX_BYTES + 1);

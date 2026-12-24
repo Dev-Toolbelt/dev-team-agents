@@ -56,7 +56,7 @@ async function renameWithRetry(from: string, to: string, options: ReplaceFileOpt
 }
 
 /** Replace `path` with `content`, mode `0o600`, through a temp file and a rename. */
-export async function replaceFile(path: string, content: string, options: ReplaceFileOptions = {}): Promise<void> {
+export async function replaceFile(path: string, content: string | Uint8Array, options: ReplaceFileOptions = {}): Promise<void> {
   const tempPath = join(dirname(path), `.${basename(path)}.${randomBytes(8).toString('hex')}.tmp`);
   await writeFile(tempPath, content, {
     encoding: 'utf8',
