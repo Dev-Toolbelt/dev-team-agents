@@ -62,6 +62,14 @@ describe('missing Portuguese text fails [spec:app-translation-completeness#S1]',
   it('finds the area modules to check', () => {
     expect(AREAS.length).toBeGreaterThanOrEqual(14);
     expect(AREAS).toContain('account');
+    expect(AREAS).toContain('navigation');
+  });
+
+  it.each(AREAS)('%s: is registered in the translator', async (area) => {
+    const mod = (await MODULES['../../src/shared/i18n/' + area + '.ts']?.()) as { en: Record<string, string> };
+    const translate = catalogIndex.createTranslator('en');
+    const missing = Object.keys(mod.en).filter((key) => translate(key as catalogIndex.MessageKey) === catalogIndex.MISSING_TEXT);
+    expect(missing).toEqual([]);
   });
 
   it.each(AREAS)('%s: an English text with no Portuguese version does not type-check, and the error names it', (area) => {
