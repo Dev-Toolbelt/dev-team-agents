@@ -300,17 +300,18 @@ export function RunsHistory({ history, inProgressCount }: { history: History; in
           <p className="text-sm text-muted-foreground">{t('runs.screen.nothing')}</p>
         )
       ) : (
-        <>
+        // The columns follow the room the table has, not the window's: the sidebar takes part of it.
+        <div className="@container space-y-4">
           <Table className="table-fixed" aria-label={t('runs.history.label')}>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" className="w-[34%]">
+                <TableHead scope="col" className="w-[27%] @5xl:w-[34%]">
                   {t('runs.table.execution')}
                 </TableHead>
-                <TableHead scope="col" className="w-[13%]">
+                <TableHead scope="col" className="w-[17%] @5xl:w-[13%]">
                   {t('runs.table.aiTool')}
                 </TableHead>
-                <TableHead scope="col" className="w-[13%]">
+                <TableHead scope="col" className="w-[14%] @5xl:w-[13%]">
                   {t('runs.table.status')}
                 </TableHead>
                 <TableHead scope="col" className="w-[8%]">
@@ -319,10 +320,10 @@ export function RunsHistory({ history, inProgressCount }: { history: History; in
                 <TableHead scope="col" className="w-[9%]">
                   {t('runs.table.duration')}
                 </TableHead>
-                <TableHead scope="col" className="w-[8%]">
+                <TableHead scope="col" className="w-[9%] @5xl:w-[8%]">
                   {t('runs.table.files')}
                 </TableHead>
-                <TableHead scope="col" className="w-[15%] text-right">
+                <TableHead scope="col" className="w-[16%] text-right @5xl:w-[15%]">
                   <span className="sr-only">{t('runs.table.actions')}</span>
                 </TableHead>
               </TableRow>
@@ -371,8 +372,8 @@ export function RunsHistory({ history, inProgressCount }: { history: History; in
                           ) : (
                             <span className="flex items-center gap-1.5 text-sm" title={providerLabel(entry.provider)}>
                               <ProviderIcon provider={entry.provider} decorative />
-                              <span className="hidden truncate min-[1100px]:inline">{providerLabel(entry.provider)}</span>
-                              <span className="sr-only min-[1100px]:hidden">{providerLabel(entry.provider)}</span>
+                              <span className="hidden truncate @4xl:inline">{providerLabel(entry.provider)}</span>
+                              <span className="sr-only @4xl:hidden">{providerLabel(entry.provider)}</span>
                             </span>
                           )}
                         </TableCell>
@@ -403,7 +404,7 @@ export function RunsHistory({ history, inProgressCount }: { history: History; in
               </Button>
             ) : null}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SETTINGS_FILE_NAME, assignProjectIconColors, clearProjectName, readSettings, writeAutomaticUpdates, writeNavigationState, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
+import { SETTINGS_FILE_NAME, assignProjectIconColors, clearProjectName, hasPendingSettingsWrites, readSettings, settleSettingsWrites, writeAutomaticUpdates, writeNavigationState, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
 import { DEFAULT_NAVIGATION_STATE } from '../src/shared/navigationState.js';
 import { derivedProjectIconColor } from '../src/shared/projectIcons.js';
 
@@ -404,6 +404,20 @@ describe('clearProjectName', () => {
 
     // Assert
     expect((await readSettings(dir)).projectNames).toEqual({});
+  });
+});
+
+describe('quitting with a write on its way', () => {
+  it('reports it as pending until it is on disk', async () => {
+    const navigation = { ...DEFAULT_NAVIGATION_STATE, sidebarCollapsed: true };
+    const written = writeNavigationState(dir, navigation);
+    expect(hasPendingSettingsWrites()).toBe(true);
+
+    await settleSettingsWrites(5_000);
+
+    expect(hasPendingSettingsWrites()).toBe(false);
+    expect((await readSettings(dir)).navigation.sidebarCollapsed).toBe(true);
+    await written;
   });
 });
 

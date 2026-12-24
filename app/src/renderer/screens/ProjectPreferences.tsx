@@ -440,7 +440,8 @@ export function ProjectPreferences({
                   key={group.id}
                   id={scoped(`settings-${group.id}`)}
                   aria-labelledby={scoped(`settings-${group.id}-title`)}
-                  className="scroll-mt-4 rounded-xl border bg-card text-card-foreground shadow-sm"
+                  // The rows lay out by the card's width: the sidebar takes part of the window's.
+                  className="@container scroll-mt-4 rounded-xl border bg-card text-card-foreground shadow-sm"
                 >
                   <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
                     <h3 id={scoped(`settings-${group.id}-title`)} className="text-base font-semibold tracking-tight">
@@ -594,7 +595,7 @@ function FieldRow({
       className={cn(
         'grid gap-3 py-4',
         // Radio cards need the width to read as cards; everything else sits beside its label.
-        field.control.type !== 'cards' && 'md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] md:gap-6',
+        field.control.type !== 'cards' && '@2xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] @2xl:gap-6',
         dimmed && 'opacity-60',
       )}
       data-changed={state.changed || undefined}
@@ -859,7 +860,7 @@ function Control({
         aria-labelledby={`${id}-label`}
         aria-describedby={describedBy}
         onValueChange={(value) => onDraft({ kind: 'value', value: value === NULL_OPTION ? null : value })}
-        className="grid-cols-2 lg:grid-cols-4"
+        className="grid-cols-2 @xl:grid-cols-4"
       >
         {control.options.map((option, index) => {
           const optionId = index === 0 ? id : `${id}-${encode(option.value)}`;

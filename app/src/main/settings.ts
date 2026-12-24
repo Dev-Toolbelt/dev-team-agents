@@ -310,6 +310,22 @@ export async function writeNavigationState(userDataDir: string, navigation: Navi
  * writer; the single-instance lock in `index.ts` is what makes that true.
  */
 let writeChain: Promise<unknown> = Promise.resolve();
+let unfinishedWrites = 0;
+
+/** Whether a settings write is still on its way to disk. */
+export function hasPendingSettingsWrites(): boolean {
+  return unfinishedWrites > 0;
+}
+
+/**
+ * Resolves when the writes queued so far are done, or after `timeoutMs`. Quitting waits on it:
+ * the workspace tabs flush as the window goes away, and the process would otherwise end first.
+ */
+export async function settleSettingsWrites(timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([writeChain, new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+  clearTimeout(timer);
+}
 
 /**
  * The one writer, carrying every field forward.
@@ -334,8 +350,9 @@ type SettingsPatch = Partial<
 
 function writeSettings(userDataDir: string, patchFrom: (current: AppSettings) => SettingsPatch): Promise<void> {
   const run = writeChain.then(() => writeSettingsNow(userDataDir, patchFrom));
+  unfinishedWrites += 1;
   // The chain continues past a failure; the failure itself still reaches this caller.
-  writeChain = run.catch(() => undefined);
+  writeChain = run.catch(() => undefined).finally(() => { unfinishedWrites -= 1; });
   return run;
 }
 
