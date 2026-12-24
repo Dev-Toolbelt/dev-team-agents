@@ -150,6 +150,16 @@ describe('the filters', () => {
     await waitFor(() => expect(history).toHaveBeenLastCalledWith({ statuses: ['completed', 'failed', 'cancelled', 'interrupted', 'needs-input'], limit: 50 }));
   });
 
+  it('keeps a selected chip readable in the dark theme, over the outline variant’s own dark background', async () => {
+    bridge(vi.fn(() => Promise.resolve(page([entry('r1')]))));
+    render(<Shell />);
+    await screen.findByRole('table', { name: 'Run history' });
+
+    const status = screen.getByRole('group', { name: 'Status' });
+    const selected = within(status).getByRole('button', { name: 'All' });
+    expect(selected).toHaveClass('text-background', 'dark:bg-foreground', 'dark:hover:bg-foreground', 'dark:border-foreground');
+    expect(selected).not.toHaveClass('dark:bg-input/30');
+  });
   it('[spec:app-run-center#S35] says nothing matched, that the search covers the whole history, and offers to clear', async () => {
     const user = userEvent.setup();
     const history = vi.fn((query: { query?: string }) => Promise.resolve(query.query === 'zzz' ? page([]) : page([entry('r1')])));

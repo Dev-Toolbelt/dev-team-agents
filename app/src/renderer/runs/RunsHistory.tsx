@@ -45,7 +45,12 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       variant="outline"
       aria-pressed={pressed}
       onClick={onClick}
-      className={cn(pressed && 'border-foreground bg-foreground text-background hover:bg-foreground hover:text-background')}
+      // The `dark:` twins are needed: the outline variant sets its own dark background and border,
+      // which outrank the unprefixed classes and would leave dark text on a dark chip.
+      className={cn(
+        pressed &&
+          'border-foreground bg-foreground text-background hover:bg-foreground hover:text-background dark:border-foreground dark:bg-foreground dark:hover:bg-foreground',
+      )}
     >
       {children}
     </Button>
