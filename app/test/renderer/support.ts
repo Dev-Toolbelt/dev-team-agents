@@ -47,6 +47,7 @@ import type {
   WorkflowSnapshot,
   WorkflowStepState,
 } from '../../src/shared/api.js';
+import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
 
 /** A successful `OperationResult`, `notice` omitted unless given — matches the real shape. */
 export function ok<T>(data: T, extra: { notice?: string; outcome?: 'success' | 'findings' } = {}): OperationResult<T> {
@@ -523,6 +524,12 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     renameProject: vi.fn(() => Promise.resolve({ ok: true as const })),
     projectFolders: vi.fn(() => Promise.resolve({ folders: [], membership: {} })),
     saveProjectFolders: vi.fn((folders) => Promise.resolve({ ok: true as const, folders })),
+    projectIcons: vi.fn(() => Promise.resolve({})),
+    chooseProjectIcon: vi.fn(() => Promise.resolve({ ok: false as const, reason: 'cancelled' as const })),
+    setProjectIcon: vi.fn(() => Promise.reject(new Error('setProjectIcon is not stubbed'))),
+    removeProjectIcon: vi.fn(() => Promise.reject(new Error('removeProjectIcon is not stubbed'))),
+    navigationState: vi.fn(() => Promise.resolve(DEFAULT_NAVIGATION_STATE)),
+    saveNavigationState: vi.fn((state) => Promise.resolve({ ok: true as const, state })),
     catalogSummary: vi.fn(),
     catalogListing: vi.fn(),
     catalogEntry: vi.fn(),

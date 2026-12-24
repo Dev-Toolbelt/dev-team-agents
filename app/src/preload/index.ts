@@ -23,6 +23,7 @@ import {
   type AuthProvider,
   type BindRequest,
   type ProjectFolders,
+  type NavigationState,
   type BoardFeed,
   type BoardSettings,
   type OpenTaskLinkRequest,
@@ -174,6 +175,14 @@ const bridge: DevteamBridge = {
   // Rebuilt into plain JSON rather than passed through; the main process validates it again.
   saveProjectFolders: (folders: ProjectFolders) =>
     ipcRenderer.invoke(CHANNELS.saveProjectFolders, JSON.parse(JSON.stringify(folders)) as unknown),
+  projectIcons: (projectIds: readonly ProjectId[]) => ipcRenderer.invoke(CHANNELS.projectIcons, projectIds.map(String)),
+  chooseProjectIcon: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.chooseProjectIcon, projectId),
+  // The bytes go as they are: structured clone carries a `Uint8Array`, a JSON round trip would not.
+  setProjectIcon: (projectId: ProjectId, bytes: Uint8Array) => ipcRenderer.invoke(CHANNELS.setProjectIcon, projectId, bytes),
+  removeProjectIcon: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.removeProjectIcon, projectId),
+  navigationState: () => ipcRenderer.invoke(CHANNELS.navigationState),
+  saveNavigationState: (state: NavigationState) =>
+    ipcRenderer.invoke(CHANNELS.saveNavigationState, JSON.parse(JSON.stringify(state)) as unknown),
   catalogSummary: () => ipcRenderer.invoke(CHANNELS.catalogSummary),
   // The argument is coerced to a string here and validated again in the main process.
   // The renderer is not trusted to have sent a member of the union just because the type

@@ -7,6 +7,7 @@ import { credentialsOpsProblem } from '../src/cli/operations.js';
 import { boardSettingsProblem } from '../src/main/settings.js';
 import { parseToolRequest, parseWorkflowRequest } from '../src/main/workflowIpc.js';
 import { CHANNELS, type DevteamBridge, type WorkflowRequest } from '../src/shared/api.js';
+import { normalizeNavigationState, type NavigationState } from '../src/shared/navigationState.js';
 
 const invoke = vi.fn(() => Promise.resolve(undefined));
 const { listen, unlisten } = vi.hoisted(() => ({ listen: vi.fn(), unlisten: vi.fn() }));
@@ -255,5 +256,42 @@ describe('preload bridge — the tools\' pre-run check (ADR-0120)', () => {
     expect(channel).toBe(CHANNELS.toolClarifyActivity);
     expect(listener).toHaveBeenCalledWith({ checkId: 'check-0000-0001', message: 'Reading' });
     expect(unlisten).toHaveBeenCalledWith(CHANNELS.toolClarifyActivity, handler);
+  });
+});
+
+describe('preload bridge — project icons and navigation (ADR-0124)', () => {
+  const sent = (channel: string): unknown[] => (invoke.mock.calls as unknown[][]).find((args) => args[0] === channel)!;
+
+  it('passes a dropped file as the same bytes, which survive structured clone', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
+    await exposed!.setProjectIcon('proj-1', bytes);
+    const [, projectId, payload] = sent(CHANNELS.setProjectIcon);
+    expect(projectId).toBe('proj-1');
+    expect(payload).toBe(bytes);
+    expect(structuredClone(payload)).toEqual(bytes);
+  });
+
+  it('names projects by id only, each on its own channel', async () => {
+    await exposed!.projectIcons(['proj-1', 'proj-2']);
+    await exposed!.chooseProjectIcon('proj-1');
+    await exposed!.removeProjectIcon('proj-1');
+    await exposed!.navigationState();
+    expect(invoke.mock.calls as unknown[][]).toEqual([
+      [CHANNELS.projectIcons, ['proj-1', 'proj-2']],
+      [CHANNELS.chooseProjectIcon, 'proj-1'],
+      [CHANNELS.removeProjectIcon, 'proj-1'],
+      [CHANNELS.navigationState],
+    ]);
+  });
+
+  it('sends a navigation state the reader returns unchanged', async () => {
+    const state: NavigationState = {
+      allProjectsSection: 'runs',
+      tabs: [{ id: 'tab-1', projectId: 'proj-1', section: 'git', boardView: 'canvas' }],
+      activeTabId: 'tab-1',
+      sidebarCollapsed: true,
+    };
+    await exposed!.saveNavigationState(state);
+    expect(normalizeNavigationState(sent(CHANNELS.saveNavigationState)[1])).toEqual(state);
   });
 });

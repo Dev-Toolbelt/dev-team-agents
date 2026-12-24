@@ -11,7 +11,9 @@
  * command means adding a named operation here and a handler in `main/ipc.ts`.
  */
 
+import type { NavigationState, NavigationStateAnswer } from './navigationState.js';
 import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
+import type { ProjectIconAnswer, ProjectIconChoice, ProjectIcons } from './projectIcons.js';
 import type { Provider } from './providers.js';
 import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
@@ -19,6 +21,7 @@ import type { UpdateBridge } from './update.js';
 import { createTranslator, type AppLanguageChoice, type Translate, type UiLanguage } from './i18n/index.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
+export type { NavigationState, NavigationStateAnswer, ProjectIconAnswer, ProjectIconChoice, ProjectIcons };
 
 export type ProblemKind =
   | 'usage'
@@ -2042,6 +2045,21 @@ export interface DevteamBridge {
    * the app's own file, so it is not gated by the CLI's write gate.
    */
   readonly saveProjectFolders: (folders: ProjectFolders) => Promise<ProjectFoldersAnswer>;
+  /**
+   * The icons of the given projects (ADR-0124), a color being drawn and kept for one that has
+   * none. A project missing from the answer is shown with `derivedProjectIconColor`.
+   */
+  readonly projectIcons: (projectIds: readonly ProjectId[]) => Promise<ProjectIcons>;
+  /** Opens the native image picker in the main process and stores the chosen image. */
+  readonly chooseProjectIcon: (projectId: ProjectId) => Promise<ProjectIconChoice>;
+  /** Stores a dropped file, sent as its bytes: the renderer never names a path. */
+  readonly setProjectIcon: (projectId: ProjectId, bytes: Uint8Array) => Promise<ProjectIconAnswer>;
+  /** Removes the image and keeps the color. */
+  readonly removeProjectIcon: (projectId: ProjectId) => Promise<ProjectIconAnswer>;
+  /** The persisted workspace tabs (ADR-0124), already normalized. */
+  readonly navigationState: () => Promise<NavigationState>;
+  /** Replaces the whole state. The main process writes it normalized. */
+  readonly saveNavigationState: (state: NavigationState) => Promise<NavigationStateAnswer>;
 
   // Write actions. Each one spawns a command in `compat.MUTATING`, so each one is
   // refused at exit 4 by the framework's own gate whenever the store is ahead of this
@@ -3772,6 +3790,12 @@ export const CHANNELS = {
   renameProject: 'devteam:rename-project',
   projectFolders: 'devteam:project-folders',
   saveProjectFolders: 'devteam:save-project-folders',
+  projectIcons: 'devteam:project-icons',
+  chooseProjectIcon: 'devteam:choose-project-icon',
+  setProjectIcon: 'devteam:set-project-icon',
+  removeProjectIcon: 'devteam:remove-project-icon',
+  navigationState: 'devteam:navigation-state',
+  saveNavigationState: 'devteam:save-navigation-state',
   chooseProjectDirectory: 'devteam:choose-project-directory',
   bindProject: 'devteam:bind-project',
   unbindProject: 'devteam:unbind-project',
