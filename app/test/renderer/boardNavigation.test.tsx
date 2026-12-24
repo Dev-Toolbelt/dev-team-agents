@@ -113,7 +113,7 @@ describe('Board page header', () => {
 });
 
 describe('Board/Canvas switch', () => {
-  it('is absent on the overview and sits in the tabs row once a project tab is active', async () => {
+  it('is absent on the overview and sits in the page header once a project tab is active', async () => {
     const user = userEvent.setup();
     renderBoard();
     await screen.findByRole('list', { name: 'Projects with tasks' });
@@ -121,7 +121,7 @@ describe('Board/Canvas switch', () => {
 
     await openProject(user);
     const view = screen.getByRole('group', { name: 'View' });
-    expect(view.parentElement?.parentElement).toContainElement(screen.getByRole('tablist', { name: 'Board tabs' }));
+    expect(heading().closest('header')).toContainElement(view);
     // The project has no heading of its own any more.
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
 
