@@ -6,7 +6,6 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 
 import {
   DEFAULT_ALL_PROJECTS_SECTION,
-  DEFAULT_NAVIGATION_STATE,
   DEFAULT_PROJECT_SECTION,
   MAX_NAVIGATION_TABS,
   type BoardView,
@@ -16,6 +15,7 @@ import {
 } from '../../shared/navigationState.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { toastRefusal } from '../toasts.js';
+import { useRestoredNavigation, useSaveNavigation } from './navigationStorage.js';
 import * as tabsModel from './workspaceTabs.js';
 
 export interface Workspace {
@@ -51,19 +51,33 @@ export function useWorkspace(): Workspace {
   return value;
 }
 
-export function WorkspaceProvider({ children, initialState = DEFAULT_NAVIGATION_STATE }: { children: ReactNode; initialState?: NavigationState }) {
+/**
+ * Without `initialState` the saved tabs are restored first, and nothing is drawn until they are:
+ * a page that mounted before would stay mounted behind the restored one.
+ */
+export function WorkspaceProvider({ children, initialState }: { children: ReactNode; initialState?: NavigationState }) {
+  const restored = useRestoredNavigation(initialState);
+  return restored === null ? null : <RestoredWorkspace initialState={restored}>{children}</RestoredWorkspace>;
+}
+
+function RestoredWorkspace({ children, initialState }: { children: ReactNode; initialState: NavigationState }) {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
   const [state, setState] = useState(initialState);
   const current = useRef(state);
+  const save = useSaveNavigation();
 
-  const apply = useCallback((change: (previous: NavigationState) => NavigationState) => {
-    const next = change(current.current);
-    if (next === current.current) return;
-    current.current = next;
-    setState(next);
-  }, []);
+  const apply = useCallback(
+    (change: (previous: NavigationState) => NavigationState) => {
+      const next = change(current.current);
+      if (next === current.current) return;
+      current.current = next;
+      setState(next);
+      save(next);
+    },
+    [save],
+  );
 
   const read = useCallback(() => current.current, []);
 

@@ -340,8 +340,12 @@ function GateToaster({ cliFound }: { cliFound: boolean }) {
 function LeaveAccountWhenLocked() {
   const { view } = useAccount();
   const { leaveAccount } = useWorkspace();
+  // A check still pending, or one that failed before the app ever opened, locked nothing: leaving
+  // then would drop a restored Account section on every start.
+  const wasEntitled = useRef(false);
   useEffect(() => {
-    if (view.kind !== 'entitled') leaveAccount();
+    if (view.kind === 'entitled') wasEntitled.current = true;
+    else if (view.kind === 'blocked' || (view.kind === 'unknown' && wasEntitled.current)) leaveAccount();
   }, [view.kind, leaveAccount]);
   return null;
 }
