@@ -56,8 +56,8 @@ def reset_catalogs():
 
 def _run(argv):
     try:
-        return subprocess.run(argv, capture_output=True, text=True,
-                              timeout=_TIMEOUT_SECONDS, check=False)
+        return subprocess.run(argv, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=_TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
 
