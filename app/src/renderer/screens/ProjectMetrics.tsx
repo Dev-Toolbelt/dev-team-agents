@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { formatTokens } from "../canvasModel.js";
 import { formatMoment, formatNumber, formatUsd, regionalLocale } from "../i18n/format.js";
 import { useT } from "../i18n/LanguageProvider.js";
+import { useScopedId } from "../navigation/tabScope.js";
+import { PageLayout } from "../PageLayout.js";
 import { Loading, Problem } from "../Problem.js";
 import { unreachable } from "../useOperation.js";
 import { createTranslator, type Translate } from "../../shared/i18n/index.js";
@@ -468,6 +470,7 @@ function Trend({
   loading: boolean;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const [detail, setDetail] = useState<ProjectMetrics["trend"][number] | null>(
     null,
   );
@@ -502,11 +505,11 @@ function Trend({
           }}
         >
           <div className="grid gap-1">
-            <Label htmlFor="trend-from" className="text-xs">
+            <Label htmlFor={scoped("trend-from")} className="text-xs">
               {t("projects.metrics.from")}
             </Label>
             <Input
-              id="trend-from"
+              id={scoped("trend-from")}
               type="date"
               value={draft.from}
               onChange={(event) =>
@@ -515,11 +518,11 @@ function Trend({
             />
           </div>
           <div className="grid gap-1">
-            <Label htmlFor="trend-to" className="text-xs">
+            <Label htmlFor={scoped("trend-to")} className="text-xs">
               {t("projects.metrics.to")}
             </Label>
             <Input
-              id="trend-to"
+              id={scoped("trend-to")}
               type="date"
               value={draft.to}
               onChange={(event) =>
@@ -781,16 +784,10 @@ export function ProjectMetrics({
   const { range, setRange, visible, refreshing, reload } =
     useProjectMetrics(projectId);
   return (
-    <section aria-labelledby="project-metrics-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id="project-metrics-heading" className="text-lg font-semibold">
-            {t("projects.metrics.title")}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {t("projects.metrics.subtitle")}
-          </p>
-        </div>
+    <PageLayout
+      trail={[{ label: t("nav.section.metrics") }]}
+      description={t("projects.metrics.subtitle")}
+      actions={
         <Button
           variant="outline"
           size="sm"
@@ -800,7 +797,8 @@ export function ProjectMetrics({
           <RefreshCw className="mr-2 size-4" aria-hidden="true" />
           {t("projects.common.refresh")}
         </Button>
-      </div>
+      }
+    >
       {visible === null ? <Loading what="devteam insights report" /> : null}
       {visible?.result.ok === false ? (
         <Problem problem={visible.result} />
@@ -813,6 +811,6 @@ export function ProjectMetrics({
           refreshing={refreshing}
         />
       ) : null}
-    </section>
+    </PageLayout>
   );
 }

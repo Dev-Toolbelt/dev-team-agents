@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { GitBranches } from '../../shared/api.js';
 import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { CleanupBanner, type CleanupOffer } from './CleanupBanner.js';
 import { branchMatches, formatDateTime, relativeTime, shortSha, trackText } from './format.js';
 
@@ -51,6 +52,7 @@ export function BranchesPanel({
   cleanup?: CleanupOffer | undefined;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const language = useAppLanguage().resolved;
   const [filter, setFilter] = useState('');
   const isDefaultLocal = (branch: { name: string }) => defaultBranch !== null && branch.name === defaultBranch;
@@ -75,9 +77,9 @@ export function BranchesPanel({
         <p className="text-sm text-muted-foreground">{t('git.branches.detachedNote')}</p>
       ) : null}
 
-      <section aria-labelledby="git-local-heading" className="space-y-2">
+      <section aria-labelledby={scoped('git-local-heading')} className="space-y-2">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 id="git-local-heading" className="flex items-center gap-1.5 text-sm font-semibold">
+          <h3 id={scoped('git-local-heading')} className="flex items-center gap-1.5 text-sm font-semibold">
             <Laptop className="size-4" aria-hidden="true" />
             {t('git.branches.local')}
           </h3>
@@ -159,9 +161,9 @@ export function BranchesPanel({
         )}
       </section>
 
-      <section aria-labelledby="git-remote-heading" className="space-y-2">
+      <section aria-labelledby={scoped('git-remote-heading')} className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h3 id="git-remote-heading" className="flex items-center gap-1.5 text-sm font-semibold">
+          <h3 id={scoped('git-remote-heading')} className="flex items-center gap-1.5 text-sm font-semibold">
             <Cloud className="size-4" aria-hidden="true" />
             {t('git.branches.remote')}
           </h3>

@@ -14,6 +14,7 @@ import { CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, CREDENTIALS_STORED_PENDING, type C
 import type { Translate } from '../../shared/i18n/index.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import {
   coerce,
   editProblem,
@@ -197,6 +198,7 @@ export function CredentialsEditor({
 
 function Children({ ctx, path, node, depth }: { ctx: Ctx; path: Path; node: unknown; depth: number }) {
   const t = useT();
+  const scoped = useScopedId();
   const entries: [string | number, unknown][] = Array.isArray(node)
     ? node.map((item, index) => [index, item])
     : isRecord(node)
@@ -208,9 +210,9 @@ function Children({ ctx, path, node, depth }: { ctx: Ctx; path: Path; node: unkn
   // A list item changes index when it moves, so keyboard focus has to follow it by hand.
   useEffect(() => {
     if (refocus === null) return;
-    document.getElementById(`${slug(refocus)}-drag`)?.focus();
+    document.getElementById(scoped(`${slug(refocus)}-drag`))?.focus();
     setRefocus(null);
-  }, [refocus]);
+  }, [refocus, scoped]);
   const keys = entries.map(([key]) => key);
   const isList = Array.isArray(node);
   // JavaScript always lists integer-like object keys first, so their order cannot be drawn.
@@ -334,11 +336,12 @@ function DragHandle({
   onStep: (delta: -1 | 1) => void;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   return (
     <Hint content={blockedByPending ? t('integrations.cred.dragBlocked') : t('integrations.cred.dragHint')}>
       <span className="inline-flex">
         <Button
-          id={`${slug(pointerOf(path))}-drag`}
+          id={scoped(`${slug(pointerOf(path))}-drag`)}
           type="button"
           variant="ghost"
           size="sm"
@@ -393,7 +396,8 @@ function Group({
     if (ctx.bulk !== null) setOpen(ctx.bulk.open);
   }, [ctx.bulk]);
   const expanded = open || ctx.hits !== null;
-  const id = slug(pointerOf(path));
+  const scoped = useScopedId();
+  const id = scoped(slug(pointerOf(path)));
   const production = productionAt(ctx.doc, path);
   const isList = Array.isArray(node);
   return (
@@ -441,7 +445,8 @@ function Group({
 }
 
 function Field({ ctx, path, value, stripe = 'even', handle }: { ctx: Ctx; path: Path; value: unknown; stripe?: Stripe; handle?: ReactNode }) {
-  const id = slug(pointerOf(path));
+  const scoped = useScopedId();
+  const id = scoped(slug(pointerOf(path)));
   const key = path[path.length - 1];
   const markedHere = typeof key === 'string' && markedIn(valueAt(ctx.doc, path.slice(0, -1))).has(key);
   const hidden = isSecretLeaf(value) || markedHere;
@@ -842,6 +847,8 @@ function RowActions({ ctx, path }: { ctx: Ctx; path: Path }) {
 function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
   const t = useT();
   const key = String(path[path.length - 1]);
+  const scoped = useScopedId();
+  const renameId = scoped(`${slug(pointerOf(path))}-rename`);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(key);
   const edit: Edit = { kind: 'rename', path, to: text };
@@ -874,9 +881,9 @@ function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
               <DialogDescription>{t('integrations.cred.renameBody')}</DialogDescription>
             </DialogHeader>
             <div className="my-4 space-y-1">
-              <Label htmlFor={`${slug(pointerOf(path))}-rename`}>{t('integrations.cred.newName')}</Label>
+              <Label htmlFor={renameId}>{t('integrations.cred.newName')}</Label>
               <Input
-                id={`${slug(pointerOf(path))}-rename`}
+                id={renameId}
                 value={text}
                 autoFocus
                 className="font-mono"
@@ -907,7 +914,8 @@ function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
   const targets = open ? moveTargets(ctx.doc, path) : [];
   const [choice, setChoice] = useState('');
   const selected = targets.find((target) => pointerOf(target) === choice) ?? targets[0];
-  const id = `${slug(pointerOf(path))}-move`;
+  const scoped = useScopedId();
+  const id = scoped(`${slug(pointerOf(path))}-move`);
   return (
     <>
       <IconAction
@@ -979,7 +987,8 @@ function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
   const [value, setValue] = useState('');
   const [secret, setSecret] = useState(false);
   const isList = Array.isArray(valueAt(ctx.doc, parent));
-  const id = `${slug(pointerOf(parent))}-add`;
+  const scoped = useScopedId();
+  const id = scoped(`${slug(pointerOf(parent))}-add`);
   const reset = (): void => {
     setAdding(null);
     setName('');

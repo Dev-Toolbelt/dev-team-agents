@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { GitCleanup, GitCleanupWorktree, OperationResult } from '../../shared/api.js';
 import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { cleanupReasonText, counted, normalizeWorktreePath, relativeTime } from './format.js';
@@ -120,6 +121,7 @@ function Done({ applied, onClose }: { applied: Applied; onClose: () => void }) {
 
 function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: GitCleanup; projectId: string; onApplied: (result: Applied) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
   const t = useT();
+  const scoped = useScopedId();
   const language = useAppLanguage().resolved;
   const prunable = cleanup.worktrees.filter((worktree) => worktree.reason === 'prunable');
   const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
@@ -161,15 +163,15 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
     <>
       <DialogBody className="space-y-4">
         {cleanup.branches.length > 0 ? (
-          <section aria-labelledby="cleanup-branches" className="space-y-2">
-            <h3 id="cleanup-branches" className="text-sm font-semibold">
+          <section aria-labelledby={scoped('cleanup-branches')} className="space-y-2">
+            <h3 id={scoped('cleanup-branches')} className="text-sm font-semibold">
               {t('git.cleanup.localSelected', { count: branches.size })}
             </h3>
             <ul className="space-y-2">
               {cleanup.branches.map((branch) => (
                 <Row
                   key={branch.name}
-                  id={`cleanup-b-${branch.name}`}
+                  id={scoped(`cleanup-b-${branch.name}`)}
                   checked={branches.has(branch.name)}
                   onChange={(on) => setBranches((current) => toggled(current, branch.name, on))}
                   label={branch.name}
@@ -182,14 +184,14 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
         ) : null}
 
         {cleanup.worktrees.length > 0 ? (
-          <section aria-labelledby="cleanup-worktrees" className="space-y-2">
-            <h3 id="cleanup-worktrees" className="text-sm font-semibold">
+          <section aria-labelledby={scoped('cleanup-worktrees')} className="space-y-2">
+            <h3 id={scoped('cleanup-worktrees')} className="text-sm font-semibold">
               {t('git.cleanup.worktrees')}
             </h3>
             <ul className="space-y-2">
               {prunable.length > 0 ? (
                 <Row
-                  id="cleanup-w-prune"
+                  id={scoped('cleanup-w-prune')}
                   checked={pruneAll}
                   onChange={setPruneAll}
                   label={counted(t, 'git.cleanup.pruneOne', 'git.cleanup.pruneMany', prunable.length)}
@@ -199,7 +201,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
               {stale.map((worktree) => (
                 <Row
                   key={worktree.path}
-                  id={`cleanup-w-${worktree.path}`}
+                  id={scoped(`cleanup-w-${worktree.path}`)}
                   checked={worktrees.has(worktree.path)}
                   onChange={(on) => selectWorktree(worktree.path, on)}
                   label={worktree.display_path}
@@ -211,8 +213,8 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
           </section>
         ) : null}
 
-        <section aria-labelledby="cleanup-remote" className="space-y-2">
-          <h3 id="cleanup-remote" className="text-sm font-semibold">
+        <section aria-labelledby={scoped('cleanup-remote')} className="space-y-2">
+          <h3 id={scoped('cleanup-remote')} className="text-sm font-semibold">
             {t('git.branches.remote')}
           </h3>
           {deletable.length > 0 ? (
@@ -220,7 +222,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
               {deletable.map((branch) => (
                 <Row
                   key={branch.name}
-                  id={`cleanup-r-${branch.name}`}
+                  id={scoped(`cleanup-r-${branch.name}`)}
                   checked={remote.has(branch.name)}
                   onChange={(on) => setRemote((current) => toggled(current, branch.name, on))}
                   label={`origin/${branch.name}`}
@@ -234,8 +236,8 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
         </section>
 
         {cleanup.skipped.length > 0 || cleanup.unmerged_old > 0 ? (
-          <section aria-labelledby="cleanup-skipped" className="space-y-1">
-            <h3 id="cleanup-skipped" className="text-sm font-semibold">
+          <section aria-labelledby={scoped('cleanup-skipped')} className="space-y-1">
+            <h3 id={scoped('cleanup-skipped')} className="text-sm font-semibold">
               {t('git.cleanup.leftAlone')}
             </h3>
             <ul className="space-y-0.5 text-xs text-muted-foreground">

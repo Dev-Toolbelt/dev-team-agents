@@ -85,7 +85,7 @@ describe('when the Biblioteca tab is offered', () => {
     const tab = await screen.findByRole('tab', { name: 'Library' });
     expect(screen.getAllByRole('tab').at(-1)).toBe(tab);
     await user.click(tab);
-    expect(await screen.findByText(/logo kit/i, { selector: 'h4' })).toBeInTheDocument();
+    expect(await screen.findByText(/logo kit/i, { selector: 'h3' })).toBeInTheDocument();
     expect(screen.getByText('notes.md')).toBeInTheDocument();
   });
 });
@@ -102,7 +102,7 @@ describe('the content of the tab', () => {
     );
     render(settings({ onOpenRun }));
     await user.click(await screen.findByRole('tab', { name: 'Library' }));
-    await screen.findByText(/logo kit/i, { selector: 'h4' });
+    await screen.findByText(/logo kit/i, { selector: 'h3' });
     expect(screen.getByText('via CLI')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show notes.md in folder' })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Open run Logo Kit · acme.png' }));

@@ -33,6 +33,8 @@ import { StackCard } from '../docker/StackCard.js';
 import { StackRunLog } from '../docker/StackRunLog.js';
 import { useRunLog } from '../docker/useRunLog.js';
 import { WorktreeGroup } from '../docker/WorktreeGroup.js';
+import { useScopedId } from '../navigation/tabScope.js';
+import { PageLayout } from '../PageLayout.js';
 import { pathUnderRoot } from '../pathDisplay.js';
 import { Loading, Problem } from '../Problem.js';
 import { toastAnswer, toastFailure, toastInfo, toastPartialFailure, toastRefusal } from '../toasts.js';
@@ -98,6 +100,7 @@ export function ProjectDockerEnvironment({
   onMapCompose?: (() => void) | undefined;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   // Handlers that finish after an await word their toasts and results with the translator of the latest render.
   const latestT = useRef(t);
   useLayoutEffect(() => {
@@ -337,20 +340,25 @@ export function ProjectDockerEnvironment({
     else if (!opened.ok) toastRefusal(say('git.docker.screen.linkNotOpened'), opened.message, 'docker-port');
   }
 
+  const trail = [{ label: t('nav.section.docker') }];
+
   if (answer === null) {
-    if (state.phase === 'loading') return <Loading what="devteam docker status" />;
-    if (starting) return <DockerStarting attempts={startAttempts} refreshing={refreshing} onRetry={retryStarting} />;
-    if (failure !== null) {
-      return (
-        <div className="space-y-4">
-          <Problem problem={failure} />
-          <Button variant="outline" size="sm" onClick={reload}>
-            {t('git.tryAgain')}
-          </Button>
-        </div>
-      );
-    }
-    return null;
+    return (
+      <PageLayout trail={trail}>
+        {state.phase === 'loading' ? (
+          <Loading what="devteam docker status" />
+        ) : starting ? (
+          <DockerStarting attempts={startAttempts} refreshing={refreshing} onRetry={retryStarting} />
+        ) : failure !== null ? (
+          <div className="space-y-4">
+            <Problem problem={failure} />
+            <Button variant="outline" size="sm" onClick={reload}>
+              {t('git.tryAgain')}
+            </Button>
+          </div>
+        ) : null}
+      </PageLayout>
+    );
   }
 
   const { status, project: compose } = answer;
@@ -404,10 +412,13 @@ export function ProjectDockerEnvironment({
   );
 
   return (
-    <div ref={root} className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="text-sm text-muted-foreground">{noDocker ? '' : engine.available ? engineLine(engine, t) : t('git.docker.engine.name')}</p>
-        <div className="flex items-center gap-3">
+    <div ref={root}>
+    <PageLayout
+      trail={trail}
+      className="gap-5"
+      description={noDocker ? undefined : engine.available ? engineLine(engine, t) : t('git.docker.engine.name')}
+      actions={
+        <>
           {unmapped ? (
             <Button variant="outline" size="sm" onClick={openMap}>
               {t('git.docker.card.map')}
@@ -418,8 +429,9 @@ export function ProjectDockerEnvironment({
             <RefreshCw className={manual && refreshing ? 'animate-spin' : undefined} aria-hidden="true" />
             {t('git.refresh')}
           </Button>
-        </div>
-      </div>
+        </>
+      }
+    >
       <span role="status" className="sr-only">
         {announce}
       </span>
@@ -504,10 +516,10 @@ export function ProjectDockerEnvironment({
       ) : null}
 
       {!noDocker ? (
-      <section aria-labelledby="docker-stacks-heading" className="space-y-3">
+      <section aria-labelledby={scoped('docker-stacks-heading')} className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h3 id="docker-stacks-heading" data-docker-heading="" tabIndex={-1} className="text-sm font-semibold outline-none">
+            <h3 id={scoped('docker-stacks-heading')} data-docker-heading="" tabIndex={-1} className="text-sm font-semibold outline-none">
               {t('git.docker.screen.stacks')}
             </h3>
             <p className="text-xs text-muted-foreground">{t('git.docker.screen.stacksNote')}</p>
@@ -640,6 +652,7 @@ export function ProjectDockerEnvironment({
           reloadAll();
         }}
       />
+    </PageLayout>
     </div>
   );
 }

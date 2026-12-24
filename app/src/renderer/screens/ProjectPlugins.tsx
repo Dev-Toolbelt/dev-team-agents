@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import type { EnvironmentReport, PluginList, ProjectRecord } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { Slot } from '../git/Slot.js';
+import { useScopedId } from '../navigation/tabScope.js';
+import { PageLayout } from '../PageLayout.js';
 import { PluginCard } from '../plugins/PluginCard.js';
 import { PluginCatalogCard } from '../plugins/PluginCatalogCard.js';
 import { Empty, Loading, Problem } from '../Problem.js';
@@ -32,6 +34,7 @@ export function ProjectPlugins({
   onRunningChange: (count: number) => void;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const projectId = project.project_id;
   const { state, refreshing, reload } = useOperation(() => window.devteam.projectPlugins(projectId), [projectId]);
   const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
@@ -84,21 +87,24 @@ export function ProjectPlugins({
     if (state.phase === 'done') listVersion.current += 1;
   }
 
+  const trail = [{ label: t('nav.section.plugins') }];
   const list = lastGood.current;
   if (list === null) {
-    if (state.phase === 'loading') return <Loading what="devteam plugin list" />;
-    if (!state.result.ok) {
-      return (
-        <div className="space-y-4">
-          <Problem problem={state.result} />
-          <Button variant="outline" size="sm" onClick={reload}>
-            {t('integrations.list.tryAgain')}
-          </Button>
-        </div>
-      );
-    }
+    return (
+      <PageLayout trail={trail}>
+        {state.phase === 'loading' ? (
+          <Loading what="devteam plugin list" />
+        ) : !state.result.ok ? (
+          <div className="space-y-4">
+            <Problem problem={state.result} />
+            <Button variant="outline" size="sm" onClick={reload}>
+              {t('integrations.list.tryAgain')}
+            </Button>
+          </div>
+        ) : null}
+      </PageLayout>
+    );
   }
-  if (list === null) return null;
 
   const reloadProblem = state.phase === 'done' && !state.result.ok ? state.result : null;
   const projectPlugins = list.plugins.filter((plugin) => plugin.scope !== 'global');
@@ -112,7 +118,7 @@ export function ProjectPlugins({
     }, new Map());
 
   return (
-    <div className="space-y-5">
+    <PageLayout trail={trail} className="gap-5">
       {reloadProblem !== null ? (
         <div className="space-y-2">
           <Problem problem={reloadProblem} />
@@ -147,8 +153,8 @@ export function ProjectPlugins({
       ) : (
         <>
           {[...categories.entries()].map(([id, group]) => (
-            <section key={id} aria-labelledby={`plugin-category-${id}`} className="space-y-3">
-              <h3 id={`plugin-category-${id}`} className="text-sm font-semibold tracking-wide text-muted-foreground">{group.label}</h3>
+            <section key={id} aria-labelledby={scoped(`plugin-category-${id}`)} className="space-y-3">
+              <h3 id={scoped(`plugin-category-${id}`)} className="text-sm font-semibold tracking-wide text-muted-foreground">{group.label}</h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {group.plugins.map((plugin) => <PluginCatalogCard key={plugin.name} plugin={plugin} onOpen={() => setCardOpen(plugin.name, true)} />)}
               </div>
@@ -159,7 +165,7 @@ export function ProjectPlugins({
           ))}
         </>
       )}
-    </div>
+    </PageLayout>
   );
 }
 

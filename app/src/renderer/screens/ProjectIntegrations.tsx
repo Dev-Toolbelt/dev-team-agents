@@ -1,5 +1,7 @@
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { IntegrationCards } from '../integrations/IntegrationList.js';
+import { PageLayout } from '../PageLayout.js';
 
 /**
  * The Integrations tab of one project's screen: the account standing read-only and the
@@ -25,16 +27,19 @@ export function ProjectIntegrations({
   /** Changes when an account write elsewhere made the list stale. */
   refreshNonce?: number;
 }) {
+  const t = useT();
   return (
-    <IntegrationCards
-      mode="project"
-      projectId={project.project_id}
-      environment={environment}
-      onDirtyChange={onDirtyChange}
-      onRunningChange={onRunningChange}
-      onConnectAccount={onConnectAccount}
-      active={active}
-      refreshNonce={refreshNonce}
-    />
+    <PageLayout trail={[{ label: t('nav.section.integrations') }]}>
+      <IntegrationCards
+        mode="project"
+        projectId={project.project_id}
+        environment={environment}
+        onDirtyChange={onDirtyChange}
+        onRunningChange={onRunningChange}
+        onConnectAccount={onConnectAccount}
+        active={active}
+        refreshNonce={refreshNonce}
+      />
+    </PageLayout>
   );
 }

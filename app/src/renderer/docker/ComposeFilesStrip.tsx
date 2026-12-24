@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { DockerProject } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { composeSourceLabel } from './format.js';
 
 /**
@@ -23,11 +24,12 @@ export function ComposeFilesStrip({
   onChange: () => void;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const files = compose.files_in_use.length > 0 ? compose.files_in_use : compose.mapped_files;
   return (
-    <section aria-labelledby="docker-compose-files-heading" className="space-y-1" data-docker-compose-files="">
+    <section aria-labelledby={scoped('docker-compose-files-heading')} className="space-y-1" data-docker-compose-files="">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2">
-        <h3 id="docker-compose-files-heading" className="text-sm font-semibold">{t('git.docker.compose.heading')}</h3>
+        <h3 id={scoped('docker-compose-files-heading')} className="text-sm font-semibold">{t('git.docker.compose.heading')}</h3>
         {files.length > 0 ? (
           <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
             {files.map((file) => (

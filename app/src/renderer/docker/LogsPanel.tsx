@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import type { DockerLogs, OperationResult } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { logsFailureMessage } from './format.js';
@@ -42,6 +43,7 @@ export function LogsPanel({
   focusToken: number;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const [tail, setTail] = useState<number>(200);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -69,10 +71,10 @@ export function LogsPanel({
   const data = state.phase === 'done' && state.result.ok ? state.result.data : kept;
 
   return (
-    <Card className="space-y-3 p-4" role="group" aria-labelledby="docker-logs-heading">
+    <Card className="space-y-3 p-4" role="group" aria-labelledby={scoped('docker-logs-heading')}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 id="docker-logs-heading" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
+          <h3 id={scoped('docker-logs-heading')} ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
             {t('git.docker.logs.heading')}
           </h3>
           <p className="text-xs text-muted-foreground">{t('git.docker.logs.plainText')}</p>
@@ -84,9 +86,9 @@ export function LogsPanel({
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
-          <Label htmlFor="docker-logs-service">{t('git.docker.logs.service')}</Label>
+          <Label htmlFor={scoped('docker-logs-service')}>{t('git.docker.logs.service')}</Label>
           <select
-            id="docker-logs-service"
+            id={scoped('docker-logs-service')}
             className={`${SELECT_CLASS} w-auto`}
             value={service}
             disabled={disabled}
@@ -101,9 +103,9 @@ export function LogsPanel({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="docker-logs-tail">{t('git.docker.logs.lastLines')}</Label>
+          <Label htmlFor={scoped('docker-logs-tail')}>{t('git.docker.logs.lastLines')}</Label>
           <select
-            id="docker-logs-tail"
+            id={scoped('docker-logs-tail')}
             className={`${SELECT_CLASS} w-auto`}
             value={tail}
             disabled={disabled}
@@ -117,14 +119,14 @@ export function LogsPanel({
           </select>
         </div>
         <div className="flex items-center gap-2 pb-1.5">
-          <Switch id="docker-logs-errors" checked={errorsOnly} disabled={disabled} onCheckedChange={setErrorsOnly} aria-describedby="docker-logs-errors-help" />
-          <Label htmlFor="docker-logs-errors">{t('git.docker.logs.errorsOnly')}</Label>
+          <Switch id={scoped('docker-logs-errors')} checked={errorsOnly} disabled={disabled} onCheckedChange={setErrorsOnly} aria-describedby={scoped('docker-logs-errors-help')} />
+          <Label htmlFor={scoped('docker-logs-errors')}>{t('git.docker.logs.errorsOnly')}</Label>
         </div>
         <Button variant="outline" size="sm" disabled={disabled || gone || refreshing} aria-busy={refreshing} onClick={reload}>
           {t('git.docker.logs.refresh')}
         </Button>
       </div>
-      <p id="docker-logs-errors-help" className="text-xs text-muted-foreground">
+      <p id={scoped('docker-logs-errors-help')} className="text-xs text-muted-foreground">
         {t('git.docker.logs.errorsHelp')}
       </p>
       {gone ? <p className="text-sm text-muted-foreground">{t('git.docker.logs.gone')}</p> : null}

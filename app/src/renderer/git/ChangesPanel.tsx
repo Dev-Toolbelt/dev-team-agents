@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/card';
 import type { GitStatus } from '../../shared/api.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { changeSections, statusDiffKind } from './format.js';
 import { FileRow } from './FileRow.js';
 
@@ -17,6 +18,7 @@ const CAPTIONS: Readonly<Record<'conflicted' | 'staged' | 'unstaged' | 'untracke
 /** Staged, untracked and unstaged files of the viewed worktree, conflicted first. Nothing here changes them. */
 export function ChangesPanel({ projectId, worktree, status, version }: { projectId: string; worktree: string; status: GitStatus; version: string }) {
   const t = useT();
+  const scoped = useScopedId();
   const sections = changeSections(status, t);
   if (sections.length === 0) {
     return (
@@ -30,15 +32,15 @@ export function ChangesPanel({ projectId, worktree, status, version }: { project
   return (
     <div className="space-y-5">
       {sections.map((section) => (
-        <section key={section.id} aria-labelledby={`git-changes-${section.id}`} className="space-y-2">
+        <section key={section.id} aria-labelledby={scoped(`git-changes-${section.id}`)} className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h3 id={`git-changes-${section.id}`} className="text-sm font-semibold">
+            <h3 id={scoped(`git-changes-${section.id}`)} className="text-sm font-semibold">
               {section.title}
             </h3>
             <span className="text-xs text-muted-foreground">{section.note}</span>
           </div>
           <Card className="gap-0 overflow-hidden py-0">
-            <ul aria-labelledby={`git-changes-${section.id}`}>
+            <ul aria-labelledby={scoped(`git-changes-${section.id}`)}>
               {section.files.map((file) => (
                 <FileRow
                   key={`${section.id}:${file.path}`}

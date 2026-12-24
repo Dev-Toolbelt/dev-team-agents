@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import type { PluginAction, PluginRunResult, ProjectRecord } from '../../shared/api.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { formatNumber, regionalLocale } from '../i18n/format.js';
@@ -66,6 +67,7 @@ export function ActionRow({
   onRunningChange: (actionId: string, running: boolean) => void;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   const runner = useAction(() => window.devteam.runPluginAction(projectId, pluginName, action.id));
   const [notice, setNotice] = useState<Notice | null>(null);
   const pending = runner.state.phase === 'pending';
@@ -94,8 +96,9 @@ export function ActionRow({
     if (action.output !== 'config' || action.writes) onRan();
   }
 
+  const helpId = scoped(`${pluginName}-${action.id}-help`);
   const button = (
-    <Button type="button" variant="outline" size="sm" disabled={!idle} aria-describedby={`${pluginName}-${action.id}-help`} onClick={() => void click()}>
+    <Button type="button" variant="outline" size="sm" disabled={!idle} aria-describedby={action.help !== null ? helpId : undefined} onClick={() => void click()}>
       {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
       {pending ? t('integrations.action.running') : action.label}
     </Button>
@@ -112,7 +115,7 @@ export function ActionRow({
           button
         )}
         {action.help !== null ? (
-          <p id={`${pluginName}-${action.id}-help`} className="min-w-0 flex-1 text-xs text-muted-foreground">
+          <p id={helpId} className="min-w-0 flex-1 text-xs text-muted-foreground">
             {action.help}
           </p>
         ) : null}

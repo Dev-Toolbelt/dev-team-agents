@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FileWarning, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { FileWarning, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ import {
 } from '../../shared/api.js';
 import { createTranslator, type MessageKey, type Translate } from '../../shared/i18n/index.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
+import { PageLayout } from '../PageLayout.js';
 import { Loading, Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { toastFailure, toastPartialFailure, toastResult } from '../toasts.js';
@@ -93,6 +95,7 @@ export function ProjectCredentials({
   active?: boolean;
 }) {
   const t = useT();
+  const scoped = useScopedId();
   // Async paths (toasts after a write) read the translator current when they finish, not when they began.
   const latestT = useRef(t);
   useLayoutEffect(() => {
@@ -356,40 +359,35 @@ export function ProjectCredentials({
       ? t('integrations.cred.tooManyChanges', { count: report.changes, max: MAX_OPS })
       : t(report.changes === 1 ? 'integrations.cred.changesOne' : 'integrations.cred.changesMany', { count: report.changes });
 
-  const header = (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 space-y-1">
-        <h3 className="flex items-center gap-2 text-base font-semibold">
-          <KeyRound className="size-4" aria-hidden="true" />
-          {t('integrations.cred.headerTitle')}
-        </h3>
-        <p className="text-sm text-muted-foreground">{t('integrations.cred.headerBody')}</p>
-        {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{pathUnderRoot(view.path, project.path, '.dev-team-agents/credentials.local.json')}</p> : null}
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={loading || busy}
-        onClick={requestReload}
-      >
-        <RefreshCw className={loading ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden="true" />
-        {t('integrations.common.reload')}
-      </Button>
-    </div>
+  const trail = [{ label: t('nav.section.credentials') }];
+  const description = (
+    <>
+      <p>{t('integrations.cred.headerBody')}</p>
+      {view !== null ? <p className="mt-1 break-all font-mono text-xs">{pathUnderRoot(view.path, project.path, '.dev-team-agents/credentials.local.json')}</p> : null}
+    </>
+  );
+  const reloadButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={loading || busy}
+      onClick={requestReload}
+    >
+      <RefreshCw className={loading ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden="true" />
+      {t('integrations.common.reload')}
+    </Button>
   );
 
   if (view === null) {
     return (
-      <div className="space-y-4">
-        {header}
+      <PageLayout trail={trail} description={description} actions={reloadButton}>
         {loading ? <Loading what="cred local show" /> : loadFailure !== null ? <Problem problem={loadFailure} /> : null}
-      </div>
+      </PageLayout>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {header}
+    <PageLayout trail={trail} description={description} actions={reloadButton}>
       {loadFailure !== null ? <Problem problem={loadFailure} /> : null}
 
       {!view.exists ? (
@@ -436,13 +434,13 @@ export function ProjectCredentials({
                   size="sm"
                   className="mt-2"
                   disabled={securing || busy || reloading || secureBlocked !== null}
-                  aria-describedby={secureBlocked !== null ? 'credentials-secure-why' : undefined}
+                  aria-describedby={secureBlocked !== null ? scoped('credentials-secure-why') : undefined}
                   onClick={() => void reviewPlaintext()}
                 >
                   {securing ? t('integrations.cred.checking') : t('integrations.cred.securePlaintext')}
                 </Button>
                 {secureBlocked !== null ? (
-                  <p id="credentials-secure-why" className="mt-1 text-xs text-muted-foreground">
+                  <p id={scoped('credentials-secure-why')} className="mt-1 text-xs text-muted-foreground">
                     {secureBlocked}
                   </p>
                 ) : null}
@@ -602,6 +600,6 @@ export function ProjectCredentials({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageLayout>
   );
 }

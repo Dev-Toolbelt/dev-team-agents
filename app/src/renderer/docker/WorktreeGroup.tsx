@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { GitBranchIcon } from '../git/octicons.js';
 import { Slot } from '../git/Slot.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 
 /**
  * The stacks of one isolated worktree, under a heading that names it relative to the project root.
@@ -14,7 +15,8 @@ export const WorktreeGroup = forwardRef<HTMLElement, { path: string; label: stri
   ref,
 ) {
   const t = useT();
-  const headingId = `docker-worktree-${path.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+  const scoped = useScopedId();
+  const headingId = scoped(`docker-worktree-${path.replace(/[^A-Za-z0-9_-]/g, '-')}`);
   return (
     <section
       ref={ref}

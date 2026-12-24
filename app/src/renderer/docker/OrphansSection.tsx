@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import type { DockerStack } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 
 /**
  * Orphan stacks (S57). The checkbox only sets `wantVolumes` on the request; it confirms nothing, the
@@ -25,9 +26,10 @@ export const OrphansSection = forwardRef<
   }
 >(function OrphansSection({ orphans, wantVolumes, onWantVolumes, pending, disabledReason, onClean }, ref) {
   const t = useT();
+  const scoped = useScopedId();
   return (
-    <section aria-labelledby="docker-orphans-heading" className="space-y-2">
-      <h3 id="docker-orphans-heading" className="text-sm font-semibold">
+    <section aria-labelledby={scoped('docker-orphans-heading')} className="space-y-2">
+      <h3 id={scoped('docker-orphans-heading')} className="text-sm font-semibold">
         {t('git.docker.orphans.heading')}
       </h3>
       <Card className="space-y-3 p-4">
@@ -56,15 +58,15 @@ export const OrphansSection = forwardRef<
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Checkbox
-                id="docker-orphans-volumes"
+                id={scoped('docker-orphans-volumes')}
                 checked={wantVolumes}
                 disabled={pending}
                 onCheckedChange={(checked) => onWantVolumes(checked === true)}
-                aria-describedby="docker-orphans-volumes-help"
+                aria-describedby={scoped('docker-orphans-volumes-help')}
               />
-              <Label htmlFor="docker-orphans-volumes">{t('git.docker.orphans.volumes')}</Label>
+              <Label htmlFor={scoped('docker-orphans-volumes')}>{t('git.docker.orphans.volumes')}</Label>
             </div>
-            <p id="docker-orphans-volumes-help" className="text-xs text-muted-foreground">
+            <p id={scoped('docker-orphans-volumes-help')} className="text-xs text-muted-foreground">
               {t('git.docker.orphans.volumesHelp')}
             </p>
           </div>

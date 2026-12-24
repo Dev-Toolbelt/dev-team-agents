@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { DockerUsage } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { copyFor, formatBytes } from './format.js';
@@ -69,6 +70,7 @@ function Rows({ usage }: { usage: DockerUsage }) {
  */
 export function DiskUsageCard({ projectId, reloadKey }: { projectId: string; reloadKey: number }) {
   const t = useT();
+  const scoped = useScopedId();
   const { state, refreshing, reload } = useOperation(() => window.devteam.dockerUsage(projectId), [projectId]);
   const seen = useRef(reloadKey);
   useEffect(() => {
@@ -80,7 +82,7 @@ export function DiskUsageCard({ projectId, reloadKey }: { projectId: string; rel
   return (
     <Card className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="docker-disk-heading" className="flex items-center gap-2 text-sm font-semibold">
+        <h3 id={scoped('docker-disk-heading')} className="flex items-center gap-2 text-sm font-semibold">
           <HardDrive className="size-4" aria-hidden="true" />
           {t('git.docker.usage.heading')}
         </h3>

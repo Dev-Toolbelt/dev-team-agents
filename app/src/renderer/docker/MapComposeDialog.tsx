@@ -9,12 +9,14 @@ import { Input } from '@/components/ui/input';
 import type { DockerMapBody, DockerProject, OperationResult } from '../../shared/api.js';
 import { Slot } from '../git/Slot.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { composePathProblem, filesChecked } from './format.js';
 
 function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: string; compose: DockerProject; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
   const t = useT();
+  const scoped = useScopedId();
   const [chosen, setChosen] = useState<readonly string[]>(filesChecked(compose));
   const [typed, setTyped] = useState('');
   const [typedProblem, setTypedProblem] = useState<string | null>(null);
@@ -61,11 +63,11 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
             {rows.map((file) => (
               <li key={file} className="flex items-center gap-2">
                 <Checkbox
-                  id={`map-${file}`}
+                  id={scoped(`map-${file}`)}
                   checked={chosen.includes(file)}
                   onCheckedChange={(on) => setChosen((current) => (on === true ? [...current, file] : current.filter((entry) => entry !== file)))}
                 />
-                <label htmlFor={`map-${file}`} className="break-all font-mono text-sm">
+                <label htmlFor={scoped(`map-${file}`)} className="break-all font-mono text-sm">
                   {file}
                 </label>
               </li>
@@ -73,16 +75,16 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
           </ul>
         </fieldset>
         <div className="space-y-1">
-          <label htmlFor="map-typed" className="text-sm font-medium">
+          <label htmlFor={scoped('map-typed')} className="text-sm font-medium">
             {t('git.docker.map.another')}
           </label>
           <div className="flex gap-2">
             <Input
-              id="map-typed"
+              id={scoped('map-typed')}
               value={typed}
               placeholder="infra/compose.dev.yml"
               aria-invalid={typedProblem !== null}
-              aria-describedby={typedProblem !== null ? 'map-typed-problem' : undefined}
+              aria-describedby={typedProblem !== null ? scoped('map-typed-problem') : undefined}
               onChange={(event) => setTyped(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
@@ -96,7 +98,7 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
             </Button>
           </div>
           {typedProblem !== null ? (
-            <p id="map-typed-problem" className="text-xs text-destructive">
+            <p id={scoped('map-typed-problem')} className="text-xs text-destructive">
               {typedProblem}
             </p>
           ) : null}

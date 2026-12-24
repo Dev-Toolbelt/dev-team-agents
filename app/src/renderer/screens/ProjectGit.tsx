@@ -1,5 +1,5 @@
 import { FolderGit2, Info, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { displayPath, NOT_A_REPOSITORY, sameJson, unavailableNotice } from '../g
 import { GitWorkspace } from '../git/GitWorkspace.js';
 import { RefreshControls } from '../git/RepoBar.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { PageLayout } from '../PageLayout.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { basename } from './ProjectRow.js';
@@ -100,26 +101,29 @@ export function ProjectGit({
     reload();
   }
 
+  const page = (body: ReactNode, actions?: ReactNode) => (
+    <PageLayout trail={[{ label: t('nav.section.git') }]} actions={actions}>
+      {body}
+    </PageLayout>
+  );
+
   if (answer === null) {
-    if (state.phase === 'loading') return <Loading what="devteam git worktrees" />;
+    if (state.phase === 'loading') return page(<Loading what="devteam git worktrees" />);
     if (failure !== null) {
-      return (
+      return page(
         <div className="space-y-4">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={reload}>
             {t('git.tryAgain')}
           </Button>
-        </div>
+        </div>,
       );
     }
-    return null;
+    return page(null);
   }
 
-  const header = (
-    <div className="flex justify-end">
-      <RefreshControls updatedAt={updatedAt} busy={manual && refreshing} announce="" onRefresh={refreshNow} />
-    </div>
-  );
+  // The workspace has its own refresh in the repository bar; the states without it get one in the header.
+  const refresh = <RefreshControls updatedAt={updatedAt} busy={manual && refreshing} announce="" onRefresh={refreshNow} />;
   const problem =
     failure !== null ? (
       <div className="space-y-2">
@@ -132,43 +136,43 @@ export function ProjectGit({
 
   if (!answer.available) {
     if (answer.reason === NOT_A_REPOSITORY) {
-      return (
+      return page(
         <div className="space-y-4">
-          {header}
           {problem}
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
             <FolderGit2 className="size-6 text-muted-foreground" aria-hidden="true" />
             <p className="text-sm font-medium">{t('git.project.notRepo')}</p>
             <p className="max-w-md text-sm text-muted-foreground">{t('git.project.notRepoBody')}</p>
           </div>
-        </div>
+        </div>,
+        refresh,
       );
     }
     const notice = unavailableNotice(answer.reason, t);
-    return (
+    return page(
       <div className="space-y-4">
-        {header}
         {problem}
         <Alert className="border-warning text-foreground">
           <TriangleAlert />
           <AlertTitle>{notice.title}</AlertTitle>
           <AlertDescription>{notice.body}</AlertDescription>
         </Alert>
-      </div>
+      </div>,
+      refresh,
     );
   }
 
   if (viewed === null) {
-    return (
+    return page(
       <div className="space-y-4">
-        {header}
         {problem}
         <div className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">{t('git.project.noWorktrees')}</div>
-      </div>
+      </div>,
+      refresh,
     );
   }
 
-  return (
+  return page(
     <div className="space-y-4">
       {problem}
       {gone !== null ? (
@@ -189,6 +193,6 @@ export function ProjectGit({
         paused={failure !== null}
         onOpenDocker={onOpenDocker}
       />
-    </div>
+    </div>,
   );
 }

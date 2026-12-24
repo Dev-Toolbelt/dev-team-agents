@@ -93,7 +93,6 @@ export function PluginCard({
   const [installVersion, setInstallVersion] = useState<number | null>(null);
   const [reconciliation, setReconciliation] = useState<PluginReconciliation | null>(null);
   const [reconciliationChoice, setReconciliationChoice] = useState<boolean | null>(null);
-  const titleId = `${uid}-title`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const [awaiting, setAwaiting] = useState<{ written: ReadonlySet<string>; snapshot: Drafts; before: PluginView; version: number } | null>(null);
   const [saved, setSaved] = useState<PluginConfigUpdateReport | null>(null);
@@ -410,7 +409,7 @@ export function PluginCard({
         <DialogHeader className="border-b px-5 py-4 pr-12">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">
-              <DialogTitle id={titleId}>{plugin.title}</DialogTitle>
+              <DialogTitle>{plugin.title}</DialogTitle>
               <DialogDescription>{plugin.description}</DialogDescription>
             </div>
             <div className="flex shrink-0 items-center gap-2">
