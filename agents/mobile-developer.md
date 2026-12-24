@@ -161,9 +161,8 @@ Every run above covers only the flows and targets touching your change — the D
 - [ ] Push notification lifecycle handled (foreground / background / terminated) if applicable
 - [ ] No hardcoded secrets, API keys, or environment-specific URLs in source code
 - [ ] Accessibility labels on all new interactive elements
-- [ ] Linters pass — run the project's lint command before declaring done
+- [ ] When the spawn prompt names you the last writer: lint, type check and scoped tests run once, and the `Checks` table is reported (`scoped-test-execution` § Checks Handoff)
 - [ ] No debug artifacts (`print`, `console.log`, `dd()`, breakpoints)
-- [ ] No type errors — type checker passes with no new errors
 - [ ] Tests covering the change pass — load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` **before** invoking any test runner and derive the scope from it; the full suite runs only if the user explicitly asked in this session
 - [ ] Store-sensitive area touched or a release prepared: § Build It Right of the store-submission-compliance skill (see **Store review rules** above) built in, its code half run, findings fixed or reported
 - [ ] Commit message follows project convention — if none is defined, load and follow `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`

@@ -22,7 +22,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` (spawned with the
 **Always load:**
 
 - `.dev-team-agents/skills/testing/test-strategy/SKILL.md` before planning validation — it decides what to prioritize and how to structure the QA report coverage
-- `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before running any automated test — validation runs cover the changeset's blast radius, never the full suite unless the user explicitly asks
+- `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before running any automated test — validation runs cover the changeset's blast radius, never the full suite unless the user explicitly asks. Follow `scoped-test-execution` § Checks Handoff for your role (owner or not)
 
 **On trigger:**
 

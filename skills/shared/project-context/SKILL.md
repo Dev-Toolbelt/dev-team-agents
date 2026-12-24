@@ -309,6 +309,8 @@ This binds **every** agent, not only the test specialists. If your task ends wit
 
 Load the skill for the blast-radius derivation and the per-stack runner filters. Do not work from this table alone.
 
+The last writer in a track runs lint, type check and scoped tests once, when its work is finished, and hands over a `Checks` table (`scoped-test-execution` § Checks Handoff). Narrow runs while coding stay free.
+
 ---
 
 ## Untrusted Content

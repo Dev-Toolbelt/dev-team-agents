@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`scripts/tree-state.sh`.** Prints one git tree hash of the working tree content (tracked changes and untracked non-ignored files), or `unavailable`, without touching the index, HEAD or the working tree.
 - **`site` docs layout for static-site projects (ADR-0122).** A new static-site project records `"docs_layout": "site"`. Brand material goes in `brand/`, the layout proposals and prototype in `design/`, and the logo kit in `brand/logo-kit/`. Existing projects keep their folders; nothing moves.
 - **`site` is not recorded over existing design files (ADR-0122).** A project with no commits that already holds documents or folders where `site` would look elsewhere keeps its layout, and the configure step says why.
 
 ### Changed
+- **Checks run once per track, at the last writer (`scoped-test-execution` § Checks Handoff).** The last agent to write runs scoped tests plus the project's lint and type check once, when its work is finished, and reports a `Checks` table keyed to `scripts/tree-state.sh` (ADR-0123). Reviewers, QA and security read that table instead of rerunning the same checks. A row is stale only when a changed path falls in its coverage. The full suite still needs an explicit user request.
 - **`prd`, `trd`, `design-flows` and `design-map` now have a path in the `development` and `site` layouts (ADR-0045).** They resolve to `product/prd.md`, `development/trd.md`, `design/flows/` and `design/screen-map.md`. Nothing new is generated or moved; the opt-in gated migration now moves an existing PRD or TRD. `/devteam:layout` and `/devteam:seo-guide` now read an existing `docs/product/prd.md`.
 - **The static-site workflow commits every document it writes.** The briefing, SEO guide, content map, design system and implementation plan are committed in every repository, public ones included, with no review stop. A briefing in a public repository becomes public; the client's original files stay git-ignored. Sprints start from committed history.
 - **Every machine on a `site` project must update.** The CLI and the installed core update together. A CLI older than this release rejects the `site` layout.

@@ -68,6 +68,37 @@ Tests, linters, and static analysis are independent of each other — none depen
 
 ---
 
+## Checks Handoff
+
+**Track.** One chain of writers in one worktree and branch: an implementer and its test specialist, or a single agent. A sprint task is one track. Parallel tracks each get their own table.
+
+**Last writer.** The spawn prompt names it (`Checks: last writer`). When two agents write in one track, the main conversation names one. A test specialist that runs before the developer in a test-first flow is not the last writer. The last writer must produce the table; it never skips it.
+
+**Handoff set.** Scoped tests plus the project's lint and type check, with commands taken from the project's own configuration (`CLAUDE.md`, `package.json`, `Makefile`, …). Never "full checks"; the full suite needs an explicit user request. Narrow runs while coding stay free. No credentials in the command column.
+
+**Timing.** The writer runs `bash .dev-team-agents/scripts/tree-state.sh` inside its track's worktree before the first command and after the last. If the covered paths differ between the two hashes (`git diff-tree -r --no-renames --ignore-submodules=none --name-only <before> <after>`), it reruns those rows. Each row's `State` is the hash taken before the row's latest run.
+
+**Table.** One table per track. Columns: command · exit status · counts · paths covered · skips with reason · `State`. `State` is per row, so rows from different rounds can carry different hashes.
+
+**Staleness.** A row is stale when a changed path (from the diff above) is in its coverage or among its dependents. Edits to lint, type or test configuration, lockfiles or CI workflows stale every dependent row. A non-zero diff exit, or a hash that is not 40 or 64 hex characters, is `unavailable` and counts as stale. Different hashes with an empty path list make every row stale.
+
+**Limits.** The hash does not see submodule or nested-repo dirt, or skip-worktree edits. Rows covering those paths are stale whatever the hash says. Where `.git` is read-only, the hash is `unavailable`.
+
+**Owner.** The main conversation recomputes the hash, marks stale rows, pastes the table into every reviewer prompt and names one check owner: `qa-specialist` if spawned, else one reviewer. A `code-reviewer` routed to BOTH is never the owner; use `backend-reviewer` or `frontend-reviewer`. The owner runs missing or stale rows and, every time, one current row of its choice on the riskiest path. Non-owners follow their own role: a targeted command only for a specific doubt, a reported failure or an uncovered path, with the reason stated. A non-owner running in parallel with the owner does not treat the missing table as its job.
+
+**Verification.** A handed-over result is a claim. Reviewers check that the commands cover the diff. A mismatch on the sampled row is `BLOCKING` and voids the whole table. For a PR link, CI results count only for the exact head commit, and not when the PR edits the workflow.
+
+**Rounds.** The main conversation owns the rounds. The round-1 owner keeps the role when re-spawned; otherwise it picks the next owner by the owner rule. A voided table is rebuilt by the track's last writer, or by the owner when there is no implementer. A fix round reruns only the checks its fix affects; unaffected rows keep their own `State`.
+
+**No implementer.** The owner runs the set. `/devteam:security` audits have no implementer and do not run the handoff set.
+
+**Checks report.** The last writer returns its table as a `Checks:` line in its report. The economy closing line never cuts it.
+
+**Verified line.** `Verified:` separates what was handed over from what ran in this pass (`review-result` § Clean Verdict Evidence).
+
+**Commit.** `/devteam:commit` does not reuse the table: the staged content can differ from the hashed tree.
+---
+
 ## Coverage Runs
 
 Coverage reports (SonarQube quality gates, LCOV artifacts) are **CI artifacts**. Generate coverage locally only when the user asks, or when a scoped run is already producing it for free. A quality-gate threshold is never a reason to trigger a full local run.

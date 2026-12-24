@@ -80,6 +80,8 @@ Task: $ARGUMENTS
 
 **Trigger:** runs automatically after the relayout is implemented and verified. Do NOT run during the planning phase. Do NOT ask the user for confirmation.
 
+Before spawning, follow `scoped-test-execution` § Checks Handoff for your role (owner or not), loaded above.
+
 Spawn in parallel:
 
 | Agent | Tier | Scope |

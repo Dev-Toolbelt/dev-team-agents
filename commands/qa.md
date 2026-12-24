@@ -13,6 +13,8 @@ If $ARGUMENTS links a spec or names a sprint task (`TASK-NNN`), load `.dev-team-
 
 Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
+Before spawning, follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 - `qa-specialist` at `.claude/agents/dev-team/qa-specialist.md` — validate feature behavior, acceptance criteria, regression, and end-to-end correctness
 
 ## After the agent returns

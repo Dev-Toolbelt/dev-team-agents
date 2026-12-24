@@ -132,14 +132,17 @@ No refactoring commit may precede the last test commit.
 ### Phase 4 — Quality Gate
 
 Spawn in parallel:
+
 - `code-reviewer`
 - `qa-specialist`
 
+Follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 Code-reviewer prompt:
-> "Review the refactoring. Confirm external behavior is preserved, code quality improved, and no new issues introduced. The tests covering the refactored code must still pass."
+> "Review the refactoring. Confirm external behavior is preserved, code quality improved, and no new issues introduced. Confirm the tests covering the refactored code still pass, from the handed-over `Checks` table where it has a current row."
 
 QA-specialist prompt:
-> "Validate that the refactored code behaves identically to the original. Run the tests covering the refactored code and its direct dependents — per `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`, not the full suite — check edge cases from the coverage plan, and flag any regressions."
+> "Validate that the refactored code behaves identically to the original. Follow § Checks Handoff for your role: run only the stale or missing rows you own, or a targeted command for a specific doubt. Check edge cases from the coverage plan and flag any regressions."
 
 Any `[BLOCKING]` finding from either agent must be resolved before a PR is created.
 

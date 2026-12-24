@@ -59,7 +59,7 @@ dev-team-agents/
 │   ├── check-codex-compat.sh      ← lints rendered Codex output for forbidden terms
 │   ├── migrate-to-root.sh         ← migrates .claude/dev-team-agents/ → .dev-team-agents/
 │   ├── fix-symlinks.sh · check-updates.sh (on-demand v2 update check) · new-adr.sh · doc-path.sh (docs layout map lookup) · docs-migrate.py (opt-in docs layout migration)
-│   ├── validate-commit-msg.sh · reuse-lint.sh · spec-lint.sh · index-lint.sh · design-token-lint.sh
+│   ├── validate-commit-msg.sh · reuse-lint.sh · spec-lint.sh · index-lint.sh · design-token-lint.sh · tree-state.sh (hash of the working tree content)
 │   ├── lib/         ← render-engine data, shared install logic, and the v3 CLI package
 │   │   ├── devteam/ ← v3 CLI implementation: paths · lock · jsonio · project · registry ·
 │   │   │              versions · providers · gitignore · bind · migrate · doctor ·

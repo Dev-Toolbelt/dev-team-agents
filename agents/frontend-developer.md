@@ -120,4 +120,4 @@ Write naturally testable components: decouple data fetching from rendering (smar
 
 Load `.dev-team-agents/skills/shared/frontend-done-checklist/SKILL.md` and run through all items before declaring any task complete.
 
-Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — you run the tests covering what you touched, never the project's full suite unless the user asks for it in this session.
+Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — you run the tests covering what you touched, never the project's full suite unless the user asks for it in this session. When the spawn prompt names you the last writer, run the handoff set once when your work is finished and report its `Checks` table; never skip it (`scoped-test-execution` § Checks Handoff).

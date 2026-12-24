@@ -96,7 +96,7 @@ created the worktree or branch.
    asked for one in this session — and then say so explicitly in the spawn prompt.
 
 5. **Automatic review cycle** — after all implementation subagents finish, spawn `code-reviewer`
-   then `qa-specialist`, and apply their findings per `.dev-team-agents/skills/shared/review-result/SKILL.md`
+   then `qa-specialist` (each follows `scoped-test-execution` § Checks Handoff for its role), and apply their findings per `.dev-team-agents/skills/shared/review-result/SKILL.md`
    § Review Loop without asking. What the loop leaves open is handled by the autopilot skill
    § Interruption Handling, never asked.
 
@@ -384,12 +384,15 @@ out only when its condition does not hold.
 PLAN_APPROVED: <where the user approved it>        (only when a plan was approved)
 WORKTREE_PATH=<path> BRANCH=<branch>
 Docs: <architecture, tech-stack, code-standards paths that exist> · ADRs: <ids bearing on this slice>
+Checks: <the Checks table handed over for this track, with its State hash; omit when none exists>
 Read the docs above first. Write only inside WORKTREE_PATH.
 <the Subagent Report Economy closing line, verbatim>
 ```
 
 The tail asks for no run banner and no model-identity load: the model is read from the trace span,
 and the tier from the agent's `tier:` frontmatter through `tiers.json`.
+
+**Checks.** The table, its last writer and its report line follow `scoped-test-execution` § Checks Handoff.
 
 ---
 

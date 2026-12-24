@@ -38,6 +38,8 @@ Skip tests entirely.
 
 ## Next step (mandatory)
 
+Before the review, follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 After the agents complete, if code changed, run the **Review Next-Step Gate** from the interaction-patterns skill loaded above.
 
 Then, if the fix touched UI, ask the **Visual Check Gate** from the same skill — after the review and any applied findings.

@@ -44,6 +44,8 @@ Each test-specialist has no data dependency on the other track's output — the 
 
 After Phase 1 (and Phase 2, if it ran) complete, **always** spawn the following in parallel via the Task tool — no user confirmation, this handoff is mandatory:
 
+Before spawning, follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 - `code-reviewer` — scope: all files changed this session (`git diff` against the base branch)
 - `qa-specialist` — scope: validate the behavior of the changes against acceptance criteria and regression risk; when a spec was resolved, pass it per `spec-gate` § Task Resolution
 

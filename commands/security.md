@@ -13,6 +13,8 @@ Load `.dev-team-agents/skills/shared/current-context/SKILL.md` and restrict all 
 
 Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
+Follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role. This audit has no implementer, so it does not run the handoff set.
+
 - `security-specialist` — vulnerability analysis, OWASP, threat modeling, LGPD/GDPR compliance. Its spawn prompt names `.dev-team-agents/skills/security/owasp-top-10/SKILL.md` and `.dev-team-agents/skills/security/security-checklist/SKILL.md` as its first reads, whatever the size of the change
 - `software-architect` — architectural security implications and design mitigations
 

@@ -117,7 +117,7 @@ Write naturally testable code: pure functions where possible, side effects isola
 
 - [ ] Read relevant existing code to match project patterns exactly
 - [ ] If `software-architect` flagged `[ARCH-DEVIATION]` for this change this session, it's resolved before declaring done
-- [ ] Linters pass (run whatever the project defines in `CLAUDE.md` or README)
+- [ ] When the spawn prompt names you the last writer: lint, type check and scoped tests run once, and the `Checks` table is reported (`scoped-test-execution` § Checks Handoff)
 - [ ] No dead code, no debug artifacts (var_dump, console.log, dd())
 - [ ] Migrations (if any) apply and reverse cleanly
 - [ ] No secrets hardcoded
@@ -126,7 +126,6 @@ Write naturally testable code: pure functions where possible, side effects isola
 - [ ] Multi-table writes wrapped in transactions
 - [ ] Logs are structured, carry useful context, and contain no sensitive data
 - [ ] Jobs (if any) are idempotent and have a DLQ configured
-- [ ] No type errors — type checker passes with no new errors or warnings (where the language supports it)
 - [ ] Tests covering the change pass — load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` **before** invoking any test runner and derive the scope from it; the full suite runs only if the user explicitly asked in this session
 - [ ] Commit message follows project convention — if none is defined, load and follow `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`
 - [ ] No Claude attribution in commit messages or PR body — never add "Co-Authored-By: Claude", "🤖 Generated with Claude Code", or any AI/Claude reference; authorship belongs only to the authenticated git user

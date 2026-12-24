@@ -84,6 +84,8 @@ Only when `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter
 
 Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
+Before spawning `code-reviewer` (`review` only), follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 Always spawn:
 - `technical-writer` — reads the commits and diff, writes the PR title and description based solely on what changed in this branch
 

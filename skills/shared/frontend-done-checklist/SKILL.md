@@ -15,12 +15,11 @@ Run through every item before declaring a task complete:
 - [ ] No hardcoded strings for international projects (use i18n keys)
 - [ ] LCP checked in the lab (Lighthouse or DevTools) against the thresholds in `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`; field data decides
 - [ ] No duplicate/redundant API calls — checked against `.dev-team-agents/skills/architecture/data-fetching-integrity/SKILL.md` (network panel: no repeated identical requests per action, no re-fetch on every render, no avoidable waterfall)
-- [ ] Linters pass
+- [ ] Lint and type check pass, or are handed over in the `Checks` table (`scoped-test-execution` § Checks Handoff)
 - [ ] No debug artifacts
 - [ ] Browser console: no errors; warnings that require disproportionate effort may be skipped but must be noted
 - [ ] No `dangerouslySetInnerHTML` / `v-html` with unsanitized content
 - [ ] No auth tokens or PII stored in `localStorage` / `sessionStorage`
-- [ ] No type errors — type checker passes with no new errors or warnings (where the language supports it)
 - [ ] Tests covering the change pass — load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` **before** invoking any test runner and derive the scope from it; the full suite runs only if the user explicitly asked in this session
 - [ ] Public indexable surface: main content and price/availability are in the initial server HTML (JSON-LD preferred there), and the SEO gate (`seo-specialist`) has run — rules in `.dev-team-agents/skills/design/seo-optimization/SKILL.md`
 - [ ] Bundle impact reviewed — no new dependency added without checking its size and necessity

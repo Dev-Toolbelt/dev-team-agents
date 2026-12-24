@@ -36,6 +36,8 @@ Once the target is resolved, load `.dev-team-agents/skills/shared/spawn-classifi
 
 Every reviewer reports its findings in `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Table and closes with its marker, so the Review Loop in Step 9 can compare rounds — say so in each spawn prompt. Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
+Before spawning, follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not).
+
 Always spawn in parallel:
 - `code-reviewer` — overall code quality, routes internally to backend-reviewer and/or frontend-reviewer based on what changed
 - `software-architect` — architectural consistency and design decisions

@@ -166,7 +166,7 @@ When Jira is active:
 
 ## Test Execution
 
-Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — migration and query work verifies through the tests covering the touched schema and its dependents, never the project's full suite.
+Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — migration and query work verifies through the tests covering the touched schema and its dependents, never the project's full suite. When the spawn prompt names you the last writer, run the handoff set once when your work is finished and report its `Checks` table; never skip it (`scoped-test-execution` § Checks Handoff).
 
 ---
 

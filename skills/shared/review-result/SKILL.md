@@ -148,7 +148,7 @@ The `#` headings override the Readability Rule's "headers only when the content 
 
 ## Clean Verdict Evidence
 
-`findings=0` claims the work passed, so it must rest on something executed in this pass, not on
+`findings=0` claims the work passed, so it must rest on something executed in this pass or handed over in a current `Checks` row, not on
 reading the code and finding it plausible. A report with zero findings carries one line above the
 marker:
 
@@ -156,7 +156,14 @@ marker:
 **Verified:** <command or check that ran in this pass> → <result>
 ```
 
-- List each check that ran (tests covering the diff, a lint, a reproduction of the original bug). Which tests to run is decided by `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`.
+A handed-over row uses this form instead:
+
+```
+**Verified:** handed over (`Checks` row: <command>, State <hash>) → <result>
+```
+
+- List each check that ran in this pass (tests covering the diff, a lint, a reproduction of the original bug). Which tests to run is decided by `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md`.
+- A handed-over row uses the second form and counts only while its `State` matches the current tree (`scoped-test-execution` § Checks Handoff).
 - When nothing could be executed (no test setup, missing environment), say so on that line — `**Verified:** nothing executable — <reason>; verdict is from reading only`. Never omit the line.
 - Mocks, prose or the author's intent are not evidence when running the code was feasible.
 
@@ -170,6 +177,7 @@ main conversation or the outermost command, never by a spawned reviewer.
 | **Round** | One round = the reviewers run, the findings are applied. Round 1 is the original review |
 | **Re-review** | After applying, re-spawn only the reviewers whose last report had a `BLOCKING` or `SUGGESTION` row, on the same target. Each prompt carries that reviewer's previous Findings Table and asks it to confirm each row is fixed and to report regressions the fixes introduced |
 | **Cap** | 3 rounds in total |
+| **Checks** | A fix round reruns checks only for its own fix (`scoped-test-execution` § Checks Handoff); unaffected `Checks` rows carry over |
 | **Apply** | "Apply all" applies `BLOCKING` and `SUGGESTION` rows of later rounds without asking; `NITPICK` rows are listed; `QUESTION` rows go to the user. "Apply selected" asks again each round. A fix that needs a new file, a behavior change or anything outside the reviewed scope is asked about, never applied silently |
 
 The loop ends in exactly one terminal state, reported in one line (`Review loop: clean after 2 rounds`):

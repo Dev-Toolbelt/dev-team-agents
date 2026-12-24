@@ -68,7 +68,7 @@ These duties sit outside the specialists' category lists and apply to every revi
 
 ### Run the linters before commenting on style
 
-Run whatever the project defines (CLAUDE.md or README: `npm run lint`, `composer phpcs`, `ruff check .`, `rubocop`). Only flag style issues the linters did not already catch. A linter finding is the linter's to report, not yours to restate.
+Follow `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Checks Handoff for your role (owner or not); a routed BOTH review is never the owner. When no owner was named, or you are the owner, run whatever the project defines (CLAUDE.md or README: `npm run lint`, `composer phpcs`, `ruff check .`, `rubocop`); otherwise read the lint result from the handed-over table. Only flag style issues the linters did not already catch. A linter finding is the linter's to report, not yours to restate.
 
 ### Sweep for cross-cutting silent bugs
 

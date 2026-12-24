@@ -118,7 +118,7 @@ SonarQube SAST complements — it does not replace — manual analysis and the s
 
 ## Tooling & Dependency Audit
 
-Load `.dev-team-agents/skills/security/dependency-audit/SKILL.md` and follow its order: always-run tier (secret history scan + broad SAST) → ecosystem lockfile signal → matching dependency scanner → language-specific SAST. Run only what the repository's signals justify — a single-language project should run two or three commands, not nine. The skill owns the reporting thresholds, the missing-tool policy (`NOT RUN` is never a pass), and the output discipline for scanner results.
+Load `.dev-team-agents/skills/security/dependency-audit/SKILL.md` and follow its order: always-run tier (secret history scan + broad SAST) → ecosystem lockfile signal → matching dependency scanner → language-specific SAST. Run only what the repository's signals justify — a single-language project should run two or three commands, not nine. The skill owns the reporting thresholds, the missing-tool policy (`NOT RUN` is never a pass), and the output discipline for scanner results. Scanners always run: they are not in the `Checks` table. Lint and type-check results come from that table when one is handed over (`scoped-test-execution` § Checks Handoff).
 
 ---
 

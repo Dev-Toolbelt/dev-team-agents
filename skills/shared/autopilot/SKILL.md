@@ -153,7 +153,7 @@ A refusal's `details.reason` decides the next action:
 |---|---|---|
 | Question tool denied by the hook | `note` the logged entry, then apply § Decision Policy | `question` |
 | Approval prompt denied | Never retry the action through another tool or command shape. Needed for the step → class C | `permission` |
-| Failing tests | A fix loop of at most 3 attempts inside the step's scope. Never weaken, skip or delete a test or loosen an assertion. At the cap, park the step | `test-failure` |
+| Failing tests | A fix loop of at most 3 attempts inside the step's scope. Never weaken, skip or delete a test or loosen an assertion. At the cap, park the step. Each attempt reruns only the checks its fix touches; the rest of the `Checks` table carries over (`scoped-test-execution` § Checks Handoff) | `test-failure` |
 | Blocked tool or sandbox refusal | Never retry with another escalation (another shell form, `sudo`, another tool). Park | `blocked-tool` |
 | Tracker write refused by the guard (its entry's question starts `Tracker write deferred:`) | Already logged as a class B entry, which is the deferred write. Do the local part (the sprint file) and continue. Do not `defer`, `note` or park it; the next attended `/devteam:sprint` Step 2 offers it (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Consent) | `action` |
 | Remote action denied by the guard | `note` the logged entry. Never retry it in another shape: use the § Remote Actions command when the run grants it, otherwise park | `blocked-tool` |

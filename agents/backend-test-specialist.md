@@ -62,7 +62,7 @@ For each piece of code, ask:
 
 Load and apply `.dev-team-agents/skills/testing/test-strategy/SKILL.md` and `.dev-team-agents/skills/testing/test-pyramid/SKILL.md`.
 
-Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — it governs which tests you run (those covering the touched code) and the single exception that allows a full-suite run.
+Load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` before executing any test command — it governs which tests you run (those covering the touched code) and the single exception that allows a full-suite run. When the spawn prompt names you the last writer, run the handoff set once when your work is finished and report its `Checks` table; never skip it (§ Checks Handoff).
 
 Load contextually based on the task:
 - `.dev-team-agents/skills/testing/contract-testing/SKILL.md` — when testing API contracts between services (consumer-driven contracts, provider verification)
