@@ -1,0 +1,21 @@
+[
+  { "name": "type:feature", "color": "1D76DB", "description": "New user-facing capability" },
+  { "name": "type:bug", "color": "D73A4A", "description": "Something works differently than specified" },
+  { "name": "type:chore", "color": "C5DEF5", "description": "Maintenance with no user-facing change" },
+  { "name": "type:spike", "color": "D4C5F9", "description": "Time-boxed investigation that ends in a decision" },
+  { "name": "type:docs", "color": "0075CA", "description": "Documentation only" },
+  { "name": "type:epic", "color": "5319E7", "description": "Groups the tasks of one epic as sub-issues" },
+  { "name": "area:backend", "color": "C2E0C6", "description": "Server-side code: API, services, jobs" },
+  { "name": "area:frontend", "color": "C2E0C6", "description": "UI code: pages, components, client state" },
+  { "name": "area:mobile", "color": "C2E0C6", "description": "iOS, Android or cross-platform app code" },
+  { "name": "area:database", "color": "C2E0C6", "description": "Schema, migrations, queries, indexes" },
+  { "name": "area:devops", "color": "C2E0C6", "description": "CI/CD, containers, infrastructure, deploy" },
+  { "name": "area:design", "color": "C2E0C6", "description": "Design system, UX flows, visual specs" },
+  { "name": "area:security", "color": "C2E0C6", "description": "Security fix or hardening" },
+  { "name": "area:docs", "color": "C2E0C6", "description": "Documentation, runbooks, changelogs" },
+  { "name": "priority:high", "color": "B60205", "description": "Do first: blocks users or other work" },
+  { "name": "priority:medium", "color": "FBCA04", "description": "Normal order" },
+  { "name": "priority:low", "color": "0E8A16", "description": "When time allows" },
+  { "name": "status:blocked", "color": "D93F0B", "description": "Waiting on another issue or an outside party" },
+  { "name": "needs-triage", "color": "EDEDED", "description": "Not yet labeled by type, area and priority" }
+]

@@ -1,0 +1,67 @@
+name: Task
+description: A unit of work, usually from a sprint. Links the spec instead of copying it.
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Link the spec and list the scenarios this task covers. Fill **Acceptance criteria** only when there is no spec.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What needs to be done, technical enough for a developer to start.
+      placeholder: Add GET /reports/{id}/export.csv returning the cost report as CSV.
+    validations:
+      required: true
+  - type: input
+    id: spec
+    attributes:
+      label: Spec
+      description: Link to the spec file on the default branch, or "none".
+      placeholder: https://github.com/<owner>/<repo>/blob/main/docs/specs/<feature>.md
+    validations:
+      required: true
+  - type: input
+    id: covers
+    attributes:
+      label: Covers scenarios
+      description: Scenario IDs from the spec that this task delivers. Leave empty when Spec is "none".
+      placeholder: S1, S3
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: Only when Spec is "none". One checkbox line per criterion.
+      placeholder: |
+        - [ ] An empty report exports the header row only
+        - [ ] Totals in the file match the report page
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where the work happens. Pick every area the task touches.
+      multiple: true
+      options:
+        - backend
+        - frontend
+        - mobile
+        - database
+        - devops
+        - design
+        - security
+        - docs
+    validations:
+      required: true
+  - type: input
+    id: depends-on
+    attributes:
+      label: Depends on
+      description: Issues that must be done before this one starts, or "none".
+      placeholder: "#121, #122"
+    validations:
+      required: false

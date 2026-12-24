@@ -1,0 +1,40 @@
+name: Epic
+description: Groups the tasks that deliver one outcome. Tasks attach as sub-issues.
+title: "[Epic] "
+labels: ["type:epic"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The reasoning lives in the docs. Link them here; do not copy their content.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What the user can do when every child task is done, in one or two sentences.
+      placeholder: Finance can download any cost report as a CSV file.
+    validations:
+      required: true
+  - type: textarea
+    id: spec-links
+    attributes:
+      label: Spec links
+      description: The scope overview, the epics doc and every spec this epic delivers, as links on the default branch.
+      placeholder: |
+        - Scope overview: https://github.com/<owner>/<repo>/blob/main/docs/backlog/overview-<scope>.md
+        - Spec: https://github.com/<owner>/<repo>/blob/main/docs/specs/<feature>.md
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this epic does not deliver.
+      placeholder: |
+        - Scheduled exports by email
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        **Child tasks** are tracked as sub-issues. Add them from the sidebar after the epic exists. Where sub-issues are not available, list them in this description as `- [ ] #123`.
