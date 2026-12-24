@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from '../../src/renderer/runs/RunSurface.js';
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
-import { placeOfTab, tabOfPlace } from '../../src/renderer/runs/tabPlaces.js';
+import { placeOfSection } from './runsSupport.js';
 import { toastInfo } from '../../src/renderer/toasts.js';
 import type { WorkflowEventMessage, WorkflowQueueEntry, WorkflowSnapshot } from '../../src/shared/api.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
@@ -35,7 +35,7 @@ function Grab() {
 function Shell({ initialTab = 'projects' }: { initialTab?: string }) {
   const [tab, setTab] = useState(initialTab);
   return (
-    <RunsProvider place={placeOfTab(tab)} onNavigate={(place) => setTab(tabOfPlace(place))}>
+    <RunsProvider place={placeOfSection(tab)} onNavigate={(place) => setTab(place.section)}>
       <Grab />
       <p data-testid="tab">{tab}</p>
       <input aria-label="a field" />

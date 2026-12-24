@@ -15,7 +15,7 @@ const FEATURE_FILES = [
   'src/renderer/newProject/IntakeScreen.tsx',
   'src/renderer/tools/ToolIntakeScreen.tsx',
   'src/renderer/screens/ProjectRunOutputs.tsx',
-  'src/renderer/screens/ProjectSettings.tsx',
+  'src/renderer/screens/ProjectWorkspace.tsx',
   'src/renderer/screens/ProjectRow.tsx',
   'src/renderer/App.tsx',
   'src/main/workflowQueue.ts',

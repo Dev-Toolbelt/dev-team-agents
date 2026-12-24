@@ -45,7 +45,7 @@ import { useDragScroll } from '../useDragScroll.js';
 import type { BoardCardRef } from './Canvas.js';
 import { useTaskGraph } from '../useTaskGraph.js';
 import { costLabel, displayedCost, nodeTokensLabel } from '../canvasModel.js';
-import { errorText, useBoardFeed } from '../boardFeed.js';
+import { errorText, useBoardFeed, type BoardProblem } from '../boardFeed.js';
 import { SegmentedControl } from '../SegmentedControl.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import {
@@ -136,12 +136,6 @@ export function ProjectBoard({
   name,
   active = true,
   clock = Date.now,
-  period: hostPeriod,
-  onPeriodChange,
-  parent,
-  back,
-  description,
-  keepProblemOnLeave = false,
 }: {
   projectId: string;
   view: BoardView;
@@ -150,37 +144,25 @@ export function ProjectBoard({
   name?: string | undefined;
   active?: boolean;
   clock?: () => number;
-  /** For a host that shares one period between boards; otherwise the board keeps its own. */
-  period?: Period | undefined;
-  onPeriodChange?: ((period: Period) => void) | undefined;
-  /** The level above this board, drawn first in the trail. */
-  parent?: PageCrumb | undefined;
-  back?: { to: string; onBack: () => void } | undefined;
-  description?: ReactNode;
-  /** For a host that decides itself when a failure notice is dropped. */
-  keepProblemOnLeave?: boolean;
 }) {
   const t = useT();
-  const { feed, settings, loadFailed, dismissProblem } = useBoardFeed();
-  const [ownPeriod, setOwnPeriod] = useState<Period>('7d');
-  const period = hostPeriod ?? ownPeriod;
+  const { feed, settings, loadFailed, problem } = useBoardFeed();
+  const [period, setPeriod] = useState<Period>('7d');
+  // A failure notice belongs to each board: leaving this one drops it here and nowhere else.
+  const [dismissed, setDismissed] = useState<BoardProblem | null>(null);
   const project = useMemo(() => feed.projects.find((each) => each.project_id === projectId), [feed.projects, projectId]);
   const shownName = name ?? (project === undefined ? undefined : boardProjectName(project, {}));
   const canvas = view === 'canvas';
 
-  useOnDeactivate(active, () => {
-    if (!keepProblemOnLeave) dismissProblem();
-  });
+  useOnDeactivate(active, () => setDismissed(problem));
 
-  const trail: PageCrumb[] = parent === undefined ? [] : [parent];
-  trail.push({ label: shownName ?? t('board.heading'), ...(canvas ? { onSelect: () => onViewChange('board') } : {}) });
+  const trail: PageCrumb[] = [{ label: shownName ?? t('board.heading'), ...(canvas ? { onSelect: () => onViewChange('board') } : {}) }];
   if (canvas) trail.push({ label: t('board.panel.canvas') });
 
   return (
     <PageLayout
-      back={back}
       trail={trail}
-      description={description ?? t('board.project.lead')}
+      description={t('board.project.lead')}
       fill={canvas && project !== undefined}
       actions={
         active ? (
@@ -194,18 +176,12 @@ export function ProjectBoard({
                 { value: 'canvas', label: t('board.panel.canvas'), icon: <Network className="size-4" aria-hidden="true" /> },
               ]}
             />
-            <BoardControls
-              period={period}
-              onPeriodChange={(next) => {
-                setOwnPeriod(next);
-                onPeriodChange?.(next);
-              }}
-            />
+            <BoardControls period={period} onPeriodChange={setPeriod} />
           </>
         ) : undefined
       }
     >
-      {active ? <BoardNotices /> : null}
+      {active ? <BoardNotices problem={problem === dismissed ? null : problem} /> : null}
       {project !== undefined ? (
         // Keyed by project: a host that retargets this board starts with fresh filters.
         <ProjectPanel
@@ -235,7 +211,7 @@ function NoProject({ feed }: { feed: BoardFeed }) {
 }
 
 /** The period, refresh and board settings of a board header. */
-export function BoardControls({ period, onPeriodChange }: { period: Period; onPeriodChange: (period: Period) => void }) {
+function BoardControls({ period, onPeriodChange }: { period: Period; onPeriodChange: (period: Period) => void }) {
   const t = useT();
   const scoped = useScopedId();
   const { settings, setSettings, refreshing, refresh } = useBoardFeed();
@@ -266,9 +242,9 @@ export function BoardControls({ period, onPeriodChange }: { period: Period; onPe
 }
 
 /** The failure of a read or refresh, and the state of the task stream. */
-export function BoardNotices() {
+function BoardNotices({ problem }: { problem: BoardProblem | null }) {
   const t = useT();
-  const { feed, problem } = useBoardFeed();
+  const { feed } = useBoardFeed();
   return (
     <>
       {problem !== null ? (

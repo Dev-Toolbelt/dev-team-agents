@@ -14,7 +14,7 @@ import { formatDateTime, regionalLocale } from '../i18n/format.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import { PageLayout } from '../PageLayout.js';
-import { Empty } from '../Problem.js';
+import { Empty, Problem } from '../Problem.js';
 import { toastRefusal } from '../toasts.js';
 import type { RunOutputsState } from './useRunOutputs.js';
 
@@ -72,6 +72,7 @@ export function ProjectRunOutputs({
   revision,
   focus,
   onOpenRun,
+  onRetry,
 }: {
   project: ProjectRecord;
   state: RunOutputsState;
@@ -80,6 +81,7 @@ export function ProjectRunOutputs({
   revision: number;
   focus: LibraryFocus | null;
   onOpenRun?: ((ref: OutputRunRef) => void) | undefined;
+  onRetry?: (() => void) | undefined;
 }) {
   const t = useT();
   const scoped = useScopedId();
@@ -124,8 +126,17 @@ export function ProjectRunOutputs({
           <p role="status" className="text-sm text-muted-foreground">
             {t('projects.runOutputs.loading')}
           </p>
+        ) : state.phase === 'failed' ? (
+          <div className="space-y-3">
+            <Problem problem={state.problem} />
+            {onRetry !== undefined ? (
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                {t('projects.common.tryAgain')}
+              </Button>
+            ) : null}
+          </div>
         ) : (
-          <Empty>{t('projects.runOutputs.emptyRedirect')}</Empty>
+          <Empty>{t('projects.runOutputs.empty')}</Empty>
         )}
       </PageLayout>
     );

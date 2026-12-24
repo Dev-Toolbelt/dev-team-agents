@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The provider's picture on the account screens (initials as the fallback), when it is loaded,
- * and the header's menu button, now left of the logo.
+ * The provider's picture on the account screens (initials as the fallback) and when it is loaded.
  */
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
@@ -10,8 +9,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { App } from '../../src/renderer/App.js';
-import { AccountMenu } from '../../src/renderer/account/AccountMenu.js';
 import { AccountProvider } from '../../src/renderer/account/AccountContext.js';
 import { Profile } from '../../src/renderer/account/Profile.js';
 import { Avatar } from '../../src/renderer/account/support.js';
@@ -19,7 +16,6 @@ import type { AuthAvatarImage, DevteamBridge } from '../../src/shared/api.js';
 import {
   authState,
   blockedState,
-  cliResolutionNotFound,
   deferred,
   fakeBridge,
   installBridge,
@@ -72,31 +68,19 @@ describe('Avatar', () => {
   });
 });
 
-describe('the header account button', () => {
-  function mountMenu(overrides: Partial<DevteamBridge>) {
-    installBridge(fakeBridge(overrides));
+describe('the profile picture', () => {
+  it('shows the initials while there is no picture, and when the picture never loads', async () => {
+    installBridge(fakeBridge({ authAvatar: vi.fn(() => Promise.reject(new Error('gone'))) }));
     render(
       <AccountProvider enabled>
-        <AccountMenu onOpen={vi.fn()} />
+        <Profile />
       </AccountProvider>,
     );
-  }
-
-  it('shows the picture once it arrives, with the same accessible name', async () => {
-    mountMenu(withAvatar(picture()));
-    const button = await screen.findByRole('button', { name: /account: ana souza/i });
-    await waitFor(() => expect(button.querySelector('img')).toHaveAttribute('src', PICTURE));
+    await screen.findByRole('heading', { level: 3, name: 'Ana Souza' });
+    expect(screen.getByText('AS')).toBeInTheDocument();
+    expect(document.querySelector('header img')).toBeNull();
   });
 
-  it('shows the initials while there is no picture, and when the picture never loads', async () => {
-    mountMenu({ authAvatar: vi.fn(() => Promise.reject(new Error('gone'))) });
-    const button = await screen.findByRole('button', { name: /account: ana souza/i });
-    expect(button).toHaveTextContent('AS');
-    expect(button.querySelector('img')).toBeNull();
-  });
-});
-
-describe('the profile picture', () => {
   async function mountProfile(image: AuthAvatarImage, extra: Partial<DevteamBridge> = {}) {
     installBridge(fakeBridge(withAvatar(image, extra)));
     render(
@@ -104,7 +88,7 @@ describe('the profile picture', () => {
         <Profile />
       </AccountProvider>,
     );
-    await screen.findByRole('heading', { level: 2, name: 'Ana Souza' });
+    await screen.findByRole('heading', { level: 3, name: 'Ana Souza' });
   }
 
   it.each(['google', 'github'] as const)('shows the %s picture in the profile header', async (source) => {
@@ -189,39 +173,5 @@ describe('when the picture is asked for', () => {
     await waitFor(() => expect(bridge.authCheck).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(bridge.authAvatar).not.toHaveBeenCalled();
-  });
-});
-
-describe('the header menu button', () => {
-  it('is left of the logo, in the no-drag row, and is the first stop of the Tab order', async () => {
-    installBridge(fakeBridge());
-    const user = userEvent.setup();
-    render(<App />);
-    const menu = await screen.findByRole('button', { name: 'Menu' });
-    const logo = screen.getByRole('heading', { level: 1 });
-    expect(menu.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(menu.closest('.no-drag')).not.toBeNull();
-    expect(menu.closest('.no-drag')).toBe(logo.closest('.no-drag'));
-    await user.tab();
-    expect(menu).toHaveFocus();
-  });
-
-  it('opens its list aligned to the left edge of the button', async () => {
-    installBridge(fakeBridge());
-    const user = userEvent.setup();
-    render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'Menu' }));
-    expect(await screen.findByRole('menu')).toHaveAttribute('data-align', 'start');
-  });
-
-  it('keeps its slot, empty, when there is no menu, so the logo does not move', async () => {
-    installBridge(fakeBridge({ resolveCli: vi.fn(() => Promise.resolve(cliResolutionNotFound())) }));
-    render(<App />);
-    expect(await screen.findByText(/no devteam cli on this host/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument();
-    const slot = document.querySelector('[data-slot="nav-menu-slot"]');
-    expect(slot).not.toBeNull();
-    expect(slot?.className).toContain('size-9');
-    expect(slot?.childElementCount).toBe(0);
   });
 });

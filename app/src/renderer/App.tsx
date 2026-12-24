@@ -1,37 +1,23 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, ExternalLink, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Slot } from './git/Slot.js';
-import { useAppLanguage, useT } from './i18n/LanguageProvider.js';
-import { Hint } from '@/components/ui/tooltip';
+import { useT } from './i18n/LanguageProvider.js';
 import { Toaster } from '@/components/ui/sonner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Board } from './screens/Board.js';
-import { Integrations } from './screens/Integrations.js';
-import { GlobalPlugins } from './screens/GlobalPlugins.js';
-import { Projects } from './screens/Projects.js';
-import { RunsProvider } from './runs/RunsProvider.js';
-import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from './runs/RunSurface.js';
-import { RunsScreen } from './runs/RunsScreen.js';
-import { placeOfTab, tabOfPlace } from './runs/tabPlaces.js';
-import { Settings } from './screens/Settings.js';
-import { NavMenu, focusActivePanel, type NavMenuItem } from './NavMenu.js';
-import { NotificationBell } from './NotificationBell.js';
+import { StatusBar } from './navigation/StatusBar.js';
+import { useWorkspace, WorkspaceProvider } from './navigation/WorkspaceProvider.js';
+import { WorkspaceRuns, WorkspaceShell, type ProjectRequest } from './navigation/WorkspaceShell.js';
+import { RunDock, RunLiveRegion, RunsToaster } from './runs/RunSurface.js';
 import { UpdateBanner } from './UpdateBanner.js';
 import { AccountGate } from './account/AccountGate.js';
-import { AccountMenu } from './account/AccountMenu.js';
 import { AccountProvider, useAccount } from './account/AccountContext.js';
-import { ProfilePage } from './account/ProfilePage.js';
 import { ShellInfoProvider } from './account/ShellInfo.js';
-import { ErrorBoundary, lazyScreen } from './ErrorBoundary.js';
-import { Loading, LoadingScreen } from './Problem.js';
+import { Loading } from './Problem.js';
 import { InstallCliButton } from './InstallCliButton.js';
 import { Onboarding } from './onboarding/Onboarding.js';
 import { shouldRun } from './onboarding/steps.js';
-import { isPrerelease } from '../shared/appVersion.js';
 import { hostPlatformFrom } from '../shared/directoryPaths.js';
 // From derived/, never from the brand source beside it: Vite emits whatever it is handed,
 // and the 2400px source put 224 kB of bundle into a 20px image. Regenerate with
@@ -41,7 +27,6 @@ import wordmarkLight from './logo/derived/wordmark-light-720.png';
 import wordmarkDark from './logo/derived/wordmark-dark-720.png';
 import lockupLight from './logo/derived/horizontal-light-720.png';
 import lockupDark from './logo/derived/horizontal-dark-720.png';
-import type { Translate } from '../shared/i18n/index.js';
 import type {
   AppIntent,
   BuildInfo,
@@ -51,24 +36,18 @@ import type {
   OperationResult,
 } from '../shared/api.js';
 
-// Split into their own chunks: neither tab is mounted until it is opened.
-const Catalog = lazyScreen(() => import('./screens/Catalog.js').then((module) => module.Catalog));
-const Skills = lazyScreen(() => import('./screens/Skills.js').then((module) => module.Skills));
-
 /**
  * The shell: which CLI was resolved, what the compatibility handshake said, and the
  * screens.
  *
- * The header carries the brand, the menu, the bell and the account. The versions — this
- * app's and the harness's, which Projects compares against — and whether a CLI was found at
- * all sit in the status bar at the bottom, except on the Board, which uses the height and
- * shows them at the foot of the header menu instead. "Which `devteam` is this?" —
+ * A signed-in window draws the workspace navigation (ADR-0124); the other screens keep a plain
+ * header. The versions — this app's and the harness's, which Projects compares against — and
+ * whether a CLI was found at all sit in the status bar at the bottom. "Which `devteam` is this?" —
  * path, source, contract, write actions — is answered in full in the platform's native
  * About window (ADR-0011) — see `main/about.ts`.
  */
 export function App() {
   const t = useT();
-  const appLanguage = useAppLanguage();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [resolution, setResolution] = useState<CliResolution | null>(null);
   const [environment, setEnvironment] = useState<EnvironmentReport | null>(null);
@@ -82,51 +61,12 @@ export function App() {
   // than left as an endless "Looking for a devteam CLI…".
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadErrorRef = useRef<HTMLDivElement>(null);
-  const [tab, setTabState] = useState('projects');
-  const pluginsVisited = useRef(false);
-  if (tab === 'plugins') pluginsVisited.current = true;
-  // The tab the person left last, so a screen that is a way in from another one can lead back to it.
-  const [previousTab, setPreviousTab] = useState<string | null>(null);
-  const tabRef = useRef('projects');
-  // The Board hides the tab strip, so a tab that held focus is gone from the page by now.
-  useEffect(() => {
-    if (tab === 'board') focusActivePanel();
-  }, [tab]);
-  const setTab = useCallback((next: string) => {
-    if (tabRef.current !== next) {
-      setPreviousTab(tabRef.current);
-      tabRef.current = next;
-    }
-    setTabState(next);
-  }, []);
-  // The Account screen is a page of its own over the tabs, which stay mounted underneath.
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [profileGroup, setProfileGroup] = useState<string | undefined>(undefined);
-  const accountButton = useRef<HTMLButtonElement>(null);
-  const closeProfile = useCallback(() => {
-    setProfileOpen(false);
-    setProfileGroup(undefined);
-  }, []);
-  function openAccount(group?: string) {
-    setProfileGroup(group);
-    setProfileOpen(true);
-  }
-  // Bumped whenever an account-level integration write succeeds, so each project's
-  // Integrations tab (kept mounted) reloads its account readout.
-  const [integrationsNonce, setIntegrationsNonce] = useState(0);
-  const onAccountChanged = useCallback(() => setIntegrationsNonce((n) => n + 1), []);
-  const [openRequest, setOpenRequest] = useState<{ projectId: string; nonce: number; healthCheck?: boolean } | null>(null);
+  // A project a notification, the bell or a run link asked for, until the workspace takes it.
+  const [projectRequest, setProjectRequest] = useState<ProjectRequest | null>(null);
+  const projectRequests = useRef(0);
+  const takeProjectRequest = useCallback(() => setProjectRequest(null), []);
   // Bumped by a click on `update.available` (ADR-0078): the update banner checks again and takes focus.
   const [updateNonce, setUpdateNonce] = useState(0);
-
-  // A run's project link or Library action: the project's own screen, on the Projects tab.
-  const openProjectFromRuns = useCallback(
-    (projectId: string) => {
-      setOpenRequest({ projectId, nonce: Date.now() });
-      setTab('projects');
-    },
-    [setTab],
-  );
 
   async function finishOnboarding() {
     try {
@@ -135,7 +75,6 @@ export function App() {
       // The flag is a convenience; the tabs open either way.
     }
     setOnboardingDone(true);
-    setTab('projects');
   }
 
   // Bumped by `load()` and `recheckProjects`: an older answer never overwrites a newer one.
@@ -156,8 +95,8 @@ export function App() {
   }, []);
 
   function openProject(projectId: string, healthCheck = false) {
-    setTab('projects');
-    setOpenRequest((previous) => ({ projectId, nonce: (previous?.nonce ?? 0) + 1, ...(healthCheck ? { healthCheck } : {}) }));
+    projectRequests.current += 1;
+    setProjectRequest({ projectId, healthCheck, nonce: projectRequests.current });
   }
 
   /** A notification asked for an action (ADR-0078): the update banner, or a project's health check. */
@@ -246,43 +185,23 @@ export function App() {
           ? 'no-cli'
           : 'tabs';
 
-  const profileShown = profileOpen && screen === 'tabs';
-  // Leaving the tabs screen (a reload, no CLI) closes the Account page.
-  useEffect(() => {
-    if (profileOpen && screen !== 'tabs') closeProfile();
-  }, [profileOpen, screen, closeProfile]);
-  // Back from the Account page puts the focus on the avatar that opened it.
-  const wasProfileShown = useRef(false);
-  useEffect(() => {
-    if (wasProfileShown.current && !profileShown) accountButton.current?.focus();
-    wasProfileShown.current = profileShown;
-  }, [profileShown]);
   const cliFound = !busy && resolution !== null && resolution.found;
 
-  // The Account page replaces the whole frame (header, tabs, status bar), which stays mounted
-  // underneath: a project's unsaved edits live in it.
-  const frame = (
-    <div className={`flex h-full flex-col ${profileShown ? 'hidden' : ''}`}>
+  const notices = (
+    <>
+      {build !== null && !build.codeSigned && build.packaged && hostPlatform() !== 'win32' ? <UnsignedBuildNotice /> : null}
+
+      {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
+          search found nothing, and the user needs both facts on the same screen. */}
+      <EnvironmentBanner environment={environment} busy={busy} />
+    </>
+  );
+
+  // The header of the screens that have no navigation: the signed-in ones draw their own.
+  const entry = (
+    <>
       <header className="app-drag border-b bg-card/60 px-6 pt-8 pb-4">
         <div className="no-drag flex flex-wrap items-center gap-x-3 gap-y-1">
-          {/* The menu is first, left of the logo, so it is the first stop of the Tab order. Its
-              slot keeps its width while the menu is absent (first run, no CLI), so the logo
-              does not jump. */}
-          <div className="flex size-9 shrink-0 items-center justify-center self-center" data-slot="nav-menu-slot">
-            {screen === 'tabs' ? (
-              <NavMenu
-                items={menuItems(t, appLanguage.enabled)}
-                current={tab}
-                onSelect={setTab}
-                footer={
-                  <>
-                    {build !== null ? <AppVersion version={build.appVersion} /> : null}
-                    <CliLine resolution={resolution} busy={busy} onRetry={() => void load()} hideHarness={false} interactive={false} />
-                  </>
-                }
-              />
-            ) : null}
-          </div>
           {/* The lockup with the slogan cropped off, not the symbol and not the full
               composition. The guide warns against the slogan at a size that hurts its
               legibility, which is why this row carried the symbol alone before —
@@ -312,15 +231,6 @@ export function App() {
               className="hidden h-9 w-auto mix-blend-screen dark:block"
             />
           </h1>
-          <div className="ml-auto flex items-center gap-2 self-center">
-            {/* Notification text and the account are for an entitled account only. */}
-            {screen === 'tabs' ? (
-              <Unlocked>
-                <NotificationBell onOpenProject={openProject} onIntent={openIntent} onOpenSettings={() => openAccount('account-prefs')} />
-                <AccountMenu triggerRef={accountButton} onOpen={() => openAccount()} />
-              </Unlocked>
-            ) : null}
-          </div>
         </div>
       </header>
 
@@ -328,13 +238,7 @@ export function App() {
           (every `sr-only` text): without it they were placed against the page and stretched
           the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-auto px-6 py-5">
-        {build !== null && !build.codeSigned && build.packaged && hostPlatform() !== 'win32' ? <UnsignedBuildNotice /> : null}
-
-        {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
-            search found nothing, and the user needs both facts on the same screen. */}
-        <EnvironmentBanner environment={environment} busy={busy} />
-
-        {screen === 'tabs' ? <UpdateBanner environment={environment} checkNonce={updateNonce} /> : null}
+        {notices}
 
         {screen === 'loading' ? (
           <Loading what={t('shell.loading.firstRun')} />
@@ -355,103 +259,42 @@ export function App() {
             onRetry={() => void load()}
             onFinished={() => void finishOnboarding()}
           />
-        ) : screen === 'no-cli' ? (
-          <NoCli resolution={resolution} onRetry={() => void load()} />
         ) : (
-          <>
-            <HandshakeBanner handshake={handshake} />
-            <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col">
-              {tab === 'board' ? null : (
-                <TabsList>
-                  <TabsTrigger value="projects">{t('shell.tab.projects')}</TabsTrigger>
-                  <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
-                  <TabsTrigger value="runs">{t('runs.tab.label')}</TabsTrigger>
-                  <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
-                  <TabsTrigger value="plugins">{t('shell.tab.plugins')}</TabsTrigger>
-                </TabsList>
-              )}
-              {/* Kept mounted while another tab is shown: the project settings screen lives
-                  inside this tab, and unmounting it would silently drop unsaved edits. */}
-              <TabsContent value="projects" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label={t('shell.screen.projects')} resetKey={tab}>
-                  <Projects
-                    environment={environment}
-                    active={tab === 'projects'}
-                    openRequest={openRequest}
-                    onOpenIntegrations={() => setTab('integrations')}
-                    integrationsNonce={integrationsNonce}
-                  />
-                </ErrorBoundary>
-              </TabsContent>
-              {/* Kept mounted so the live feed keeps streaming; leaving the tab still returns
-                  it to the overview (see `Board`). */}
-              <TabsContent
-                value="board"
-                forceMount
-                aria-label={t('shell.tab.board')}
-                className="pt-4 data-[state=active]:flex data-[state=active]:flex-1 data-[state=active]:flex-col data-[state=inactive]:hidden"
-              >
-                <Board
-                  active={tab === 'board'}
-                  backTo={tabLabel(t, previousTab ?? 'projects')}
-                  onBack={() => setTab(previousTab !== null && previousTab !== 'board' ? previousTab : 'projects')}
-                />
-              </TabsContent>
-              {/* Catalog, Global Skills and Settings have no trigger in the strip: the header
-                  menu selects them through the same `tab` state. Each panel is
-                  named here, since Radix would label it by a trigger that does not exist. */}
-              <TabsContent value="catalog" aria-label={t('shell.tab.catalog')} className="pt-4">
-                <ErrorBoundary label={t('shell.screen.catalog')}>
-                  <Suspense fallback={<LoadingScreen what={t('shell.loading.catalog')} />}>
-                    <Catalog />
-                  </Suspense>
-                </ErrorBoundary>
-              </TabsContent>
-              <TabsContent value="skills" aria-label={t('shell.tab.skills')} className="pt-4">
-                <ErrorBoundary label={t('shell.screen.skills')}>
-                  <Suspense fallback={<LoadingScreen what={t('shell.loading.skills')} />}>
-                    <Skills environment={environment} />
-                  </Suspense>
-                </ErrorBoundary>
-              </TabsContent>
-              <TabsContent value="settings" aria-label={t('shell.tab.settings')} className="pt-4">
-                <ErrorBoundary label={t('shell.screen.settings')}>
-                  <Settings />
-                </ErrorBoundary>
-              </TabsContent>
-              {/* Kept mounted: a run's detail and the history filters stay as they were while another tab is shown. */}
-              <TabsContent value="runs" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label={t('runs.tab.label')}>
-                  <RunsScreen active={tab === 'runs'} />
-                </ErrorBoundary>
-              </TabsContent>
-              {/* Kept mounted: a typed token or an edited account field is a draft. */}
-              <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label={t('shell.screen.integrations')}>
-                  <Integrations environment={environment} active={tab === 'integrations'} onAccountChanged={onAccountChanged} />
-                </ErrorBoundary>
-              </TabsContent>
-              <TabsContent value="plugins" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label={t('shell.screen.plugins')}>
-                  {pluginsVisited.current ? <GlobalPlugins environment={environment} active={tab === 'plugins'} /> : null}
-                </ErrorBoundary>
-              </TabsContent>
-            </Tabs>
-          </>
+          <NoCli resolution={resolution} onRetry={() => void load()} />
         )}
       </main>
-      <RunLiveRegion />
-      {screen === 'tabs' ? <RunDock floatingPill={tab === 'board'} /> : null}
-      {screen === 'tabs' && tab === 'board' ? <RunSegment floating /> : null}
-      {screen === 'tabs' && tab === 'board' ? null : (
-        <StatusBar
-          build={build}
-          resolution={resolution}
-          busy={busy}
-          onRetry={() => void load()}
-          hideHarness={screen === 'onboarding'}
+    </>
+  );
+
+  const frame = (
+    <div className="flex h-full flex-col">
+      {screen === 'tabs' ? (
+        <WorkspaceShell
+          environment={environment}
+          banners={
+            <>
+              {notices}
+              <UpdateBanner environment={environment} checkNonce={updateNonce} />
+              <HandshakeBanner handshake={handshake} />
+            </>
+          }
+          request={projectRequest}
+          onRequestTaken={takeProjectRequest}
+          onOpenProject={openProject}
+          onIntent={openIntent}
         />
+      ) : (
+        entry
       )}
+      <RunLiveRegion />
+      {screen === 'tabs' ? <RunDock /> : null}
+      <StatusBar
+        build={build}
+        resolution={resolution}
+        busy={busy}
+        onRetry={() => void load()}
+        hideHarness={screen === 'onboarding'}
+      />
     </div>
   );
 
@@ -462,19 +305,19 @@ export function App() {
     // about, and the "no CLI" screen stays reachable.
     <AccountProvider enabled={cliFound}>
       <ShellInfoProvider build={build} resolution={resolution}>
-        <CloseProfileWhenLocked onLocked={closeProfile} />
-        <AccountGate enabled={cliFound}>
-          {/* Inside the gate and behind a found CLI: nothing of the run center mounts, or asks the CLI anything, before the account is let through. */}
-          <RunsGate enabled={cliFound} place={placeOfTab(tab)} onNavigate={(place) => setTab(tabOfPlace(place))} onOpenProject={openProjectFromRuns}>
-            <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
-            {frame}
-            {profileShown ? (
-              <ProfilePage backTo={tabLabel(t, tab)} onBack={closeProfile} group={profileGroup} />
-            ) : null}
-            {/* Write results land here, outside every layout — see `toasts.tsx`. */}
-            <RunsToaster />
-          </RunsGate>
-        </AccountGate>
+        {/* Above the gate, so the open tabs outlive a lock or a reload. */}
+        <WorkspaceProvider>
+          <LeaveAccountWhenLocked />
+          <AccountGate enabled={cliFound}>
+            {/* Inside the gate and behind a found CLI: nothing of the run center mounts, or asks the CLI anything, before the account is let through. */}
+            <RunsGate enabled={cliFound} onOpenProject={openProject}>
+              <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
+              {frame}
+              {/* Write results land here, outside every layout — see `toasts.tsx`. */}
+              <RunsToaster />
+            </RunsGate>
+          </AccountGate>
+        </WorkspaceProvider>
         {/* The sign-in and blocked screens have no run center, so they get the plain toaster. */}
         <GateToaster cliFound={cliFound} />
       </ShellInfoProvider>
@@ -483,8 +326,8 @@ export function App() {
 }
 
 /** The run center exists only once there is a CLI to ask; without one its consumers take their inert fallback. */
-function RunsGate({ enabled, children, ...props }: { enabled: boolean; children: ReactNode } & ComponentProps<typeof RunsProvider>) {
-  return enabled ? <RunsProvider {...props}>{children}</RunsProvider> : <>{children}</>;
+function RunsGate({ enabled, onOpenProject, children }: { enabled: boolean; onOpenProject: (projectId: string) => void; children: ReactNode }) {
+  return enabled ? <WorkspaceRuns onOpenProject={onOpenProject}>{children}</WorkspaceRuns> : <>{children}</>;
 }
 
 /** The toaster for the screens the gate shows instead of the app; the entitled app has `RunsToaster`. */
@@ -493,18 +336,13 @@ function GateToaster({ cliFound }: { cliFound: boolean }) {
   return !cliFound || view.kind === 'entitled' ? null : <Toaster position="bottom-right" richColors />;
 }
 
-/** Children only for an entitled account: notification text and the account button never show before that. */
-function Unlocked({ children }: { children: ReactNode }) {
+/** The Account section does not outlive the gate: a sign-out, a deletion or a lock lands elsewhere next time. */
+function LeaveAccountWhenLocked() {
   const { view } = useAccount();
-  return view.kind === 'entitled' ? <>{children}</> : null;
-}
-
-/** The Account page does not outlive the gate: a sign-out, a deletion or a lock lands on the tabs next time. */
-function CloseProfileWhenLocked({ onLocked }: { onLocked: () => void }) {
-  const { view } = useAccount();
+  const { leaveAccount } = useWorkspace();
   useEffect(() => {
-    if (view.kind !== 'entitled') onLocked();
-  }, [view.kind, onLocked]);
+    if (view.kind !== 'entitled') leaveAccount();
+  }, [view.kind, leaveAccount]);
   return null;
 }
 
@@ -516,132 +354,6 @@ function RecheckOnEntitled({ refused, recheck }: { refused: { current: boolean }
     void recheck();
   }, [refused, recheck]);
   return null;
-}
-
-function tabLabel(t: Translate, tab: string): string {
-  switch (tab) {
-    case 'board':
-      return t('shell.tab.board');
-    case 'runs':
-      return t('runs.tab.label');
-    case 'integrations':
-      return t('shell.tab.integrations');
-    case 'plugins':
-      return t('shell.tab.plugins');
-    case 'catalog':
-      return t('shell.tab.catalog');
-    case 'skills':
-      return t('shell.tab.skills');
-    case 'settings':
-      return t('shell.tab.settings');
-    default:
-      return t('shell.tab.projects');
-  }
-}
-
-/** The header menu: the three tabbed screens, which the Board has no strip for, then the screens that have no tab. */
-function menuItems(t: Translate, settingsShown: boolean): NavMenuItem[] {
-  return [
-    { value: 'projects', label: t('shell.tab.projects'), tab: true },
-    { value: 'board', label: t('shell.tab.board'), tab: true },
-    { value: 'runs', label: t('runs.tab.label'), tab: true },
-    { value: 'integrations', label: t('shell.tab.integrations'), tab: true },
-    { value: 'plugins', label: t('shell.tab.plugins'), tab: true },
-    { value: 'catalog', label: t('shell.tab.catalog') },
-    { value: 'skills', label: t('shell.tab.skills') },
-    // Only while the launch lock is off: the screen holds nothing else yet (S12).
-    ...(settingsShown ? [{ value: 'settings', label: t('shell.tab.settings') }] : []),
-  ];
-}
-
-
-/**
- * The status bar fixed to the bottom of every screen: this app's version and the harness's,
- * or why the harness version is not known yet.
- */
-function StatusBar({
-  build,
-  resolution,
-  busy,
-  onRetry,
-  hideHarness,
-}: {
-  build: BuildInfo | null;
-  resolution: CliResolution | null;
-  busy: boolean;
-  onRetry: () => void;
-  hideHarness: boolean;
-}) {
-  return (
-    // A top-level <footer>, outside any sectioning element, so it is the page's `contentinfo`.
-    <footer className="flex shrink-0 items-center gap-4 border-t bg-card/60 px-6 py-1.5">
-      {build !== null ? <AppVersion version={build.appVersion} /> : null}
-      <CliLine resolution={resolution} busy={busy} onRetry={onRetry} hideHarness={hideHarness} />
-      <RunSegment />
-    </footer>
-  );
-}
-
-/**
- * This app's own version, beside the harness's — two different things, both named so the
- * status bar never shows a bare number. A pre-release (see `isPrerelease`) carries a "beta"
- * badge: the build is for testing, and the badge goes away on its own at the first
- * stable version.
- */
-function AppVersion({ version }: { version: string }) {
-  const t = useT();
-  return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      {t('shell.status.app', { version })}
-      {isPrerelease(version) ? (
-        <Hint content={t('shell.status.betaHint')}>
-          <Badge className="bg-warning text-warning-foreground">
-            {t('shell.status.beta')}
-          </Badge>
-        </Hint>
-      ) : null}
-    </span>
-  );
-}
-
-function CliLine({
-  resolution,
-  busy,
-  onRetry,
-  hideHarness,
-  interactive = true,
-}: {
-  resolution: CliResolution | null;
-  busy: boolean;
-  onRetry: () => void;
-  /** The first run shows no harness version: an internal version number means nothing there (ADR-0030 section 3). */
-  hideHarness: boolean;
-  /** False inside a menu, where a button could not be reached by keyboard: the retry is left out. */
-  interactive?: boolean;
-}) {
-  const t = useT();
-  if (busy || resolution === null) {
-    return <span className="text-xs text-muted-foreground">{t('shell.status.looking')}</span>;
-  }
-  if (!resolution.found) {
-    return (
-      <span className="flex items-center gap-2 text-xs text-destructive">
-        <CircleAlert className="size-3.5" aria-hidden="true" />
-        {t('shell.status.noCli')}
-        {interactive ? (
-          <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onRetry}>
-            {t('shell.common.lookAgain')}
-          </Button>
-        ) : null}
-      </span>
-    );
-  }
-  if (hideHarness) return null;
-  return (
-    <span className="text-xs text-muted-foreground">
-      {t('shell.status.harness', { version: resolution.cli.storeVersion ?? t('shell.status.notInstalled') })}
-    </span>
-  );
 }
 
 /**

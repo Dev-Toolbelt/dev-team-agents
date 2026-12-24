@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Toaster } from '../../src/components/ui/sonner.js';
-import { Board } from '../../src/renderer/screens/Board.js';
+import { Board } from './boardHost.js';
 import type { BoardFeed, BoardProject } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
 import { boardFeed, fakeBridge, installBridge } from './support.js';
@@ -32,8 +32,7 @@ function renderBoard(feed: BoardFeed, overrides: Parameters<typeof fakeBridge>[0
 
 async function openKanban(project: BoardProject, overrides: Parameters<typeof fakeBridge>[0] = {}) {
   const bridge = renderBoard(boardFeed({ projects: [project] }), overrides);
-  fireEvent.click((await screen.findByText('storefront')).closest('button')!);
-  await screen.findByRole('tab', { name: 'storefront', selected: true });
+  await screen.findByRole('heading', { level: 2, name: 'storefront' });
   return bridge;
 }
 
@@ -162,16 +161,6 @@ describe('Board — link clicks send ids, never a URL', () => {
     expect(bridge.openTaskLink).toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(bridge.openTaskLink).mock.calls)).not.toMatch(/https?:|github\.com|gitlab|jira/);
     expect(document.querySelector('a[href]')).toBeNull();
-  });
-});
-
-describe('Board overview — pr_created counts', () => {
-  it('shows the PR/MR Created count and bar segment, and names it in the bar label', async () => {
-    renderBoard(boardFeed({ projects: [linkedProject()] }));
-    const card = (await screen.findByText('storefront')).closest('button')!;
-    expect(within(card).getByText('PR/MR Created').closest('div')?.textContent).toContain('2');
-    const bar = within(card).getByRole('img', { name: '0 to do, 0 in progress, 0 in review, 2 PR/MR created, 0 done' });
-    expect([...bar.children].map((seg) => (seg as HTMLElement).style.flexGrow)).toEqual(['0', '0', '0', '2', '0']);
   });
 });
 

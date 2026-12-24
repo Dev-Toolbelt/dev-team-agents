@@ -7,13 +7,13 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as BoardModel from '../../src/renderer/boardModel.js';
 import * as boardModel from '../../src/renderer/boardModel.js';
-import { Board } from '../../src/renderer/screens/Board.js';
+import { Board } from './boardHost.js';
 import type { BoardFeed, BoardProject } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask, directTask } from '../fixtures/board.js';
 import { boardFeed, fakeBridge, installBridge } from './support.js';
@@ -50,12 +50,9 @@ function renderBoard(feed: BoardFeed, overrides: Parameters<typeof fakeBridge>[0
 async function openKanban(project: BoardProject, overrides: Parameters<typeof fakeBridge>[0] = {}, boardClock: () => number = clock) {
   const user = userEvent.setup({ advanceTimers: (ms) => void ms });
   const harness = renderBoard(boardFeed({ projects: [project] }), overrides, boardClock);
-  fireEvent.click((await screen.findByText('storefront')).closest('button')!);
-  await screen.findByRole('tab', { name: 'storefront', selected: true });
+  await screen.findByRole('heading', { level: 2, name: 'storefront' });
   return { user, ...harness };
 }
-
-const overviewCard = async (name: string) => (await screen.findByText(name)).closest('button')!;
 
 // The strip's first chip is `All sessions`; session `n` (0-based) is chip `n + 1`.
 const stripChips = () => within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
@@ -254,7 +251,7 @@ describe('Board — recovery and disappearance', () => {
     const { push } = renderBoard(boardFeed(), { taskBoard: vi.fn(() => Promise.reject(new Error('ipc closed'))) });
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
     push(boardFeed({ projects: [boardProject()] }));
-    expect(await overviewCard('storefront')).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -264,35 +261,22 @@ describe('Board — recovery and disappearance', () => {
       taskBoard: vi.fn(() => new Promise<BoardFeed>((_resolve, fail) => (reject = fail))),
     });
     push(boardFeed({ projects: [boardProject()] }));
-    expect(await overviewCard('storefront')).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
     await act(async () => {
       reject(new Error('ipc closed'));
       await Promise.resolve();
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(await overviewCard('storefront')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
   });
 
-  it('two open projects with the same folder name get distinguishable tab labels', async () => {
-    const a = boardProject({ project_id: 'pa', root: '/work/acme/storefront' });
-    const b = boardProject({ project_id: 'pb', root: '/play/storefront' });
-    renderBoard(boardFeed({ projects: [a, b] }));
-    fireEvent.click((await screen.findByText('storefront (acme)')).closest('button')!);
-    fireEvent.click((await screen.findByRole('tab', { name: /Overview/ })));
-    fireEvent.click((await screen.findByText('storefront (play)')).closest('button')!);
-    expect(await screen.findByRole('tab', { name: 'storefront (play)', selected: true })).toHaveAttribute('title', 'storefront (play)');
-    expect(screen.getByRole('tab', { name: 'storefront (acme)' })).toBeInTheDocument();
-  });
-
-  it('a project that loses all its tasks leaves the kanban, tells so with no other project, and does not pull the user back', async () => {
+  it('a project that loses all its tasks says so, and shows them again when they come back', async () => {
     const { push } = await openKanban(boardProject());
     push(boardFeed({ projects: [] }));
-    expect(await screen.findByText('That project no longer has tasks.')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'storefront' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/This project has no tasks yet/)).toBeInTheDocument();
 
     push(boardFeed({ projects: [boardProject()] }));
-    expect(await overviewCard('storefront')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'storefront' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
   });
 });
 

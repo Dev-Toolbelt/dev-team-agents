@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
-import { placeOfTab, tabOfPlace } from '../../src/renderer/runs/tabPlaces.js';
+import { placeOfSection } from './runsSupport.js';
 import type { OperationResult, WorkflowHistory, WorkflowHistoryEntry } from '../../src/shared/api.js';
 import { fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
 
@@ -31,7 +31,7 @@ function Grab() {
 function Shell() {
   const [tab, setTab] = useState('runs');
   return (
-    <RunsProvider place={placeOfTab(tab)} onNavigate={(place) => setTab(tabOfPlace(place))}>
+    <RunsProvider place={placeOfSection(tab)} onNavigate={(place) => setTab(place.section)}>
       <Grab />
       <p data-testid="tab">{tab}</p>
       <RunsScreen active={tab === 'runs'} />

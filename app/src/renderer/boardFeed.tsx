@@ -28,8 +28,6 @@ export interface BoardFeedState {
   readonly loadFailed: boolean;
   readonly problem: BoardProblem | null;
   readonly refresh: () => Promise<void>;
-  /** Drops the notice of a failure, for a surface that is left. */
-  readonly dismissProblem: () => void;
   readonly setSettings: (settings: BoardSettings) => void;
 }
 
@@ -100,18 +98,12 @@ export function BoardFeedProvider({ children }: { children: ReactNode }) {
       setRefreshing(false);
     }
   }, []);
-  const dismissProblem = useCallback(() => setProblem(null), []);
 
   const value = useMemo(
-    () => ({ feed, settings, refreshing, loadFailed, problem, refresh, dismissProblem, setSettings }),
-    [feed, settings, refreshing, loadFailed, problem, refresh, dismissProblem],
+    () => ({ feed, settings, refreshing, loadFailed, problem, refresh, setSettings }),
+    [feed, settings, refreshing, loadFailed, problem, refresh],
   );
   return <BoardFeedContext.Provider value={value}>{children}</BoardFeedContext.Provider>;
-}
-
-/** Whether a provider is already above, so a screen mounted on its own can supply one. */
-export function useHasBoardFeed(): boolean {
-  return useContext(BoardFeedContext) !== null;
 }
 
 export function useBoardFeed(): BoardFeedState {

@@ -337,7 +337,7 @@ describe('profile load failure', () => {
       return { bridge, user: userEvent.setup() };
     })();
     expect(await screen.findByText(/your profile could not be loaded/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Ana Souza' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Ana Souza' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /delete my account/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: /danger zone/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /edit display name/i })).not.toBeInTheDocument();
@@ -412,7 +412,8 @@ describe('brand panel, provider marks and Blocked', () => {
     await screen.findByRole('heading', { name: /sign in to dev team agents/i });
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'All projects' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /notifications/i })).not.toBeInTheDocument();
     expect(screen.getAllByText(/app 0\.9\.0 beta · harness 2\.48\.0/).length).toBeGreaterThan(0);
   });

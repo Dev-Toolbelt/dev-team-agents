@@ -31,10 +31,10 @@ export function useRunCounts() {
 }
 
 /**
- * The Execuções segment of the status bar, or its floating pill on the Board (which has no status bar). Hidden when
- * nothing runs, waits, is queued or is unseen. Clicking it, or Cmd/Ctrl+J, toggles the dock.
+ * The Execuções segment of the status bar. Hidden when nothing runs, waits, is queued or is unseen. Clicking it, or
+ * Cmd/Ctrl+J, toggles the dock.
  */
-export function RunSegment({ floating = false }: { floating?: boolean }) {
+export function RunSegment() {
   const t = useT();
   const runs = useRunsOptional();
   const counts = useRunCounts();
@@ -53,7 +53,7 @@ export function RunSegment({ floating = false }: { floating?: boolean }) {
     <Hint content={t('runs.surface.segment.hint', { shortcut })}>
       <Button
         type="button"
-        variant={floating ? 'outline' : 'ghost'}
+        variant="ghost"
         size="xs"
         data-run-segment=""
         aria-expanded={runs.dockOpen}
@@ -61,7 +61,7 @@ export function RunSegment({ floating = false }: { floating?: boolean }) {
         aria-label={t('runs.surface.segment.label') + ': ' + sentence}
         title={runs.dockOpen ? t('runs.surface.segment.close') : t('runs.surface.segment.open')}
         onClick={() => toggleDock(runs.dockOpen, runs.setDockOpen, true)}
-        className={cn(floating ? 'fixed right-3 bottom-3 z-30 h-8 rounded-full bg-card px-3 shadow-md' : 'ml-auto')}
+        className="ml-auto"
       >
         <Icon className={cn('size-3.5', counts.running > 0 && 'motion-safe:animate-spin')} aria-hidden="true" />
         <span className="font-semibold">{t('runs.surface.segment.label')}</span>
@@ -92,7 +92,7 @@ function editable(target: EventTarget | null): boolean {
  * The panel anchored bottom right, one card per run. Not modal: the page behind stays usable. It closes on Esc, its
  * chevron, or a pointer-down outside it (a toast or the segment is not outside).
  */
-export function RunDock({ floatingPill = false }: { floatingPill?: boolean }) {
+export function RunDock() {
   const t = useT();
   const runs = useRuns();
   const headingId = useId();
@@ -163,10 +163,7 @@ export function RunDock({ floatingPill = false }: { floatingPill?: boolean }) {
       ref={panel}
       id={RUN_DOCK_ID}
       aria-labelledby={headingId}
-      className={cn(
-        'fixed right-4 z-30 flex max-h-[calc(100vh-9rem)] w-96 max-w-[calc(100vw-2rem)] flex-col rounded-xl border bg-popover text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1',
-        floatingPill ? 'bottom-14' : 'bottom-10',
-      )}
+      className="fixed right-4 bottom-10 z-30 flex max-h-[calc(100vh-9rem)] w-96 max-w-[calc(100vw-2rem)] flex-col rounded-xl border bg-popover text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
     >
       <header className="flex items-center justify-between gap-2 border-b px-4 py-3">
         <h2 id={headingId} ref={heading} tabIndex={-1} className="text-sm font-semibold outline-hidden">

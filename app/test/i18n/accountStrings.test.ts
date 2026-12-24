@@ -23,9 +23,9 @@ describe('account strings after the move into the catalog [spec:app-language-set
   it('follows navigator.language, read at call time', () => {
     vi.stubGlobal('navigator', { language: 'pt-BR' });
     expect(currentLocale()).toBe('pt-BR');
-    expect(currentTranslator()('account.tab')).toBe('Conta');
+    expect(currentTranslator()('account.loading')).toBe('Verificando sua conta…');
     vi.stubGlobal('navigator', { language: 'en-US' });
-    expect(currentTranslator()('account.tab')).toBe('Account');
+    expect(currentTranslator()('account.loading')).toBe('Checking your account…');
   });
 
   it('still fills rule values and caller values into messages', () => {
@@ -34,8 +34,8 @@ describe('account strings after the move into the catalog [spec:app-language-set
   });
 
   it('serves the same texts from the catalog module', () => {
-    expect(catalogEn['account.tab']).toBe('Account');
-    expect(catalogPtBR['account.tab']).toBe('Conta');
+    expect(catalogEn['account.loading']).toBe('Checking your account…');
+    expect(catalogPtBR['account.loading']).toBe('Verificando sua conta…');
     expect(Object.keys(catalogPtBR).sort()).toEqual(Object.keys(catalogEn).sort());
   });
 });

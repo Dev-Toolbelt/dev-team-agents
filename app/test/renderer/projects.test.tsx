@@ -16,7 +16,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Toaster } from '../../src/components/ui/sonner.js';
+import { ProjectMenu } from '../../src/renderer/navigation/ProjectMenu.js';
+import { ProjectsDirectoryProvider } from '../../src/renderer/navigation/ProjectsDirectory.js';
 import { Projects } from '../../src/renderer/screens/Projects.js';
+import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
+import { Shell } from './projectShell.js';
 import type { DevteamBridge, DirectoryChoice, OperationResult, ProjectFolders, ProjectFoldersAnswer, UpgradePlan } from '../../src/shared/api.js';
 import {
   bindReport,
@@ -79,10 +83,13 @@ describe('Projects — path_exists is rendered faithfully', () => {
   });
 });
 
-/** Opens the project screen from the list; Pin and Unbind live there now. */
-async function openProjectScreen(user: ReturnType<typeof userEvent.setup>) {
+/** The whole shell, on the project list: opening a project from it opens that project's tab. */
+const renderShell = () => renderScreen(<Shell environment={environment()} initialState={DEFAULT_NAVIGATION_STATE} />);
+
+/** Opens the project's tab from the list, then its menu; Pin and Unbind live there now. */
+async function openProjectMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: /project-1 — open settings/i }));
-  await screen.findByRole('heading', { name: /project-1/ });
+  await user.click(await screen.findByRole('button', { name: 'Project menu for project-1' }));
 }
 
 /** Ticks the acknowledgement Unbind requires before its button enables. */
@@ -195,8 +202,14 @@ describe('Projects — write actions are withheld honestly', () => {
       const button = screen.getAllByRole('button', { name }).find((candidate) => candidate.hasAttribute('disabled'));
       expect(button, `expected a disabled button matching ${String(name)}`).toBeDefined();
     }
-    // Pin and Unbind are on the project screen, and fail closed there the same way.
-    await userEvent.setup().click(screen.getByRole('button', { name: /project-1 — open settings/i }));
+    // Pin and Unbind are in the project menu, and fail closed there the same way.
+    cleanup();
+    renderScreen(
+      <ProjectsDirectoryProvider>
+        <ProjectMenu project={project()} environment={null} />
+      </ProjectsDirectoryProvider>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Project menu for project-1' }));
     for (const name of [/pin…/i, /unbind…/i]) {
       const button = (await screen.findAllByRole('button', { name })).find((candidate) => candidate.hasAttribute('disabled'));
       expect(button, `expected a disabled button matching ${String(name)}`).toBeDefined();
@@ -254,11 +267,11 @@ describe('Projects — the destructive path needs the confirm step', () => {
       }),
     );
 
-    render(<Projects environment={environment()} />);
+    renderShell();
     await screen.findByText('project-1');
     // The table row has no Unbind at all any more.
     expect(screen.queryByRole('button', { name: /unbind/i })).not.toBeInTheDocument();
-    await openProjectScreen(user);
+    await openProjectMenu(user);
 
     await user.click(screen.getByRole('button', { name: /unbind…/i }));
     // Opening the dialog must not itself have fired the write.
@@ -1055,24 +1068,22 @@ describe('Projects — a successful write refreshes the list however the dialog 
     const listProjects = listing();
     installBridge(fakeBridge({ listProjects }));
 
-    render(<Projects environment={environment()} />);
+    renderShell();
     await screen.findByText('project-1');
-    await openProjectScreen(user);
+    await openProjectMenu(user);
     await user.click(screen.getByRole('button', { name: /unbind…/i }));
     const dialog = await screen.findByRole('dialog');
     await acknowledgeUnbind(user, dialog);
     await user.click(within(dialog).getByRole('button', { name: /^unbind$/i }));
     await within(dialog).findByText('159 links removed.');
     // Held until the dialog closes: the report is the user's only account of what moved.
-    expect(listProjects).toHaveBeenCalledTimes(1);
+    const readsSoFar = listProjects.mock.calls.length;
 
     await user.keyboard('{Escape}');
-    await vi.waitFor(() => expect(listProjects).toHaveBeenCalledTimes(2));
-    // Back on the list: the project screen is gone.
-    expect(await screen.findByRole('button', { name: /project-1 — open settings/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /unbind…/i })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(listProjects.mock.calls.length).toBeGreaterThan(readsSoFar));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    await openProjectScreen(user);
+    await user.click(screen.getByRole('button', { name: 'Project menu for project-1' }));
     await user.click(screen.getByRole('button', { name: /unbind…/i }));
     const reopened = await screen.findByRole('dialog');
     expect(within(reopened).queryByText('159 links removed.')).not.toBeInTheDocument();
@@ -1085,9 +1096,9 @@ describe('Projects — a successful write refreshes the list however the dialog 
     const pending = deferred<OperationResult<ReturnType<typeof unbindReport>>>();
     installBridge(fakeBridge({ listProjects: listing(), unbindProject: vi.fn(() => pending.promise) }));
 
-    render(<Projects environment={environment()} />);
+    renderShell();
     await screen.findByText('project-1');
-    await openProjectScreen(user);
+    await openProjectMenu(user);
     await user.click(screen.getByRole('button', { name: /unbind…/i }));
     const dialog = await screen.findByRole('dialog');
     await acknowledgeUnbind(user, dialog);

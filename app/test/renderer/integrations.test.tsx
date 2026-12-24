@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IntegrationField, IntegrationPrepareReport, IntegrationView, OperationResult } from '../../src/shared/api.js';
 import { Integrations } from '../../src/renderer/screens/Integrations.js';
 import { ProjectIntegrations } from '../../src/renderer/screens/ProjectIntegrations.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
+import { renderProject, sectionButton } from './projectShell.js';
 import { environment, fail, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -540,16 +540,15 @@ describe('project mode', () => {
 });
 
 describe('the project screen', () => {
-  it('loads integrations only when the tab is opened and asks before the editor closes over unsaved edits', async () => {
-    const bridge = fakeBridge({ integrationList: vi.fn(() => Promise.resolve(listOf([view()], 'proj-1'))) });
-    installBridge(bridge);
-    const onBack = vi.fn();
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    const user = userEvent.setup();
-    await screen.findByRole('tab', { name: 'Metrics', selected: true });
+  it('loads integrations only when the section is opened and asks before the editor closes over unsaved edits', async () => {
+    const { bridge, user } = renderProject({
+      section: 'metrics',
+      overrides: { integrationList: vi.fn(() => Promise.resolve(listOf([view()], 'proj-1'))) },
+    });
+    await screen.findByRole('navigation', { name: 'Sections' });
     expect(bridge.integrationList).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('tab', { name: /Integrations/ }));
+    await user.click(sectionButton('Integrations'));
     await screen.findByRole('heading', { name: 'GitHub' });
     await expand();
     await user.click(screen.getByRole('button', { name: 'Clear Repository' }));
@@ -561,7 +560,7 @@ describe('the project screen', () => {
     await user.keyboard('{Escape}');
     await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: /^project-1/, selected: true })).toBeInTheDocument();
   });
 });
 

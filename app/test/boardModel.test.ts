@@ -1,5 +1,5 @@
 /**
- * The board's pure derivations: durations in words, the period filter, the per-project view
+ * The board's pure derivations: durations in words, the period filter
  * and the kanban. No DOM, no clock — `now` is always an argument.
  */
 import { describe, expect, it } from 'vitest';
@@ -20,15 +20,14 @@ import {
   isRetiredSession,
   retentionCutoff,
   percent,
-  percentLabels,
   timeInColumn,
   periodCutoff,
-  sortProjectViews,
+  countFindings,
+  sessionsInPeriod,
   stepDurations,
-  viewProject,
 } from '../src/renderer/boardModel.js';
 import { graphNode, sampleGraph } from './fixtures/canvasGraph.js';
-import { NOW, boardProject, boardSession, boardTask, tasksOf } from './fixtures/board.js';
+import { NOW, boardProject, boardSession, boardTask } from './fixtures/board.js';
 
 describe('formatDurationMinutes', () => {
   it.each([
@@ -84,37 +83,6 @@ describe('percent', () => {
     expect(percent(3, 10)).toBe(30);
     expect(percent(1, 3)).toBe(33);
     expect(percent(0, 0)).toBe(0);
-  });
-});
-
-describe('percentLabels', () => {
-  const c = (todo: number, in_progress: number, done: number, in_review = 0) => ({
-    todo,
-    in_progress,
-    in_review,
-    pr_created: 0,
-    done,
-    total: todo + in_progress + in_review + done,
-  });
-
-  it('always sums to 100 (largest remainder), where independent rounding gave 99', () => {
-    expect(percentLabels(c(1, 1, 1))).toEqual([34, 33, 0, 0, 33]);
-    for (const counts of [c(1, 1, 1), c(1, 2, 4), c(3, 3, 1), c(7, 11, 13), c(1, 0, 6), c(5, 0, 0)]) {
-      expect(percentLabels(counts).reduce((a, b) => a + b, 0), JSON.stringify(counts)).toBe(100);
-    }
-  });
-
-  it('keeps exact shares exact, and is all zero for an empty board', () => {
-    expect(percentLabels(c(3, 2, 5))).toEqual([30, 20, 0, 0, 50]);
-    expect(percentLabels(c(0, 0, 0))).toEqual([0, 0, 0, 0, 0]);
-  });
-
-  it('splits four parts by largest remainder and still sums to 100', () => {
-    expect(percentLabels(c(1, 1, 1, 1))).toEqual([25, 25, 25, 0, 25]);
-    for (const counts of [c(1, 1, 1, 2), c(1, 2, 4, 1), c(3, 3, 1, 7), c(7, 11, 13, 5), c(0, 0, 1, 2)]) {
-      expect(percentLabels(counts).reduce((a, b) => a + b, 0), JSON.stringify(counts)).toBe(100);
-    }
-    expect(percentLabels({ todo: 1, in_progress: 1, in_review: 1, pr_created: 0, done: 0, total: 3 })).toEqual([34, 33, 33, 0, 0]);
   });
 });
 
@@ -215,12 +183,12 @@ describe('in review', () => {
     expect(only.todo).toHaveLength(0);
   });
 
-  it('recomputes with_findings and in_review counts for a narrower period', () => {
+  it('counts findings only in the sessions a narrower period keeps', () => {
     const old = boardSession({ session_id: 'old', last_activity_at: NOW - 20 * 86_400, tasks: [review] });
     const recent = boardSession({ session_id: 'recent', tasks: [boardTask({ key: 'x' })] });
     const project = boardProject({ sessions: [recent, old] });
-    expect(viewProject(project, 'all', NOW)).toMatchObject({ withFindings: 1, counts: { in_review: 1 } });
-    expect(viewProject(project, '7d', NOW)).toMatchObject({ withFindings: 0, counts: { in_review: 0 } });
+    expect(countFindings(sessionsInPeriod(project, 'all', NOW))).toBe(1);
+    expect(countFindings(sessionsInPeriod(project, '7d', NOW))).toBe(0);
   });
 });
 
@@ -255,43 +223,15 @@ describe('stepDurations', () => {
   });
 });
 
-describe('viewProject', () => {
-  const recent = boardSession({ session_id: 'recent', last_activity_at: NOW - 60, tasks: tasksOf('r', 1, 1, 1) });
-  const old = boardSession({
-    session_id: 'old',
-    provider: 'codex',
-    last_activity_at: NOW - 20 * 86_400,
-    tasks: tasksOf('o', 2, 0, 0).map((t, i) => (i === 0 ? { ...t, stale: true } : t)),
-  });
-  const project = boardProject({ sessions: [recent, old] });
+describe('sessionsInPeriod', () => {
+  const recent = boardSession({ session_id: 'recent', last_activity_at: NOW - 60 });
+  const old = boardSession({ session_id: 'old', last_activity_at: NOW - 20 * 86_400 });
 
-  it('over all time uses the CLI’s own project figures', () => {
-    const view = viewProject(project, 'all', NOW)!;
-    expect(view.counts).toEqual(project.counts);
-    expect(view.sessionsTotal).toBe(2);
-    expect(view.providers).toEqual(['claude', 'codex']);
-    expect(view.stale).toBe(1);
-  });
-
-  it('a narrowed period counts every non-ended session as active, like the CLI', () => {
-    const idle = boardSession({ session_id: 'idle', status: 'idle', last_activity_at: NOW - 60, tasks: tasksOf('i', 1, 0, 0) });
-    const ended = boardSession({ session_id: 'ended', status: 'ended', last_activity_at: NOW - 60, tasks: tasksOf('e', 1, 0, 0) });
-    const live = boardSession({ session_id: 'live', status: 'active', last_activity_at: NOW - 60, tasks: tasksOf('l', 1, 0, 0) });
-    const view = viewProject(boardProject({ sessions: [idle, ended, live, old] }), 'today', NOW)!;
-    expect(view.sessionsTotal).toBe(3);
-    expect(view.sessionsActive).toBe(2);
-  });
-
-  it('a narrower period recomputes from the sessions that remain', () => {
-    const view = viewProject(project, '7d', NOW)!;
-    expect(view.counts).toEqual({ todo: 1, in_progress: 1, in_review: 0, pr_created: 0, done: 1, total: 3 });
-    expect(view.sessionsTotal).toBe(1);
-    expect(view.providers).toEqual(['claude']);
-    expect(view.stale).toBe(0);
-  });
-
-  it('is null when nothing in the project falls inside the period', () => {
-    expect(viewProject(boardProject({ sessions: [old] }), 'today', NOW)).toBeNull();
+  it('keeps the sessions whose last activity falls inside the period', () => {
+    const project = boardProject({ sessions: [recent, old] });
+    expect(sessionsInPeriod(project, 'all', NOW)).toEqual([recent, old]);
+    expect(sessionsInPeriod(project, '7d', NOW)).toEqual([recent]);
+    expect(sessionsInPeriod(boardProject({ sessions: [old] }), 'today', NOW)).toEqual([]);
   });
 });
 
@@ -489,21 +429,6 @@ describe('formatDateTime', () => {
     const at = Date.UTC(2026, 9, 2, 13, 47) / 1000;
     expect(formatDateTime(at, 'pt-BR', 'UTC')).toBe('02/10/2026 13:47');
     expect(formatDateTime(at, 'en-GB', 'America/Sao_Paulo')).toBe('02/10/2026 10:47');
-  });
-});
-
-describe('sortProjectViews', () => {
-  const view = (id: string, root: string, inProgress: number) =>
-    viewProject(boardProject({ project_id: id, root, sessions: [boardSession({ session_id: id, tasks: tasksOf(id, 1, inProgress, 1) })] }), 'all', NOW)!;
-
-  it('puts projects with a task in progress first, each group by name ignoring case and accents', () => {
-    const views = [view('z', '/r/zeta', 1), view('b', '/r/beta', 0), view('n', '/r/Nádia', 0), view('a', '/r/alpha', 2), view('m', '/r/nadia-b', 0)];
-    expect(sortProjectViews(views, {}).map((v) => v.project.project_id)).toEqual(['a', 'z', 'b', 'n', 'm']);
-  });
-
-  it('sorts by the app-local name when one is set', () => {
-    const views = [view('a', '/r/alpha', 0), view('b', '/r/beta', 0)];
-    expect(sortProjectViews(views, { b: 'Aardvark' }).map((v) => v.project.project_id)).toEqual(['b', 'a']);
   });
 });
 

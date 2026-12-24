@@ -12,7 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UpdateBanner } from '../../src/renderer/UpdateBanner.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
+import { ProjectMenu } from '../../src/renderer/navigation/ProjectMenu.js';
+import { ProjectsDirectoryProvider } from '../../src/renderer/navigation/ProjectsDirectory.js';
 import type { IntegratedUpdateSnapshot } from '../../src/shared/update.js';
 import type { DoctorReport, OperationResult } from '../../src/shared/api.js';
 import { doctorReport, environment, fakeBridge, installBridge, ok, project } from './support.js';
@@ -135,31 +136,30 @@ describe('UpdateBanner', () => {
 
 });
 
+const menu = (props: Partial<React.ComponentProps<typeof ProjectMenu>>) => (
+  <ProjectsDirectoryProvider>
+    <ProjectMenu project={project()} environment={environment()} {...props} />
+  </ProjectsDirectoryProvider>
+);
+
+/** The project menu, where the health check lives; a notification's nonce opens it by itself. */
 function renderSettings(nonce: number, overrides: Parameters<typeof fakeBridge>[0] = {}) {
   const bridge = fakeBridge(overrides);
   installBridge(bridge);
   const onConsumed = vi.fn();
-  const view = render(
-    <ProjectSettings
-      project={project()}
-      name="project-1"
-      environment={environment()}
-      active
-      onBack={vi.fn()}
-      onChanged={vi.fn()}
-      onUnbound={vi.fn()}
-      healthCheckNonce={nonce}
-      onHealthCheckConsumed={onConsumed}
-    />,
-  );
-  return { bridge, onConsumed, view };
+  const element = (current: number) => menu({ healthCheckNonce: current, onHealthCheckConsumed: onConsumed });
+  const view = render(element(nonce));
+  return { bridge, onConsumed, view, element };
 }
+
+const openMenu = async () => userEvent.setup().click(screen.getByRole('button', { name: /^Project menu for / }));
 
 describe('the project health check', () => {
   it('runs from its button, shows a loading state, then the result', async () => {
     const user = userEvent.setup();
     const pending = deferred<OperationResult<DoctorReport>>();
     const { bridge } = renderSettings(0, { projectHealthCheck: vi.fn(() => pending.promise) });
+    await openMenu();
 
     await user.click(await screen.findByRole('button', { name: 'Health check' }));
     expect(bridge.projectHealthCheck).toHaveBeenCalledWith(project().project_id);
@@ -188,6 +188,7 @@ describe('the project health check', () => {
         ),
       ),
     });
+    await openMenu();
     await user.click(await screen.findByRole('button', { name: 'Health check' }));
     expect(await screen.findByText('The health check found 1 issue')).toBeInTheDocument();
     expect(screen.getByText('a link points at an old version')).toBeInTheDocument();
@@ -199,41 +200,23 @@ describe('the project health check', () => {
     installBridge(bridge);
     const onConsumed = vi.fn();
     render(
-      <ProjectSettings
-        project={project()}
-        name="project-1"
-        environment={environment({ withheld: [{ command: 'doctor', reason: 'the schema declaration could not be written' }] })}
-        active
-        onBack={vi.fn()}
-        onChanged={vi.fn()}
-        onUnbound={vi.fn()}
-        healthCheckNonce={1}
-        onHealthCheckConsumed={onConsumed}
-      />,
+      menu({
+        environment: environment({ withheld: [{ command: 'doctor', reason: 'the schema declaration could not be written' }] }),
+        healthCheckNonce: 1,
+        onHealthCheckConsumed: onConsumed,
+      }),
     );
     await waitFor(() => expect(onConsumed).toHaveBeenCalledTimes(1));
     expect(bridge.projectHealthCheck).not.toHaveBeenCalled();
   });
 
   it('a notification request starts it once and is handed back as consumed', async () => {
-    const { bridge, onConsumed, view } = renderSettings(1);
+    const { bridge, onConsumed, view, element } = renderSettings(1);
     await waitFor(() => expect(bridge.projectHealthCheck).toHaveBeenCalledTimes(1));
     expect(onConsumed).toHaveBeenCalledTimes(1);
 
     // The caller drops the request; the same screen does not run it a second time.
-    view.rerender(
-      <ProjectSettings
-        project={project()}
-        name="project-1"
-        environment={environment()}
-        active
-        onBack={vi.fn()}
-        onChanged={vi.fn()}
-        onUnbound={vi.fn()}
-        healthCheckNonce={0}
-        onHealthCheckConsumed={onConsumed}
-      />,
-    );
+    view.rerender(element(0));
     expect(await screen.findByText('Health check passed')).toBeInTheDocument();
     expect(bridge.projectHealthCheck).toHaveBeenCalledTimes(1);
   });

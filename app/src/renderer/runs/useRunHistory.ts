@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkflowHistory, WorkflowHistoryEntry } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { unreachable } from '../useOperation.js';
-import { useOnDeactivate } from '../useOnDeactivate.js';
 import { useRuns } from './RunsProvider.js';
 import { NO_FILTERS, entryFromSnapshot, filtersActive, historyTone, toHistoryQuery, type HistoryFilters, type HistoryTone } from './runsModel.js';
 
@@ -24,9 +23,8 @@ type Phase = 'loading' | 'ready' | 'error';
 export function useRunHistory(active: boolean, initialProjectId?: string) {
   const t = useT();
   const runs = useRuns();
-  // What the filters start on, and go back to when the screen is left. Clearing them shows every project.
-  const [start] = useState<HistoryFilters>(() => (initialProjectId === undefined ? NO_FILTERS : { ...NO_FILTERS, project: initialProjectId }));
-  const [filters, setFilters] = useState<HistoryFilters>(start);
+  // A project tab starts on its project. Clearing the filters shows every project.
+  const [filters, setFilters] = useState<HistoryFilters>(() => (initialProjectId === undefined ? NO_FILTERS : { ...NO_FILTERS, project: initialProjectId }));
   const [phase, setPhase] = useState<Phase>('loading');
   const [message, setMessage] = useState('');
   const [entries, setEntries] = useState<readonly WorkflowHistoryEntry[]>([]);
@@ -80,8 +78,6 @@ export function useRunHistory(active: boolean, initialProjectId?: string) {
         setPhase('ready');
       });
   }, [active, known, oldCli, filterKey, endedCount, nonce]);
-
-  useOnDeactivate(active, () => setFilters(start));
 
   const loadMore = useCallback(() => {
     if (cursor === null || loadingMore) return;

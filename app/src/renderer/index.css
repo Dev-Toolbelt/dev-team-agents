@@ -265,8 +265,8 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* The traffic-light strip under `titleBarStyle: 'hiddenInset'` is draggable; anything
-     interactive inside the header opts back out with `.no-drag`. */
+  /* The window's drag areas under `titleBarStyle: 'hiddenInset'`; anything interactive inside
+     one opts back out with `.no-drag`. */
   .app-drag {
     -webkit-app-region: drag;
   }

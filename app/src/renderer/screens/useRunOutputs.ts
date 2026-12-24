@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { ProjectRecord, WorkflowOrigin, WorkflowOutputs } from '../../shared/api.js';
+import type { OperationResult, ProjectRecord, WorkflowOrigin, WorkflowOutputs } from '../../shared/api.js';
+import { unreachable } from '../useOperation.js';
 
 /** What the project's run history says of one run; only a run listed there can be linked to. */
 export interface OutputRunFacts {
@@ -9,12 +10,13 @@ export interface OutputRunFacts {
 }
 
 /**
- * `loading` until the first read lands, `none` for a project with no outputs, a failed read or a CLI
- * without the `outputs` feature (the tab is hidden, never an error), `ready` otherwise.
+ * `loading` until the first read lands, `empty` for a project with no outputs, `failed` for a read
+ * that did not succeed (a CLI without the `outputs` feature included), `ready` otherwise.
  */
 export type RunOutputsState =
   | { readonly phase: 'loading' }
-  | { readonly phase: 'none' }
+  | { readonly phase: 'empty' }
+  | { readonly phase: 'failed'; readonly problem: Extract<OperationResult<never>, { ok: false }> }
   | { readonly phase: 'ready'; readonly outputs: WorkflowOutputs; readonly runs: ReadonlyMap<string, OutputRunFacts> };
 
 const HISTORY_LIMIT = 200;
@@ -24,11 +26,15 @@ function samePath(a: string, b: string): boolean {
 }
 
 /**
- * The outputs of one bound project, read when its screen opens and again when a run on it ends, so
- * the Library tab appears the moment the first file exists. A refresh keeps what is on screen until
- * the new answer lands; `revision` counts the refreshes that followed a run's end.
+ * The outputs of one bound project, read when its Library first opens and again when a run on it
+ * ends. A refresh keeps what is on screen until the new answer lands; `revision` counts the
+ * refreshes that followed a run's end.
  */
-export function useRunOutputs(project: ProjectRecord): { readonly state: RunOutputsState; readonly revision: number } {
+export function useRunOutputs(project: ProjectRecord): {
+  readonly state: RunOutputsState;
+  readonly revision: number;
+  readonly retry: () => void;
+} {
   const [state, setState] = useState<RunOutputsState>({ phase: 'loading' });
   const [revision, setRevision] = useState(0);
   const alive = useRef(true);
@@ -37,10 +43,14 @@ export function useRunOutputs(project: ProjectRecord): { readonly state: RunOutp
   const read = useCallback(
     async (afterRun: boolean) => {
       const mine = ++sequence.current;
-      let next: RunOutputsState = { phase: 'none' };
+      let next: RunOutputsState;
       try {
         const outputs = await window.devteam.workflowOutputs(project.path);
-        if (outputs.ok && outputs.data.count > 0) {
+        if (!outputs.ok) {
+          next = { phase: 'failed', problem: outputs };
+        } else if (outputs.data.count === 0) {
+          next = { phase: 'empty' };
+        } else {
           const runs = new Map<string, OutputRunFacts>();
           try {
             const history = await window.devteam.workflowHistory({ projectIds: [project.project_id], limit: HISTORY_LIMIT });
@@ -50,8 +60,8 @@ export function useRunOutputs(project: ProjectRecord): { readonly state: RunOutp
           }
           next = { phase: 'ready', outputs: outputs.data, runs };
         }
-      } catch {
-        next = { phase: 'none' };
+      } catch (error) {
+        next = { phase: 'failed', problem: unreachable(error) };
       }
       if (!alive.current || mine !== sequence.current) return;
       setState(next);
@@ -72,5 +82,10 @@ export function useRunOutputs(project: ProjectRecord): { readonly state: RunOutp
     };
   }, [read, project.path]);
 
-  return { state, revision };
+  const retry = useCallback(() => {
+    setState({ phase: 'loading' });
+    void read(false);
+  }, [read]);
+
+  return { state, revision, retry };
 }

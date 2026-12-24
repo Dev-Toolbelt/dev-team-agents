@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../src/renderer/App.js';
 import { isPrerelease } from '../../src/shared/appVersion.js';
-import { buildInfo, cliResolutionFound, cliResolutionNotFound, fakeBridge, handshakeView, installBridge, ok } from './support.js';
+import { sectionButton } from './projectShell.js';
+import { buildInfo, cliResolutionFound, cliResolutionNotFound, fakeBridge, handshakeView, installBridge, ok, project } from './support.js';
 
 const state = vi.hoisted(() => ({ catalogThrows: true }));
 
@@ -23,9 +24,11 @@ vi.mock('../../src/renderer/screens/Catalog.js', () => ({
   },
 }));
 
-async function openFromMenu(user: ReturnType<typeof userEvent.setup>, item: string) {
-  await user.click(await screen.findByRole('button', { name: 'Menu' }));
-  await user.click(await screen.findByRole('menuitem', { name: item }));
+const appSidebar = () => screen.findByRole('navigation', { name: 'Sections' });
+
+async function openFromSidebar(user: ReturnType<typeof userEvent.setup>, item: string) {
+  await appSidebar();
+  await user.click(sectionButton(item));
 }
 
 afterEach(() => {
@@ -51,7 +54,7 @@ describe('App — start-up', () => {
 
     await user.click(screen.getByRole('button', { name: /try again/i }));
 
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await appSidebar()).toBeInTheDocument();
     expect(screen.queryByText(/could not finish its start-up checks/i)).not.toBeInTheDocument();
   });
 });
@@ -86,85 +89,26 @@ describe('App — the status bar names this app’s version', () => {
   });
 });
 
-describe('App — the footer and the versions around the Board', () => {
-  const boardBridge = (appVersion = '0.0.0') =>
-    installBridge(fakeBridge({ buildInfo: vi.fn(() => Promise.resolve(buildInfo({ appVersion }))) }));
-
-  it('hides the status bar while the Board tab is active and brings it back on the other tabs', async () => {
+describe('App — the footer and the navigation', () => {
+  it('keeps the status bar on a project’s Board', async () => {
     const user = userEvent.setup();
-    boardBridge();
+    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
     render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
-    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
-
-    await openFromMenu(user, 'Board');
-    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
-
-    await openFromMenu(user, 'Projects');
+    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
+    await user.click(sectionButton('Board'));
+    expect(sectionButton('Board')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
   });
 
-  it('keeps focus in the Board when ArrowRight activates it from the tab strip', async () => {
-    const user = userEvent.setup();
-    boardBridge();
+  it('lists the All projects sections in the sidebar, with Projects on show and no Board', async () => {
+    installBridge(fakeBridge());
     render(<App />);
-    (await screen.findByRole('tab', { name: 'Projects' })).focus();
-    await user.keyboard('{ArrowRight}');
-
-    const panel = await screen.findByRole('tabpanel', { name: 'Board' });
-    expect(screen.queryByRole('tab', { name: 'Board' })).not.toBeInTheDocument();
-    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
-    expect(panel).toContainElement(document.activeElement as HTMLElement);
-  });
-
-  it('[spec:app-run-center#S27] drops the Projects, Board, Runs and Integrations tab bar on the Board and offers them in the menu', async () => {
-    const user = userEvent.setup();
-    boardBridge();
-    render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Integrations' })).toBeInTheDocument();
-
-    await openFromMenu(user, 'Board');
-    for (const name of ['Projects', 'Board', 'Runs', 'Integrations']) {
-      expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
-    }
-
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
-    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
-    expect(items.slice(0, 4)).toEqual(['Projects', 'Board', 'Runs', 'Integrations']);
-    expect(screen.getByRole('menuitem', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('menuitem', { name: 'Projects' }));
-    expect(await screen.findByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
-  });
-
-  it('shows the app version with its beta badge and the harness line at the foot of the menu', async () => {
-    const user = userEvent.setup();
-    boardBridge('0.0.0');
-    render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
-    await openFromMenu(user, 'Board');
-
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
-    const menu = await screen.findByRole('menu');
-
-    expect(within(menu).getByText('app 0.0.0')).toHaveTextContent('beta');
-    expect(await within(menu).findByText(/^harness /)).toBeInTheDocument();
-  });
-
-  it('leads back from the Board overview to the tab the person came from, and to Projects by default', async () => {
-    const user = userEvent.setup();
-    boardBridge();
-    render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
-    await openFromMenu(user, 'Board');
-    await user.click(await screen.findByRole('button', { name: 'Back to Projects' }));
-    expect(screen.getByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
-
-    await openFromMenu(user, 'Global Skills');
-    await openFromMenu(user, 'Board');
-    await user.click(await screen.findByRole('button', { name: 'Back to Global Skills' }));
-    expect(screen.queryByRole('tab', { name: 'Board', selected: true })).not.toBeInTheDocument();
-    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    const sidebar = await appSidebar();
+    const items = within(sidebar).getAllByRole('button').map((item) => item.textContent);
+    expect(items).toEqual(expect.arrayContaining(['Projects', 'Runs', 'Integrations', 'Catalog', 'Global Skills', 'Account']));
+    expect(items).not.toContain('Board');
+    expect(sectionButton('Projects')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('tab', { name: 'All projects' })).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -172,7 +116,7 @@ describe('App — pending project handshake', () => {
   it('still renders when takePendingProject rejects', async () => {
     installBridge(fakeBridge({ takePendingProject: vi.fn(() => Promise.reject(new Error('untrusted sender'))) }));
     render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await appSidebar()).toBeInTheDocument();
   });
 });
 
@@ -183,13 +127,13 @@ describe('App — a failing screen', () => {
     installBridge(fakeBridge());
 
     render(<App />);
-    await openFromMenu(user, 'Catalog');
+    await openFromSidebar(user, 'Catalog');
 
     expect(await screen.findByText(/The Catalog screen hit an unexpected error/)).toBeInTheDocument();
     expect(screen.getByText('catalog exploded')).toBeInTheDocument();
-    // The shell is still there: the tabs and the menu work.
-    expect(screen.getByRole('tab', { name: 'Integrations' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
+    // The shell is still there: the tab strip and the sidebar work.
+    expect(screen.getByRole('tab', { name: 'All projects' })).toBeInTheDocument();
+    expect(sectionButton('Integrations')).toBeEnabled();
 
     state.catalogThrows = false;
     await user.click(screen.getByRole('button', { name: /try again/i }));
@@ -203,14 +147,14 @@ describe('App — a failing screen', () => {
     installBridge(fakeBridge());
 
     render(<App />);
-    await openFromMenu(user, 'Catalog');
+    await openFromSidebar(user, 'Catalog');
 
     const fallback = await screen.findByRole('alert');
     await waitFor(() => expect(fallback).toHaveFocus());
   });
 });
 
-describe('App — the Integrations tab', () => {
+describe('App — the Integrations section', () => {
   it('keeps a typed token when closing the editor is declined', async () => {
     const user = userEvent.setup();
     const notConnected = {
@@ -222,7 +166,7 @@ describe('App — the Integrations tab', () => {
     const integrationList = vi.fn(() => Promise.resolve({ ok: true as const, data: { project_id: null, integrations: [notConnected] }, command: 'devteam integration list', durationMs: 0 }));
     installBridge(fakeBridge({ integrationList } as never));
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Integrations' }));
+    await openFromSidebar(user, 'Integrations');
     await user.click(await screen.findByRole('button', { name: 'Open GitHub settings' }));
     await user.type(await screen.findByLabelText('Personal access token'), 'ghp_draft');
     await user.keyboard('{Escape}');
@@ -245,7 +189,7 @@ describe('App — the no-CLI screen offers to install the CLI on Windows (ADR-00
     await user.click(await screen.findByRole('button', { name: 'Install the CLI' }));
 
     expect(installCli).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await appSidebar()).toBeInTheDocument();
     expect(resolveCli).toHaveBeenCalledTimes(2);
   });
 
@@ -341,7 +285,7 @@ describe('App — the read-only compatibility banner', () => {
   it('offers nothing while the app may write', async () => {
     installBridge(fakeBridge());
     render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
+    await appSidebar();
     expect(screen.queryByRole('button', { name: 'Download the updated app' })).not.toBeInTheDocument();
   });
 });
@@ -353,7 +297,7 @@ describe('App — the unsigned-build banner', () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32');
     installBridge(fakeBridge({ buildInfo: vi.fn(() => Promise.resolve(packagedUnsigned())) }));
     render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
+    await appSidebar();
     expect(screen.queryByText('This build is not signed')).not.toBeInTheDocument();
     expect(screen.queryByText('This build is not signed or notarised')).not.toBeInTheDocument();
   });
@@ -367,46 +311,24 @@ describe('App — the unsigned-build banner', () => {
   });
 });
 
-describe('App — the header menu', () => {
-  it('reads as pressed only while a non-tab screen is open', async () => {
+describe('App — Catalog and Global Skills', () => {
+  it('opens them from the sidebar and drops each one when another section is shown', async () => {
     state.catalogThrows = false;
     const user = userEvent.setup();
     installBridge(fakeBridge());
     render(<App />);
-    await screen.findByRole('tab', { name: 'Projects', selected: true });
-    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'false');
-
-    await openFromMenu(user, 'Catalog');
-    await screen.findByText('catalog is fine');
-    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'true');
-
-    await openFromMenu(user, 'Board');
-    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'false');
-  });
-
-  it('lists Catalog and Global Skills instead of tabs, and opens them', async () => {
-    state.catalogThrows = false;
-    const user = userEvent.setup();
-    installBridge(fakeBridge());
-    render(<App />);
-    await screen.findByRole('tab', { name: 'Projects' });
-    for (const gone of ['Catalog', 'Global Skills', 'Diagnosis', 'Account']) {
-      expect(screen.queryByRole('tab', { name: gone })).not.toBeInTheDocument();
-    }
+    await appSidebar();
     expect(screen.queryByText('unsigned build')).not.toBeInTheDocument();
 
-    await openFromMenu(user, 'Catalog');
+    await openFromSidebar(user, 'Catalog');
     expect(await screen.findByText('catalog is fine')).toBeInTheDocument();
-    // The app's own tab strip; the Board screen keeps a tab strip of its own, mounted while hidden.
-    expect(within(screen.getAllByRole('tablist')[0]!).queryByRole('tab', { selected: true })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('tabpanel', { name: 'Catalog' })).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
-    expect(await screen.findByRole('menuitem', { name: 'Catalog' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('menuitem', { name: 'Global Skills' }));
-    expect(screen.queryByText('catalog is fine')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('tabpanel', { name: 'Global Skills' })).toHaveFocus());
+    expect(sectionButton('Catalog')).toHaveAttribute('aria-current', 'page');
 
-    await user.click(screen.getByRole('tab', { name: 'Projects' }));
-    expect(screen.getByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
+    await user.click(sectionButton('Global Skills'));
+    expect(screen.queryByText('catalog is fine')).not.toBeInTheDocument();
+    expect(sectionButton('Global Skills')).toHaveAttribute('aria-current', 'page');
+
+    await user.click(sectionButton('Projects'));
+    expect(sectionButton('Projects')).toHaveAttribute('aria-current', 'page');
   });
 });

@@ -22,7 +22,6 @@ import { Toaster } from '../../src/components/ui/sonner.js';
 import { FileCard } from '../../src/renderer/files/FileCard.js';
 import { FileGrid } from '../../src/renderer/files/FileGrid.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import type { AppLanguageState, WorkflowEventMessage } from '../../src/shared/api.js';
 import { en, ptBR } from '../../src/shared/i18n/projects.js';
@@ -30,6 +29,7 @@ import productNames from '../../src/shared/i18n/productNames.json';
 import { doctorReport, environment, fakeBridge, installBridge, ok, project, workflowDefinition, workflowSnapshot, workflowStep } from '../renderer/support.js';
 import { fillIntake, intakeBridge, ready } from '../renderer/newProjectSupport.js';
 import { RunsShell } from '../renderer/runsSupport.js';
+import { Shell, projectState, sectionButton } from '../renderer/projectShell.js';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -155,9 +155,8 @@ describe('the project list and its row [spec:app-interface-translation#S2]', () 
   it('shows the unbind dialog in Portuguese, with the quarantine path as received [spec:app-interface-translation#S2]', async () => {
     const user = userEvent.setup();
     installBridge(projectsBridge());
-    const { switchTo } = inLanguage('en', <Projects environment={environment()} />);
-    await screen.findByText('dir-a');
-    await user.click(screen.getByRole('button', { name: /dir-a — open settings/i }));
+    const { switchTo } = inLanguage('en', <Shell environment={environment()} initialState={projectState('preferences', 'p1')} />);
+    await user.click(await screen.findByRole('button', { name: /^Project menu for / }));
     await user.click(await screen.findByRole('button', { name: /unbind…/i }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: /^unbind$/i })).toBeInTheDocument();
@@ -218,30 +217,39 @@ describe('the toasts of the new-project flow follow the language [spec:app-inter
 
 describe('the project settings, health check and metrics [spec:app-interface-translation#S2]', () => {
   const settings = (nonce = 0, overrides: Parameters<typeof fakeBridge>[0] = {}) => {
-    const bridge = fakeBridge(overrides);
+    const bridge = fakeBridge({
+      listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))),
+      ...overrides,
+    });
     installBridge(bridge);
     return (language: 'en' | 'pt-BR') =>
       inLanguage(
         language,
-        <ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} healthCheckNonce={nonce} onHealthCheckConsumed={vi.fn()} />,
+        <Shell
+          environment={environment()}
+          initialState={projectState('metrics')}
+          request={nonce > 0 ? { projectId: 'proj-1', healthCheck: true, nonce } : null}
+        />,
       );
   };
 
-  it('shows the settings tabs and the metrics in Portuguese under pt-BR', async () => {
+  it('shows the project sections and the metrics in Portuguese under pt-BR', async () => {
     settings()('pt-BR');
-    await screen.findByRole('tab', { name: /Docker/ });
+    await screen.findByRole('button', { name: /Docker/ });
     for (const name of ['Metrics', 'Preferences', 'Integrations', 'Credentials']) {
-      expect(screen.queryByRole('tab', { name: new RegExp(`^${name}`) })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: new RegExp(`^${name}`) })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('heading', { name: 'Project metrics' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Health check' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Project menu for / })).not.toBeInTheDocument();
   });
 
-  it('shows the settings screen in English unchanged under English [spec:app-interface-translation#S11]', async () => {
+  it('shows the project screen in English unchanged under English [spec:app-interface-translation#S11]', async () => {
     settings()('en');
+    await screen.findByRole('button', { name: /^Project menu for / });
     for (const name of ['Metrics', 'Preferences', 'Plugins', 'Integrations', 'Credentials', 'Docker', 'Git']) {
-      expect(await screen.findByRole('tab', { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+      expect(sectionButton(name)).toBeInTheDocument();
     }
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Project menu for / }));
     expect(screen.getByRole('button', { name: 'Health check' })).toBeInTheDocument();
   });
 

@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 /**
- * The Biblioteca tab of a project (spec app-run-center S44-S50): hidden while there is nothing to list, while the files
- * are being read and against an older CLI; shown once a file exists; and the landing of "Ver na Biblioteca do projeto".
+ * The Library section of a project (spec app-run-center S44-S50): always listed (ADR-0124); what it shows while it
+ * reads, with no file, against an older CLI and with files; and the landing of "Ver na Biblioteca do projeto".
  */
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RunsProvider, useRuns } from '../../src/renderer/runs/RunsProvider.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
+import { ProjectWorkspace, type WorkspaceSection } from '../../src/renderer/screens/ProjectWorkspace.js';
 import type { WorkflowOutputs } from '../../src/shared/api.js';
+import { renderProject, sectionButton } from './projectShell.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -37,54 +39,80 @@ const outputs = (count = 2): WorkflowOutputs => ({
   ],
 });
 
-const settings = (extra: Partial<React.ComponentProps<typeof ProjectSettings>> = {}) => (
-  <ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} {...extra} />
-);
+/** The project's sections on their own, starting on Metrics, with the host's section choice. */
+function Sections(extra: Partial<React.ComponentProps<typeof ProjectWorkspace>>) {
+  const [section, setSection] = useState<WorkspaceSection>('metrics');
+  return (
+    <>
+      <button type="button" onClick={() => setSection('library')}>
+        show library
+      </button>
+      <output data-testid="section">{section}</output>
+      <ProjectWorkspace
+        project={project()}
+        environment={environment()}
+        active
+        section={section}
+        onSectionChange={setSection}
+        onStatusChange={() => undefined}
+        {...extra}
+      />
+    </>
+  );
+}
 
-describe('when the Biblioteca tab is offered', () => {
-  it('[spec:app-run-center#S48] is hidden when the project has no outputs', async () => {
+const settings = (extra: Partial<React.ComponentProps<typeof ProjectWorkspace>> = {}) => <Sections {...extra} />;
+
+const openLibrary = () => userEvent.setup().click(screen.getByRole('button', { name: 'show library' }));
+
+const EMPTY = 'This project has no generated files yet.';
+
+describe('what the Library section shows', () => {
+  it('[spec:app-run-center#S48] is always listed, and says so when the project has no outputs', async () => {
     const bridge = fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(ok({ groups: [], count: 0 }))) });
-    installBridge(bridge);
-    render(settings());
-    await waitFor(() => expect(bridge.workflowOutputs).toHaveBeenCalledWith('/repo/project-1'));
-    await screen.findByRole('tab', { name: /Metrics/ });
-    expect(screen.queryByRole('tab', { name: 'Library' })).not.toBeInTheDocument();
+    const { user } = renderProject({ section: 'metrics', overrides: { workflowOutputs: bridge.workflowOutputs } });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    expect(bridge.workflowOutputs).not.toHaveBeenCalled();
+    await user.click(sectionButton('Library'));
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+    expect(bridge.workflowOutputs).toHaveBeenCalledWith('/repo/project-1');
+    expect(sectionButton('Library')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('[spec:app-run-center#S47] is hidden while the files are still being read, and appears when the answer lands', async () => {
+  it('[spec:app-run-center#S47] says it is reading, and lists the files when the answer lands', async () => {
     const pending = deferred<ReturnType<typeof ok<WorkflowOutputs>>>();
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => pending.promise) }));
     render(settings());
-    await screen.findByRole('tab', { name: /Metrics/ });
-    expect(screen.queryByRole('tab', { name: 'Library' })).not.toBeInTheDocument();
+    await openLibrary();
+    expect(await screen.findByText('Reading the files…')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
     pending.resolve(ok(outputs()));
-    expect(await screen.findByRole('tab', { name: 'Library' })).toBeInTheDocument();
+    expect(await screen.findByText('notes.md')).toBeInTheDocument();
   });
 
-  it('[spec:app-run-center#S59] is hidden on an older CLI, whose outputs call is refused, and never shows an error for it', async () => {
-    installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(fail('Update the CLI to list outputs.'))) }));
+  it('[spec:app-run-center#S59] shows the refusal of an older CLI, never "no generated files", and reads again on request', async () => {
+    const workflowOutputs = vi.fn(() => Promise.resolve(fail('Update the CLI to list outputs.')));
+    installBridge(fakeBridge({ workflowOutputs }));
     render(settings());
-    await screen.findByRole('tab', { name: /Metrics/ });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.queryByRole('tab', { name: 'Library' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Update the CLI/)).not.toBeInTheDocument();
+    await openLibrary();
+    expect(await screen.findByText(/Update the CLI/)).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(workflowOutputs).toHaveBeenCalledTimes(2));
   });
 
-  it('is hidden when the read itself throws', async () => {
+  it('reports a read that throws as a failure, not as an empty library', async () => {
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.reject(new Error('ipc'))) }));
     render(settings());
-    await screen.findByRole('tab', { name: /Metrics/ });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.queryByRole('tab', { name: 'Library' })).not.toBeInTheDocument();
+    await openLibrary();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
   });
 
-  it('[spec:app-run-center#S47][spec:app-run-center#S49] lists what the tools left once there is something, by source, after the last tab', async () => {
-    const user = userEvent.setup();
+  it('[spec:app-run-center#S47][spec:app-run-center#S49] lists what the tools left, by source', async () => {
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(ok(outputs()))) }));
     render(settings());
-    const tab = await screen.findByRole('tab', { name: 'Library' });
-    expect(screen.getAllByRole('tab').at(-1)).toBe(tab);
-    await user.click(tab);
+    await openLibrary();
     expect(await screen.findByText(/logo kit/i, { selector: 'h3' })).toBeInTheDocument();
     expect(screen.getByText('notes.md')).toBeInTheDocument();
   });
@@ -101,7 +129,7 @@ describe('the content of the tab', () => {
       }),
     );
     render(settings({ onOpenRun }));
-    await user.click(await screen.findByRole('tab', { name: 'Library' }));
+    await openLibrary();
     await screen.findByText(/logo kit/i, { selector: 'h3' });
     expect(screen.getByText('via CLI')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show notes.md in folder' })).toBeInTheDocument();
@@ -110,31 +138,31 @@ describe('the content of the tab', () => {
   });
 
   it('[spec:app-run-center#S49] gives no run link for a run the history does not hold', async () => {
-    const user = userEvent.setup();
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(ok(outputs()))) }));
     render(settings({ onOpenRun: vi.fn() }));
-    await user.click(await screen.findByRole('tab', { name: 'Library' }));
+    await openLibrary();
     await screen.findByText('notes.md');
     expect(screen.queryByRole('button', { name: /^Open run/ })).not.toBeInTheDocument();
   });
 });
 
 describe('Ver na Biblioteca do projeto', () => {
-  it('lands on the Library tab when the project has files', async () => {
+  it('lands on the Library section when the project has files', async () => {
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(ok(outputs()))) }));
     const handled = vi.fn();
     render(settings({ libraryRequest: { runId: 'run-7', token: 1 }, onLibraryRequestHandled: handled }));
-    expect(await screen.findByRole('tab', { name: 'Library', selected: true })).toBeInTheDocument();
+    expect(await screen.findByText('notes.md')).toBeInTheDocument();
+    expect(screen.getByTestId('section')).toHaveTextContent('library');
     await waitFor(() => expect(handled).toHaveBeenCalledTimes(1));
   });
 
-  it('says the project has no files, stays on Metrics and drops the request when there is nothing to show', async () => {
+  it('lands on the Library section, says there are no files and drops the request', async () => {
     installBridge(fakeBridge({ workflowOutputs: vi.fn(() => Promise.resolve(ok({ groups: [], count: 0 }))) }));
     const handled = vi.fn();
     render(settings({ libraryRequest: { runId: 'run-7', token: 1 }, onLibraryRequestHandled: handled }));
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+    expect(screen.getByTestId('section')).toHaveTextContent('library');
     await waitFor(() => expect(handled).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('tab', { name: 'Library' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('tab', { name: /Metrics/, selected: true })).toBeInTheDocument();
   });
 
   it('is asked of the provider with the project and the run, and opens the project', async () => {

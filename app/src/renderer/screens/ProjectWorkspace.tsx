@@ -6,7 +6,6 @@ import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
 import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { LoadingScreen } from '../Problem.js';
-import { toastInfo } from '../toasts.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectGit } from './ProjectGit.js';
 import { ProjectIntegrations } from './ProjectIntegrations.js';
@@ -40,32 +39,14 @@ export interface WorkspaceStatus {
   readonly unsavedTotal: number;
   /** Actions still running in any section. */
   readonly runningTotal: number;
-  /** Whether the project has a Library to offer: it has files, or the section is on show. */
-  readonly libraryShown: boolean;
-  /** The harness version read with the preferences, `null` while none is loaded. */
-  readonly harnessVersion: string | null;
 }
-
-export const EMPTY_WORKSPACE_STATUS: WorkspaceStatus = {
-  unsaved: { preferences: 0, plugins: 0, integrations: 0, credentials: 0 },
-  unsavedTotal: 0,
-  runningTotal: 0,
-  libraryShown: false,
-  harnessVersion: null,
-};
 
 const ProjectMetrics = lazyScreen(() => import('./ProjectMetrics.js').then((module) => module.ProjectMetrics));
 
-const hiddenPanel = (section: WorkspaceSection, shown: boolean, children: ReactNode) => (
-  <div hidden={!shown} className={section === 'metrics' || section === 'preferences' ? 'space-y-5' : undefined}>
-    {children}
-  </div>
-);
-
 /**
- * The sections of one project. Which one is on show belongs to the host (`section`); a section
- * that asks to be shown, or that has to be left, says so through `onSectionChange`. A visited
- * section stays mounted, so changing section keeps its drafts and results.
+ * The sections of one project. Which one is on show belongs to the host (`section`, `null` while it
+ * shows one of its own); a section that asks to be shown says so through `onSectionChange`. A section
+ * mounts on its first visit and stays mounted, so changing section keeps its drafts and results.
  *
  * Mount it keyed by project: everything it holds belongs to one project.
  */
@@ -76,10 +57,11 @@ export function ProjectWorkspace({
   section,
   onSectionChange,
   onStatusChange,
-  renderPanel,
   saveShortcutBlocked = false,
   onOpenIntegrations,
   integrationsNonce = 0,
+  preferencesRevision = 0,
+  onPreferencesSaved,
   onOpenRun,
   libraryRequest,
   onLibraryRequestHandled,
@@ -88,32 +70,33 @@ export function ProjectWorkspace({
   environment: EnvironmentReport | null;
   /** Whether the host of these sections is on show; hidden sections do no work. */
   active: boolean;
-  section: WorkspaceSection;
+  section: WorkspaceSection | null;
   onSectionChange: (section: WorkspaceSection) => void;
   /** Called on mount and on each change of the counts. */
   onStatusChange: (status: WorkspaceStatus) => void;
-  /** Wraps one section's content, for a host with panels of its own. It must hide what is not on show. */
-  renderPanel?: ((section: WorkspaceSection, children: ReactNode) => ReactNode) | undefined;
   /** A dialog of the host is open, so ⌘S must not save behind it. */
   saveShortcutBlocked?: boolean | undefined;
   /** The Integrations section's "connect" hint. */
   onOpenIntegrations?: (() => void) | undefined;
   /** Bumped when an account write made the account readouts in Integrations stale. */
   integrationsNonce?: number | undefined;
+  /** How many times this project's preferences were saved, here or in another tab. */
+  preferencesRevision?: number | undefined;
+  onPreferencesSaved?: (() => number) | undefined;
   /** A run link in the Library section. */
   onOpenRun?: ((ref: OutputRunRef) => void) | undefined;
   /** A new `token` asks for the Library section, scrolled to the run's files. */
   libraryRequest?: LibraryFocus | undefined;
-  /** The request was taken (the section opened, or the project has no files): the caller drops it. */
+  /** The request was taken: the caller drops it. */
   onLibraryRequestHandled?: (() => void) | undefined;
 }) {
   const t = useT();
   const projectId = project.project_id;
 
-  // Sections that load on first visit (Plugins runs each plugin's status script) and then stay
+  // Sections load on first visit (Plugins runs each plugin's status script) and then stay
   // mounted, so changing section never discards a half-edited form.
-  const [visited, setVisited] = useState<ReadonlySet<WorkspaceSection>>(() => new Set([section]));
-  if (!visited.has(section)) setVisited(new Set(visited).add(section));
+  const [visited, setVisited] = useState<ReadonlySet<WorkspaceSection>>(() => new Set());
+  if (active && section !== null && !visited.has(section)) setVisited(new Set(visited).add(section));
 
   const [preferencesDirty, setPreferencesDirty] = useState(0);
   const [pluginDirty, setPluginDirty] = useState(0);
@@ -123,33 +106,10 @@ export function ProjectWorkspace({
   const [credentialsDirty, setCredentialsDirty] = useState(0);
   const [credentialsRunning, setCredentialsRunning] = useState(0);
   const [dockerRunning, setDockerRunning] = useState(0);
-  const [harnessVersion, setHarnessVersion] = useState<string | null>(null);
 
-  const outputs = useRunOutputs(project);
-  const libraryShown = outputs.state.phase === 'ready' || section === 'library';
-  const [libraryFocus, setLibraryFocus] = useState<LibraryFocus | null>(null);
-  const handledRequest = useRef(0);
   useEffect(() => {
-    if (libraryRequest === undefined || libraryRequest.token === handledRequest.current) return;
-    // Still reading: the section opens on its own "Reading the files" line for this navigation only.
-    if (outputs.state.phase === 'none') {
-      handledRequest.current = libraryRequest.token;
-      toastInfo(t('projects.runOutputs.emptyRedirect'), 'library-empty');
-      onSectionChange('metrics');
-      onLibraryRequestHandled?.();
-      return;
-    }
-    onSectionChange('library');
-    if (outputs.state.phase === 'ready') {
-      handledRequest.current = libraryRequest.token;
-      setLibraryFocus(libraryRequest);
-      onLibraryRequestHandled?.();
-    }
-  }, [libraryRequest, outputs.state.phase, t]);
-  useEffect(() => {
-    // The Library went away (the files are gone): do not stay on a section with no way in.
-    if (section === 'library' && outputs.state.phase === 'none') onSectionChange('metrics');
-  }, [section, outputs.state.phase]);
+    if (libraryRequest !== undefined && section !== 'library') onSectionChange('library');
+  }, [libraryRequest?.token]);
 
   /** Set by a worktree's Docker icon in Git; Docker scrolls to that group. A new `token` asks again for the same path. */
   const [focusWorktree, setFocusWorktree] = useState<{ readonly path: string; readonly token: number } | null>(null);
@@ -171,21 +131,8 @@ export function ProjectWorkspace({
       },
       unsavedTotal: preferencesDirty + pluginDirty + integrationDirty + credentialsDirty,
       runningTotal: pluginRunning + integrationRunning + credentialsRunning + dockerRunning,
-      libraryShown,
-      harnessVersion,
     }),
-    [
-      preferencesDirty,
-      pluginDirty,
-      integrationDirty,
-      credentialsDirty,
-      pluginRunning,
-      integrationRunning,
-      credentialsRunning,
-      dockerRunning,
-      libraryShown,
-      harnessVersion,
-    ],
+    [preferencesDirty, pluginDirty, integrationDirty, credentialsDirty, pluginRunning, integrationRunning, credentialsRunning, dockerRunning],
   );
   // Read through a ref, so a host need not memoise the callback.
   const reportStatus = useRef(onStatusChange);
@@ -196,7 +143,11 @@ export function ProjectWorkspace({
 
   const onShow = (id: WorkspaceSection) => active && section === id;
   const panel = (id: WorkspaceSection, children: ReactNode) =>
-    renderPanel !== undefined ? renderPanel(id, children) : hiddenPanel(id, section === id, children);
+    visited.has(id) ? (
+      <div hidden={section !== id} className={id === 'metrics' || id === 'preferences' ? 'space-y-5' : undefined}>
+        {children}
+      </div>
+    ) : null;
 
   return (
     <>
@@ -216,75 +167,95 @@ export function ProjectWorkspace({
           active={onShow('preferences')}
           saveShortcutBlocked={saveShortcutBlocked}
           onDirtyChange={setPreferencesDirty}
-          onVersionChange={setHarnessVersion}
+          revision={preferencesRevision}
+          onSaved={onPreferencesSaved}
         />,
       )}
       {panel(
         'plugins',
-        visited.has('plugins') ? (
-          <ProjectPlugins
-            project={project}
-            environment={environment}
-            onDirtyChange={setPluginDirty}
-            onRunningChange={setPluginRunning}
-          />
-        ) : null,
+        <ProjectPlugins project={project} environment={environment} onDirtyChange={setPluginDirty} onRunningChange={setPluginRunning} />,
       )}
-      {visited.has('integrations')
-        ? panel(
-            'integrations',
-            <ProjectIntegrations
-              project={project}
-              environment={environment}
-              onDirtyChange={setIntegrationDirty}
-              onRunningChange={setIntegrationRunning}
-              onConnectAccount={onOpenIntegrations}
-              active={onShow('integrations')}
-              refreshNonce={integrationsNonce}
-            />,
-          )
-        : null}
-      {visited.has('credentials')
-        ? panel(
-            'credentials',
-            <ProjectCredentials
-              project={project}
-              environment={environment}
-              onDirtyChange={setCredentialsDirty}
-              onRunningChange={setCredentialsRunning}
-              active={onShow('credentials')}
-            />,
-          )
-        : null}
+      {panel(
+        'integrations',
+        <ProjectIntegrations
+          project={project}
+          environment={environment}
+          onDirtyChange={setIntegrationDirty}
+          onRunningChange={setIntegrationRunning}
+          onConnectAccount={onOpenIntegrations}
+          active={onShow('integrations')}
+          refreshNonce={integrationsNonce}
+        />,
+      )}
+      {panel(
+        'credentials',
+        <ProjectCredentials
+          project={project}
+          environment={environment}
+          onDirtyChange={setCredentialsDirty}
+          onRunningChange={setCredentialsRunning}
+          active={onShow('credentials')}
+        />,
+      )}
       {/* Docker holds no draft: it is kept mounted for the last result and the logs panel. */}
-      {visited.has('docker')
-        ? panel(
-            'docker',
-            <ProjectDockerEnvironment
-              project={project}
-              active={onShow('docker')}
-              onRunningChange={setDockerRunning}
-              focusWorktree={focusWorktree}
-            />,
-          )
-        : null}
+      {panel(
+        'docker',
+        <ProjectDockerEnvironment
+          project={project}
+          active={onShow('docker')}
+          onRunningChange={setDockerRunning}
+          focusWorktree={focusWorktree}
+        />,
+      )}
       {/* Git (ADR-0082) is read-only; it stays mounted for the viewed worktree and sub-tab. */}
-      {visited.has('git')
-        ? panel('git', <ProjectGit project={project} active={onShow('git')} onOpenDocker={openDockerFor} />)
-        : null}
-      {visited.has('library') && libraryShown
-        ? panel(
-            'library',
-            <ProjectRunOutputs
-              project={project}
-              state={outputs.state}
-              active={onShow('library')}
-              revision={outputs.revision}
-              focus={libraryFocus}
-              onOpenRun={onOpenRun}
-            />,
-          )
-        : null}
+      {panel('git', <ProjectGit project={project} active={onShow('git')} onOpenDocker={openDockerFor} />)}
+      {panel(
+        'library',
+        <Library
+          project={project}
+          active={onShow('library')}
+          onOpenRun={onOpenRun}
+          request={libraryRequest}
+          onRequestHandled={onLibraryRequestHandled}
+        />,
+      )}
     </>
+  );
+}
+
+/** The outputs are read on the first visit, and a run link's request is taken once they are in. */
+function Library({
+  project,
+  active,
+  onOpenRun,
+  request,
+  onRequestHandled,
+}: {
+  project: ProjectRecord;
+  active: boolean;
+  onOpenRun: ((ref: OutputRunRef) => void) | undefined;
+  request: LibraryFocus | undefined;
+  onRequestHandled: (() => void) | undefined;
+}) {
+  const outputs = useRunOutputs(project);
+  const [focus, setFocus] = useState<LibraryFocus | null>(null);
+  const handled = useRef(0);
+  useEffect(() => {
+    if (request === undefined || request.token === handled.current || outputs.state.phase === 'loading') return;
+    handled.current = request.token;
+    if (outputs.state.phase === 'ready') setFocus(request);
+    onRequestHandled?.();
+  }, [request, outputs.state.phase]);
+
+  return (
+    <ProjectRunOutputs
+      project={project}
+      state={outputs.state}
+      active={active}
+      revision={outputs.revision}
+      focus={focus}
+      onOpenRun={onOpenRun}
+      onRetry={outputs.retry}
+    />
   );
 }

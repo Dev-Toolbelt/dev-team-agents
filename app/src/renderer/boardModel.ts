@@ -1,13 +1,13 @@
 /**
- * The task board's pure derivations: durations in words, the period filter, and the
- * per-project view that filter produces. No React and no clock of its own — `now` is always
+ * The task board's pure derivations: durations in words, the period filter and the
+ * kanban it narrows. No React and no clock of its own — `now` is always
  * passed in — so every rule here is testable without rendering.
  *
  * The CLI derives the facts (`column`, `stale`, `abandoned`, `durations`); the board only
  * narrows and formats them. Nothing here recomputes a stale or abandoned flag.
  */
 
-import type { BoardCounts, BoardProject, BoardSession, BoardTask, GraphNode, TaskGraph } from '../shared/api.js';
+import type { BoardProject, BoardSession, BoardTask, GraphNode, TaskGraph } from '../shared/api.js';
 import { indexGraph, sessionIdOf, sessionOf } from './canvasModel.js';
 import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatDateTime as formatRegionalDateTime, regionalLocale } from './i18n/format.js';
@@ -92,27 +92,6 @@ export function countUnshown(sessions: readonly BoardSession[], droppedTasks = 0
 
 export function percent(part: number, total: number): number {
   return total <= 0 ? 0 : Math.round((part / total) * 100);
-}
-
-/**
- * The five percentages of a counts row (to do, in progress, in review, PR/MR created, done), by the
- * largest-remainder method, so they always sum to 100 (independent rounding turns 1/1/1 into
- * 33+33+33). All zero when nothing counts.
- */
-export function percentLabels(counts: BoardCounts): readonly [number, number, number, number, number] {
-  const parts = [counts.todo, counts.in_progress, counts.in_review, counts.pr_created, counts.done] as const;
-  const total = parts.reduce((a, b) => a + b, 0);
-  if (total <= 0) return [0, 0, 0, 0, 0];
-  const exact = parts.map((part) => (part * 100) / total);
-  const floors = exact.map(Math.floor);
-  let left = 100 - floors.reduce((a, b) => a + b, 0);
-  const order = [0, 1, 2, 3, 4].sort((a, b) => exact[b]! - floors[b]! - (exact[a]! - floors[a]!) || a - b);
-  for (const index of order) {
-    if (left <= 0) break;
-    floors[index]! += 1;
-    left -= 1;
-  }
-  return [floors[0]!, floors[1]!, floors[2]!, floors[3]!, floors[4]!];
 }
 
 export const STEP_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -211,62 +190,12 @@ export function isRunning(session: BoardSession, task: BoardTask): boolean {
   return session.status !== 'ended' && task.column !== 'done';
 }
 
-// ── the per-project view under a period filter ────────────────────────────────
-
-export interface ProjectView {
-  readonly project: BoardProject;
-  readonly sessions: readonly BoardSession[];
-  readonly providers: readonly string[];
-  readonly sessionsTotal: number;
-  readonly sessionsActive: number;
-  readonly counts: BoardCounts;
-  readonly stale: number;
-  readonly abandoned: number;
-  readonly withFindings: number;
-}
-
-function sumCounts(sessions: readonly BoardSession[]): BoardCounts {
-  const counts = { todo: 0, in_progress: 0, in_review: 0, pr_created: 0, done: 0, total: 0 };
-  for (const session of sessions) {
-    counts.todo += session.counts.todo;
-    counts.in_progress += session.counts.in_progress;
-    counts.in_review += session.counts.in_review;
-    counts.pr_created += session.counts.pr_created;
-    counts.done += session.counts.done;
-    counts.total += session.counts.total;
-  }
-  return counts;
-}
+// ── the period filter ─────────────────────────────────────────────────────────
 
 /** Sessions whose last activity falls inside the period. */
 export function sessionsInPeriod(project: BoardProject, period: Period, nowSeconds: number): readonly BoardSession[] {
   const cutoff = periodCutoff(period, nowSeconds);
   return cutoff === null ? project.sessions : project.sessions.filter((session) => session.last_activity_at >= cutoff);
-}
-
-/**
- * The project as the period sees it, or `null` when nothing in it has a task in that
- * period. Over all time the CLI's own project figures are used as they are; a narrower
- * period recomputes them from the sessions that remain.
- */
-export function viewProject(project: BoardProject, period: Period, nowSeconds: number): ProjectView | null {
-  const sessions = sessionsInPeriod(project, period, nowSeconds);
-  const whole = sessions.length === project.sessions.length;
-  const counts = whole ? project.counts : sumCounts(sessions);
-  if (counts.total === 0) return null;
-  const tasks = sessions.flatMap((session) => session.tasks);
-  const providers = whole && project.providers.length > 0 ? project.providers : [...new Set(sessions.map((s) => s.provider))];
-  return {
-    project,
-    sessions,
-    providers,
-    sessionsTotal: whole ? project.sessions_total : sessions.length,
-    sessionsActive: whole ? project.sessions_active : sessions.filter((s) => s.status !== 'ended').length,
-    counts,
-    stale: whole ? project.stale : tasks.filter((task) => task.stale).length,
-    abandoned: whole ? project.abandoned : tasks.filter((task) => task.abandoned).length,
-    withFindings: whole ? project.with_findings : tasks.filter(hasFindings).length,
-  };
 }
 
 /** Tasks in review with findings among the sessions given. */
@@ -450,16 +379,6 @@ export function disambiguatedNames(projects: readonly BoardProject[], names: Rea
     if (name !== boardProjectName(project, names)) result[project.project_id] = name;
   }
   return result;
-}
-
-/** Projects with a task in progress first, then by the name the card shows, ignoring case and accents. */
-export function sortProjectViews(views: readonly ProjectView[], names: Readonly<Record<string, string>>): ProjectView[] {
-  const idle = (view: ProjectView): number => (view.counts.in_progress > 0 ? 0 : 1);
-  return [...views].sort(
-    (a, b) =>
-      idle(a) - idle(b) ||
-      boardProjectName(a.project, names).localeCompare(boardProjectName(b.project, names), undefined, { sensitivity: 'base' }),
-  );
 }
 
 /** An agent task reads `<agent>: <description>`; the badge takes the name only when that split is clean. */

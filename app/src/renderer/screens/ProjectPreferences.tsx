@@ -96,7 +96,8 @@ export function ProjectPreferences({
   active,
   saveShortcutBlocked,
   onDirtyChange,
-  onVersionChange,
+  revision = 0,
+  onSaved,
 }: {
   projectId: string;
   environment: EnvironmentReport | null;
@@ -105,8 +106,10 @@ export function ProjectPreferences({
   /** A dialog of the host is open over the form, so ⌘S must not save behind it. */
   saveShortcutBlocked: boolean;
   onDirtyChange: (count: number) => void;
-  /** The harness version the preferences were read with, `null` while none is loaded. */
-  onVersionChange: (version: string | null) => void;
+  /** How many times this project's preferences were saved from any tab. */
+  revision?: number | undefined;
+  /** Told after a save; answers the new count, so this form does not reload twice. */
+  onSaved?: (() => number) | undefined;
 }) {
   const t = useT();
   const scoped = useScopedId();
@@ -121,10 +124,12 @@ export function ProjectPreferences({
 
   const loaded = state.phase === 'done' && state.result.ok ? state.result.data : null;
 
-  const version = loaded?.version ?? null;
+  const seenRevision = useRef(revision);
   useEffect(() => {
-    onVersionChange(version);
-  }, [version, onVersionChange]);
+    if (revision === seenRevision.current) return;
+    seenRevision.current = revision;
+    reload();
+  }, [revision]);
 
   // The section the user is reading, highlighted in the side nav: the last one whose top
   // has scrolled past a line near the top of the viewport, or the last one at the bottom
@@ -291,6 +296,7 @@ export function ProjectPreferences({
     setSaved(result.data.failed === null ? result.data : null);
     setAwaiting({ written: new Set(result.data.applied.map((change) => change.key)), before });
     reload();
+    if (onSaved !== undefined) seenRevision.current = onSaved();
   }
 
   // ⌘S / Ctrl+S saves, the shortcut every settings form on the platform honours — but only

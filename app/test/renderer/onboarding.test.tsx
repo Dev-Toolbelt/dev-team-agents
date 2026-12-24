@@ -59,7 +59,7 @@ describe('the first-run wizard', () => {
     // Signed in, machine fine: the folder step is the first thing there is to do.
     const folderHeading = await screen.findByRole('heading', { name: 'Choose your project folder' });
     await waitFor(() => expect(folderHeading).toHaveFocus());
-    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
     expect(wizard().getByRole('listitem', { current: 'step' })).toHaveTextContent('Folder');
     expect(wizard().getByText('Get started')).toBeInTheDocument();
 
@@ -89,11 +89,11 @@ describe('the first-run wizard', () => {
     for (const name of ['plan', 'fix', 'review', 'commit', 'pr']) {
       expect(screen.getByText(`/devteam:${name}`)).toBeInTheDocument();
     }
-    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
 
     // Finishing records it and reveals the full app (Advanced settings).
     await user.click(screen.getByRole('button', { name: 'Finish' }));
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     expect(bridge.completeOnboarding).toHaveBeenCalledTimes(1);
   });
 
@@ -268,7 +268,7 @@ describe('who skips the wizard', () => {
     const bridge = freshBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) });
     installBridge(bridge);
     render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     expect(screen.queryByText('Get started')).not.toBeInTheDocument();
     await waitFor(() => expect(bridge.completeOnboarding).toHaveBeenCalled());
   });
@@ -292,7 +292,7 @@ describe('who skips the wizard', () => {
     expect(screen.queryByText('Get started')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /check again/i }));
 
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Choose a folder' })).not.toBeInTheDocument();
     expect(bridge.completeOnboarding).toHaveBeenCalled();
   });
@@ -328,7 +328,7 @@ describe('who skips the wizard', () => {
     await user.click(await screen.findByRole('button', { name: /check again/i }));
     await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('heading', { name: 'Choose your project folder' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
     expect(bridge.completeOnboarding).not.toHaveBeenCalled();
   });
 
@@ -336,7 +336,7 @@ describe('who skips the wizard', () => {
     const bridge = fakeBridge();
     installBridge(bridge);
     render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     expect(screen.queryByText('Get started')).not.toBeInTheDocument();
     expect(bridge.completeOnboarding).not.toHaveBeenCalled();
   });
@@ -344,7 +344,7 @@ describe('who skips the wizard', () => {
   it('a failed read of the flag never blocks the app behind a wizard', async () => {
     installBridge(freshBridge({ onboardingState: vi.fn(() => Promise.reject(new Error('gone'))) }));
     render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
   });
 });
 

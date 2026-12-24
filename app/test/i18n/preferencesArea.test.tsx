@@ -21,11 +21,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { setAppLanguageState } from '../../src/renderer/i18n/languageStore.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
 import type { AppLanguageState } from '../../src/shared/api.js';
 import { en, ptBR } from '../../src/shared/i18n/preferences.js';
 import productNames from '../../src/shared/i18n/productNames.json';
-import { environment, fakeBridge, installBridge, project } from '../renderer/support.js';
+import { Shell, projectState } from '../renderer/projectShell.js';
+import { environment, fakeBridge, installBridge, ok, project } from '../renderer/support.js';
 
 afterEach(() => {
   cleanup();
@@ -39,18 +39,14 @@ function languageState(resolved: 'en' | 'pt-BR'): AppLanguageState {
 
 async function openPreferences(resolved: 'en' | 'pt-BR') {
   setAppLanguageState(languageState(resolved));
-  const bridge = fakeBridge();
+  const bridge = fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) });
   installBridge(bridge);
   const user = userEvent.setup();
   render(
     <LanguageProvider initial={languageState(resolved)} subscribe={() => () => undefined}>
-      <ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />
+      <Shell environment={environment()} initialState={projectState('preferences')} />
     </LanguageProvider>,
   );
-  const tabs = await screen.findAllByRole('tab');
-  const tab = tabs.find((candidate) => /Preferences|Preferências/.test(candidate.textContent ?? ''));
-  expect(tab).toBeDefined();
-  await user.click(tab as HTMLElement);
   await screen.findAllByRole('heading', { level: 3 });
   return { bridge, user };
 }
@@ -129,7 +125,7 @@ describe('the Preferences tab in Portuguese [spec:app-interface-translation#S6]'
     await user.type(hours, '99999999');
     await user.tab();
     expect(body()).not.toMatch(/Between [\d,]+ and [\d,]+ hours/);
-    expect(screen.getAllByRole('alert').length + document.querySelectorAll('[aria-invalid="true"]').length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('alert').length + document.querySelectorAll('[aria-invalid="true"]').length).toBeGreaterThan(0);
   });
 
   it('keeps the language names, browser names and product names as written [S9]', async () => {

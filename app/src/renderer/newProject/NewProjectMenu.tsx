@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FolderOpen, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -15,21 +16,39 @@ export function NewProjectMenu({
   list,
   onPick,
   onResume,
+  openRequest = 0,
 }: {
   /** `null` while the list is loading. */
   list: OperationResult<WorkflowList> | null;
   onPick: (workflow: string) => void;
   onResume: () => void;
+  /** Above zero, and new: opens the menu, or focuses the button that says why it cannot open. */
+  openRequest?: number | undefined;
 }) {
   const COPY = useCopy();
   const reason =
     list === null ? COPY.menu.loadingTooltip : !list.ok ? COPY.menu.listFailedTooltip : list.data.workflows.length === 0 ? COPY.menu.emptyTooltip : null;
+  const usable = reason === null;
+  const [open, setOpen] = useState(false);
+  const taken = useRef(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (openRequest <= taken.current || list === null) return;
+    // After the picker that asked has closed and given its focus back.
+    const timer = setTimeout(() => {
+      taken.current = openRequest;
+      if (usable) setOpen(true);
+      else trigger.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openRequest, list === null, usable]);
   if (list === null || !list.ok || reason !== null) {
     // `aria-disabled`, not `disabled`: a disabled button cannot take focus, so a keyboard user
     // would never reach the reason. This one can be focused, says why, and does nothing.
     return (
       <Hint content={reason}>
         <Button
+          ref={trigger}
           size="sm"
           variant="outline"
           aria-disabled="true"
@@ -46,7 +65,7 @@ export function NewProjectMenu({
     );
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <Hint content={COPY.menu.tooltip}>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline" data-new-project-trigger="">

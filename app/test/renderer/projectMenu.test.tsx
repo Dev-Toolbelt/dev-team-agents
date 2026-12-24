@@ -206,9 +206,7 @@ describe('ProjectPreferences in two workspace tabs', () => {
               environment={environment()}
               active
               saveShortcutBlocked={false}
-              onDirtyChange={() => undefined}
-              onVersionChange={() => undefined}
-            />
+              onDirtyChange={() => undefined}            />
           </TabScope>
         ))}
       </ProjectsDirectoryProvider>,

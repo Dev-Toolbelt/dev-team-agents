@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
-import { Board } from '../../src/renderer/screens/Board.js';
+import { Board } from './boardHost.js';
 import type { BoardFeed, BoardSession, TaskGraph, TaskGraphResult } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
 import { TURN, graphGroup, graphNode, sampleGraph, spawn } from '../fixtures/canvasGraph.js';
@@ -88,8 +88,6 @@ function renderCanvas(result: TaskGraphResult = { ok: true, graph: sampleGraph()
 }
 
 async function openCanvas(user: ReturnType<typeof userEvent.setup>) {
-  const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-  await user.click(within(list).getByText('storefront').closest('button')!);
   const view = await screen.findByRole('group', { name: 'View' });
   await user.click(within(view).getByRole('button', { name: 'Canvas' }));
   const toolbar = await screen.findByRole('toolbar', { name: 'Canvas controls' });
@@ -117,8 +115,6 @@ describe('Canvas view — the shared graph subscription', () => {
     });
     installBridge(bridge);
     const view = render(<Board clock={clock} active />);
-    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-    await user.click(within(list).getByText('storefront').closest('button')!);
     const modes = await screen.findByRole('group', { name: 'View' });
     await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledTimes(1));
 
@@ -142,8 +138,6 @@ describe('Canvas view', () => {
   it('[spec:canvas-view#S1] switches a project tab between its board and its canvas, keeping both mounted', async () => {
     const user = userEvent.setup();
     const { bridge } = renderCanvas();
-    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-    await user.click(within(list).getByText('storefront').closest('button')!);
     const view = await screen.findByRole('group', { name: 'View' });
     expect(within(view).getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
     // The panel reads the graph for both modes, so the board can show it too.
@@ -544,8 +538,6 @@ describe('Canvas view', () => {
       nodes: graph.nodes.map((each) => ({ ...each, pr: null })),
     };
     renderCanvas({ ok: true, graph: ended });
-    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-    await user.click(within(list).getByText('storefront').closest('button')!);
     await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
     expect(await screen.findByText(/finished more than 1 day ago and is hidden/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show finished sessions' }));
@@ -801,9 +793,7 @@ describe('Canvas view', () => {
   it('[spec:canvas-view#S14] says when the installed CLI has no graph command', async () => {
     const user = userEvent.setup();
     renderCanvas({ ok: false, reason: 'unsupported', detail: null });
-    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-    await user.click(within(list).getByText('storefront').closest('button')!);
-    await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
+    await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
     expect(await screen.findByText('The installed devteam CLI does not support the canvas')).toBeInTheDocument();
     await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Board' }));
     expect(screen.getByRole('group', { name: 'Kanban columns' })).toBeVisible();
@@ -812,8 +802,6 @@ describe('Canvas view', () => {
 
 /** Opens the canvas and leaves the outline as it starts, collapsed. */
 async function openCanvasCollapsed(user: ReturnType<typeof userEvent.setup>) {
-  const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-  await user.click(within(list).getByText('storefront').closest('button')!);
   const view = await screen.findByRole('group', { name: 'View' });
   await user.click(within(view).getByRole('button', { name: 'Canvas' }));
   await screen.findByRole('toolbar', { name: 'Canvas controls' });

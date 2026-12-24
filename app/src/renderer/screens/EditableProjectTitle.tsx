@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from 'react';
 import { Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -25,7 +25,6 @@ export function EditableProjectTitle({
   onRenamed,
   headingId,
   headingRef,
-  suffix,
 }: {
   projectId: string;
   folderName: string;
@@ -35,8 +34,6 @@ export function EditableProjectTitle({
   onRenamed: (projectId: string, name: string | undefined) => void;
   headingId: string;
   headingRef: Ref<HTMLHeadingElement>;
-  /** Shown after the name in the heading, outside the editable part (" · Settings"). */
-  suffix?: ReactNode;
 }) {
   const t = useT();
   const inputId = useId();
@@ -124,7 +121,7 @@ export function EditableProjectTitle({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="space-y-1" noValidate>
         {/* The heading stays in the outline while the name is edited; the field is its content. */}
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="sr-only">
-          {suffix === undefined ? shown : t('projects.title.withSettings', { name: shown })}
+          {shown}
         </h2>
         <Input
           id={inputId}
@@ -185,9 +182,8 @@ export function EditableProjectTitle({
         >
           {shown}
         </button>
-        {suffix}
       </h2>
-      {/* A description, not part of the name, and outside the heading: it still reads "<name> · Settings". */}
+      {/* A description, not part of the name, and outside the heading, which reads the name only. */}
       <span id={renameHintId} hidden>
         {t('projects.title.clickToRename')}
       </span>

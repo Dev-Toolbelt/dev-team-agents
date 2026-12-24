@@ -29,7 +29,6 @@ import { ErrorBoundary } from '../../src/renderer/ErrorBoundary.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { setAppLanguageState } from '../../src/renderer/i18n/languageStore.js';
 import { InstallCliButton } from '../../src/renderer/InstallCliButton.js';
-import { NavMenu } from '../../src/renderer/NavMenu.js';
 import { Loading, LoadingScreen, Notice, Problem } from '../../src/renderer/Problem.js';
 import { SaveBar } from '../../src/renderer/SaveBar.js';
 import { toastFailure } from '../../src/renderer/toasts.js';
@@ -140,11 +139,6 @@ describe('navigation and forms in Portuguese [spec:app-interface-translation#S8]
     inLanguage('pt-BR', <BackNav to="Projects" onBack={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Voltar.*Projects/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Back to/ })).not.toBeInTheDocument();
-  });
-
-  it('names the navigation menu items as given and its trigger in Portuguese when it has a translation', () => {
-    inLanguage('pt-BR', <NavMenu items={[{ value: 'a', label: 'Alpha' }]} current="a" onSelect={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
   });
 
   it('shows the save bar in Portuguese', () => {

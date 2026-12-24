@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectCredentials } from '../../src/renderer/credentials/ProjectCredentials.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
+import { closeButton, projectTab, renderProject, sectionButton } from './projectShell.js';
 import {
   CREDENTIALS_ALREADY_EXISTS,
   CREDENTIALS_HASH_CONFLICT,
@@ -255,50 +255,47 @@ describe('ProjectCredentials — reload, races and failures', () => {
   });
 });
 
-describe('Credentials tab inside the project screen', () => {
-  function renderSettings() {
-    const bridge = fakeBridge();
-    installBridge(bridge);
-    const onBack = vi.fn();
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    return { bridge, onBack, user: userEvent.setup() };
+describe('Credentials section inside the project tab', () => {
+  async function renderSettings() {
+    const rendered = renderProject({ section: 'metrics' });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    return rendered;
   }
 
-  it('reads the file only once the tab is opened', async () => {
-    const { bridge, user } = renderSettings();
-    await screen.findByRole('tab', { name: 'Metrics', selected: true });
+  it('reads the file only once the section is opened', async () => {
+    const { bridge, user } = await renderSettings();
     expect(bridge.credentialsLocalShow).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('tab', { name: /Credentials/ }));
+    await user.click(sectionButton('Credentials'));
     expect(await screen.findByText('work_feedback_active')).toBeInTheDocument();
     expect(bridge.credentialsLocalShow).toHaveBeenCalledWith('proj-1');
   });
 
-  it('counts unsaved edits on the tab and keeps them across a tab switch', async () => {
-    const { user } = renderSettings();
-    await user.click(await screen.findByRole('tab', { name: /Credentials/ }));
+  it('counts unsaved edits on the section and keeps them across a section switch', async () => {
+    const { user } = await renderSettings();
+    await user.click(sectionButton('Credentials'));
     await user.click(await screen.findByRole('switch', { name: 'work_feedback_active' }));
-    expect(screen.getByRole('tab', { name: /Credentials/ })).toHaveTextContent('1');
+    expect(sectionButton('Credentials')).toHaveTextContent('1');
 
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    await user.click(screen.getByRole('tab', { name: /Credentials/ }));
+    await user.click(sectionButton('Preferences'));
+    await user.click(sectionButton('Credentials'));
     expect(screen.getByRole('switch', { name: 'work_feedback_active' })).not.toBeChecked();
-    expect(screen.getByRole('tab', { name: /Credentials/ })).toHaveTextContent('1');
+    expect(sectionButton('Credentials')).toHaveTextContent('1');
   });
 
-  it('asks before leaving with unsaved credential edits', async () => {
-    const { user, onBack } = renderSettings();
-    await user.click(await screen.findByRole('tab', { name: /Credentials/ }));
+  it('asks before closing the tab with unsaved credential edits', async () => {
+    const { user } = await renderSettings();
+    await user.click(sectionButton('Credentials'));
     await user.click(await screen.findByRole('switch', { name: 'work_feedback_active' }));
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
+    await user.click(closeButton());
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Discard unsaved changes?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Close the tab and discard unsaved changes?')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(onBack).not.toHaveBeenCalled();
+    expect(projectTab()).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and leave' }));
-    expect(onBack).toHaveBeenCalledOnce();
+    await user.click(closeButton());
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and close' }));
+    await waitFor(() => expect(projectTab()).not.toBeInTheDocument());
   });
 });
 

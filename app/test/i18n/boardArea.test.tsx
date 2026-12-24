@@ -24,7 +24,7 @@ import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
-import { Board } from '../../src/renderer/screens/Board.js';
+import { Board } from '../renderer/boardHost.js';
 import { PrBadge } from '../../src/renderer/screens/PrBadge.js';
 import type { AppLanguageState, BoardFeed, TaskGraphResult } from '../../src/shared/api.js';
 import { en, ptBR } from '../../src/shared/i18n/board.js';
@@ -106,10 +106,9 @@ function mountBoard(language: 'en' | 'pt-BR', feed: BoardFeed, graph: TaskGraphR
 
 const sampleFeed = () => boardFeed({ projects: [projectA()] });
 
-/** The canvas needs a project tab: the card is found by the project's own name, which is not translated. */
-async function openProjectTab(user: ReturnType<typeof userEvent.setup>) {
-  const card = await screen.findByText('storefront');
-  await user.click(card.closest('button')!);
+/** The project's board is up once its heading, the project's own name, is drawn. */
+async function openProjectTab() {
+  await screen.findByRole('heading', { level: 2, name: 'storefront' });
 }
 
 /** The Board/Canvas switch is the pair of buttons that carry aria-pressed; its group name is translated. */
@@ -181,22 +180,20 @@ describe('the area is enforced by the completeness check [spec:app-interface-tra
   });
 });
 
-describe('the board overview [spec:app-interface-translation#S3]', () => {
-  it('shows Portuguese when the language is pt-BR, and the project, branches and product names as received [S9]', async () => {
+describe('a project’s board [spec:app-interface-translation#S3]', () => {
+  it('shows Portuguese when the language is pt-BR, and the project and branches as received [S9]', async () => {
     mountBoard('pt-BR', sampleFeed());
 
-    expect(await screen.findByText('storefront')).toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Projects with tasks' })).not.toBeInTheDocument();
-    for (const english of ['To do', 'In progress', 'Done', '10 tasks', '3 sessions (1 active)']) expect(screen.queryByText(new RegExp(english.replace(/[()]/g, '\\$&')))).not.toBeInTheDocument();
-    expect(screen.getAllByRole('img', { name: 'Claude Code' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('img', { name: 'Codex' }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('img', { name: /to do, .* in progress/ })).not.toBeInTheDocument();
+    await openProjectTab();
+    expect((await screen.findAllByRole('article')).length).toBeGreaterThan(0);
+    for (const english of ['To do', 'In progress', 'Done']) expect(screen.queryByRole('heading', { name: new RegExp(`^${english}`) })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/fix\/cart/).length).toBeGreaterThan(0);
   });
 
-  it('says in Portuguese when no project has tasks', async () => {
+  it('says in Portuguese when the project has no tasks', async () => {
     mountBoard('pt-BR', boardFeed({ projects: [] }));
-    await waitFor(() => expect(document.body.textContent?.length ?? 0).toBeGreaterThan(20));
-    expect(screen.queryByText(/No project has tasks yet/)).not.toBeInTheDocument();
+    expect(await screen.findByText(ptBR['board.project.none'])).toBeInTheDocument();
+    expect(screen.queryByText(/This project has no tasks yet/)).not.toBeInTheDocument();
   });
 
   it('says in Portuguese when the task stream is off, with the detail as received [S9]', async () => {
@@ -205,36 +202,23 @@ describe('the board overview [spec:app-interface-translation#S3]', () => {
     expect(screen.queryByText('The task board is off')).not.toBeInTheDocument();
   });
 
-  it('shows the same overview in English unchanged when the language is English [spec:app-interface-translation#S11]', async () => {
-    mountBoard('en', sampleFeed());
-    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
-    expect(list).toHaveTextContent('3 sessions (1 active)');
-    expect(list).toHaveTextContent('10 tasks');
-    expect(within(list).getByText('To do')).toBeInTheDocument();
-    expect(within(list).getByText('In progress')).toBeInTheDocument();
-    expect(within(list).getByText('Done')).toBeInTheDocument();
-    expect(within(list).getByRole('img', { name: '3 to do, 2 in progress, 0 in review, 5 done' })).toBeInTheDocument();
-  });
-
-  it('says in English when no project has tasks [spec:app-interface-translation#S11]', async () => {
+  it('says in English when the project has no tasks [spec:app-interface-translation#S11]', async () => {
     mountBoard('en', boardFeed({ projects: [] }));
-    expect(await screen.findByText(/No project has tasks yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/This project has no tasks yet/)).toBeInTheDocument();
   });
 });
 
 describe('a project tab and its board columns [spec:app-interface-translation#S3]', () => {
-  it('shows the tab, the view switch and the columns in Portuguese, and the task titles as received [S9]', async () => {
-    const user = userEvent.setup();
+  it('shows the view switch and the columns in Portuguese, and the task titles as received [S9]', async () => {
     const project = boardProject({
       project_id: 'proj-a',
       root: '/repo/storefront',
       sessions: [boardSession({ session_id: 's1', provider: 'claude', tasks: [boardTask({ content: 'Wire the cart', status: 'in_progress', column: 'in_progress' })] })],
     });
     mountBoard('pt-BR', boardFeed({ projects: [project] }));
-    await openProjectTab(user);
+    await openProjectTab();
 
     expect(await screen.findByText('Wire the cart')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Overview' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'View' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Canvas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Kanban columns', hidden: true })).not.toBeInTheDocument();
@@ -242,30 +226,27 @@ describe('a project tab and its board columns [spec:app-interface-translation#S3
   });
 
   it('shows the All sessions chip and the Filters group in Portuguese [spec:app-interface-translation#S3]', async () => {
-    const user = userEvent.setup();
     const project = boardProject({ project_id: 'proj-a', root: '/repo/storefront', sessions: [boardSession({ session_id: 's1' })] });
     mountBoard('pt-BR', boardFeed({ projects: [project] }));
-    await openProjectTab(user);
+    await openProjectTab();
 
     expect(await screen.findByRole('button', { name: 'Todas as sessões' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('group', { name: 'Filtros' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'All sessions' })).not.toBeInTheDocument();
   });
 
-  it('shows the same tab in English unchanged [spec:app-interface-translation#S11]', async () => {
-    const user = userEvent.setup();
+  it('shows the same board in English unchanged [spec:app-interface-translation#S11]', async () => {
     mountBoard('en', sampleFeed());
-    await openProjectTab(user);
+    await openProjectTab();
     expect(await screen.findByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
   });
 });
 
 describe('the canvas [spec:app-interface-translation#S3]', () => {
   async function openCanvasInPortuguese(user: ReturnType<typeof userEvent.setup>) {
     mountBoard('pt-BR', sampleFeed());
-    await openProjectTab(user);
+    await openProjectTab();
     await user.click(await viewSwitchButton(1));
     return screen.findByRole('toolbar', undefined, { timeout: 5_000 });
   }
@@ -299,7 +280,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
   it('says in Portuguese when the installed CLI has no graph command, with the devteam name as received [spec:app-interface-translation#S9]', async () => {
     const user = userEvent.setup();
     mountBoard('pt-BR', sampleFeed(), { ok: false, reason: 'unsupported', detail: null });
-    await openProjectTab(user);
+    await openProjectTab();
     await user.click(await viewSwitchButton(1));
     await waitFor(() => expect(screen.queryByText('The installed devteam CLI does not support the canvas')).not.toBeInTheDocument());
     await waitFor(() => expect(document.body.textContent).toMatch(/devteam/));
@@ -309,7 +290,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
   it('shows the canvas in English unchanged when the language is English [spec:app-interface-translation#S11]', async () => {
     const user = userEvent.setup();
     mountBoard('en', sampleFeed());
-    await openProjectTab(user);
+    await openProjectTab();
     await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
     const toolbar = await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 });
     for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Token heatmap', 'Outline', 'Full screen']) {

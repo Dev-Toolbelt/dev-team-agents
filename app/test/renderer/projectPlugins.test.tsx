@@ -8,15 +8,14 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { addListItem } from '../../src/renderer/plugins/ListEditor.js';
-import { Projects } from '../../src/renderer/screens/Projects.js';
 import { ProjectPlugins } from '../../src/renderer/screens/ProjectPlugins.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
+import { closeButton, projectState, projectTab, renderProject, sectionButton, Shell } from './projectShell.js';
 import type { AppLanguageState, OperationResult, PluginConfigChange, PluginInstallReport, ToolsReport } from '../../src/shared/api.js';
 import { createTranslator } from '../../src/shared/i18n/index.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginList, pluginView, project, runResult } from './support.js';
@@ -27,13 +26,9 @@ afterEach(() => {
 });
 
 async function openPlugins(overrides: Parameters<typeof fakeBridge>[0] = {}, env = environment()) {
-  const bridge = fakeBridge(overrides);
-  installBridge(bridge);
-  const onBack = vi.fn();
-  render(<ProjectSettings project={project()} name="project-1" environment={env} active onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole('tab', { name: /Plugins/ }));
-  return { bridge, user, onBack };
+  const { bridge, user } = renderProject({ section: 'plugins', overrides, environment: env });
+  await screen.findByRole('navigation', { name: 'Sections' });
+  return { bridge, user };
 }
 
 const card = (title = 'Indexer') => screen.queryByRole('dialog') ?? screen.getByRole('button', { name: `View details for ${title}` });
@@ -51,36 +46,33 @@ async function expand(title = 'Indexer') {
 }
 const trigger = (title = 'Indexer') => screen.getByRole('button', { name: `View details for ${title}` });
 
-describe('the project screen’s tabs', () => {
-  it('shows Metrics first and loads plugins only when the tab is opened', async () => {
-    const bridge = fakeBridge();
-    installBridge(bridge);
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    const user = userEvent.setup();
+describe('the project’s Plugins section', () => {
+  it('loads plugins only when the section is opened', async () => {
+    const { bridge, user } = renderProject({ section: 'metrics' });
+    await screen.findByRole('navigation', { name: 'Sections' });
 
-    expect(await screen.findByRole('tab', { name: 'Metrics', selected: true })).toBeInTheDocument();
+    expect(sectionButton('Metrics')).toHaveAttribute('aria-current', 'page');
     expect(bridge.projectPlugins).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('tab', { name: /Plugins/ }));
+    await user.click(sectionButton('Plugins'));
     expect(await screen.findByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
     expect(bridge.projectPlugins).toHaveBeenCalledWith('proj-1');
   });
 
-  it('shows only the active panel: the other is hidden by its inactive state', async () => {
+  it('keeps a section mounted and hidden once another one is on show', async () => {
     const { user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Indexer' });
-    const panels = () => Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
-    const inactive = () => panels().filter((panel) => panel.getAttribute('data-state') === 'inactive');
-    expect(panels()).toHaveLength(3);
-    expect(inactive()).toHaveLength(2);
-    expect(inactive().every((panel) => panel.classList.contains('data-[state=inactive]:hidden'))).toBe(true);
-    expect(panels().find((panel) => panel.getAttribute('data-state') === 'active')).toContainElement(screen.getByRole('heading', { name: 'Indexer' }));
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    expect(inactive().some((panel) => panel.contains(screen.getByRole('heading', { name: 'Indexer', hidden: true })))).toBe(true);
+    const heading = await screen.findByRole('heading', { name: 'Indexer' });
+    expect(heading.closest('[hidden]')).toBeNull();
+    await user.click(sectionButton('Preferences'));
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('[hidden]')).not.toBeNull();
   });
 
-  it('keeps a preferences problem inside its tab, so plugins stay reachable', async () => {
-    const { bridge } = await openPlugins({ projectPreferences: vi.fn(() => Promise.resolve(fail('prefs unavailable'))) });
+  it('keeps a preferences problem inside its section, so plugins stay reachable', async () => {
+    const { bridge, user } = await openPlugins({ projectPreferences: vi.fn(() => Promise.resolve(fail('prefs unavailable'))) });
+    await user.click(sectionButton('Preferences'));
+    expect(await screen.findByText('prefs unavailable')).toBeInTheDocument();
+    await user.click(sectionButton('Plugins'));
     expect(await screen.findByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
     expect(bridge.projectPreferences).toHaveBeenCalled();
   });
@@ -111,18 +103,18 @@ describe('the project screen’s tabs', () => {
   });
 
   it('points a pinned project at releasing its pin instead of updating', async () => {
-    installBridge(fakeBridge({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([])))) }));
-    render(<ProjectSettings project={project({ pin: '2.47.0', resolves_to: '2.47.0' })} name="p" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await userEvent.setup().click(await screen.findByRole('tab', { name: /Plugins/ }));
+    renderProject({
+      section: 'plugins',
+      project: project({ pin: '2.47.0', resolves_to: '2.47.0' }),
+      overrides: { projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([])))) },
+    });
     expect(await screen.findByText(/It is pinned to 2\.47\.0/)).toBeInTheDocument();
     expect(screen.getByText('devteam pin --release')).toBeInTheDocument();
     expect(screen.queryByText('devteam update')).not.toBeInTheDocument();
   });
 
   it('says the version could not be resolved rather than naming none', async () => {
-    installBridge(fakeBridge({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([])))) }));
-    render(<ProjectSettings project={project({ resolves_to: null })} name="p" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await userEvent.setup().click(await screen.findByRole('tab', { name: /Plugins/ }));
+    renderProject({ section: 'plugins', project: project({ resolves_to: null }), overrides: { projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([])))) } });
     expect(await screen.findByText(/could not be resolved/)).toBeInTheDocument();
   });
 
@@ -1149,7 +1141,7 @@ describe('actions', () => {
   it('does not let a running action be bypassed by closing its details', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
-    const { user, onBack } = await openPlugins({ runPluginAction: runPluginAction as never });
+    const { user } = await openPlugins({ runPluginAction: runPluginAction as never });
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
@@ -1157,46 +1149,35 @@ describe('actions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
-    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: /^project-1/, hidden: true })).toBeInTheDocument();
     finish(ok(runResult()));
     await waitFor(() => expect(within(dialog).queryByText(/Save or discard changes and wait for running actions before closing/)).not.toBeInTheDocument());
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(onBack).toHaveBeenCalled();
+    await user.click(closeButton());
+    await waitFor(() => expect(projectTab()).not.toBeInTheDocument());
   });
 
   it('keeps the plugin details mounted while an action is running', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
-    installBridge(
-      fakeBridge({
-        runPluginAction: runPluginAction as never,
-        listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))),
-      }),
-    );
-    const user = userEvent.setup();
-    const env = environment();
-    const view = render(<Projects environment={env} active />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await user.click(await screen.findByRole('tab', { name: /Plugins/ }));
+    const { user } = await openPlugins({ runPluginAction: runPluginAction as never });
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument());
 
     const dialog = screen.getByRole('dialog');
-    view.rerender(<Projects environment={env} active={false} />);
-    view.rerender(<Projects environment={env} active />);
+    const leave = (name: RegExp) => act(() => screen.getByRole('tab', { name, hidden: true }).click());
+    leave(/^All projects/);
+    leave(/^project-1/);
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
     finish(ok(runResult()));
   });
 
-  // Leaving by any route must pass the same guard. Switching the app's top-level tab keeps
-  // this screen mounted (`forceMount` in App.tsx), so a running action and its result
-  // survive it; closing the window hides it (background mode). The one other route is a
-  // notification asking for a different project, which `Projects` defers until Back.
+  // A section's tab keeps it mounted, so a running action and its result survive leaving it; a
+  // modal would still draw over another tab, so a notification waits for it to close.
   it('does not let a notification for another project bypass the running-action modal guard', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
@@ -1210,21 +1191,22 @@ describe('actions', () => {
     );
     const user = userEvent.setup();
     const env = environment();
-    const view = render(<Projects environment={env} openRequest={null} />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await user.click(await screen.findByRole('tab', { name: /Plugins/ }));
+    const view = render(<Shell environment={env} initialState={projectState('plugins')} />);
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
 
-    view.rerender(<Projects environment={env} openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    expect(await screen.findByText(/A notification asked to open/)).toBeInTheDocument();
+    view.rerender(<Shell environment={env} initialState={projectState('plugins')} request={{ projectId: 'proj-2', healthCheck: false, nonce: 1 }} />);
+    expect(screen.queryByRole('tab', { name: /^project-2/, hidden: true })).not.toBeInTheDocument();
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
-    expect(document.getElementById('settings-heading')).toHaveTextContent(/project-1 · Settings/);
+    expect(screen.getByRole('tab', { name: /^project-1/, hidden: true })).toHaveAttribute('aria-selected', 'true');
     finish(ok(runResult()));
+    await waitFor(() => expect(within(dialog).queryByText(/Save or discard changes and wait for running actions before closing/)).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await screen.findByRole('tab', { name: /^project-2/, selected: true })).toBeInTheDocument();
   });
 
   it('shows a log action’s outcome with its duration and a collapsible tail, then re-reads the card', async () => {
@@ -1416,7 +1398,7 @@ describe('catalog card details', () => {
 
 describe('leaving with unsaved plugin edits', () => {
   it('keeps edits in the modal until the user discards them, then allows navigation', async () => {
-    const { user, onBack } = await openPlugins();
+    const { user } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
@@ -1428,15 +1410,16 @@ describe('leaving with unsaved plugin edits', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(onBack).toHaveBeenCalled();
+    await user.click(sectionButton('Preferences'));
+    await user.click(closeButton());
+    await waitFor(() => expect(projectTab()).not.toBeInTheDocument());
   });
 
   it('leaves at once when nothing is staged', async () => {
-    const { user, onBack } = await openPlugins();
+    const { user } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(onBack).toHaveBeenCalled();
+    await user.click(closeButton());
+    await waitFor(() => expect(projectTab()).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

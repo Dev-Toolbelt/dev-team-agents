@@ -29,6 +29,8 @@ export interface ProjectMenuProps {
   /** Above zero, and new: opens the menu on Health check and runs it (ADR-0078). */
   healthCheckNonce?: number | undefined;
   onHealthCheckConsumed?: (() => void) | undefined;
+  /** Where focus lands when a menu the app opened (a notification) is closed again. */
+  returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 export function ProjectMenu(props: ProjectMenuProps) {
@@ -36,7 +38,7 @@ export function ProjectMenu(props: ProjectMenuProps) {
   return <Menu key={props.project.project_id} {...props} />;
 }
 
-function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, onHealthCheckConsumed }: ProjectMenuProps) {
+function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, onHealthCheckConsumed, returnFocusTo }: ProjectMenuProps) {
   const t = useT();
   const projectId = project.project_id;
   const { nameOf, projectNames, renamed, reload } = useProjectsDirectory();
@@ -54,8 +56,13 @@ function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, 
   const takenNonce = useRef(0);
   const healthCheck = useProjectHealthCheck(projectId, healthCheckNonce, onHealthCheckConsumed ?? (() => undefined), environment);
 
+  const openedByApp = useRef(false);
+
   function setOpen(next: boolean) {
-    if (next) toDialog.current = false;
+    if (next) {
+      toDialog.current = false;
+      openedByApp.current = false;
+    }
     setInnerOpen(next);
     onOpenChange?.(next);
   }
@@ -66,6 +73,7 @@ function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, 
     if (healthRef.current !== null) healthRef.current.focus();
     else toHealth.current = true;
     setOpen(true);
+    openedByApp.current = true;
   }, [healthCheckNonce]);
 
   function openDialog(next: 'pin' | 'unbind') {
@@ -104,7 +112,15 @@ function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, 
           }}
           onCloseAutoFocus={(event) => {
             // The dialog that replaces the menu owns the focus.
-            if (toDialog.current) event.preventDefault();
+            if (toDialog.current) {
+              event.preventDefault();
+              return;
+            }
+            const target = openedByApp.current ? (returnFocusTo?.() ?? null) : null;
+            openedByApp.current = false;
+            if (target === null) return;
+            event.preventDefault();
+            target.focus();
           }}
           onEscapeKeyDown={(event) => {
             // Escape in the rename form cancels the rename, not the menu.

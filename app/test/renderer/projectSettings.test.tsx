@@ -7,13 +7,14 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Projects } from '../../src/renderer/screens/Projects.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
 import type { OperationResult, PreferenceChange, PreferenceUpdateReport } from '../../src/shared/api.js';
+import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
+import { projectTab, renderProject, sectionButton, Shell } from './projectShell.js';
 import { deferred, environment, fakeBridge, installBridge, ok, project, projectPreferences } from './support.js';
 
 afterEach(() => {
@@ -21,17 +22,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderSettings(overrides: Parameters<typeof fakeBridge>[0] = {}, env = environment(), active = true) {
-  const bridge = fakeBridge(overrides);
-  installBridge(bridge);
-  const onBack = vi.fn();
-  const view = render(
-    <ProjectSettings project={project()} name="project-1" environment={env} active={active} onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />,
-  );
+/** The project's tab on Preferences; `setActive(false)` leaves it for the All projects tab. */
+function renderSettings(overrides: Parameters<typeof fakeBridge>[0] = {}, env = environment()) {
+  const { bridge } = renderProject({ section: 'preferences', overrides, environment: env });
   const setActive = (next: boolean) =>
-    view.rerender(<ProjectSettings project={project()} name="project-1" environment={env} active={next} onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-  return { bridge, onBack, setActive };
+    act(() => {
+      (next ? projectTab()! : screen.getByRole('tab', { name: 'All projects' })).click();
+    });
+  return { bridge, setActive };
 }
+
+/** Waits for the tab's sidebar, which shows once the shell is up. */
+const sidebar = () => screen.findByRole('navigation', { name: 'Sections' });
 
 /** The fixture's preferences with some values and origins replaced. */
 function prefsWith(values: Record<string, unknown>, origin: Record<string, string> = {}, inherited: Record<string, unknown> = {}) {
@@ -48,83 +50,53 @@ function prefsWith(values: Record<string, unknown>, origin: Record<string, strin
   );
 }
 
-describe('ProjectSettings — Docker tab', () => {
-  it('[spec:project-cost-metrics#S4] opens Metrics as the first selected project tab', async () => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    const metrics = await screen.findByRole('tab', { name: /Metrics/ });
-    expect(metrics).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab')[0]).toBe(metrics);
+describe('ProjectSettings — the project’s sections', () => {
+  it('[spec:project-cost-metrics#S4] lists Metrics as the first project section', async () => {
+    renderSettings();
+    const items = within(await sidebar()).getAllByRole('button').map((item) => item.textContent);
+    expect(items[0]).toBe('Metrics');
   });
 
-  it('[spec:docker-integration#S75] names the sixth tab Docker after Metrics adds the first tab, and has no Environment tab', async () => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
-    const docker = tabs.indexOf('Docker');
-    expect(tabs[0]).toMatch(/^Metrics/);
-    expect(docker).toBe(5);
-    expect(tabs[docker - 1]).toMatch(/^Credentials/);
-    expect(screen.queryByRole('tab', { name: /Environment/ })).not.toBeInTheDocument();
+  it('[spec:docker-integration#S75] lists Docker as a section of its own, and has no Environment section', async () => {
+    renderSettings();
+    const items = within(await sidebar()).getAllByRole('button').map((item) => item.textContent);
+    expect(items).toContain('Docker');
+    expect(items).not.toContain('Environment');
   });
 });
 
 describe('ProjectSettings — header', () => {
   it('no longer carries the inheritance notice', async () => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
+    renderSettings();
+    await screen.findByRole('heading', { level: 2, name: 'Preferences' });
     expect(screen.queryByText(/Changes are saved to this project only/)).not.toBeInTheDocument();
   });
 
+  async function openProjectMenu(mode: string | null) {
+    renderProject({ project: project({ mode }) });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Project menu for project-1' }));
+    return screen.findByRole('dialog', { name: 'Project menu for project-1' });
+  }
+
   it.each([
-    ['link', 'Bind: Link'],
-    ['auto', 'Bind: Auto'],
-    ['copy', 'Bind: Copy'],
-    ['vendored', 'Bind: Vendored'],
-    ['future', 'Bind: future'],
-  ])('shows the %s bind mode next to the title', async (mode, text) => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project({ mode })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    expect(screen.getByText(text)).toBeInTheDocument();
+    ['link', 'Link'],
+    ['auto', 'Auto'],
+    ['copy', 'Copy'],
+    ['vendored', 'Vendored'],
+    ['future', 'future'],
+  ])('shows the %s bind mode in the project menu', async (mode, text) => {
+    const menu = await openProjectMenu(mode);
+    expect(within(menu).getByText(text, { exact: true })).toBeInTheDocument();
   });
 
-  it('describes the bind mode to assistive tech', async () => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project({ mode: 'link' })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    expect(screen.getByLabelText('Bind mode Link: Updates reach the project automatically.')).toBeInTheDocument();
+  it('describes the bind mode in text', async () => {
+    const menu = await openProjectMenu('link');
+    expect(menu).toHaveTextContent('Updates reach the project automatically.');
   });
 
-  it('shows no bind badge when the project has no mode recorded', async () => {
-    installBridge(fakeBridge());
-    render(<ProjectSettings project={project({ mode: null })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    expect(screen.queryByText(/^Bind:/)).not.toBeInTheDocument();
-  });
-});
-
-describe('ProjectSettings — a notification asking for another project', () => {
-  it('never replaces an open settings screen, says so, and opens the project on leaving', async () => {
-    const projects = [project(), project({ project_id: 'proj-2', path: '/repo/project-2' })];
-    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects }))) }));
-    const user = userEvent.setup();
-    const env = environment();
-    const view = render(<Projects environment={env} openRequest={null} />);
-
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-
-    view.rerender(<Projects environment={env} openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    expect(await screen.findByText(/A notification asked to open project-2/)).toBeInTheDocument();
-    // Still on project-1: its unsaved-changes guard was not bypassed.
-    expect(screen.getByRole('heading', { name: /project-1 · Settings/ })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(await screen.findByRole('heading', { name: /project-2 · Settings/ })).toBeInTheDocument();
-    expect(screen.queryByText(/A notification asked to open/)).not.toBeInTheDocument();
+  it('shows no bind mode when the project has none recorded', async () => {
+    const menu = await openProjectMenu(null);
+    expect(within(menu).getByText('—')).toBeInTheDocument();
   });
 });
 
@@ -135,22 +107,16 @@ describe('ProjectSettings — opening another project does not carry the previou
     const projectPreferencesFn = vi.fn((projectId: string) =>
       projectId === 'proj-2' ? second.promise : Promise.resolve(ok(projectPreferences())),
     );
-    installBridge(
-      fakeBridge({
-        listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects }))),
-        projectPreferences: projectPreferencesFn,
-      }),
-    );
+    renderSettings({
+      listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects }))),
+      projectPreferences: projectPreferencesFn,
+    });
     const user = userEvent.setup();
-    const env = environment();
-    const view = render(<Projects environment={env} openRequest={null} />);
-
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
     expect(await screen.findByLabelText('Conversation language')).toHaveValue('en');
 
-    view.rerender(<Projects environment={env} openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    await user.click(await screen.findByRole('button', { name: 'Back to Projects' }));
-    await screen.findByRole('heading', { name: /project-2 · Settings/ });
+    await user.click(screen.getByRole('button', { name: 'project-1, switch project' }));
+    await user.click(await screen.findByRole('option', { name: /project-2/ }));
+    await screen.findByRole('button', { name: 'project-2, switch project' });
 
     // Project 1's form is gone the moment project 2 is asked for.
     expect(screen.queryByLabelText('Conversation language')).not.toBeInTheDocument();
@@ -177,26 +143,24 @@ describe('ProjectSettings — the section being read is highlighted', () => {
 });
 
 describe('ProjectSettings — the scroll spy only runs while Preferences is on show', () => {
-  it('does not measure sections while the Plugins tab is open, and measures again on return', async () => {
+  it('does not measure sections while the Plugins section is open, and measures again on return', async () => {
     renderSettings();
     const user = userEvent.setup();
     await screen.findByRole('navigation', { name: 'Settings sections' });
     const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
 
-    await user.click(screen.getByRole('tab', { name: /Plugins/ }));
+    await user.click(sectionButton('Plugins'));
     measure.mockClear();
     document.dispatchEvent(new Event('scroll'));
     expect(measure).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
+    await user.click(sectionButton('Preferences'));
     expect(measure).toHaveBeenCalled();
   });
 
   it('does not measure while the whole screen is on a background tab', async () => {
     const { setActive } = renderSettings();
-    const user = userEvent.setup();
     await screen.findByRole('navigation', { name: 'Settings sections' });
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
     setActive(false);
     const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     document.dispatchEvent(new Event('scroll'));
@@ -207,32 +171,18 @@ describe('ProjectSettings — the scroll spy only runs while Preferences is on s
 });
 
 describe('ProjectSettings — navigation', () => {
-  it('opens from the project name in the list, and returns with Projects', async () => {
+  it('opens a tab from the project name in the list, moves focus to it, and focuses it again next time', async () => {
     installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
     const user = userEvent.setup();
-    render(<Projects environment={environment()} />);
+    render(<Shell environment={environment()} initialState={DEFAULT_NAVIGATION_STATE} />);
 
     await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    expect(await screen.findByRole('heading', { name: /project-1 · Settings/ })).toBeInTheDocument();
-    expect(window.devteam.projectPreferences).toHaveBeenCalledWith('proj-1');
+    await vi.waitFor(() => expect(projectTab()).toHaveFocus());
+    expect(projectTab()).toHaveAttribute('aria-selected', 'true');
 
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument();
-  });
-
-  it('moves focus to the settings heading on open, and back to the project name on return', async () => {
-    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
-    const user = userEvent.setup();
-    render(<Projects environment={environment()} />);
-
+    await user.click(screen.getByRole('tab', { name: 'All projects' }));
     await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    const heading = await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    expect(heading).toHaveFocus();
-
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(await screen.findByRole('button', { name: 'project-1 — open settings' })).toHaveFocus();
-    // Returning refetches the list, so a change made elsewhere is not hidden behind a stale table.
-    expect(window.devteam.listProjects).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
   });
 
   it('refetches the project list when its tab becomes visible again', async () => {
@@ -244,64 +194,6 @@ describe('ProjectSettings — navigation', () => {
     await vi.waitFor(() => expect(window.devteam.listProjects).toHaveBeenCalledTimes(2));
   });
 
-  it('closes the settings when another tab is shown, so the tab reopens on the list', async () => {
-    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
-    const user = userEvent.setup();
-    const view = render(<Projects environment={environment()} active />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-
-    view.rerender(<Projects environment={environment()} active={false} />);
-    view.rerender(<Projects environment={environment()} active />);
-    expect(await screen.findByRole('button', { name: 'project-1 — open settings' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /project-1 · Settings/ })).not.toBeInTheDocument();
-  });
-
-  it('opens the project a notification was waiting on when the tab is left', async () => {
-    const projects = [project(), project({ project_id: 'proj-2', path: '/repo/project-2' })];
-    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects }))) }));
-    const user = userEvent.setup();
-    const env = environment();
-    const view = render(<Projects environment={env} active openRequest={null} />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await screen.findByRole('heading', { name: /project-1 · Settings/ });
-    view.rerender(<Projects environment={env} active openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    expect(await screen.findByText(/A notification asked to open project-2/)).toBeInTheDocument();
-
-    view.rerender(<Projects environment={env} active={false} openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    view.rerender(<Projects environment={env} active openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
-    expect(await screen.findByRole('heading', { name: /project-2 · Settings/ })).toBeInTheDocument();
-    expect(screen.queryByText(/A notification asked to open/)).not.toBeInTheDocument();
-  });
-
-  it('keeps the settings open across a tab switch while they hold unsaved changes', async () => {
-    installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
-    const user = userEvent.setup();
-    const view = render(<Projects environment={environment()} active />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
-    await user.click(await screen.findByRole('switch', { name: 'Learn before every commit' }));
-
-    view.rerender(<Projects environment={environment()} active={false} />);
-    view.rerender(<Projects environment={environment()} active />);
-    expect(screen.getByRole('heading', { name: /project-1 · Settings/ })).toBeInTheDocument();
-    expect(screen.getAllByText('1 unsaved change').length).toBeGreaterThan(0);
-  });
-
-  it('asks before leaving with unsaved changes', async () => {
-    const { onBack } = renderSettings();
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('switch', { name: 'Learn before every commit' }));
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Discard unsaved changes?')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(onBack).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and leave' }));
-    expect(onBack).toHaveBeenCalledOnce();
-  });
 });
 
 describe('ProjectSettings — grouping and origin', () => {
@@ -550,7 +442,6 @@ describe('ProjectSettings — saving', () => {
   it('saves on ⌘S only while its tab is visible', async () => {
     const { bridge, setActive } = renderSettings();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
     await user.click(await screen.findByRole('switch', { name: 'Mute notifications' }));
 
     setActive(false);

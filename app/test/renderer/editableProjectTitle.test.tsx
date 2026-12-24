@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The project's name as the settings title, edited in place: Enter saves, Escape cancels, empty resets. */
+/** The project's name as the project menu's title, edited in place: Enter saves, Escape cancels, empty resets. */
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
@@ -9,8 +9,8 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EditableProjectTitle } from '../../src/renderer/screens/EditableProjectTitle.js';
-import { Projects } from '../../src/renderer/screens/Projects.js';
 import { Toaster } from '../../src/components/ui/sonner.js';
+import { Shell } from './projectShell.js';
 import { environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -29,7 +29,6 @@ function mount(storedName: string | undefined, bridge = fakeBridge(), onRenamed 
         onRenamed={onRenamed}
         headingId="settings-heading"
         headingRef={createRef<HTMLHeadingElement>()}
-        suffix={<span> · Settings</span>}
       />
       <Toaster />
     </>,
@@ -43,7 +42,7 @@ const field = () => screen.getByRole('textbox', { name: 'Project name' });
 describe('EditableProjectTitle', () => {
   it('reads as the heading, with a text cursor, and has no field or buttons until clicked', () => {
     mount('Storefront');
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Storefront · Settings');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Storefront$/);
     expect(title('Storefront')).toHaveClass('cursor-text');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save name' })).not.toBeInTheDocument();
@@ -145,7 +144,7 @@ describe('EditableProjectTitle', () => {
   });
 });
 
-describe('Projects — rename from the settings header re-sorts the list', () => {
+describe('Projects — rename from the project menu re-sorts the list', () => {
   it('moves the renamed row to its new alphabetical place and back on reset', async () => {
     const user = userEvent.setup();
     const projects = [
@@ -168,7 +167,7 @@ describe('Projects — rename from the settings header re-sorts the list', () =>
     );
     render(
       <>
-        <Projects environment={environment()} />
+        <Shell environment={environment()} />
         <Toaster />
       </>,
     );
@@ -178,11 +177,13 @@ describe('Projects — rename from the settings header re-sorts the list', () =>
     expect(index('alpha')).toBeLessThan(index('bravo'));
 
     await user.click(screen.getByText('alpha'));
+    await user.click(await screen.findByRole('button', { name: 'Project menu for alpha' }));
     await user.click(await screen.findByRole('button', { name: 'alpha', description: 'Click to rename' }));
     await user.type(screen.getByRole('textbox', { name: 'Project name' }), 'Zulu{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: 'All projects' }));
 
-    await screen.findByText('Zulu');
+    await screen.findByRole('row', { name: /Zulu/ });
     expect(index('Zulu')).toBeGreaterThan(index('charlie'));
   });
 });

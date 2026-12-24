@@ -118,6 +118,30 @@ describe('ProjectBoard', () => {
     expect(screen.getAllByText(/This project has no tasks yet/)).toHaveLength(2);
   });
 
+  it('drops a failure notice on the board that was left, and keeps it on the others', async () => {
+    const user = userEvent.setup();
+    const { bridge } = setup();
+    vi.mocked(bridge.refreshTaskBoard).mockRejectedValue(new Error('main is gone'));
+    const boards = (firstActive: boolean) => (
+      <BoardFeedProvider>
+        <TabScope tabId="t1">
+          <Hosted active={firstActive} />
+        </TabScope>
+        <TabScope tabId="t2">
+          <Hosted />
+        </TabScope>
+      </BoardFeedProvider>
+    );
+    const view = render(boards(true));
+    await screen.findAllByText('Wire the cart');
+    await user.click(screen.getAllByRole('button', { name: 'Refresh' })[0]!);
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+
+    view.rerender(boards(false));
+    view.rerender(boards(true));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
   it('draws no controls or notices while hidden', async () => {
     setup(boardFeed({ ...storefront(), status: 'retrying' }));
     render(

@@ -7,13 +7,13 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
-import { Board } from '../../src/renderer/screens/Board.js';
+import { Board } from './boardHost.js';
 import type { AppLanguageState, BoardFeed, BoardProject, BoardTask, TaskGraph } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask, directTask } from '../fixtures/board.js';
 import { sampleGraph } from '../fixtures/canvasGraph.js';
@@ -121,8 +121,8 @@ async function openKanban(
   const ui = <Board clock={clock} />;
   render(options.wrap === undefined ? ui : options.wrap(ui));
   const user = userEvent.setup();
-  fireEvent.click((await screen.findByText('storefront')).closest('button')!);
-  await screen.findByRole('tab', { name: 'storefront', selected: true });
+  await screen.findByRole('heading', { level: 2, name: 'storefront' });
+  await screen.findAllByRole('article');
   if (options.graph !== null) await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledWith('proj-a'));
   return { user, bridge, push: (next) => act(() => push(next)) };
 }

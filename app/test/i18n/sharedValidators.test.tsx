@@ -125,7 +125,6 @@ describe('each renderer caller passes the translator [spec:app-interface-transla
         onRenamed={vi.fn()}
         headingId="h"
         headingRef={createRef<HTMLHeadingElement>()}
-        suffix={null}
       />,
     );
     await user.click(within(screen.getByRole('heading', { level: 2 })).getByRole('button'));

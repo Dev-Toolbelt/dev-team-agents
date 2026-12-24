@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectGit } from '../src/renderer/screens/ProjectGit.js';
-import { ProjectSettings } from '../src/renderer/screens/ProjectSettings.js';
+import { Shell, projectState, sectionButton } from './renderer/projectShell.js';
 import type { GitBranches, GitCleanup, GitCommitDetail, GitLogPage, GitPrs, GitStatus, GitWorktree, GitWorktrees } from '../src/shared/api.js';
 import { environment, fail, fakeBridge, installBridge, ok, project } from './renderer/support.js';
 
@@ -425,17 +425,19 @@ describe('the worktree Docker icon', () => {
     expect(screen.queryByRole('button', { name: /^Show the Docker stack of/ })).not.toBeInTheDocument();
   });
 
-  it('switches the project screen to the Docker tab and focuses that worktree\'s group', async () => {
+  it('switches the project tab to the Docker section and focuses that worktree\'s group', async () => {
     const scroll = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scroll;
-    const bridge = bridgeWith({ dockerStatus: vi.fn(() => Promise.resolve(stacks(FEAT.path))) });
+    const bridge = bridgeWith({
+      dockerStatus: vi.fn(() => Promise.resolve(stacks(FEAT.path))),
+      listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))),
+    });
     installBridge(bridge);
     const user = userEvent.setup();
-    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
-    await user.click(screen.getByRole('tab', { name: 'Git' }));
+    render(<Shell environment={environment()} initialState={projectState('git')} />);
     await user.click(await screen.findByRole('tab', { name: /^Worktrees/ }));
     await user.click(await screen.findByRole('button', { name: 'Show the Docker stack of .worktrees/feat' }));
-    expect(screen.getByRole('tab', { name: 'Docker' })).toHaveAttribute('aria-selected', 'true');
+    expect(sectionButton('Docker')).toHaveAttribute('aria-current', 'page');
     const group = await screen.findByRole('region', { name: /Isolated worktree/ });
     await waitFor(() => expect(group).toHaveAttribute('data-highlighted', 'true'));
     expect(group).toHaveTextContent('.worktrees/feat');

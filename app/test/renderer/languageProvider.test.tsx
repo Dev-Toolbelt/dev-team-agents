@@ -66,7 +66,7 @@ function Probe() {
   const state = useAppLanguage();
   return (
     <div>
-      <span data-testid="tab">{t('account.tab')}</span>
+      <span data-testid="tab">{t('nav.section.account')}</span>
       <span data-testid="resolved">{state.resolved}</span>
     </div>
   );
@@ -78,7 +78,7 @@ function Form() {
   return (
     <form>
       <label>
-        {t('account.tab')}
+        {t('nav.section.account')}
         <input value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="draft" />
       </label>
     </form>
@@ -177,7 +177,7 @@ describe('Account follows the computer language while locked and the setting onc
       </LanguageProvider>,
     );
     expect(currentLocale()).toBe('pt-BR');
-    expect(currentTranslator()('account.tab')).toBe('Conta');
+    expect(currentTranslator()('account.loading')).toBe('Verificando sua conta…');
     // the new areas stay English while locked
     expect(screen.getByTestId('tab')).toHaveTextContent('Account');
   });
@@ -190,7 +190,7 @@ describe('Account follows the computer language while locked and the setting onc
       </LanguageProvider>,
     );
     expect(currentLocale()).toBe('en');
-    expect(currentTranslator()('account.tab')).toBe('Account');
+    expect(currentTranslator()('account.loading')).toBe('Checking your account…');
   });
 
   it('[S10] follows a change event too', () => {
@@ -201,14 +201,14 @@ describe('Account follows the computer language while locked and the setting onc
       </LanguageProvider>,
     );
     emit(languageState({ enabled: true, choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'en-US' }));
-    expect(currentTranslator()('account.tab')).toBe('Conta');
+    expect(currentTranslator()('account.loading')).toBe('Verificando sua conta…');
   });
 });
 
 describe('the account hook follows the context value, not the module store [spec:app-language-setting#S10]', () => {
   function AccountProbe() {
     const t = useAccountTranslator();
-    return <span data-testid="account">{t('account.tab')}</span>;
+    return <span data-testid="account">{t('account.loading')}</span>;
   }
 
   it('re-renders with the new language and ignores what the store holds', () => {
@@ -218,16 +218,16 @@ describe('the account hook follows the context value, not the module store [spec
         <AccountProbe />
       </LanguageProvider>,
     );
-    expect(screen.getByTestId('account')).toHaveTextContent('Account');
+    expect(screen.getByTestId('account')).toHaveTextContent('Checking your account…');
     act(() => setAppLanguageState(languageState({ enabled: true, resolved: 'pt-BR' })));
     emit(languageState({ enabled: true, choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'pt-BR' }));
-    expect(screen.getByTestId('account')).toHaveTextContent('Conta');
+    expect(screen.getByTestId('account')).toHaveTextContent('Verificando sua conta…');
   });
 
   it('keeps the computer language outside any provider', () => {
     vi.stubGlobal('navigator', { language: 'pt-BR' });
     render(<AccountProbe />);
-    expect(screen.getByTestId('account')).toHaveTextContent('Conta');
+    expect(screen.getByTestId('account')).toHaveTextContent('Verificando sua conta…');
     vi.unstubAllGlobals();
   });
 });

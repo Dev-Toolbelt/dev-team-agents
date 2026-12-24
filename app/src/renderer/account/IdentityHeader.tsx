@@ -68,9 +68,9 @@ export function IdentityHeader({
       <Avatar initials={initialsOf(name, email)} src={avatar.src} className="size-16 text-xl ring-1 ring-border" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <div>
-          <h2 id="account-heading" tabIndex={-1} className="truncate text-[21px] leading-tight font-semibold outline-hidden">
+          <h3 id="account-heading" tabIndex={-1} className="truncate text-[21px] leading-tight font-semibold outline-hidden">
             {name ?? email ?? t('profile.title')}
-          </h2>
+          </h3>
           {name !== null && email !== null ? <p className="truncate text-sm text-muted-foreground">{email}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

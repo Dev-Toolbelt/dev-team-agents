@@ -20,9 +20,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider, useT } from '../../src/renderer/i18n/LanguageProvider.js';
 import { App } from '../../src/renderer/App.js';
 import { Settings } from '../../src/renderer/screens/Settings.js';
-import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
 import type { AppLanguageAnswer, AppLanguageState, DevteamBridge } from '../../src/shared/api.js';
-import { environment, fakeBridge, installBridge, project } from './support.js';
+import { renderProject, sectionButton } from './projectShell.js';
+import { fakeBridge, installBridge } from './support.js';
 
 afterEach(() => {
   cleanup();
@@ -38,7 +38,7 @@ const APP_LANGUAGE = /^(App language|Idioma do app)$/;
 
 function Outside() {
   const t = useT();
-  return <p data-testid="outside">{t('account.tab')}</p>;
+  return <p data-testid="outside">{t('nav.section.account')}</p>;
 }
 
 function bridgeFor(state: AppLanguageState, answer?: (choice: string) => AppLanguageAnswer | Promise<AppLanguageAnswer>) {
@@ -59,10 +59,10 @@ function bridgeFor(state: AppLanguageState, answer?: (choice: string) => AppLang
   };
   const bridge = Object.assign(fakeBridge(), methods) as unknown as DevteamBridge;
   installBridge(bridge);
-  return { bridge, setAppLanguage, emit };
+  return { bridge, methods, setAppLanguage, emit };
 }
 
-/** The whole app, with no project added, and the Settings screen opened from the header menu. */
+/** The whole app, with no project added, and Settings opened from the sidebar. */
 async function mountSettings(state: AppLanguageState, answer?: (choice: string) => AppLanguageAnswer | Promise<AppLanguageAnswer>) {
   const made = bridgeFor(state, answer);
   render(
@@ -72,34 +72,32 @@ async function mountSettings(state: AppLanguageState, answer?: (choice: string) 
     </LanguageProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Menu' }));
-  await user.click(await screen.findByRole('menuitem', { name: /^(Settings|Configurações)$/ }));
+  await user.click(await screen.findByRole('button', { name: /^(Settings|Configurações)$/ }));
   return { ...made, user };
 }
 
-/** A project's Preferences tab, where Conversation language lives. */
+/** A project's Preferences section, where Conversation language lives. */
 function mountPreferences(state: AppLanguageState) {
   const made = bridgeFor(state);
-  render(
-    <LanguageProvider initial={state}>
-      <ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />
-    </LanguageProvider>,
-  );
+  renderProject({
+    overrides: made.methods,
+    wrap: (children) => <LanguageProvider initial={state}>{children}</LanguageProvider>,
+  });
   return made;
 }
 
 describe('hidden until Portuguese is enabled [spec:app-language-setting#S12]', () => {
-  it('shows neither the Settings menu item nor the control while the launch lock is on', async () => {
+  it('shows neither the Settings sidebar item nor the control while the launch lock is on', async () => {
     bridgeFor(languageState({ enabled: false }));
     render(
       <LanguageProvider initial={languageState({ enabled: false })}>
         <App />
       </LanguageProvider>,
     );
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Menu' }));
-    expect(await screen.findByRole('menuitem', { name: 'Catalog' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Global Skills' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /^(Settings|Configurações)$/ })).not.toBeInTheDocument();
+    await screen.findByRole('navigation', { name: 'Sections' });
+    expect(sectionButton('Catalog')).toBeInTheDocument();
+    expect(sectionButton('Global Skills')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Settings|Configurações)$/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(APP_LANGUAGE)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'App' })).not.toBeInTheDocument();
   });
@@ -124,7 +122,7 @@ describe('hidden until Portuguese is enabled [spec:app-language-setting#S12]', (
 });
 
 describe('selector in the Settings screen [spec:app-language-setting#S1]', () => {
-  it('opens from the menu with no project and shows an App group with exactly Auto, English and Português (Brasil)', async () => {
+  it('opens from the sidebar with no project and shows an App group with exactly Auto, English and Português (Brasil)', async () => {
     await mountSettings(languageState());
     const select = await screen.findByLabelText('App language');
     expect(screen.getByRole('heading', { name: 'App' })).toBeInTheDocument();
@@ -133,15 +131,15 @@ describe('selector in the Settings screen [spec:app-language-setting#S1]', () =>
     expect(options.map((o) => o.textContent)).toEqual(['Auto', 'English', 'Português (Brasil)']);
   });
 
-  it('lists Settings in the menu next to Catalog and Global Skills', async () => {
+  it('lists Settings in the sidebar next to Catalog and Global Skills', async () => {
     bridgeFor(languageState());
     render(
       <LanguageProvider initial={languageState()}>
         <App />
       </LanguageProvider>,
     );
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Menu' }));
-    const names = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+    const sidebar = await screen.findByRole('navigation', { name: 'Sections' });
+    const names = within(sidebar).getAllByRole('button').map((i) => i.textContent);
     expect(names).toEqual(expect.arrayContaining(['Catalog', 'Global Skills', 'Settings']));
   });
 
@@ -159,7 +157,7 @@ describe('selector in the Settings screen [spec:app-language-setting#S1]', () =>
     expect(screen.queryByRole('button', { name: /^(Save|Salvar)/ })).not.toBeInTheDocument();
   });
 
-  it('no longer appears in a project Preferences tab', async () => {
+  it('no longer appears in a project Preferences section', async () => {
     mountPreferences(languageState());
     await screen.findByLabelText('Conversation language');
     expect(screen.queryByLabelText(APP_LANGUAGE)).not.toBeInTheDocument();

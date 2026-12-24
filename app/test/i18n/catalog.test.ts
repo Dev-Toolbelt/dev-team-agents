@@ -54,13 +54,13 @@ describe('resolveUiLanguage once enabled', () => {
 describe('createTranslator', () => {
   it('replaces {name} placeholders and leaves an unknown one as written', () => {
     const t = createTranslator('en');
-    expect(t('account.avatar', { who: 'Ana' })).toBe('Account: Ana');
-    expect(t('account.avatar')).toBe('Account: {who}');
+    expect(t('shell.back.to', { name: 'Ana' })).toBe('Back to Ana');
+    expect(t('shell.back.to')).toBe('Back to {name}');
   });
 
   it('translates account texts to Portuguese', () => {
-    expect(createTranslator('pt-BR')('account.tab')).toBe('Conta');
-    expect(createTranslator('en')('account.tab')).toBe('Account');
+    expect(createTranslator('pt-BR')('account.loading')).toBe('Verificando sua conta…');
+    expect(createTranslator('en')('account.loading')).toBe('Checking your account…');
   });
 
   it.each([
@@ -93,13 +93,13 @@ describe('createTranslator', () => {
     vi.resetModules();
     vi.doMock('../../src/shared/i18n/account.js', async (original) => {
       const real = await original<typeof account>();
-      return { ...real, ptBR: { ...real.ptBR, 'account.tab': '' } };
+      return { ...real, ptBR: { ...real.ptBR, 'account.screen': '' } };
     });
     const { createTranslator: create } = await import('../../src/shared/i18n/index.js');
     // Act
     const t = create('pt-BR');
     // Assert
-    expect(t('account.tab')).toBe('Account');
+    expect(t('account.screen')).toBe('The Account screen');
     expect(t('account.loading')).toBe('Verificando sua conta…');
   });
 });

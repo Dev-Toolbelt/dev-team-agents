@@ -20,8 +20,7 @@ import { cn } from '@/lib/utils';
 import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { Empty, Loading, LoadingScreen, Problem } from '../Problem.js';
 import { ProjectList, useProjectSyncs } from './ProjectList.js';
-import { basename, displayName, settingsButtonId } from './ProjectRow.js';
-import { ProjectSettings } from './ProjectSettings.js';
+import { basename, displayName } from './ProjectRow.js';
 import { useAction } from '../useOperation.js';
 import { runToolsInstall } from '../toolsInstall.js';
 import { toastFailure, toastInfo, toastPartialFailure, toastResult } from '../toasts.js';
@@ -89,15 +88,18 @@ interface ProjectsProps {
   environment: EnvironmentReport | null;
   /** Whether this tab is the visible one. The tab stays mounted (see `App.tsx`), so it refetches on return. */
   active?: boolean;
-  /**
-   * A notification asked to show this project. The nonce makes a second request for the
-   * same project a new request rather than an unchanged prop.
-   */
-  openRequest?: { readonly projectId: string; readonly nonce: number; readonly healthCheck?: boolean } | null;
-  /** A project's Integrations tab asked to go to the top-level Integrations tab. */
+  /** A row's name was activated. */
+  onOpenProject?: ((projectId: string) => void) | undefined;
+  /** The project picker asked for New project or Bind project; a new `nonce` asks again. */
+  command?: ProjectsCommand | null | undefined;
+  onCommandTaken?: (() => void) | undefined;
+  /** The new-project flow's "connect" hint. */
   onOpenIntegrations?: (() => void) | undefined;
-  /** Bumped when an account write made each project's Integrations tab stale. */
-  integrationsNonce?: number;
+}
+
+export interface ProjectsCommand {
+  readonly kind: 'new' | 'bind';
+  readonly nonce: number;
 }
 
 /**
@@ -117,9 +119,10 @@ export function Projects(props: ProjectsProps) {
 function ProjectsScreen({
   environment,
   active = true,
-  openRequest = null,
+  onOpenProject,
+  command = null,
+  onCommandTaken,
   onOpenIntegrations,
-  integrationsNonce = 0,
 }: ProjectsProps) {
   const t = useT();
   const COPY = useCopy();
@@ -223,47 +226,42 @@ function ProjectsScreen({
   const [filterText, setFilterText] = useState('');
   const [filterMode, setFilterMode] = useState<BindMode | 'all'>('all');
   const [filterProviders, setFilterProviders] = useState<ReadonlySet<BindProvider>>(new Set());
-  // The project whose settings are open, by id — the record itself is looked up in the
-  // current listing, so a reload never leaves the screen holding a stale one.
-  const [openSettings, setOpenSettings] = useState<string | null>(null);
-  // The project whose settings just closed: focus goes back to its name, not to <body>.
-  const [returnFocusTo, setReturnFocusTo] = useState<string | null>(null);
+  // What the project picker asked for, taken once the list is on screen.
+  const [newProjectAsked, setNewProjectAsked] = useState(0);
+  const ready = state.phase === 'done' && state.result.ok;
   useEffect(() => {
-    if (returnFocusTo === null || openSettings !== null) return;
-    document.getElementById(settingsButtonId(returnFocusTo))?.focus();
-    setReturnFocusTo(null);
-  });
+    if (command === null || !ready) return;
+    if (command.kind === 'bind') setBindOpen(true);
+    else if (flow === null) setNewProjectAsked(command.nonce);
+    onCommandTaken?.();
+  }, [command?.nonce, ready]);
 
-  // A project a notification asked for while another one's settings were open.
-  const [deferredOpen, setDeferredOpen] = useState<string | null>(null);
-  // Never over an open settings screen: it may hold unsaved edits, and its own "leave with
-  // unsaved changes?" guard must not be bypassed by a notification. The request waits,
-  // is said out loud above that screen, and is honoured when the user leaves it.
-  // A `health_check.never` click (ADR-0078): the check starts when that project's screen
-  // opens — now, or after the deferred open above — and is dropped once it has started.
-  const [healthCheck, setHealthCheck] = useState<{ readonly projectId: string; readonly nonce: number } | null>(null);
-  useEffect(() => {
-    if (openRequest === null) return;
-    // A later request replaces an unconsumed one, so a check asked for once never runs on a
-    // visit nobody asked it for.
-    setHealthCheck(openRequest.healthCheck === true ? { projectId: openRequest.projectId, nonce: openRequest.nonce } : null);
-    if (openSettings === null) setOpenSettings(openRequest.projectId);
-    else if (openSettings !== openRequest.projectId) setDeferredOpen(openRequest.projectId);
-  }, [openRequest?.nonce]);
-
-  // Keeping the tab mounted preserves unsaved settings, but it also stopped the refetch a
-  // remount used to give for free; returning to the tab asks `list` again.
+  // The screen stays mounted, so returning to it asks `list` again.
   const wasActive = useRef(active);
   useEffect(() => {
     if (active && !wasActive.current) reload();
     wasActive.current = active;
   });
 
+  const bindDialog = (
+    <BindDialog
+      open={bindOpen}
+      onOpenChange={setBindOpen}
+      environment={environment}
+      onBound={reload}
+      bound={(listed ?? []).map((project) => ({
+        path: project.path,
+        name: displayName(project.path, project.project_id, projectNames),
+      }))}
+    />
+  );
+
   if (flow !== null) {
     return (
       // Its own boundary: a flow chunk that fails to load must not unmount Projects and
       // drop the runs it is tracking.
       <ErrorBoundary label={t('projects.page.flowBoundary')}>
+        {bindDialog}
         <Suspense fallback={<LoadingScreen what="the new-project flow" />}>
           <NewProjectFlow
             view={flow}
@@ -310,67 +308,6 @@ function ProjectsScreen({
 
   const { current, projects } = state.result.data;
   const repairTarget = repairId === null ? undefined : projects.find((project) => project.project_id === repairId);
-
-  const settingsFor = openSettings === null ? undefined : projects.find((project) => project.project_id === openSettings);
-  if (settingsFor !== undefined) {
-    const waiting = deferredOpen === null ? undefined : projects.find((project) => project.project_id === deferredOpen);
-    return (
-      <>
-        {waiting !== undefined ? (
-          <Alert className="mb-4" role="status">
-            <AlertTitle>
-              {t('projects.page.notification', { name: displayName(waiting.path, waiting.project_id, projectNames) })}
-            </AlertTitle>
-            <AlertDescription>
-              {healthCheck !== null && healthCheck.projectId === waiting.project_id
-                ? t('projects.page.opensWithCheck')
-                : t('projects.page.opensLater')}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <ProjectSettings
-          // Keyed by project: drafts, tabs and pending flags belong to one project, and
-          // must not carry over when a notification opens another.
-          key={settingsFor.project_id}
-          project={settingsFor}
-          name={displayName(settingsFor.path, settingsFor.project_id, projectNames)}
-          storedName={projectNames[settingsFor.project_id]}
-          onRenamed={directory.renamed}
-          environment={environment}
-          active={active}
-          onOpenIntegrations={onOpenIntegrations}
-          integrationsNonce={integrationsNonce}
-          healthCheckNonce={healthCheck !== null && healthCheck.projectId === settingsFor.project_id ? healthCheck.nonce : 0}
-          onHealthCheckConsumed={() => setHealthCheck(null)}
-          libraryRequest={runsCtx.libraryRequest !== null && runsCtx.libraryRequest.projectId === settingsFor.project_id ? runsCtx.libraryRequest : undefined}
-          onLibraryRequestHandled={runsCtx.clearLibraryRequest}
-          onOpenRun={(ref) => runsCtx.openDetail({ path: ref.projectPath, workflow: ref.workflow, runId: ref.runId })}
-          onBack={() => {
-            if (waiting !== undefined) {
-              setOpenSettings(waiting.project_id);
-            } else {
-              setReturnFocusTo(settingsFor.project_id);
-              setOpenSettings(null);
-            }
-            setDeferredOpen(null);
-            reload();
-          }}
-          onDismiss={() => {
-            // Like Back: a project a notification is waiting to open is what the tab shows next.
-            setOpenSettings(waiting !== undefined ? waiting.project_id : null);
-            setDeferredOpen(null);
-          }}
-          onChanged={reload}
-          onUnbound={() => {
-            // The project is gone, so there is no row to return focus to.
-            setOpenSettings(null);
-            setDeferredOpen(null);
-            reload();
-          }}
-        />
-      </>
-    );
-  }
 
   const normalizedFilterText = filterText.trim().toLowerCase();
   // Alphabetical by what the row shows, with the folders' own collation, so a rename moves
@@ -433,6 +370,7 @@ function ProjectsScreen({
           />
           <NewProjectMenu
             list={workflows}
+            openRequest={newProjectAsked}
             onPick={(workflow) => {
               returnFocusSelector.current = '[data-new-project-trigger]';
               setFlow({ kind: 'intake', workflow });
@@ -486,7 +424,7 @@ function ProjectsScreen({
             syncs={syncs}
             syncAllPending={syncAll.state.phase === 'pending'}
             onChanged={reload}
-            onOpenSettings={setOpenSettings}
+            onOpenSettings={(projectId) => onOpenProject?.(projectId)}
             onSelectionChange={setSelectedIds}
             onRepair={setRepairId}
             toolbar={
@@ -520,16 +458,7 @@ function ProjectsScreen({
         </>
       )}
 
-      <BindDialog
-        open={bindOpen}
-        onOpenChange={setBindOpen}
-        environment={environment}
-        onBound={reload}
-        bound={projects.map((project) => ({
-          path: project.path,
-          name: displayName(project.path, project.project_id, projectNames),
-        }))}
-      />
+      {bindDialog}
       {/* The same dialog, aimed at a project already in the list: its own path is not
           "already bound" here, because repairing that binding is the point. */}
       <BindDialog
