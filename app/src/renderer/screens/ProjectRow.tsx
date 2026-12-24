@@ -26,9 +26,11 @@ import { Loading, needsRepair, Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon } from '../providers/ProviderIcon.js';
+import { ProjectIcon } from '../navigation/ProjectIcon.js';
 import { STATUS_TONES } from '../runs/runTones.js';
 import { useRunsOptional } from '../runs/RunsProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
+import type { ProjectIcon as ProjectIconData } from '../../shared/projectIcons.js';
 import type {
   EnvironmentReport,
   ProjectRecord,
@@ -164,6 +166,7 @@ export function ProjectRow({
   project,
   environment,
   projectNames,
+  icon,
   current,
   onChanged,
   onOpenSettings,
@@ -193,6 +196,7 @@ export function ProjectRow({
   project: ProjectRecord;
   environment: EnvironmentReport | null;
   projectNames: Readonly<Record<string, string>>;
+  icon: ProjectIconData;
   current: string | null;
   onChanged: () => void;
   onOpenSettings: () => void;
@@ -241,6 +245,7 @@ export function ProjectRow({
             never rendered — `devteam list` in a terminal is where a debugger gets it. The
             name is the way into the project's settings, so it is a real button. */}
         <span className="flex items-center gap-2">
+          <ProjectIcon icon={icon} name={name} />
           <Hint
             content={
               <span className="block max-w-sm space-y-0.5">

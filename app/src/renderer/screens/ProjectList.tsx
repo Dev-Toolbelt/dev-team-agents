@@ -34,6 +34,7 @@ import {
 } from './ProjectFolders.js';
 import { displayName, ProjectRow, type RowSyncState } from './ProjectRow.js';
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
+import type { ProjectIcon } from '../../shared/projectIcons.js';
 import {
   buildFolderTree,
   createFolder,
@@ -163,6 +164,7 @@ export function ProjectList({
   filtering,
   textFiltering,
   projectNames,
+  iconOf,
   environment,
   current,
   syncs,
@@ -180,6 +182,7 @@ export function ProjectList({
   /** The text filter specifically: it opens collapsed folders that hold a match. */
   textFiltering: boolean;
   projectNames: Readonly<Record<string, string>>;
+  iconOf: (projectId: string) => ProjectIcon;
   environment: EnvironmentReport | null;
   current: string | null;
   syncs: ProjectSyncs;
@@ -402,6 +405,7 @@ export function ProjectList({
         depth={depth}
         environment={environment}
         projectNames={projectNames}
+        icon={iconOf(id)}
         current={current}
         onChanged={onChanged}
         onOpenSettings={() => onOpenSettings(id)}

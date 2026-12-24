@@ -22,9 +22,9 @@ import { Empty, Loading, LoadingScreen, Problem } from '../Problem.js';
 import { ProjectList, useProjectSyncs } from './ProjectList.js';
 import { basename, displayName, settingsButtonId } from './ProjectRow.js';
 import { ProjectSettings } from './ProjectSettings.js';
-import { useAction, useOperation } from '../useOperation.js';
+import { useAction } from '../useOperation.js';
 import { runToolsInstall } from '../toolsInstall.js';
-import { toastFailure, toastInfo, toastPartialFailure, toastRefusal, toastResult } from '../toasts.js';
+import { toastFailure, toastInfo, toastPartialFailure, toastResult } from '../toasts.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
@@ -35,7 +35,9 @@ import { useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import { runAt } from '../newProject/findRun.js';
 import type { FlowView } from '../newProject/flowView.js';
-import { EnsureRuns, useRuns , useRunNames } from '../runs/RunsProvider.js';
+import { EnsureRuns, useRuns } from '../runs/RunsProvider.js';
+import { PageLayout } from '../PageLayout.js';
+import { EnsureProjectsDirectory, useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
 import { MODES, MODE_LABELS, RECOMMENDED_MODE } from '../bindModes.js';
 import { ModeChoice } from '../ModeChoice.js';
@@ -98,11 +100,16 @@ interface ProjectsProps {
   integrationsNonce?: number;
 }
 
-/** The Projects tab. It reads the run state from the shell's provider; rendered on its own it brings one. */
+/**
+ * The Projects tab. It reads the run state and the project directory from the shell's providers;
+ * rendered on its own it brings them.
+ */
 export function Projects(props: ProjectsProps) {
   return (
     <EnsureRuns>
-      <ProjectsScreen {...props} />
+      <EnsureProjectsDirectory>
+        <ProjectsScreen {...props} />
+      </EnsureProjectsDirectory>
     </EnsureRuns>
   );
 }
@@ -123,13 +130,15 @@ function ProjectsScreen({
     tRef.current = t;
     copyRef.current = COPY;
   });
-  const { state, refreshing, reload: reloadList } = useOperation((): ReturnType<typeof window.devteam.listProjects> => window.devteam.listProjects());
+  const directory = useProjectsDirectory();
+  const { list: state, refreshing, projectNames, nameOf, keepPendingName, iconOf } = directory;
+  const listed = directory.projects;
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());
   // The New project flow (ADR-0073). The runs live in the app-level provider (ADR-0094), not in this tab, so a
   // run keeps updating on any tab; this screen holds only the intakes and hands each started run to it.
   const runsCtx = useRuns();
-  const { runs, workflows, tools } = runsCtx;
+  const { workflows, tools } = runsCtx;
   const [flow, setFlow] = useState<FlowView | null>(null);
   // The tab the intake was opened from (the Runs start cards): closing it goes back there.
   const flowReturnTab = useRef<string | null>(null);
@@ -156,19 +165,6 @@ function ProjectsScreen({
     document.querySelector<HTMLElement>(returnFocusSelector.current)?.focus();
   }, [flow]);
 
-  // The name typed at intake, by folder, until the run's project step has bound the folder and the
-  // store has an id to keep it under (`renameProject`, app-local like the bind dialog's name).
-  const [pendingNames, setPendingNames] = useState<Readonly<Record<string, string>>>({});
-
-  function dropPendingName(path: string) {
-    setPendingNames((previous) => {
-      if (!Object.hasOwn(previous, path)) return previous;
-      const rest = { ...previous };
-      delete rest[path];
-      return rest;
-    });
-  }
-
   /**
    * Follow a run and show it. `name` is what intake gave: a name to keep for the folder, or `''`
    * for none (a name left from an earlier run there is dropped). A resumed run passes nothing and
@@ -177,8 +173,7 @@ function ProjectsScreen({
   function openRun(snapshot: WorkflowSnapshot, name?: string, provider?: Provider) {
     runsCtx.adoptRun(snapshot, provider);
     const path = snapshot.projectPath;
-    if (name === '') dropPendingName(path);
-    else if (name !== undefined) setPendingNames((previous) => ({ ...previous, [path]: name }));
+    if (name !== undefined) keepPendingName(path, name);
     flowReturnTab.current = null;
     setFlow(null);
     runsCtx.openDetail({ path, workflow: snapshot.workflow, runId: snapshot.run_id });
@@ -212,95 +207,8 @@ function ProjectsScreen({
     else toastFailure(found.result, 'workflow-resume-error');
   }
 
-  // The app's own names, fetched separately from `list` because they live in this app's
-  // settings file, not the store. Re-fetched every time the project list itself reloads —
-  // the only write action that can change this map is `bind`, but re-fetching on every
-  // reload is one effect instead of threading a second, bind-specific refresh through
-  // every call site that already calls `reload()`.
-  const [projectNames, setProjectNames] = useState<Readonly<Record<string, string>>>({});
-  const [namesNonce, setNamesNonce] = useState(0);
-  useEffect(() => {
-    let live = true;
-    // A failed read leaves the map as it was: every name falls back to the directory's
-    // basename, which is what the map being empty already means.
-    void window.devteam
-      .projectNames()
-      .then((names) => {
-        if (live) setProjectNames(names);
-      })
-      .catch(() => {
-        if (live) setProjectNames({});
-      });
-    return () => {
-      live = false;
-    };
-  }, [namesNonce]);
-  const listed = state.phase === 'done' && state.result.ok ? state.result.data.projects : null;
-  function projectIdAt(path: string): string | undefined {
-    return listed?.find((entry) => isSameDirectory(entry.path, path, HOST_PLATFORM))?.project_id;
-  }
-  function nameOf(path: string, projectId?: string): string {
-    const id = projectId ?? projectIdAt(path);
-    // A name typed at intake wins until it is saved: it is the newest word on what this project is called.
-    return pendingNames[path] ?? (id !== undefined ? projectNames[id] : undefined) ?? basename(path);
-  }
-
-  // The Runs tab and the run cards name projects the way this list does.
-  const { publishDirectory } = useRunNames();
-  useEffect(() => {
-    const known = (listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }));
-    // A name typed at intake reaches the run before its folder is in the list (the id is empty until then).
-    const typed = Object.entries(pendingNames)
-      .filter(([path]) => known.every((entry) => entry.path !== path))
-      .map(([path, name]) => ({ id: '', path, name }));
-    publishDirectory([...known, ...typed]);
-  }, [listed, projectNames, pendingNames, publishDirectory]);
-
-  // A pending name is saved once its run's project step is done: the list is asked again for the
-  // folder's id once, and the name is stored under it. A folder the new list still does not hold,
-  // or a save that fails, is said in a toast and the name is dropped, never kept waiting unseen.
-  const askedForId = useRef(new Map<string, unknown>());
-  const savingName = useRef(new Set<string>());
-  useEffect(() => {
-    for (const [path, name] of Object.entries(pendingNames)) {
-      const bound = runs[path]?.steps.find((step) => step.id === 'project')?.status === 'done';
-      if (!bound || savingName.current.has(path)) continue;
-      const id = projectIdAt(path);
-      if (id === undefined) {
-        // Asked only once the first list is in: that list's arrival must not read as the reload's answer.
-        if (listed === null) continue;
-        if (!askedForId.current.has(path)) {
-          askedForId.current.set(path, listed);
-          reloadList();
-        } else if (askedForId.current.get(path) !== listed) {
-          askedForId.current.delete(path);
-          dropPendingName(path);
-          toastRefusal(copyRef.current.intake.name.notSaved, copyRef.current.intake.name.notListed, 'workflow-project-name');
-        }
-        continue;
-      }
-      askedForId.current.delete(path);
-      savingName.current.add(path);
-      const settle = (problem: string | null) => {
-        savingName.current.delete(path);
-        if (problem === null) {
-          setProjectNames((previous) => ({ ...previous, [id]: name }));
-          setNamesNonce((n) => n + 1);
-        } else {
-          toastRefusal(copyRef.current.intake.name.notSaved, problem, 'workflow-project-name');
-        }
-        dropPendingName(path);
-      };
-      void window.devteam
-        .renameProject(id, name)
-        .then((answer) => settle(answer.ok ? null : answer.message))
-        .catch((error: unknown) => settle(String(error)));
-    }
-  }, [pendingNames, runs, listed]);
-
   function reload() {
-    reloadList();
-    setNamesNonce((n) => n + 1);
+    directory.reload();
     // A list of project types that failed to load is asked for again; one that loaded is not,
     // since it only changes with the CLI itself.
     if ((workflows !== null && !workflows.ok) || (tools !== null && !tools.ok)) runsCtx.reloadDefinitions();
@@ -427,12 +335,7 @@ function ProjectsScreen({
           project={settingsFor}
           name={displayName(settingsFor.path, settingsFor.project_id, projectNames)}
           storedName={projectNames[settingsFor.project_id]}
-          onRenamed={(projectId, renamed) =>
-            setProjectNames((previous) => {
-              const rest = Object.fromEntries(Object.entries(previous).filter(([id]) => id !== projectId));
-              return renamed === undefined ? rest : { ...rest, [projectId]: renamed };
-            })
-          }
+          onRenamed={directory.renamed}
           environment={environment}
           active={active}
           onOpenIntegrations={onOpenIntegrations}
@@ -506,20 +409,18 @@ function ProjectsScreen({
   );
 
   return (
-    <section aria-labelledby="projects-heading" className="space-y-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <div>
-          <h2 id="projects-heading" className="text-base font-semibold">
-            {t('projects.page.title')}
-          </h2>
-          {/* A reload no longer replaces the table — see `useOperation`'s `refreshing`. This
-              is how the refresh stays visible without unmounting the row that a write action
-              just wrote a notice into. `aria-live` so it is announced rather than only seen. */}
-          <p aria-live="polite" className="text-xs text-muted-foreground">
-            {refreshing ? t('projects.page.refreshing') : null}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <PageLayout
+      trail={[{ label: t('projects.page.title') }]}
+      description={
+        // A reload no longer replaces the table — see `useOperation`'s `refreshing`. This is how
+        // the refresh stays visible without unmounting the row that a write action just wrote a
+        // notice into. `aria-live` so it is announced rather than only seen.
+        <p aria-live="polite" className="text-xs">
+          {refreshing ? t('projects.page.refreshing') : null}
+        </p>
+      }
+      actions={
+        <>
           {/* With no projects there is no table toolbar to hold Refresh, so it stays here. */}
           {projects.length === 0 ? refreshButton : null}
           <ToolsMenu
@@ -551,10 +452,9 @@ function ProjectsScreen({
             <Plus />
             {t('projects.page.bind')}
           </WriteButton>
-        </div>
-      </header>
-
-
+        </>
+      }
+    >
       {projects.length === 0 ? (
         <Empty>{t('projects.page.empty')}</Empty>
       ) : (
@@ -580,6 +480,7 @@ function ProjectsScreen({
             filtering={filtering}
             textFiltering={normalizedFilterText !== ''}
             projectNames={projectNames}
+            iconOf={iconOf}
             environment={environment}
             current={current}
             syncs={syncs}
@@ -650,7 +551,7 @@ function ProjectsScreen({
             name: displayName(project.path, project.project_id, projectNames),
           }))}
       />
-    </section>
+    </PageLayout>
   );
 }
 
