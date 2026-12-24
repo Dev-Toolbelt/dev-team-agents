@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowHistoryEntry, WorkflowRunRecord, WorkflowSnapshot, WorkflowStepState } from '../../shared/api.js';
-import { BackNav } from '../BackNav.js';
 import { formatDuration } from '../boardModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
+import { PageLayout } from '../PageLayout.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { ProducedFiles } from '../runs/ProducedFiles.js';
 import { STATUS_TONES } from '../runs/runTones.js';
@@ -225,6 +225,8 @@ export function RunScreen({
     ) : null;
   const waitingTool = isTool && waitingResume === null && (standalone || !(record?.resumable ?? past?.entry?.resumable ?? false));
 
+  // A run that is going or waiting on this computer is minimized rather than left by an arrow.
+  const running = live || (!readOnly && kind === 'needs-input');
   const status = live ? 'running' : kind === 'needs-input' ? 'waiting' : (tone ?? 'failed');
   const { icon: StatusIcon, chip, spin } = STATUS_TONES[status];
   const steps = snapshot.steps;
@@ -244,126 +246,124 @@ export function RunScreen({
 
   return (
     <RunRefContext.Provider value={past?.runId}>
-      <section aria-labelledby="run-heading" className="mx-auto max-w-6xl space-y-5">
-        <div className={cn(live && 'sticky top-0 z-10 -mx-1 space-y-2 border-b bg-background/95 px-1 py-2 backdrop-blur')}>
-          <div className="flex flex-wrap items-center gap-2">
-            {live || (!readOnly && kind === 'needs-input') ? (
-              onMinimize === undefined ? null : (
-                <Hint content={t('runs.detail.minimizeHint')}>
-                  <Button type="button" variant="ghost" size="sm" className="-ml-2" onClick={onMinimize}>
-                    <PanelBottomClose aria-hidden="true" />
-                    {t('runs.detail.minimize')}
-                  </Button>
-                </Hint>
-              )
-            ) : (
-              <BackNav to={t('runs.detail.back')} onBack={onBack} />
-            )}
-            {live || (!readOnly && kind === 'needs-input') ? (
-              <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-                {t('runs.detail.back')}
+      <PageLayout
+        back={running ? undefined : { to: t('runs.detail.back'), onBack }}
+        trail={[{ label: title }]}
+        headingRef={headingRef}
+        stickyHeader={live}
+        className="mx-auto max-w-6xl gap-5"
+        titleAside={
+          <>
+            <Badge variant="ghost" className={cn('whitespace-nowrap', chip)}>
+              <StatusIcon className={cn(spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />
+              {t(('runs.status.' + status) as 'runs.status.running')}
+            </Badge>
+            <Badge variant="outline">{(snapshot.origin ?? past?.entry?.origin ?? record?.origin ?? 'app') === 'cli' ? t('runs.origin.cli') : t('runs.origin.app')}</Badge>
+          </>
+        }
+        actions={
+          <>
+            {running ? (
+              <>
+                {onMinimize === undefined ? null : (
+                  <Hint content={t('runs.detail.minimizeHint')}>
+                    <Button type="button" variant="ghost" size="sm" onClick={onMinimize}>
+                      <PanelBottomClose aria-hidden="true" />
+                      {t('runs.detail.minimize')}
+                    </Button>
+                  </Hint>
+                )}
+                <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+                  {t('runs.detail.back')}
+                </Button>
+              </>
+            ) : null}
+            {live ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
+                <Square aria-hidden="true" />
+                {t('runs.detail.stop')}
               </Button>
             ) : null}
-          </div>
-          <header className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3">
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 id="run-heading" ref={headingRef} tabIndex={-1} className="min-w-0 text-lg font-semibold outline-hidden">
-                    {title}
-                  </h2>
-                  <Badge variant="ghost" className={cn('whitespace-nowrap', chip)}>
-                    <StatusIcon className={cn(spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />
-                    {t(('runs.status.' + status) as 'runs.status.running')}
-                  </Badge>
-                  <Badge variant="outline">{(snapshot.origin ?? past?.entry?.origin ?? record?.origin ?? 'app') === 'cli' ? t('runs.origin.cli') : t('runs.origin.app')}</Badge>
-                </div>
-                <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-                  <Fact label={t('runs.detail.facts.tool')}>{toolTitle}</Fact>
-                  <Fact label={t('runs.detail.facts.project')}>
-                    {standalone ? (
-                      <span title={snapshot.projectPath}>{t('runs.noProject')}</span>
-                    ) : projectId !== null && onOpenProject !== undefined ? (
-                      <Button type="button" variant="link" size="xs" className="h-auto p-0" title={snapshot.projectPath} onClick={() => onOpenProject(projectId)}>
-                        {projectName}
-                      </Button>
-                    ) : (
-                      <span title={snapshot.projectPath}>{projectName}</span>
-                    )}
-                  </Fact>
-                  {startedAt !== null ? <Fact label={t('runs.detail.facts.started')}>{clockTime(startedAt * 1000)}</Fact> : null}
-                  {endedAt !== null ? <Fact label={t('runs.detail.facts.ended')}>{clockTime(endedAt * 1000)}</Fact> : null}
-                  {totalSeconds !== null ? <Fact label={t('runs.detail.facts.duration')}><span className="font-mono tabular-nums">{formatDuration(totalSeconds)}</span></Fact> : null}
-                  {aiTool !== null ? (
-                    <Fact label={t('runs.detail.facts.aiTool')}>
-                      <span className="inline-flex items-center gap-1.5">
-                        <ProviderIcon provider={aiTool} decorative />
-                        {providerLabel(aiTool)}
-                      </span>
-                    </Fact>
-                  ) : null}
-                </dl>
-                {standalone && runAgainGone ? <p className="text-sm text-muted-foreground">{t('runs.table.folderGone')}</p> : null}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {live ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
-                  <Square aria-hidden="true" />
-                  {t('runs.detail.stop')}
+            {primary}
+            {waitingResume}
+            {!standalone && projectId !== null && onOpenLibrary !== undefined && kind !== null ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => onOpenLibrary(projectId)}>
+                <Library aria-hidden="true" />
+                {t('runs.detail.library')}
+              </Button>
+            ) : null}
+            {standalone && kind !== null && toolName !== undefined ? (
+              <>
+                <Button type="button" variant="outline" size="sm" disabled={busy === 'zip' || runAgainGone} aria-busy={busy === 'zip'} onClick={() => void download()}>
+                  {busy === 'zip' ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
+                  {t('runs.detail.download')}
                 </Button>
-              ) : null}
-              {primary}
-              {waitingResume}
-              {!standalone && projectId !== null && onOpenLibrary !== undefined && kind !== null ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => onOpenLibrary(projectId)}>
-                  <Library aria-hidden="true" />
-                  {t('runs.detail.library')}
+                <Button type="button" variant="outline" size="sm" disabled={runAgainGone} onClick={() => void reveal()}>
+                  <FolderSearch aria-hidden="true" />
+                  {t('runs.detail.reveal')}
                 </Button>
-              ) : null}
-              {standalone && kind !== null && toolName !== undefined ? (
-                <>
-                  <Button type="button" variant="outline" size="sm" disabled={busy === 'zip' || runAgainGone} aria-busy={busy === 'zip'} onClick={() => void download()}>
-                    {busy === 'zip' ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
-                    {t('runs.detail.download')}
+              </>
+            ) : null}
+          </>
+        }
+        headerExtra={
+          <>
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <Fact label={t('runs.detail.facts.tool')}>{toolTitle}</Fact>
+              <Fact label={t('runs.detail.facts.project')}>
+                {standalone ? (
+                  <span title={snapshot.projectPath}>{t('runs.noProject')}</span>
+                ) : projectId !== null && onOpenProject !== undefined ? (
+                  <Button type="button" variant="link" size="xs" className="h-auto p-0" title={snapshot.projectPath} onClick={() => onOpenProject(projectId)}>
+                    {projectName}
                   </Button>
-                  <Button type="button" variant="outline" size="sm" disabled={runAgainGone} onClick={() => void reveal()}>
-                    <FolderSearch aria-hidden="true" />
-                    {t('runs.detail.reveal')}
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          </header>
-          {live && steps.length > 0 ? (
-            <div className="space-y-1">
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round((doneCount / steps.length) * 100)}
-                aria-valuetext={current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}
-                aria-label={t('runs.detail.stepsLabel')}
-                className="flex gap-1"
-              >
-                {steps.length <= 8 ? (
-                  steps.map((step) => (
-                    <span
-                      key={step.id}
-                      className={cn('h-1.5 flex-1 rounded-full', step.status === 'done' ? 'bg-emerald-600 dark:bg-emerald-400' : step.status === 'running' ? 'bg-primary motion-safe:animate-pulse' : 'bg-muted')}
-                    />
-                  ))
                 ) : (
-                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                    <span className="block h-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
-                  </span>
+                  <span title={snapshot.projectPath}>{projectName}</span>
                 )}
+              </Fact>
+              {startedAt !== null ? <Fact label={t('runs.detail.facts.started')}>{clockTime(startedAt * 1000)}</Fact> : null}
+              {endedAt !== null ? <Fact label={t('runs.detail.facts.ended')}>{clockTime(endedAt * 1000)}</Fact> : null}
+              {totalSeconds !== null ? <Fact label={t('runs.detail.facts.duration')}><span className="font-mono tabular-nums">{formatDuration(totalSeconds)}</span></Fact> : null}
+              {aiTool !== null ? (
+                <Fact label={t('runs.detail.facts.aiTool')}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ProviderIcon provider={aiTool} decorative />
+                    {providerLabel(aiTool)}
+                  </span>
+                </Fact>
+              ) : null}
+            </dl>
+            {standalone && runAgainGone ? <p className="text-sm text-muted-foreground">{t('runs.table.folderGone')}</p> : null}
+            {live && steps.length > 0 ? (
+              <div className="space-y-1">
+                <div
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round((doneCount / steps.length) * 100)}
+                  aria-valuetext={current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}
+                  aria-label={t('runs.detail.stepsLabel')}
+                  className="flex gap-1"
+                >
+                  {steps.length <= 8 ? (
+                    steps.map((step) => (
+                      <span
+                        key={step.id}
+                        className={cn('h-1.5 flex-1 rounded-full', step.status === 'done' ? 'bg-emerald-600 dark:bg-emerald-400' : step.status === 'running' ? 'bg-primary motion-safe:animate-pulse' : 'bg-muted')}
+                      />
+                    ))
+                  ) : (
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                      <span className="block h-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">{current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}</p>
               </div>
-              <p className="text-xs text-muted-foreground">{current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}</p>
-            </div>
-          ) : null}
-        </div>
-
+            ) : null}
+          </>
+        }
+      >
         {/* One region for the whole screen, mounted from the start so a change is announced: the current
             step and its status, never the timer. */}
         <p role="status" className="sr-only">
@@ -536,7 +536,7 @@ export function RunScreen({
         </div>
 
         <StopRunDialog open={confirmStop} onOpenChange={setConfirmStop} tool={isTool} onConfirm={() => void stop()} />
-      </section>
+      </PageLayout>
     </RunRefContext.Provider>
   );
 }

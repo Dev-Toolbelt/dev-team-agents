@@ -110,7 +110,7 @@ describe("the run screen's title", () => {
   it("is the run's name, with the project's name in its facts", () => {
     installBridge(fakeBridge());
     render(<RunScreen snapshot={workflowSnapshot()} definition={workflowDefinition()} projectName="Bazar do Kildim" onBack={vi.fn()} onResumed={vi.fn()} />);
-    expect(screen.getByRole("heading", { level: 2, name: "Static site" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Static site" })).toHaveFocus();
     expect(screen.getByText("Project:").closest("div")).toHaveTextContent("Bazar do Kildim");
   });
 });

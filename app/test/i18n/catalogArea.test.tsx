@@ -219,6 +219,7 @@ describe('the Catalog screen [spec:app-interface-translation#S7]', () => {
     expect(await screen.findByRole('heading', { name: 'Catalog' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'agents' })).toBeInTheDocument();
+    expect(screen.getByRole('tablist')).toHaveAttribute('data-variant', 'line');
     expect(screen.getByRole('tab', { name: 'skills' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'commands' })).toBeInTheDocument();
     expect(await screen.findByLabelText('Filter agents')).toBeInTheDocument();

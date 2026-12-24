@@ -33,6 +33,8 @@ describe('Auto Pilot readiness', () => {
     expect(await screen.findByRole('tab', { name: 'Codex', selected: true })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Codex', 'Claude Code', 'OpenCode']);
     expect(screen.getByRole('heading', { name: 'Codex' })).toHaveClass('sr-only');
+    expect(screen.getByRole('tablist')).toHaveAttribute('data-variant', 'line');
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByText('$devteam-autopilot start')).toBeInTheDocument();
   });
 

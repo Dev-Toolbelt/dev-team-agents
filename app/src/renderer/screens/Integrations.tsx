@@ -1,6 +1,7 @@
 import type { EnvironmentReport } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { IntegrationCards } from '../integrations/IntegrationList.js';
+import { PageLayout } from '../PageLayout.js';
 
 /**
  * The top-level Integrations tab: one card per integration the CLI lists, in account mode —
@@ -19,9 +20,8 @@ export function Integrations({
 }) {
   const t = useT();
   return (
-    <section aria-label={t('integrations.title')} className="space-y-4">
-      <p className="text-sm text-muted-foreground">{t('integrations.intro')}</p>
+    <PageLayout trail={[{ label: t('integrations.title') }]} description={t('integrations.intro')}>
       <IntegrationCards mode="account" projectId={null} environment={environment} active={active} onAccountChanged={onAccountChanged} />
-    </section>
+    </PageLayout>
   );
 }

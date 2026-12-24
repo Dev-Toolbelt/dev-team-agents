@@ -5,19 +5,17 @@ import type { UpdateBridge } from '../../shared/update.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { AppLanguageGroup } from '../preferences/AppLanguageGroup.js';
 import { AutopilotReadiness } from '../settings/AutopilotReadiness.js';
+import { PageLayout } from '../PageLayout.js';
 
 /** The app-level Settings screen: reachable with no project, and what is set here is machine-wide. */
 export function Settings() {
   const t = useT();
   return (
-    <section aria-labelledby="app-settings-heading" className="space-y-4">
-      <h2 id="app-settings-heading" className="text-base font-semibold">
-        {t('shell.tab.settings')}
-      </h2>
+    <PageLayout trail={[{ label: t('shell.tab.settings') }]}>
       <AppLanguageGroup />
       <AutomaticUpdatesGroup bridge={(window.devteam as typeof window.devteam & { readonly integratedUpdate: UpdateBridge }).integratedUpdate} />
       <AutopilotReadiness />
-    </section>
+    </PageLayout>
   );
 }
 

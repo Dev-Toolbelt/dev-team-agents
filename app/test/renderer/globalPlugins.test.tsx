@@ -316,3 +316,13 @@ it('words the PATH notice in Portuguese with the folder name only', async () => 
   await user.click(screen.getByRole('button', { name: 'Install RTK' }));
   expect(await screen.findByText('Adicione a pasta bin ao seu PATH para usar esta ferramenta.')).toBeInTheDocument();
 });
+
+it('keeps the page header while the list loads and after it fails', async () => {
+  const pending = deferred<OperationResult<GlobalPluginList>>();
+  installBridge(fakeBridge({ globalPlugins: vi.fn().mockReturnValueOnce(pending.promise) }));
+  render(<GlobalPlugins environment={environment()} />);
+  expect(screen.getByRole('heading', { level: 2, name: 'Plugins' })).toBeInTheDocument();
+  pending.resolve(fail('the store is locked'));
+  expect(await screen.findByText(/the store is locked/)).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('the store is locked');
+});

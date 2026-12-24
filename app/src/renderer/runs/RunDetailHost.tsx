@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { BackNav } from '../BackNav.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { RunScreen } from '../newProject/RunScreen.js';
 import { snapshotFromRecord } from '../newProject/runModel.js';
+import { PageLayout } from '../PageLayout.js';
 import { Problem } from '../Problem.js';
 import { useRunNames, useRuns, type RunDetailTarget } from './RunsProvider.js';
 import { useRunRecord } from './useRunRecord.js';
@@ -40,25 +40,24 @@ export function RunDetailHost({ target }: { target: RunDetailTarget }) {
     [live, record, target.path, definition],
   );
   const snapshot = live ?? (replay === null ? null : { ...replay, ...(standalone ? { destination: 'standalone' as const } : {}), ...(record?.label != null ? { label: record.label } : {}) });
-  const backToList = (
-    <BackNav to={t('runs.detail.back')} onBack={runs.closeDetail} />
+  // The states with no run to draw yet keep the list's name as their heading, with the way back beside it.
+  const page = (children: ReactNode) => (
+    <PageLayout back={{ to: t('runs.detail.back'), onBack: runs.closeDetail }} trail={[{ label: t('runs.screen.heading') }]} className="gap-3">
+      <div className="space-y-3">{children}</div>
+    </PageLayout>
   );
 
   if (snapshot === null) {
     if (live === undefined && state.phase === 'loading') {
-      return (
-        <div className="space-y-3">
-          {backToList}
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-            {t('runs.detail.pastLoading')}
-          </p>
-        </div>
+      return page(
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+          {t('runs.detail.pastLoading')}
+        </p>,
       );
     }
-    return (
-      <div className="space-y-3">
-        {backToList}
+    return page(
+      <>
         {state.phase === 'failed' ? (
           <>
             <Problem problem={{ ok: false, kind: 'unavailable', message: state.message, exitCode: null, command: '(ipc)', durationMs: 0 }} />
@@ -73,7 +72,7 @@ export function RunDetailHost({ target }: { target: RunDetailTarget }) {
         <Button type="button" variant="outline" size="sm" onClick={retry}>
           {t('runs.detail.tryAgain')}
         </Button>
-      </div>
+      </>,
     );
   }
 

@@ -2,9 +2,9 @@ import { useId, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 
 import type { WorkflowDefinition, WorkflowRunRow } from '../../shared/api.js';
-import { BackNav } from '../BackNav.js';
 import { Empty, LoadingScreen, Problem } from '../Problem.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
+import { PageLayout } from '../PageLayout.js';
 import { toastRefusal } from '../toasts.js';
 import { useOperation } from '../useOperation.js';
 import { useCopy } from './copy.js';
@@ -53,14 +53,13 @@ export function ResumePicker({
 
   const rows = state.phase === 'done' && state.result.ok ? state.result.data.runs.filter((row) => row.resumable && !(row.workflow !== null && toolNames.has(row.workflow))) : [];
   return (
-    <section aria-labelledby="resume-heading" className="mx-auto max-w-3xl space-y-5">
-      <BackNav to={COPY.intake.back} onBack={onBack} />
-      <header className="space-y-1">
-        <h2 id="resume-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-hidden">
-          {COPY.resume.title}
-        </h2>
-        <p className="text-sm text-muted-foreground">{COPY.resume.intro}</p>
-      </header>
+    <PageLayout
+      back={{ to: COPY.intake.back, onBack }}
+      trail={[{ label: COPY.resume.title }]}
+      headingRef={headingRef}
+      description={COPY.resume.intro}
+      className="mx-auto max-w-3xl gap-5"
+    >
       {state.phase !== 'done' ? (
         <LoadingScreen what={COPY.resume.loading} />
       ) : !state.result.ok ? (
@@ -109,6 +108,6 @@ export function ResumePicker({
           })}
         </ul>
       )}
-    </section>
+    </PageLayout>
   );
 }

@@ -1,5 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 import { useT } from '../i18n/LanguageProvider.js';
+import { PageLayout } from '../PageLayout.js';
 import { RunCard } from './RunCard.js';
 import { RunDetailHost } from './RunDetailHost.js';
 import { RunsHistory } from './RunsHistory.js';
@@ -18,13 +19,11 @@ export function RunsScreen({ active }: { active: boolean }) {
   if (runs.detail !== null) return <RunDetailHost target={runs.detail} />;
   const inProgress = runs.cards.filter((card) => card.state !== 'unseen');
   return (
-    <section aria-labelledby="runs-heading" className="mx-auto max-w-6xl space-y-6">
-      <header className="space-y-1">
-        <h2 id="runs-heading" className="text-base font-semibold">
-          {t('runs.screen.heading')}
-        </h2>
-        <p className="line-clamp-2 text-sm text-muted-foreground">{t('runs.screen.intro')}</p>
-      </header>
+    <PageLayout
+      trail={[{ label: t('runs.screen.heading') }]}
+      description={<p className="line-clamp-2">{t('runs.screen.intro')}</p>}
+      className="mx-auto max-w-6xl gap-6"
+    >
       {inProgress.length > 0 ? (
         <section aria-labelledby="runs-progress-heading" className="space-y-3">
           <h3 id="runs-progress-heading" className="flex items-center gap-2 text-sm font-semibold">
@@ -44,6 +43,6 @@ export function RunsScreen({ active }: { active: boolean }) {
         </h3>
         <RunsHistory history={history} inProgressCount={inProgress.length} />
       </section>
-    </section>
+    </PageLayout>
   );
 }

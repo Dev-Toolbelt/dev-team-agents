@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useOperation, type Load } from '../useOperation.js';
 import { Listing } from './CatalogListing.js';
 import { Slot } from '../git/Slot.js';
+import { PageLayout } from '../PageLayout.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { CatalogKind, CatalogSummary } from '../../shared/api.js';
 import type { Translate } from '../../shared/i18n/index.js';
@@ -25,19 +26,15 @@ export function Catalog() {
   const summary = useOperation(() => window.devteam.catalogSummary());
 
   return (
-    <section aria-labelledby="catalog-heading" className="space-y-4">
-      <header className="flex items-baseline justify-between gap-4">
-        <div>
-          <h2 id="catalog-heading" className="text-base font-semibold">
-            {t('catalog.title')}
-          </h2>
-          <CatalogSummaryLine state={summary.state} />
-        </div>
+    <PageLayout
+      trail={[{ label: t('catalog.title') }]}
+      description={<CatalogSummaryLine state={summary.state} />}
+      actions={
         <Button variant="outline" size="sm" onClick={summary.reload}>
           {t('catalog.refresh')}
         </Button>
-      </header>
-
+      }
+    >
       <Tabs
         value={kind}
         onValueChange={(next) => {
@@ -48,7 +45,7 @@ export function Catalog() {
           }
         }}
       >
-        <TabsList>
+        <TabsList variant="line">
           {KINDS.map((each) => (
             <TabsTrigger key={each} value={each}>
               {t(`catalog.kind.${each}`)}
@@ -61,7 +58,7 @@ export function Catalog() {
           </TabsContent>
         ))}
       </Tabs>
-    </section>
+    </PageLayout>
   );
 }
 

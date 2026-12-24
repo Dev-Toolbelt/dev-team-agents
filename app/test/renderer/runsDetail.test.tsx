@@ -58,7 +58,7 @@ describe('the header', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Logo Kit · acme.png' })).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
     expect(screen.getByText('via CLI')).toBeInTheDocument();
-    const facts = screen.getByRole('heading', { level: 2 }).closest('div')!.parentElement!;
+    const facts = screen.getByRole('heading', { level: 2 }).closest('header')!;
     for (const label of ['Tool:', 'Project:', 'Started:', 'Ended:', 'Duration:', 'AI tool:']) expect(within(facts).getByText(label)).toBeInTheDocument();
     expect(within(facts).getByText('1m 30s')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Acme' }));

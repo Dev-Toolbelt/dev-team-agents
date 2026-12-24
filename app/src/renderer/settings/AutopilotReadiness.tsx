@@ -120,7 +120,7 @@ export function AutopilotReadiness() {
           <h4 className="text-sm font-medium">{t('autopilot.providers.title')}</h4>
         </div>
         <Tabs defaultValue="codex">
-          <TabsList aria-label={t('autopilot.providers.title')}>
+          <TabsList variant="line" aria-label={t('autopilot.providers.title')}>
             {PROVIDERS.map((provider) => <TabsTrigger key={provider.id} value={provider.id}>{t(`autopilot.provider.${provider.id}.title`)}</TabsTrigger>)}
           </TabsList>
           {PROVIDERS.map((provider) => <TabsContent key={provider.id} value={provider.id} className="mt-3"><ProviderGuide provider={provider} /></TabsContent>)}

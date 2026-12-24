@@ -10,7 +10,6 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
-import { BackNav } from '../BackNav.js';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
 import { InputPicker } from '../newProject/InputPicker.js';
 import { ProviderChoice, type DetectState } from '../newProject/ProviderChoice.js';
@@ -38,6 +37,7 @@ import { EnsureRuns, useRunDrafts, useRuns, type IntakePrefill } from '../runs/R
 import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
+import { PageLayout } from '../PageLayout.js';
 import { toastRefusal } from '../toasts.js';
 import { checkAnswers, clarifyKey, clarifyReducer, initialClarifyState, isChecking, onStart, runAnswers } from './clarifyModel.js';
 import { useToolsCopy } from './copy.js';
@@ -417,16 +417,13 @@ function ToolIntake({
     draft.path === null ? null : (bound.find((entry) => entry.path === draft.path)?.name ?? (draft.path.split(/[\\/]/).filter(Boolean).at(-1) ?? draft.path));
   const known = draft.path !== null && bound.some((entry) => entry.path === draft.path);
   return (
-    <section aria-labelledby="tool-intake-heading" className="mx-auto max-w-3xl space-y-5">
-      <BackNav to={COPY.intake.back} onBack={onBack} />
-      <header className="space-y-1">
-        <h2 id="tool-intake-heading" ref={headingRef} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold outline-hidden">
-          <Icon className="size-5" aria-hidden="true" />
-          {TOOLS.intake.title(definition.title)}
-        </h2>
-        <p className="text-sm text-muted-foreground">{definition.description ?? TOOLS.intake.intro}</p>
-      </header>
-
+    <PageLayout
+      back={{ to: COPY.intake.back, onBack }}
+      trail={[{ label: TOOLS.intake.title(definition.title), icon: <Icon className="size-5 shrink-0" aria-hidden="true" /> }]}
+      headingRef={headingRef}
+      description={definition.description ?? TOOLS.intake.intro}
+      className="mx-auto max-w-3xl gap-5"
+    >
       <div className="space-y-3">
         {definition.inputs.map((input, index) => (
           <InputPicker
@@ -692,7 +689,7 @@ function ToolIntake({
           {starting ? (queueable ? t('runs.intake.queuing') : COPY.intake.starting) : checkingNow ? COPY.intake.checks.checking : queueable ? t('runs.intake.queue') : COPY.intake.start}
         </Button>
       </div>
-    </section>
+    </PageLayout>
   );
 }
 

@@ -21,6 +21,7 @@ import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { PROVIDERS } from '../../shared/providers.js';
 import { Slot } from '../git/Slot.js';
+import { PageLayout } from '../PageLayout.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import type {
@@ -62,15 +63,11 @@ export function Skills({ environment }: { environment: EnvironmentReport | null 
   const { state, refreshing, reload } = useOperation(() => window.devteam.listSkills(provider), [provider]);
 
   return (
-    <section aria-labelledby="skills-heading" className="space-y-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <div>
-          <h2 id="skills-heading" className="text-base font-semibold">
-            {t('catalog.skills.title')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('catalog.skills.description')}</p>
-        </div>
-        <div className="flex items-center gap-2">
+    <PageLayout
+      trail={[{ label: t('catalog.skills.title') }]}
+      description={t('catalog.skills.description')}
+      actions={
+        <>
           <select
             value={provider}
             onChange={(event) => setProvider(event.target.value as SkillProviderFilter)}
@@ -95,9 +92,9 @@ export function Skills({ environment }: { environment: EnvironmentReport | null 
           >
             {t('catalog.skills.installButton')}
           </WriteButton>
-        </div>
-      </header>
-
+        </>
+      }
+    >
       {state.phase === 'loading' ? <Loading what="devteam skills list" /> : null}
       {state.phase === 'done' && !state.result.ok ? <Problem problem={state.result} /> : null}
       {state.phase === 'done' && state.result.ok ? (
@@ -139,7 +136,7 @@ export function Skills({ environment }: { environment: EnvironmentReport | null 
           }}
         />
       ) : null}
-    </section>
+    </PageLayout>
   );
 }
 

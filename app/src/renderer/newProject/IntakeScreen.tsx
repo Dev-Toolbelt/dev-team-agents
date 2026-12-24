@@ -6,9 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { PROJECT_NAME_MAX_LENGTH, WORKFLOW_INPUT_LIMITS, projectNameProblem, type WorkflowDefinition, type WorkflowSnapshot, type WorkflowVisibility } from '../../shared/api.js';
-import { BackNav } from '../BackNav.js';
 import { basename as basenameOf } from '../screens/ProjectRow.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
+import { PageLayout } from '../PageLayout.js';
 import { toastRefusal } from '../toasts.js';
 import { InputPicker } from './InputPicker.js';
 import { useT } from '../i18n/LanguageProvider.js';
@@ -200,15 +200,13 @@ function Intake({
   }
 
   return (
-    <section aria-labelledby="intake-heading" className="mx-auto max-w-3xl space-y-5">
-      <BackNav to={COPY.intake.back} onBack={onBack} />
-      <header className="space-y-1">
-        <h2 id="intake-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-hidden">
-          {COPY.intake.title(definition.title)}
-        </h2>
-        <p className="text-sm text-muted-foreground">{definition.description ?? COPY.intake.intro}</p>
-      </header>
-
+    <PageLayout
+      back={{ to: COPY.intake.back, onBack }}
+      trail={[{ label: COPY.intake.title(definition.title) }]}
+      headingRef={headingRef}
+      description={definition.description ?? COPY.intake.intro}
+      className="mx-auto max-w-3xl gap-5"
+    >
       <section aria-labelledby="project-heading" className="space-y-4 rounded-md border p-3">
         <SectionTitle id="project-heading" number={1} icon="folder" state={project.state}>
           {COPY.intake.sections.project}
@@ -403,6 +401,6 @@ function Intake({
           {starting ? COPY.intake.starting : COPY.intake.start}
         </Button>
       </div>
-    </section>
+    </PageLayout>
   );
 }
