@@ -30,7 +30,7 @@ Sub-scripts in `scripts/hooks/stop/` are executed in alphabetical order by filen
 | `03-` | Static validation | `03-agent-lint.sh`, `03b-fingerprint-uniqueness.sh`, `03c-reuse-lint.sh`, `03d-design-token-lint.sh`, `03e-adr-gap-check.sh`, `03f-spec-lint.sh`, `03g-index-lint.sh`, `03h-adr-scope-check.sh` |
 | `04-` | User-facing notifications | `04-notifier.sh` |
 | `05-` | External reporting (telemetry) | `05-telemetry.sh` |
-| `98-` | Autopilot continuation | `98-autopilot-continue.sh` — while a run is active, passes the payload to `devteam autopilot stop-check`; when it says block, prints the reason (it starts `[DEVTEAM:AUTOPILOT]`) and exits 2 (ADR-0089). `stop.sh` lets this one exit 2 survive `stop_hook_active`; a workflow run (`DEVTEAM_UNATTENDED_RUN`) never reaches `98-` |
+| `98-` | Autopilot continuation | `98-autopilot-continue.sh` — while a run is active, passes the payload to `devteam autopilot stop-check`; when it says block, prints the reason (it starts `[DEVTEAM:AUTOPILOT]`) and exits 2 (ADR-0089). A run it ends (expiry, budget, stall) is blocked once, for the closing turn; a child sprint of an orchestration is not. `stop.sh` lets this one exit 2 survive `stop_hook_active`; a workflow run (`DEVTEAM_UNATTENDED_RUN`) never reaches `98-` |
 | `99-` | Final/cleanup tasks | `99a-plugins.sh` (enabled plugins' stop hooks), `99b-archive-index.sh` |
 
 Each sub-script must:

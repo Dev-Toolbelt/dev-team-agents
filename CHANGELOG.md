@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Autopilot offers its next steps as questions (ADR-0089).** A running run says in plain words to write any message, which pauses it and shows the options. Pause and end ask the question with options you can choose, instead of telling you to type a `/devteam:autopilot` command. The typed commands still work.
+- **A run the `Stop` hook ends gets one closing turn.** When a run ends on time, at its hard maximum or stalled, the agent writes the report and asks the next-step question once. Child sprints of an orchestration do not ask.
+- **A plain-language request for autonomous work asks instead of suggesting a command.** The always-loaded routing block is version 8; `/devteam:health-check` offers the update to existing projects.
+- **`resume` refusals and the pause hint name no command.** They ask for the `Autopilot — resume it` option.
+
 ## [2.60.1] - 2026-12-25
 
 ### Fixed

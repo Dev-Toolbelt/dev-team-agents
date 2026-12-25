@@ -265,7 +265,7 @@ The one home of every question and text a run shows the user. Commands, agents a
 
 - Question text and option labels are in the user's language, except labels that start with `Autopilot`: those stay exact, and no other label may start with `Autopilot`.
 - No user-facing text in these states names a command. The user answers by choosing an option or by writing a message.
-- Without a question tool (Codex without one), show the options as a numbered list. Resuming then still needs the typed `/devteam:autopilot resume` (§ When It Applies).
+- Without a question tool (Codex without one), show the options as a numbered list. Resuming then still needs the typed `$devteam-autopilot resume` (§ When It Applies).
 
 **1. Active (no question).** One plain message: the run works until HH:MM on branch X with what its label granted. To stop, review or change something, write any message: it pauses the run and shows question 2. The run id appears only when several runs are live.
 
