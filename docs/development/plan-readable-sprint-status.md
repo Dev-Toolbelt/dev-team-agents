@@ -1,6 +1,6 @@
 # Plan — readable `/devteam:sprint status`
 
-**Status:** Approved — 2026-12-25, by the user in chat; implementation on branch `feat/readable-sprint-status`
+**Status:** Implemented — 2026-12-25 on branch `feat/readable-sprint-status` (fc7c272 to 12d9c5a), not yet in `main`; since the scoped review, ⏳ also covers a sprint with no task left
 
 ### Context
 The status output is heavy to read every day. The user wants `Sprint N` names in sequence, status icons, one period column, the sprint dependencies, and a parallel recommendation right below them. It replaces the output shape of `docs/development/plan-sprint-status.md`.
