@@ -2,6 +2,8 @@
 
 **Status:** Implemented — 2026-12-11 on `main`, uncommitted; scoped review ran (3 reviewers + 1 re-review), all in-scope findings applied
 
+> The output shape described here was replaced by [plan-readable-sprint-status.md](plan-readable-sprint-status.md). This file is kept as history.
+
 ### Context
 There is no command that answers "where are the sprints?". `/devteam:status` covers git state only, and `devteam backlog ready` shows only sprints with work left, ignores the index (`sprints.md`: theme, dates, time spent) and prints a raw graph, not a summary. The user wants `/devteam:sprint status` to print a short, well-formatted status of every sprint in the chat.
 
