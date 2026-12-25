@@ -63,7 +63,8 @@ receipts; ordinary task claims keep their existing semantics. The
 ## Readable status amendment — 2026-12-25
 
 The text of `devteam backlog status` (decision 1) now also shows each open sprint's dependencies
-and recommends which sprints can run in parallel. The command stays read-only.
+and recommends which sprints can run in parallel. The command stays read-only. The text follows the
+project's `language` preference, while `sprint_graph` error messages stay in English.
 
 - **Two sources.** Edges and conflicts come from `sprint_graph`, read from the main checkout only.
   Sprint states come from the freshest copy, because a running sprint keeps its status in its

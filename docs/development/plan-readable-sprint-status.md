@@ -1,5 +1,7 @@
 # Plan — readable `/devteam:sprint status`
 
+**2026-12-25, later change asked by the user:** the ready icon is 🚀 instead of 🟢, the text follows the project's `language` preference, the suggested command sits in its own code fence, and the bold labels became headings.
+
 **Status:** Implemented — 2026-12-25 on branch `feat/readable-sprint-status` (75e1a07 to 545e4fc); two decisions the user took later on 2026-12-25 changed the output: the text names the main checkout's branch when it is not the base branch, and a done but unmerged sprint holds one that declares a conflict with it; since the scoped review, ⏳ also covers a sprint with no task left
 
 ### Context

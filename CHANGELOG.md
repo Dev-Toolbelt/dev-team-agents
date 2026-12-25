@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run the `Stop` hook ends gets one closing turn.** When a run ends on time, at its hard maximum or stalled, the agent writes the report and asks the next-step question once. Child sprints of an orchestration do not ask.
 - **A plain-language request for autonomous work asks instead of suggesting a command.** The always-loaded routing block is version 8; `/devteam:health-check` offers the update to existing projects.
 - **`resume` refusals and the pause hint name no command.** They ask for the `Autopilot — resume it` option.
-- **`/devteam:sprint status` is easier to read.** Each scope gets one heading and one table, ordered by sprint number, with status icons, one period column, and a legend in the heading. The output also lists what each open sprint depends on and which sprints can run in parallel.
+- **`/devteam:sprint status` is easier to read.** Each scope gets one heading and one table, ordered by sprint number, with status icons (🚀 marks a ready sprint), one period column, and a legend with totals in the title. The output also lists what each open sprint depends on and which sprints can run in parallel, and puts the suggested command in its own code block. The text follows the project's `language` preference (Portuguese, Spanish, else English); messages about graph errors stay in English.
 - **`devteam backlog status --json` is unchanged.** Its fields and order stay the same. The dependency data is in the text output only; `devteam backlog graph --json` has the raw graph.
 - **Update the CLI and the installed core together.** On Codex the command passes `--provider`, which an older CLI rejects.
 
