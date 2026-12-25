@@ -145,7 +145,7 @@ export interface SessionState {
   /** The session frame's id in the graph. */
   readonly groupId: string;
   readonly sessionId: string;
-  /** Idle or ended with no agent running. */
+  /** Idle or ended with no agent running, and not already active on the board. */
   readonly clearable: boolean;
   /** The last moment something happened in it, the close of the session aside. */
   readonly activity: number;
@@ -187,7 +187,8 @@ export function sessionStates(graph: TaskGraph, sessions: readonly BoardSession[
       return {
         groupId: group.id,
         sessionId,
-        clearable: (group.status === 'ended' || group.status === 'idle') && !running.has(group.id),
+        // The board may be ahead of the graph on a session that is working again.
+        clearable: (group.status === 'ended' || group.status === 'idle') && !running.has(group.id) && record?.status !== 'active',
         activity: known.reduce<number>((latest, at) => (at !== null && (closedAt === null || at < closedAt) ? Math.max(latest, at) : latest), 0),
       };
     });

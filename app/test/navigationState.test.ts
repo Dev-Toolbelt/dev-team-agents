@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_NAVIGATION_STATE,
   MAX_CLEARED_PER_PROJECT,
+  MAX_CLEARED_PROJECTS,
   MAX_NAVIGATION_TABS,
   SECTION_SCOPES,
   isGlobalSection,
@@ -179,6 +180,16 @@ describe('cleared sessions', () => {
     expect(Object.hasOwn(marks, '__proto__')).toBe(true);
     expect(Object.getPrototypeOf(marks)).toBe(Object.prototype);
     expect(withClearedSessions({}, 'constructor', { toString: 7 })).toEqual({ constructor: { toString: 7 } });
+  });
+
+  it('[spec:canvas-view#S27] drops the project written longest ago past the cap', () => {
+    const full = Object.fromEntries(Array.from({ length: MAX_CLEARED_PROJECTS }, (_, index) => [`p${index}`, { s: 1 }]));
+    const touched = withClearedSessions(full, 'p0', { s: 2 })!;
+    const over = withClearedSessions(touched, 'new', { s: 1 })!;
+    expect(Object.keys(over)).toHaveLength(MAX_CLEARED_PROJECTS);
+    expect(over).toHaveProperty('p0');
+    expect(over).toHaveProperty('new');
+    expect(over).not.toHaveProperty('p1');
   });
 
   it('[spec:canvas-view#S27] keeps the sessions written last, never moves a mark back and can forget one', () => {

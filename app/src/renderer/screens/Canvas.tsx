@@ -405,7 +405,7 @@ function CanvasBoard({
     if (hiddenOld > 0) {
       return (
         <div className="space-y-3">
-          <Empty>{t(marks === undefined ? 'board.canvas.allOld' : 'board.canvas.allHidden', { age: formatRetention(retentionHours, t) })}</Empty>
+          <Empty>{t(cleared.size === 0 ? 'board.canvas.allOld' : 'board.canvas.allHidden', { age: formatRetention(retentionHours, t) })}</Empty>
           <div className="flex justify-center">
             <Button
               ref={(button) => {
@@ -417,7 +417,7 @@ function CanvasBoard({
               size="sm"
               onClick={() => setHideOldOn(false)}
             >
-              {t(marks === undefined ? 'board.canvas.showFinished' : 'board.canvas.showHidden')}
+              {t(cleared.size === 0 ? 'board.canvas.showFinished' : 'board.canvas.showHidden')}
             </Button>
           </div>
         </div>

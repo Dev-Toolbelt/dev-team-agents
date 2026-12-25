@@ -205,6 +205,13 @@ describe('cleared sessions', () => {
     expect(s2(busy).clearable).toBe(false);
   });
 
+  it('[spec:canvas-view#S27] never clears a session the board already reports as active', () => {
+    const idle = withS2({ status: 'idle', ended_at: null });
+    const record = (status: 'active' | 'idle') => boardSession({ session_id: 's2', status, tasks: [] });
+    expect(s2(idle, [record('active')]).clearable).toBe(false);
+    expect(s2(idle, [record('idle')]).clearable).toBe(true);
+  });
+
   it('[spec:canvas-view#S27] dates activity from agents and the board, never from the close', () => {
     const open = withS2({ status: 'idle', ended_at: null });
     expect(s2(open).activity).toBe(NOW - 5000);

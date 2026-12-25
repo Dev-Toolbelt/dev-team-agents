@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
+import { SAVE_DELAY_MS } from '../../src/renderer/navigation/navigationStorage.js';
 import { WorkspaceProvider } from '../../src/renderer/navigation/WorkspaceProvider.js';
 import { DEFAULT_NAVIGATION_STATE, type NavigationState, type OutlineView } from '../../src/shared/navigationState.js';
 import { Board } from './boardHost.js';
@@ -52,7 +53,7 @@ afterEach(() => {
 
 const clock = () => NOW * 1000;
 
-function feed(extra: readonly BoardSession[] = []): BoardFeed {
+function feed(extra: readonly BoardSession[] = [], first: Partial<BoardSession> = {}): BoardFeed {
   return boardFeed({
     projects: [
       boardProject({
@@ -64,6 +65,7 @@ function feed(extra: readonly BoardSession[] = []): BoardFeed {
             provider: 'claude',
             last_activity_at: NOW - 60,
             tasks: [boardTask({ key: 't4', content: 'backend-developer: Build the cart API', kind: 'agent', status: 'in_progress', column: 'in_progress' })],
+            ...first,
           }),
           ...extra,
         ],
@@ -72,10 +74,14 @@ function feed(extra: readonly BoardSession[] = []): BoardFeed {
   });
 }
 
-function renderCanvas(result: TaskGraphResult = { ok: true, graph: sampleGraph() }, extraSessions: readonly BoardSession[] = []) {
+function renderCanvas(
+  result: TaskGraphResult = { ok: true, graph: sampleGraph() },
+  extraSessions: readonly BoardSession[] = [],
+  first: Partial<BoardSession> = {},
+) {
   let pushGraph: (next: TaskGraphResult) => void = () => undefined;
   const bridge = fakeBridge({
-    taskBoard: vi.fn(() => Promise.resolve(feed(extraSessions))),
+    taskBoard: vi.fn(() => Promise.resolve(feed(extraSessions, first))),
     onTaskBoard: vi.fn(() => () => undefined),
     taskGraph: vi.fn(() => Promise.resolve(result)),
     onTaskGraph: vi.fn((_projectId: string, listener: (next: TaskGraphResult) => void) => {
@@ -1421,7 +1427,9 @@ describe('clearing idle and ended sessions', () => {
   });
 
   it('[spec:canvas-view#S27] says so when nothing is left, leaves full screen and offers the way back', async () => {
-    const { user } = await start({ ok: true, graph: allEnded() });
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: allEnded() }, [], { status: 'ended', ended_at: NOW - 100, last_activity_at: NOW - 100 });
+    await openCanvas(user);
     await user.click(screen.getByRole('button', { name: 'Full screen' }));
     await user.click(screen.getByRole('button', { name: 'Expand outline' }));
 
@@ -1438,11 +1446,15 @@ describe('clearing idle and ended sessions', () => {
 
   async function startInWorkspace(state: NavigationState) {
     const user: User = userEvent.setup();
+    let toGraph: (next: TaskGraphResult) => void = () => undefined;
     const bridge = fakeBridge({
       taskBoard: vi.fn(() => Promise.resolve(feed())),
       onTaskBoard: vi.fn(() => () => undefined),
       taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
-      onTaskGraph: vi.fn(() => () => undefined),
+      onTaskGraph: vi.fn((_projectId: string, listener: (next: TaskGraphResult) => void) => {
+        toGraph = listener;
+        return () => undefined;
+      }),
     });
     installBridge(bridge);
     const view = render(
@@ -1451,8 +1463,59 @@ describe('clearing idle and ended sessions', () => {
       </WorkspaceProvider>,
     );
     await openCanvas(user);
-    return { user, bridge, view };
+    const push = (graph: TaskGraph) => act(() => toGraph({ ok: true, graph }));
+    return { user, bridge, view, push };
   }
+
+  it('[spec:canvas-view#S27] saves nothing more when the same graph arrives again after a clear or a return', async () => {
+    const { user, bridge, push } = await startInWorkspace(DEFAULT_NAVIGATION_STATE);
+    const pause = () => act(() => new Promise<void>((resolve) => window.setTimeout(resolve, SAVE_DELAY_MS + 100)));
+    const saves = () => vi.mocked(bridge.saveNavigationState).mock.calls.length;
+    await user.click(clearButton());
+    await pause();
+    const cleared = saves();
+    push(sampleGraph());
+    push(sampleGraph());
+    await pause();
+    expect(saves()).toBe(cleared);
+
+    const graph = sampleGraph();
+    const resumed = {
+      ...graph,
+      groups: graph.groups.map((each) => (each.id === 'session:s2' ? { ...each, status: 'idle' as const, ended_at: null } : each)),
+      nodes: graph.nodes.map((each) => (each.id === 'span:s2:t1' ? { ...each, ended_at: NOW - 15 } : each)),
+    };
+    push(resumed);
+    await pause();
+    const returned = saves();
+    expect(returned).toBe(cleared + 1);
+    push(structuredClone(resumed));
+    push(structuredClone(resumed));
+    await pause();
+    expect(saves()).toBe(returned);
+  });
+
+  it('[spec:canvas-view#S27] says finished when an old mark is not what hides the sessions', async () => {
+    const user = userEvent.setup();
+    const graph = allEnded();
+    const aged = { ...graph, groups: graph.groups.map((each) => (each.kind === 'session' ? { ...each, started_at: NOW - 200_000, ended_at: NOW - 190_000 } : each)) };
+    installBridge(
+      fakeBridge({
+        taskBoard: vi.fn(() => Promise.resolve(feed([], { status: 'ended', ended_at: NOW - 190_000, last_activity_at: NOW - 190_000 }))),
+        onTaskBoard: vi.fn(() => () => undefined),
+        taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: { ...aged, nodes: aged.nodes.map((each) => ({ ...each, pr: null, started_at: null, ended_at: null })) } })),
+        onTaskGraph: vi.fn(() => () => undefined),
+      }),
+    );
+    render(
+      <WorkspaceProvider initialState={{ ...DEFAULT_NAVIGATION_STATE, clearedSessions: { 'proj-a': { gone: NOW } } }}>
+        <Board clock={clock} />
+      </WorkspaceProvider>,
+    );
+    await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
+    expect(await screen.findByText(/finished more than 1 day ago and is hidden/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show finished sessions' })).toBeInTheDocument();
+  });
 
   it('[spec:canvas-view#S27] survives a restart, per project', async () => {
     const other = { ...DEFAULT_NAVIGATION_STATE, clearedSessions: { 'proj-b': { s2: NOW } } };
