@@ -223,7 +223,7 @@ def _status(session, now):
     if session.view is not None:
         return session.view["status"]
     if session.record is not None:
-        return tasks.session_status(session.record, now, tasks.DEFAULT_ENDED_AFTER)
+        return tasks.session_status(session.record, now)
     updated = session.trace.get("updated_at") if session.trace else None
     return "active" if _number(updated) and now - updated <= tasks.DEFAULT_ENDED_AFTER else "ended"
 

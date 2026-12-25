@@ -15,9 +15,8 @@ from pathlib import Path
 from . import autopilot, docker, jsonio, project, sprint_orchestration, tasks
 from .errors import DevteamError
 
-#: How long an unseen session, or an unreadable record, still protects a worktree.
-#: Longer than the board's `tasks.DEFAULT_ENDED_AFTER` on purpose: a display threshold must not widen cleanup.
-SESSION_WINDOW = 6 * 3600
+#: How long after its last change an unreadable record may still belong to something live.
+SESSION_WINDOW = tasks.DEFAULT_ENDED_AFTER
 RUN_WINDOW = 48 * 3600
 
 _READ_ERRORS = (DevteamError, OSError, ValueError, TypeError, AttributeError, KeyError)

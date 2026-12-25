@@ -560,9 +560,35 @@ class MarkAndDerivedStateTest(BoardCase):
 
     def test_a_session_unseen_for_the_ended_threshold_is_ended(self):
         self.rec(todo_write("s1", [todo("A")]), now=T0)
-        self.assertEqual(tasks.DEFAULT_ENDED_AFTER, 3 * 3600)
-        self.assertEqual(self.session(T0 + 3 * 3600)["status"], "active")
+        self.assertEqual(self.session(T0 + 21600)["status"], "active")
+        self.assertEqual(self.session(T0 + 21601)["status"], "ended")
+        self.assertEqual(self.session(T0 + 100, ended_after=50)["status"], "ended")
+
+    def idle(self, *items):
+        self.rec(todo_write("s1", list(items)), now=T0)
+        tasks.mark(self.root, {"session_id": "s1"}, "idle", now=T0)
+
+    def test_an_idle_session_with_nothing_running_ends_after_three_hours(self):
+        self.idle(todo("A"), todo("B", "completed"))
+        self.assertEqual(self.session(T0 + 3 * 3600)["status"], "idle")
         self.assertEqual(self.session(T0 + 3 * 3600 + 1)["status"], "ended")
+
+    def test_an_idle_session_with_work_in_progress_keeps_six_hours(self):
+        self.idle(todo("A", "in_progress"))
+        self.assertEqual(self.session(T0 + 6 * 3600)["status"], "idle")
+        self.assertEqual(self.session(T0 + 6 * 3600 + 1)["status"], "ended")
+
+    def test_an_idle_session_awaiting_a_background_agent_keeps_six_hours(self):
+        running = {"tasks": [{"status": "in_progress", "removed_at": None, "kind": "agent", "background": True}]}
+        reviewing = {"tasks": [], "reviews": [{"resolved_at": None, "pending": 1, "bg": ["toolu_1"]}]}
+        for label, work in (("agent task", running), ("review agent", reviewing)):
+            with self.subTest(label):
+                rec = dict(work, idle_at=T0, updated_at=T0, last_seen_at=T0)
+                self.assertEqual(tasks.session_status(rec, T0 + 4 * 3600), "idle")
+
+    def test_an_explicit_ended_after_applies_to_idle_sessions_too(self):
+        self.idle(todo("A"))
+        self.assertEqual(self.session(T0 + 4 * 3600, ended_after=21600)["status"], "idle")
         self.assertEqual(self.session(T0 + 100, ended_after=50)["status"], "ended")
 
     def test_stale_only_when_in_progress_long_enough_in_a_live_session(self):
@@ -630,7 +656,7 @@ class CollectTest(BoardCase):
     def test_shape_matches_the_documented_contract(self):
         self.fill(self.root, [("claude", 2)])
         board = tasks.collect(now=T0 + 60)
-        self.assertEqual(set(board), {"generated_at", "stale_after", "ended_after", "projects"})
+        self.assertEqual(set(board), {"generated_at", "stale_after", "ended_after", "idle_ended_after", "projects"})
         project = board["projects"][0]
         self.assertEqual(
             set(project),
@@ -788,8 +814,10 @@ class CliTest(BoardCase):
         tasks.record(self.root, todo_write("s1", [todo("A", "in_progress")]), now=int(time.time()) - 120)
         code, out, _ = self.run_cli("--json", "tasks", "list", "--project", self.project_id, "--since", "0", "--stale-after", "60", "--ended-after", "99999")
         data = json.loads(out)
-        self.assertEqual((code, data["stale_after"], data["ended_after"]), (0, 60, 99999))
+        self.assertEqual((code, data["stale_after"], data["ended_after"], data["idle_ended_after"]), (0, 60, 99999, 99999))
         self.assertEqual(data["projects"][0]["stale"], 1)
+        data = json.loads(self.run_cli("--json", "tasks", "list", "--project", self.project_id)[1])
+        self.assertEqual((data["ended_after"], data["idle_ended_after"]), (21600, 10800))
 
     def test_watch_streams_json_lines_and_ends_when_stdin_closes(self):
         tasks.record(self.root, todo_write("s1", [todo("A")]))

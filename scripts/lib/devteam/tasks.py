@@ -59,7 +59,9 @@ STATUSES = ("pending", "in_progress", "completed", "cancelled")
 MAIN_OWNER = "main"
 
 DEFAULT_STALE_AFTER = 3600
-DEFAULT_ENDED_AFTER = 3 * 3600
+DEFAULT_ENDED_AFTER = 6 * 3600
+#: The shorter default for an idle session with nothing running (:func:`_session_status`).
+IDLE_ENDED_AFTER = 3 * 3600
 #: A review window still waiting on an agent this long after its last activity is settled as
 #: unread instead of being joined: a lost result must not wedge the column forever.
 PENDING_MAX_AGE = 6 * 3600
@@ -3877,13 +3879,23 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _session_status(rec, now, ended_after):
+def _has_running_work(rec):
+    """A task or an agent is still going: an ``in_progress`` task, or a review window awaiting one."""
+    return any(
+        t.get("status") == "in_progress" and t.get("removed_at") is None for t in rec.get("tasks") or ()
+    ) or any(w.get("resolved_at") is None and w.get("pending", 0) > 0 for w in _windows(rec))
+
+
+def _session_status(rec, now, ended_after=None):
+    """``ended``, ``idle`` or ``active``. ``ended_after=None`` takes the defaults, where an idle
+    session with nothing running ends sooner; a number applies to every session."""
+    idle_at = rec.get("idle_at")
+    idle = _number(idle_at) and idle_at >= rec.get("updated_at", 0)
+    if ended_after is None:
+        ended_after = IDLE_ENDED_AFTER if idle and not _has_running_work(rec) else DEFAULT_ENDED_AFTER
     if rec.get("ended_at") or now - rec.get("last_seen_at", 0) > ended_after:
         return "ended"
-    idle_at = rec.get("idle_at")
-    if _number(idle_at) and idle_at >= rec.get("updated_at", 0):
-        return "idle"
-    return "active"
+    return "idle" if idle else "active"
 
 
 def _durations(history, until, review_spans=()):
@@ -4117,7 +4129,7 @@ def _task_refs(rec, task, context):
     return out
 
 
-def session_view(rec, root, now, stale_after=DEFAULT_STALE_AFTER, ended_after=DEFAULT_ENDED_AFTER, context=None):
+def session_view(rec, root, now, stale_after=DEFAULT_STALE_AFTER, ended_after=None, context=None):
     """One session as the board shows it, or ``None`` when it has no task to show.
 
     ``context`` is :func:`_view_context`; a caller showing a whole project builds it once. Alone, a
@@ -4208,7 +4220,7 @@ def _report_unreadable(path):
     _warn("task board: {} is unreadable or of an unknown schema and is left out of the board".format(path))
 
 
-def project_view(root, project_id, now, since=None, stale_after=DEFAULT_STALE_AFTER, ended_after=DEFAULT_ENDED_AFTER):
+def project_view(root, project_id, now, since=None, stale_after=DEFAULT_STALE_AFTER, ended_after=None):
     """One project as the board shows it, or ``None`` when no session has a task."""
     sessions = []
     records = _project_records(root, project_id)
@@ -4254,7 +4266,7 @@ def _bound(project_ids):
     return notifications._bound_projects(project_ids)
 
 
-def collect(project_ids=None, since=None, stale_after=DEFAULT_STALE_AFTER, ended_after=DEFAULT_ENDED_AFTER, now=None):
+def collect(project_ids=None, since=None, stale_after=DEFAULT_STALE_AFTER, ended_after=None, now=None):
     """The board: every bound project with at least one task, most recent first."""
     now = int(time.time() if now is None else now)
     projects = []
@@ -4266,7 +4278,13 @@ def collect(project_ids=None, since=None, stale_after=DEFAULT_STALE_AFTER, ended
         if view is not None:
             projects.append(view)
     projects.sort(key=lambda p: (-p["last_activity_at"], p["project_id"]))
-    return {"generated_at": now, "stale_after": stale_after, "ended_after": ended_after, "projects": projects}
+    return {
+        "generated_at": now,
+        "stale_after": stale_after,
+        "ended_after": DEFAULT_ENDED_AFTER if ended_after is None else ended_after,
+        "idle_ended_after": IDLE_ENDED_AFTER if ended_after is None else ended_after,
+        "projects": projects,
+    }
 
 
 # ── watch ────────────────────────────────────────────────────────────────────
@@ -4313,7 +4331,7 @@ def watch(
     project_ids=None,
     since=None,
     stale_after=DEFAULT_STALE_AFTER,
-    ended_after=DEFAULT_ENDED_AFTER,
+    ended_after=None,
     interval=1.0,
     heartbeat=30.0,
     rescan=10.0,
