@@ -59,3 +59,32 @@ Structural readiness does not establish integration. The machine-local `sprint-o
 record separately owns native session identity, bounded grants, operation intents and verified Git
 receipts; ordinary task claims keep their existing semantics. The
 [sprint orchestration contract](../../specs/sprint-orchestration-contract.md) defines the boundary.
+
+## Readable status amendment — 2026-12-25
+
+The text of `devteam backlog status` (decision 1) now also shows each open sprint's dependencies
+and recommends which sprints can run in parallel. The command stays read-only.
+
+- **Two sources.** Edges and conflicts come from `sprint_graph`, read from the main checkout only.
+  Sprint states come from the freshest copy, because a running sprint keeps its status in its
+  worktree. The suggested set can therefore differ from `selected` in `backlog graph`, which also
+  ignores running sprints and does not require a mutual `Runs with` once both files declare
+  `Conflicts with`.
+- **What is suggested.** A sprint needs every predecessor done in the main checkout and a task
+  left. Sprints of a scope are suggested together, or next to a running one, only with no
+  dependency path, no conflict and mutual `Runs with`, the rule of `/devteam:sprint` Step 1
+  ([ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md)).
+  A scope whose graph has errors gets no recommendation.
+
+User decisions of 2026-12-25:
+
+- When a pending sprint is listed and the main checkout is not on the base branch, the text names
+  the branch it is on. Readiness is still judged from the main checkout, not from the base branch.
+- A sprint done only in a worktree holds a ready sprint with a declared conflict between them, in
+  any scope, until it is merged. A missing mutual `Runs with` does not hold there.
+- A sprint running in another scope holds a ready one only on a declared conflict or a dependency
+  path. Otherwise the text only discloses it, next to a suggestion, as unchecked compatibility.
+
+The recommendation is text only. `backlog status --json` is unchanged
+([ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), ADR-0014);
+`backlog graph --json` has the raw graph.
