@@ -39,6 +39,8 @@ Forces:
    scope, icon, text key and order. The sidebar, the tab label and the persisted state all read it.
    Runs, Settings and Account belong to both scopes. No screen hides the sidebar, the strip or the
    footer. First run, loading and "no CLI" show none of the navigation, as today.
+   Amended 2026-12-24: showing the Board collapses the sidebar for that visit, and leaving restores
+   the previous state. Neither that collapse nor a toggle made on the Board is saved.
 3. **Visited sections stay mounted, and nothing else is.** A section mounts on its first visit and
    lives until its tab closes or changes project. A hidden section does no work, through the `active`
    flag screens already take. Settings, Account, Catalog and Global Skills mount only while shown,
