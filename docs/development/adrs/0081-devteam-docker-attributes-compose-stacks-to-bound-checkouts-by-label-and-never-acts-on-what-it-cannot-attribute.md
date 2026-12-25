@@ -187,3 +187,19 @@ Compose runs with `COMPOSE_PROGRESS=plain`, `COMPOSE_ANSI=never` and `BUILDKIT_P
 mode so its progress output arrives as lines rather than redrawn terminal frames. The contract is
 `docs/specs/docker-integration-contract.md` (§ `--stream`, Amendment Log 2026-12-01); the scenarios are
 S91–S95 of `docs/specs/docker-integration.md`.
+
+### 2026-12-25 — `down --if-idle`
+
+`devteam docker down --if-idle` refuses (`stack_not_idle`) a stack with any container that is not `exited`,
+`created` or `dead`, read right before `compose down`. `/devteam:teardown` uses it for the idle stacks of
+other checkouts ([ADR-0125](0125-devteam-teardown-reuses-git-cleanup-and-docker-and-adds-a-narrow-local-process.md)).
+
+### 2026-12-25 — `down --volumes` for isolated worktree stacks
+
+[ADR-0125](0125-devteam-teardown-reuses-git-cleanup-and-docker-and-adds-a-narrow-local-process.md) amends
+"Never `-v`" for `down`, and the rule that only `clean --orphans` removes volumes. `devteam docker down
+--volumes --expect <digest>` removes the volumes of a worktree's isolated stack after `docker status
+--volumes` listed them. It still never passes `-v` to Compose: it removes by name the volumes `clean` would,
+so one with a fixed name is kept. Any other stack is refused (`not_isolated`), and `down` without the flag
+keeps volumes as before. The ask rule on `devteam docker down` covers the new form. The contract is
+`docs/specs/teardown.md` § B.

@@ -259,3 +259,19 @@ repository nested inside an ignored directory goes with it, with any commits or 
 The preview shows what is at stake (counts, names, nested repositories) and the confirmation dialog is
 the only guard left; dirty tracked or untracked changes still block.
 
+### 2026-12-25 — teardown: no wait after a merged pull request, protected branches, worktrees in use
+
+[ADR-0125](0125-devteam-teardown-reuses-git-cleanup-and-docker-and-adds-a-narrow-local-process.md) makes
+`/devteam:teardown` a caller of this leaf and changes its candidates:
+
+- A pull request merged into the default branch at the same SHA removes the 7-day wait for its branch and
+  worktree, also when the branch is merged by ancestry. Ancestry alone still waits. The worktree wait is
+  dropped only when local processes could be checked.
+- Protected and conventional long-lived branches are never candidates (`protected`, `protection_unknown`), and
+  neither is a linked worktree that has one, or the default branch, checked out.
+- A worktree in use is skipped: `autopilot_run_active`, `sprint_run_active`, `session_active`, `use_unknown`.
+- `after_stack` lists worktrees blocked only by a running stack.
+
+The command deletes merged branches without a question of its own. The ask rule, the digest and the app's
+dialogs do not change. The contract is `docs/specs/teardown.md` § A.
+

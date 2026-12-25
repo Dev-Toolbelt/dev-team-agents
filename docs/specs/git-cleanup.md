@@ -59,6 +59,13 @@ Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules
 - When its digest is applied
 - Then the apply is refused as `preview_stale`
 
+**Scenario S9: the teardown rules change which candidates S1 to S8 apply to**
+- Given the candidate rules of [teardown.md](teardown.md) § A (ADR-0125): no idle wait after a merged pull request at the same SHA, protected branches and the worktrees that have one checked out, worktrees in use, and `after_stack`
+- When a preview is built
+- Then those rules apply on top of the scenarios above, and a branch in S1 to S4 is one whose name is not protected
+
+Their acceptance criteria are T1 to T8 and T18 in that spec and are not restated here.
+
 ### Out of Scope
 - Removing a worktree with uncommitted changes, or with `--force`
 - Deleting a branch that has unmerged work
@@ -68,4 +75,4 @@ Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules
 - **Blocks**: none
 
 ### Amendment Log
-[Empty until execution amends this spec.]
+- 2026-12-25 | S9 | added, pointing at `teardown.md` § A (ADR-0125) | teardown changes which branches and worktrees cleanup may offer

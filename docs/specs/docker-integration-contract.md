@@ -135,9 +135,15 @@ per published port instead of one per address family). Entries are sorted by `ho
 - **Errors**: unreadable path → 3. Docker unavailable is not an error: `engine.available: false`, exit 0, steps 2–3
   skipped, `name_source: default`.
 
-#### `devteam docker status [--path <dir> | --all] [--orphans] [--hint]` — covers S1–S9, S20–S22, S30–S32, S50, S53, S72 — new
+#### `devteam docker status [--path <dir> | --all] [--orphans] [--volumes] [--hint]` — covers S1–S9, S20–S22, S30–S32, S50, S53, S72 — new
 
 - **Response**: `{engine, scope, path, checkouts, stacks: stack[], orphans, warnings}`
+  - `--volumes` (added by ADR-0125, read-only): each `stacks[]` entry gains `volumes: {names, digest} | null`. `null` when
+    the stack does not qualify for volume removal (§ `down`), the endpoint is remote, or its volumes could not be read.
+    `names` are the volumes with the project label and the `<project>_` prefix that no other container uses; `digest` is
+    the sha256 hex of the canonical JSON (sorted keys, no spaces) of `{project, volumes, working_dir}`, with the normalized
+    working directory and the sorted names. Each entry also gains `skip_reason: "unsafe_name" | null`: a path of the
+    stack holds a quote, backtick, `$` or control character, so cleanup never offers it (`volumes: null`).
   - `checkouts`: `[{project_id, path, stacks: [project]}]`, one per checkout in scope, sorted by `path`, including a
     checkout with no stack (`stacks: []`, S4).
   - `scope`: `checkout` (default; the checkout of `--path`, default cwd, with its worktrees) or `all` (every registry checkout).
@@ -237,7 +243,8 @@ per published port instead of one per address family). Entries are sorted by `ho
   in `hint`. `--orphans` is required (the only mode) → else 2. `--volumes` with `--apply` requires at least one `--project` → else 2.
 - **Candidates**: orphan stacks in scope (as in `status`). `--project` (repeatable) narrows them; with `--apply` the set acted
   on is the intersection of the re-derived orphans and the named projects, so an apply never exceeds what was confirmed.
-  A candidate with `shared_name` is skipped, `reason: "shared_project_name"` (S61).
+  A candidate with `shared_name` is skipped, `reason: "shared_project_name"` (S61); one with a path that is unsafe in a
+  shell line is skipped, `reason: "unsafe_name"` (ADR-0125).
 - **Apply**, per candidate, after re-deriving:
   1. Containers: `docker rm -f -- <full container IDs>` re-read right before — never a label filter on a remove.
   2. Networks: only names starting `<project>_` whose project label equals the project, not external, and with
@@ -336,7 +343,7 @@ per published port instead of one per address family). Entries are sorted by `ho
   preview needs `compose config`). `compose config` failing (unreadable or invalid compose files) → 3, `config_unreadable`,
   in both modes: nothing starts from a configuration the preview could not show.
 
-#### `devteam docker down --path <dir> --project <name> [--stream]` — covers S68–S71, S87, S92–S94, S100 — new, write
+#### `devteam docker down --path <dir> --project <name> [--volumes --expect <digest>] [--if-idle] [--stream]` — covers S68–S71, S87, S92–S94, S100 — new, write
 
 - **Canonical form**: literal argv begins `["docker", "down"]`; otherwise 2, `non_canonical`, `hint`
   `devteam docker down --path <dir> --project <name>`. `--project` is required. An optional `--stream` may appear anywhere
@@ -357,6 +364,25 @@ per published port instead of one per address family). Entries are sorted by `ho
   `stopped` is computed from a container list read after `compose down` returns (2026-12-01), not from the list read
   before it. Exit 1 when `failed` is not empty. The named stack, when contained and unmatched, is returned in `skipped` with
   `reason: "no_compose_files"` as in `stop`, before the stack refusals run; nothing is brought down (S87).
+- **Only when idle** (`--if-idle`, ADR-0125): after every refusal above and right before `compose down`, the
+  containers are listed again; when any container of the project is not `exited`, `created` or `dead` → 4,
+  `details.reason: "stack_not_idle"`, `details.project`, `details.services`; nothing is stopped.
+- **Volumes** (`--volumes --expect <digest>`, ADR-0125; without the flag nothing above changes). A stack qualifies only
+  when its root is a linked worktree or a path in the worktree location, its name equals the isolated name derived from
+  that root, and no other live worktree derives the same name. `down` still never passes `-v` to Compose. Refusals, all
+  before anything stops:
+
+  | Refusal | Exit | `details.reason` |
+  |---|---|---|
+  | `--volumes` without a valid `--expect`, or `--expect` alone | 2 | `expect_required` |
+  | The stack does not qualify | 3 | `not_isolated` |
+  | Another live worktree derives the name, or that cannot be read | 4 | `shared_project_name` |
+  | The digest differs, or the volumes cannot be read | 4 | `volumes_changed` |
+
+  After a successful `compose down`, each confirmed volume is checked again and removed with `docker volume rm -- <name>`;
+  a failed `down` removes none. The body gains `volumes_removed: [name]`; `volumes_kept` is `false` only when at least one
+  was removed; a volume still in use or not removable goes to `failed[]` with `kind: "volume"` (exit 1). Anonymous volumes
+  and volumes with a fixed `name:` are kept.
 
 #### `--stream` on `up --apply` and `down` — covers S91–S94 — added 2026-12-01 (ADR-0081 amendment)
 
@@ -538,3 +564,4 @@ the 2026-12-01 amendments `apply_required` (2), `file_or_clear` (2), `invalid_ma
 - 2026-12-01 | software-architect | Attribution goes to the deepest containing root over every registered checkout and worktree (amends ADR-0081); a contained stack whose first discovery file's directory is not its `working_dir` gets `config_files: []` and is listed by `stop` and `down` under the new `skipped` array (`reason: no_compose_files`, not a failure); Discovery uses the `docker.compose_files` mapping when no root file exists; `project` adds `files_source`, `mapped_files`, `mapping_error`, `candidates`; new write-only leaf `docker map --apply` (`apply_required`, `file_or_clear`, `invalid_mapping`), its ask rules on every provider and its `MUTATING` classification; IPC `devteam:docker-map` (focus check, relative paths only); dependency step 7 | ADR-0085; scoped-review `[SPEC-DRIFT]` finding on the implemented CLI
 - 2026-12-01 | software-architect | A valid `docker.compose_files` mapping now wins over the root compose file (Discovery invariant, `project.config_files`, `files_source`); `project` gains `files_in_use` and `root_file`, and `candidates` is always filled with the root files first; `--stream` on `up --apply` and `down` (JSON Lines `output` and `result` events, `output_lines`, `output_dropped`, lines sanitized and capped at 500 characters and 5000 events, one-line refusals, `stream_requires_apply`), canonical forms with an optional `--stream`, ask-rule prefixes unchanged; `map --apply` refuses `stack_running` (4) and reports `stack_check`; IPC `operationId` on `docker:up` / `docker:down`, push channel `devteam:docker-output`, cached project read; dependency step 8 | User decisions 2026-12-01 (mapping wins over the root file; the live log stays below the card until closed); ADR-0081 and ADR-0085 amendments of the same date
 - 2026-12-01 | software-architect | Scoped-review fix round: `down` refuses `files_changed` (4, `started_with`, `current`) and `stop` skips with it when a stack's `config_files` label differs from the Discovery files (label read for comparison only, never as `-f`); `clean` unaffected (removes by ID); `root_file_ignored` risk on `up`; the streamed pre-Compose error line carries `event: "error"` and `exit_code`; output redaction is best-effort; `down`'s `stopped` comes from a container list read after `compose down`; the app falls back to the non-stream call when a CLI rejects `--stream` | User decisions R1 and R2 (2026-12-01); scoped-review findings
+- 2026-12-25 | backend-developer | `status --volumes` and `down --volumes --expect` for isolated worktree stacks (`not_isolated`, `volumes_changed`, `volumes_removed`); `down --if-idle` (`stack_not_idle`); `unsafe_name` in `status --volumes` and the `clean` preview | ADR-0125, docs/specs/teardown.md § B

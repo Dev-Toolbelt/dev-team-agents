@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`/devteam:teardown` (ADR-0125).** Removes what finished work left behind: merged branches without a question, then worktrees, Docker stacks and processes after one confirmation, with volumes as a separate question (kept by default). An unattended or autopilot run only lists. `/devteam:merge` and `/devteam:sprint` name it at the end and do not run it.
+- **`devteam process list` and `devteam process stop` (ADR-0125).** Lists local processes by working directory and sends SIGTERM to the chosen ones, never SIGKILL. `process stop` carries an ask rule on every provider. Processes are not checked on Windows.
+- **`devteam temp list` and `devteam temp clean --apply` (ADR-0125).** `/devteam:teardown` also cleans the temporary folders Claude Code sessions leave behind: ended sessions' folders are removed, the current one is emptied, both only after confirmation and with their size shown. `temp clean --apply` carries an ask rule on every provider. Codex and opencode keep no such record and are reported as not checked.
+- **`devteam docker status --volumes` and `devteam docker down --volumes --expect <digest>`.** Removes the previewed volumes of an isolated worktree stack.
+- **`devteam docker down --if-idle`.** Refuses (`stack_not_idle`) a stack with a container in use.
+
 ### Changed
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
@@ -21,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/devteam:sprint status` is easier to read.** Each scope gets one heading and one table, ordered by sprint number, with status icons (🚀 marks a ready sprint), one period column, and a legend with totals in the title. The output also lists what each open sprint depends on and which sprints can run in parallel, and puts the suggested command in its own code block. The text follows the project's `language` preference (Portuguese, Spanish, else English); messages about graph errors stay in English.
 - **`devteam backlog status --json` is unchanged.** Its fields and order stay the same. The dependency data is in the text output only; `devteam backlog graph --json` has the raw graph.
 - **Update the CLI and the installed core together.** On Codex the command passes `--provider`, which an older CLI rejects.
+- **`devteam git cleanup` (also the desktop app's cleanup).** A pull request merged at the same SHA needs no idle wait; ancestry alone still waits 7 days. Protected and long-lived branches are never offered, and a worktree in use by a run, agent session or editor is skipped. The preview adds the `use` and `after_stack` fields, `worktrees[].head` and new skip reasons, among them `unsafe_name` for a branch or path that is unsafe in a shell line.
 
 ### Fixed
 - **A click in the canvas no longer leaves a thick focus ring** when a key is pressed afterwards. Keyboard navigation draws a thin one.
