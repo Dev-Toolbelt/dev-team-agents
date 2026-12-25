@@ -1136,6 +1136,168 @@ class StatusReportTest(PlainProjectCase):
             "- After Sprint 1 is merged: Sprint 2"])
         self.assertEqual(self.commands, [])
 
+    # ── a main checkout off the base branch ──
+
+    def git(self, *args):
+        subprocess.run(["git"] + list(args), cwd=str(self.root), check=True, capture_output=True, env=GIT_IDENTITY_ENV)
+
+    def base_preference(self, value):
+        path = self.root / ".dev-team-agents" / "resolved" / "preferences.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"worktree_base_branch": value}), encoding="utf-8")
+
+    def notes(self, out):
+        return [l for l in out.splitlines() if l.startswith("Main checkout is on")]
+
+    def test_a_main_checkout_off_the_base_branch_is_named_once_near_the_top(self):
+        self.sprint("core-sprint-1")
+        self.sprint("flow-sprint-1")
+        commit_all(self.root)
+        self.git("branch", "-M", "trunk")
+        self.base_preference("trunk")
+        before = self.report()
+        self.assertEqual(self.notes(before), [])
+        commands = self.commands
+
+        self.git("checkout", "-q", "-b", "feat/x")
+        out = self.report()
+        note = "Main checkout is on `feat/x`, not `trunk`: a sprint counts as merged when it is done there."
+        self.assertEqual(self.notes(out), [note])
+        self.assertEqual(out.splitlines()[2], note)
+        self.assertEqual(out.replace(note + "\n\n", ""), before)
+        self.assertEqual(self.commands, commands)
+
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(self.notes(self.report()), [
+            "Main checkout is on a detached HEAD, not `trunk`: a sprint counts as merged when it is done there."])
+
+    def test_the_base_branch_is_auto_detected_without_a_preference(self):
+        self.sprint("flow-sprint-1")
+        commit_all(self.root)
+        self.git("branch", "-M", "main")
+        self.git("checkout", "-q", "-b", "feat/x")
+        self.git("config", "init.defaultBranch", "main")
+        self.assertEqual(self.notes(self.report()), [
+            "Main checkout is on `feat/x`, not `main`: a sprint counts as merged when it is done there."])
+
+    def test_branch_names_are_escaped(self):
+        self.sprint("flow-sprint-1")
+        commit_all(self.root)
+        self.git("checkout", "-q", "-b", "a|b`<c>")
+        self.base_preference("x`y")
+        self.assertIn("on `a\\|b'\\<c\\>`, not `x'y`:", self.notes(self.report())[0])
+
+    def test_no_branch_line_without_a_pending_sprint_or_a_resolved_base(self):
+        self.sprint("flow-sprint-1", "~")
+        commit_all(self.root)
+        self.git("checkout", "-q", "-b", "feat/x")
+        self.base_preference("trunk")
+        self.assertEqual(self.notes(self.report()), [])
+
+        self.sprint("flow-sprint-2")
+        self.assertEqual(len(self.notes(self.report())), 1)
+        for failure in (None, OSError("no git"), backlog.EnvError("bad preferences")):
+            with self.subTest(failure=failure):
+                patched = {"side_effect": failure} if failure else {"return_value": None}
+                with mock.patch("devteam.autopilot.base_branch", **patched):
+                    self.assertEqual(self.notes(self.report()), [])
+
+    def test_an_unusable_preference_drops_the_branch_line_and_nothing_else(self):
+        self.sprint("flow-sprint-1")
+        commit_all(self.root)
+        self.git("branch", "-M", "main")
+        self.git("config", "init.defaultBranch", "main")
+        self.git("checkout", "-q", "-b", "feat/x")
+        path = self.root / ".dev-team-agents" / "resolved" / "preferences.json"
+        usable = json.dumps({"worktree_base_branch": "trunk"})
+        self.base_preference("trunk")
+        self.assertEqual(len(self.notes(self.report())), 1)
+
+        def linked():
+            target = self.tmp / "elsewhere.json"
+            target.write_text(usable, encoding="utf-8")
+            path.symlink_to(target)
+
+        cases = {
+            "deeply nested": lambda: path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8"),
+            "lone surrogate": lambda: self.base_preference("\ud800main"),
+            "symlink": linked,
+            "directory": path.mkdir,
+            "oversized": lambda: path.write_text(usable + " " * backlog.MAX_FILE_BYTES, encoding="utf-8"),
+        }
+        for name, make in cases.items():
+            with self.subTest(case=name):
+                path.unlink()
+                make()
+                out = self.report()
+                out.encode("utf-8")
+                self.assertEqual(self.notes(out), [])
+                self.assertEqual(self.commands, [["flow-sprint-1"]])
+                if path.is_dir():
+                    path.rmdir()
+                    path.write_text(usable, encoding="utf-8")
+
+        path.unlink()
+        self.assertIn("not `main`", self.notes(self.report())[0])
+
+    # ── a declared conflict with an unmerged sprint ──
+
+    def done_in_worktree(self, *stems):
+        commit_all(self.root)
+        tree = self.worktree("wt", "sprint/flow-1")
+        for stem in stems:
+            text = (backlog.sprints_dir(tree) / (stem + ".md")).read_text(encoding="utf-8").replace("[ ]", "[x]")
+            write_sprint(tree, stem, text)
+
+    def test_an_unmerged_declared_conflict_holds_a_ready_sprint(self):
+        self.sprint("flow-sprint-1", conflicts="flow-sprint-2")
+        self.sprint("flow-sprint-2", conflicts="flow-sprint-1")
+        self.done_in_worktree("flow-sprint-1")
+        out = self.report()
+        self.assertEqual([r.split(" | ")[2] for r in table_rows(out)], ["✅", "🟢"])
+        self.assertEqual(section(out, "Can run in parallel"), [
+            "- Now: nothing can start, every ready sprint is held",
+            "- Held: Sprint 2, conflicts with Sprint 1 (done, not merged yet)",
+            "- After Sprint 1 is merged: Sprint 2"])
+        self.assertEqual(self.commands, [])
+
+    def test_an_unmerged_conflict_of_another_scope_holds_and_is_named_with_its_scope(self):
+        self.sprint("core-sprint-1", conflicts="flow-sprint-1")
+        self.sprint("flow-sprint-1", conflicts="core-sprint-1")
+        self.sprint("flow-sprint-2")
+        self.done_in_worktree("core-sprint-1")
+        self.assertEqual(section(self.report("flow"), "Can run in parallel"), [
+            "- Now: Sprint 2, no parallel option now",
+            "  `/devteam:sprint flow 2`",
+            "- Held: Sprint 1, conflicts with core Sprint 1 (done, not merged yet)",
+            "- After core Sprint 1 is merged: Sprint 1"])
+
+    def test_a_missing_runs_with_on_an_unmerged_sprint_does_not_hold(self):
+        self.sprint("flow-sprint-1")
+        self.sprint("flow-sprint-2")
+        self.done_in_worktree("flow-sprint-1")
+        out = self.report()
+        self.assertNotIn("Held", out)
+        self.assertEqual(self.commands, [["flow-sprint-2"]])
+
+    def test_a_running_and_an_unmerged_conflict_are_both_awaited(self):
+        self.sprint("flow-sprint-1", conflicts="flow-sprint-3")
+        self.sprint("flow-sprint-2", "~", conflicts="flow-sprint-3")
+        self.sprint("flow-sprint-3", conflicts="flow-sprint-1, flow-sprint-2")
+        self.done_in_worktree("flow-sprint-1")
+        self.assertEqual(section(self.report(), "Can run in parallel"), [
+            "- Now: nothing can start next to what is running",
+            "- Held: Sprint 3, conflicts with the running Sprint 2",
+            "- After Sprint 1 and Sprint 2 are merged: Sprint 3"])
+
+    def test_only_the_merges_the_listed_sprints_need_are_awaited(self):
+        self.sprint("flow-sprint-1", conflicts="flow-sprint-3")
+        self.sprint("flow-sprint-2", conflicts="flow-sprint-4")
+        self.sprint("flow-sprint-3", conflicts="flow-sprint-1, flow-sprint-4")
+        self.sprint("flow-sprint-4", conflicts="flow-sprint-2, flow-sprint-3")
+        self.done_in_worktree("flow-sprint-1", "flow-sprint-2")
+        self.assertIn("- After Sprint 1 is merged: Sprint 3", section(self.report(), "Can run in parallel"))
+
     # ── compatibility ──
 
     def test_ready_sprints_related_through_a_transitive_dependency_are_never_suggested_together(self):

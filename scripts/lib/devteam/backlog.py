@@ -1534,7 +1534,8 @@ def _direct_predecessors(graph, stem):
 def _dependencies(base, entries, result):
     """What the text needs beyond the result: every scope's entries, the graph of each listed
     scope with open sprints and of each other scope a shown predecessor's icon depends on, every
-    edge of the project, and the sprints whose done copy is only in a worktree."""
+    edge and declared conflict of the project, the sprints whose done copy is only in a worktree,
+    and whether the main checkout is off the base branch."""
     by_stem = {e["sprint"]: e for e in entries}
     open_entries = [e for e in result["sprints"] if e["state"] != "done"]
     full = _index_graph(sprint_graph(base)) if open_entries else None
@@ -1554,8 +1555,58 @@ def _dependencies(base, entries, result):
         "entries": by_stem,
         "graphs": graphs,
         "adjacent": full["adjacent"] if full else {},
+        "conflicts": _declared_conflicts(full["nodes"] if full else {}),
         "unmerged": _unmerged(base, entries),
+        "off_base": _off_base(base) if any(e["state"] == "pending" for e in result["sprints"]) else None,
     }
+
+
+def _declared_conflicts(nodes):
+    """``Conflicts with`` as written, on either side; a missing ``Runs with`` is not one."""
+    conflicts = {}
+    for stem, node in nodes.items():
+        for other in node["metadata"]["conflicts_with"]["refs"]:
+            if other != stem:
+                conflicts.setdefault(stem, set()).add(other)
+                conflicts.setdefault(other, set()).add(stem)
+    return conflicts
+
+
+def _off_base(base):
+    """``(branch, base branch)`` when the main checkout is not on the base branch, else ``None``;
+    ``branch`` is empty for a detached HEAD. ``None`` too when either cannot be resolved, which
+    covers a preferences file that is not safe to read."""
+    from .autopilot import base_branch
+
+    # `base_branch` reads the preferences unguarded, and the file is project content.
+    preferences = base / ".dev-team-agents" / "resolved" / "preferences.json"
+    if os.path.lexists(str(preferences)):
+        try:
+            usable = isinstance(json.loads(_read(preferences) or ""), dict)
+        except (ValueError, RecursionError):
+            usable = False
+        if not usable:
+            return None
+    try:
+        expected = base_branch(base)
+    except (DevteamError, OSError, ValueError, RecursionError):
+        return None
+    if not expected or not _encodable(expected):
+        return None
+    ref = (_git(["symbolic-ref", "-q", "HEAD"], base) or "").strip()
+    if not ref:
+        return ("", expected) if _git(["rev-parse", "--verify", "-q", "HEAD"], base) else None
+    branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
+    return None if branch == expected or not _encodable(branch) else (branch, expected)
+
+
+def _encodable(text):
+    """Whether ``text`` can be printed: JSON can spell a lone surrogate, which UTF-8 cannot."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _unmerged(base, entries):
@@ -1741,6 +1792,16 @@ def _held_reason(graph, adjacent, entry, running):
     return None
 
 
+def _unmerged_reason(deps, entry):
+    """Why a ready sprint waits for a merge: a declared conflict with a sprint that is done only
+    in a worktree, or ``None``."""
+    clashing = deps["conflicts"].get(entry["sprint"], set()) & deps["unmerged"]
+    if not clashing:
+        return None
+    other = min((deps["entries"][stem] for stem in clashing), key=_number_order)
+    return "conflicts with {} (done, not merged yet)".format(_sprint_name(other, entry["scope"]))
+
+
 def _typed_arguments(entry):
     """What `/devteam:sprint` takes for this sprint: ``<scope> <n>``, else the file's path."""
     stem, scope = entry["sprint"], entry["scope"]
@@ -1764,11 +1825,14 @@ def _parallel_lines(deps, scope, open_entries, prefix):
     local = [e for e in running if e["scope"] == scope]
     waiting = [e for e in open_entries if e["state"] == "pending"]
     by_stem = {e["sprint"]: e for e in waiting}
-    ready, held = [], []
+    ready, held, held_by_running = [], [], True
     for entry in waiting:
         if _icon(entry, deps) != "🟢":
             continue
         reason = _held_reason(graph, deps["adjacent"], entry, running)
+        if not reason:
+            reason = _unmerged_reason(deps, entry)
+            held_by_running = held_by_running and not reason
         if reason:
             held.append((entry, reason))
         else:
@@ -1794,7 +1858,8 @@ def _parallel_lines(deps, scope, open_entries, prefix):
         if elsewhere:
             lines.append("- Also running: {}; compatibility between scopes is not checked".format(_and(elsewhere)))
     elif held:
-        lines.append("- Now: nothing can start next to what is running")
+        lines.append("- Now: nothing can start next to what is running" if held_by_running
+                     else "- Now: nothing can start, every ready sprint is held")
     elif not waiting:
         lines.append("- Now: nothing, no other sprint is open")
     elif all(_icon(e, deps) == "🔒" for e in waiting):
@@ -1820,10 +1885,14 @@ def _parallel_lines(deps, scope, open_entries, prefix):
         and all(p in assumed or _merged(deps, p) for p in graph["incoming"].get(e["sprint"], ()))
         and not _held_reason(graph, deps["adjacent"], e, still_running)
     ]
-    if awaited and opened:
+    # A sprint held by an unmerged conflict opens with that merge, so the line names it too.
+    chosen = _safe_set(graph, opened)
+    blockers = set().union(*(deps["conflicts"].get(stem, set()) & deps["unmerged"] for stem in chosen))
+    awaited = sorted((deps["entries"][stem] for stem in assumed | blockers), key=_number_order)
+    if awaited and chosen:
         lines.append("- After {} {} merged: {}".format(
             _and([_sprint_name(e, scope) for e in awaited]), "is" if len(awaited) == 1 else "are",
-            " + ".join(names(_safe_set(graph, opened)))))
+            " + ".join(names(chosen))))
     return lines
 
 
@@ -1862,6 +1931,11 @@ def status_text(result, deps=None, provider="claude"):
     icons = [_icon(e, deps) for e in sprints]
     lines = ["## Sprints: " + " · ".join(
         "{} {} {}".format(icon, icons.count(icon), label) for icon, label in _STATUS_ICONS if icon in icons)]
+    if deps and deps["off_base"]:
+        branch, expected = deps["off_base"]
+        where = "`{}`".format(_cell(branch, 120)) if branch else "a detached HEAD"
+        lines += ["", "Main checkout is on {}, not `{}`: a sprint counts as merged when it is done there.".format(
+            where, _cell(expected, 120))]
     done = [e for e in sprints if e["state"] == "done"]
     hidden = {e["sprint"] for e in done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]}
     # The result is open-first, so first appearance already puts scopes with open work first.
