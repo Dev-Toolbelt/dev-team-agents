@@ -350,7 +350,7 @@ class TreeStateTest(unittest.TestCase):
         marker = self.tmp / "ran"
         hook = self.tmp / "hooks" / "post-index-change"
         hook.parent.mkdir()
-        hook.write_text('#!/bin/sh\necho hook >> "{}"\n'.format(marker.as_posix()), encoding="utf-8", newline="\n")
+        hook.write_bytes('#!/bin/sh\necho hook >> "{}"\n'.format(marker.as_posix()).encode("utf-8"))
         hook.chmod(0o755)
         self.git("config", "core.hooksPath", hook.parent.as_posix())
         self.git("config", "core.fsmonitor", 'echo fsmonitor >> "{}"; false'.format(marker.as_posix()))
