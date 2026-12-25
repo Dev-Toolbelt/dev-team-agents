@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FolderOpen, Loader2, Play } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { MAIN_AREA_STICKY_BOTTOM } from '../mainAreaClass.js';
 import { PROJECT_NAME_MAX_LENGTH, WORKFLOW_INPUT_LIMITS, projectNameProblem, type WorkflowDefinition, type WorkflowSnapshot, type WorkflowVisibility } from '../../shared/api.js';
 import { basename as basenameOf } from '../screens/ProjectRow.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
@@ -391,7 +393,7 @@ function Intake({
 
       <SectionProblems problems={unclaimed} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
 
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur">
+      <div className={cn(MAIN_AREA_STICKY_BOTTOM, 'z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur')}>
         {/* One line, beside the button: why Start is off. Always mounted, so a change is announced. */}
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
           {waiting === 0 ? '' : COPY.intake.checks.summary(waiting)}

@@ -6,6 +6,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
 import type { NavigationTab, SectionId } from '../../shared/navigationState.js';
 import { Profile } from '../account/Profile.js';
@@ -57,7 +58,8 @@ function useVisited(section: SectionId, active: boolean): (id: SectionId) => boo
   return (id) => visited.has(id) || (active && section === id);
 }
 
-function Panel({ tabId, active, children }: { tabId: string | null; active: boolean; children: ReactNode }) {
+/** A page grows with its content, so the main area's padding stays below it; `fill` holds it to the window instead. */
+function Panel({ tabId, active, fill = false, children }: { tabId: string | null; active: boolean; fill?: boolean; children: ReactNode }) {
   return (
     <div
       role="tabpanel"
@@ -65,7 +67,7 @@ function Panel({ tabId, active, children }: { tabId: string | null; active: bool
       aria-labelledby={stripTabId(tabId)}
       tabIndex={-1}
       hidden={!active}
-      className="flex min-h-0 flex-1 flex-col outline-hidden"
+      className={cn('flex flex-col outline-hidden', fill ? 'min-h-0 flex-1' : 'shrink-0 grow')}
     >
       {children}
     </div>
@@ -206,7 +208,7 @@ export function ProjectTab({
   const name = entries.find((each) => each.id === tab.projectId)?.name;
 
   return (
-    <Panel tabId={tab.id} active={active}>
+    <Panel tabId={tab.id} active={active} fill={section === 'board' && tab.boardView === 'canvas'}>
       <TabScope tabId={tab.id}>
         {record === undefined ? (
           list.phase === 'done' && !list.result.ok ? (

@@ -16,6 +16,7 @@ import { AccountProvider, useAccount } from './account/AccountContext.js';
 import { ShellInfoProvider } from './account/ShellInfo.js';
 import { Loading } from './Problem.js';
 import { InstallCliButton } from './InstallCliButton.js';
+import { MAIN_AREA_CLASS } from './mainAreaClass.js';
 import { Onboarding } from './onboarding/Onboarding.js';
 import { shouldRun } from './onboarding/steps.js';
 import { hostPlatformFrom } from '../shared/directoryPaths.js';
@@ -234,10 +235,7 @@ export function App() {
         </div>
       </header>
 
-      {/* `relative` makes this the containing block of anything absolutely positioned inside
-          (every `sr-only` text): without it they were placed against the page and stretched
-          the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
-      <main className="relative flex min-h-0 flex-1 flex-col overflow-auto px-6 py-5">
+      <main className={MAIN_AREA_CLASS}>
         {notices}
 
         {screen === 'loading' ? (

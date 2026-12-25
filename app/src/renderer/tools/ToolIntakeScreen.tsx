@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
+import { MAIN_AREA_STICKY_BOTTOM } from '../mainAreaClass.js';
 import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
@@ -664,7 +665,7 @@ function ToolIntake({
         </Alert>
       ) : null}
 
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur">
+      <div className={cn(MAIN_AREA_STICKY_BOTTOM, 'z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur')}>
         {/* One line, beside the button: why Start is off. Always mounted, so a change is announced. */}
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
           {missing.length > 0
