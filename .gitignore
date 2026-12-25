@@ -42,3 +42,5 @@ infra/.temp/
 /.claude/skills/*
 !/.claude/skills/agent-creator
 !/.claude/skills/repo-release-prep
+# The opencode skills link of the same bind, ignored for the same reason.
+/.opencode/skills/dev-team-agents

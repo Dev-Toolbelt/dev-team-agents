@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.60.1] - 2026-12-25
+
+### Fixed
+- **The Windows CLI installers of 2.60.0 were never built.** The repository tracked the `.opencode/skills/dev-team-agents` link, and the installer build refuses a committed tree that holds links. The link is no longer tracked. 2.60.0 has no GitHub release; 2.60.1 carries its content.
+
 ## [2.60.0] - 2026-12-25
 
 ### Added
