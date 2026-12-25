@@ -164,18 +164,18 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 
 **Scenario S27: The Execuções section**
 - Given the sidebar of any tab (ADR-0124)
-- When the user looks at its foot
-- Then **Execuções** (en **Runs**) sits at the foot of the sidebar, after the project and extension groups, in both scopes, and its screen opens with the line "O que está rodando agora e tudo o que já rodou neste computador, inclusive as execuções iniciadas pela CLI.", an **Em andamento** (en **In progress**) section with its count, and a **Histórico** (en **History**) section
+- When the user selects the item at its foot
+- Then **Execuções** (en **Runs**) sits at the foot of the sidebar, after the project and extension groups; it opens in the one **Runs** tab, filtered by the project when selected from a project tab (clearable) and unfiltered otherwise, and its screen opens with the line "O que está rodando agora e tudo o que já rodou neste computador, inclusive as execuções iniciadas pela CLI.", an **Em andamento** (en **In progress**) section with its count, and a **Histórico** (en **History**) section
 
 **Scenario S28: Em andamento**
 - Given runs that are running, waiting, queued or not started
 - When the user opens the Execuções screen
 - Then **Em andamento** lists them as cards larger than the panel's, with the content and actions of S4, S6, S18 and S23, in the order of S5 without the ended runs
 
-**Scenario S29: Nothing has run yet**
-- Given nothing is in progress and the Histórico is empty
-- When the user opens the Execuções screen
-- Then it shows start cards for **Logo Kit**, **SEO Guide**, **Design System** and **Site estático**, each saying what the user gets (S50), and choosing one opens its intake
+**Scenario S29: Start cards**
+- Given the Execuções screen, with or without runs, and with any filter
+- When the user looks at it
+- Then it always shows start cards for **Logo Kit**, **SEO Guide**, **Design System** and **Site estático**, each saying what the user gets (S50), and choosing one opens its intake
 
 **Scenario S30: Histórico rows**
 - Given ended runs on this machine
@@ -375,6 +375,8 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - 2026-12-05 | product-analyst | S46 (and S49 to match): a **Não encontrado** file keeps **Abrir** and **Mostrar na pasta** visible but disabled | user approved the prototype showing them disabled
 - 2026-12-17 | qa-specialist | S44: a waiting tool run with no project now carries **Executar novamente** inside its waiting alert, with text saying a tool run cannot be resumed and to run it again | the old text said Retomar with no action, which a run with no project never offers (ADR-0092 § 4)
 - 2026-12-17 | frontend-developer | run detail shows the pre-run answers (ADR-0120) | approved plan plan-tool-pre-run-clarification.md step 13
+
+- 2026-12-24 | frontend-developer | S27, S29: Runs opens in its own tab, filtered by the project it was opened from; the start cards are always shown (ADR-0124 amendment) | user-approved navigation adjustments
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

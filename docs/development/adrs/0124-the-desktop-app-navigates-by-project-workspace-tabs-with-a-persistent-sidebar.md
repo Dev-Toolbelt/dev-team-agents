@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
 **Relates to:** [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md) (the app is a CLI client), [ADR-0016](0016-the-project-display-name-is-app-local-and-never-reaches-the-cli.md) and [ADR-0021](0021-project-folders-are-an-app-local-tree-capped-by-a-depth-limit.md) (app-local project records), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (JSON contract), [ADR-0063](0063-the-canvas-view-reads-a-cli-derived-task-graph-rendered-with-react-flow-and-a-deterministic-own-layout.md) (Board and Canvas), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md) (notification clicks), [ADR-0090](0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md) (interface text)
-**Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/navigation/*`, `app/src/renderer/PageLayout.tsx`, `app/src/shared/navigationState.ts`, `app/src/shared/projectIcons.ts`, `app/src/main/projectIcon*.ts`, `app/src/main/navigationIpc.ts`
+**Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/navigation/*`, `app/src/renderer/runs/**`, `app/src/renderer/screens/ProjectDockerEnvironment.tsx`, `app/src/renderer/PageLayout.tsx`, `app/src/shared/navigationState.ts`, `app/src/shared/projectIcons.ts`, `app/src/main/projectIcon*.ts`, `app/src/main/navigationIpc.ts`
 
 Plan: [`plan-app-navigation-workspace-tabs.md`](../plan-app-navigation-workspace-tabs.md).
 
@@ -63,6 +63,26 @@ Forces:
 8. **The strip follows the ARIA tabs pattern with manual activation.** Arrow keys move focus, Enter
    or Space opens the tab. Automatic activation would start CLI processes for every tab passed over.
    The sidebar is a `nav` of buttons with `aria-current`, not a tab list.
+
+## Amendments
+
+**Amended 2026-12-24 (section tabs and the tab menu).** This amendment replaces parts of decisions 1
+to 4:
+
+- Every newly opened project tab, and a tab that changes project, lands on Metrics. Showing an open
+  tab and restoring keep the section.
+- Integrations, Plugins, Catalog, Global Skills, Runs, Settings and Account are no longer sections of
+  the All projects tab or of a project tab. Each opens in its own tab, at most one per section, with
+  a fixed id (`section-<id>`). All projects shows only Projects, and the saved state drops
+  `allProjectsSection`. Reading an older state turns the section on show into its tab and moves a
+  project tab saved on Runs, Settings or Account to Metrics. One Runs tab holds the run detail; a
+  visit from a project tab filters the history by that project.
+- A project tab has a context menu (new tab beside, reload, duplicate, pin, close others, close).
+  Pinned tabs sit first, are saved, and close only from the menu.
+- Reload remounts the sections of a tab. Reload and Close others ask under the same conditions as
+  close. Section tabs with unsaved edits or running actions ask too.
+- A dismissal of the Docker warnings is held in memory while a tab of the project is open. It ends
+  when the warning list changes.
 
 ## Alternatives Considered
 

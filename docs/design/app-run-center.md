@@ -203,8 +203,9 @@ finished-unseen by `run_id` (plan, design decision 3).
 
 ## 7. Execuções screen (boards "Execuções — histórico")
 
-A section, not a tab: **Execuções** / **Runs** sits at the foot of the sidebar in both scopes (ADR-0124). Its
-page is the one the section table in `navigation/sections.ts` names as `runs`.
+**Execuções** / **Runs** sits at the foot of the sidebar and opens in its own tab, at most one, filtered by the
+project it was opened from (ADR-0124). Its page is the one the section table in `navigation/sections.ts` names
+as `runs`.
 
 ### 7.1 Frame
 
@@ -262,7 +263,8 @@ blocker named in a queued card, as "uma execução iniciada fora do app").
   de 87 execuções") and **Carregar mais** pages through the filtered result. A filter with no match shows
   the plain empty line with **Limpar filtros**.
 - **Empty and error states:**
-  - no history, no filter: "Nenhuma execução ainda." and four start cards (`grid sm:grid-cols-2
+  - no history, no filter: "Nenhuma execução ainda." under the four start cards, which are always shown
+    above the history, in the empty state and when there is history (`grid sm:grid-cols-2
     lg:grid-cols-4`): Design System, Logo Kit, SEO Guide, Site estático, each with its icon, the outcome
     hint of § 11 and a `Button size="sm"` **Começar**;
   - filters active, no match: "Nenhuma execução encontrada com esses filtros." and **Limpar filtros**;
