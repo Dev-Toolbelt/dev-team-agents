@@ -16,7 +16,7 @@ import type { WorkflowHistoryEntry, WorkflowStartAnswer } from '../../src/shared
 import type { NavigationState } from '../../src/shared/navigationState.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
 import { boardProject, boardSession, tasksOf } from '../fixtures/board.js';
-import { closeButton, projectState, projectTab, renderProject, sectionButton, Shell, TAB_ID } from './projectShell.js';
+import { closeButton, projectState, projectTab, renderProject, sectionButton, Shell, TAB_ID, tabStrip } from './projectShell.js';
 import {
   boardFeed,
   cliResolutionFound,
@@ -425,7 +425,7 @@ describe('notifications', () => {
     view.rerender(<Shell environment={environment()} initialState={state} request={{ projectId: 'proj-2', healthCheck: false, nonce: 1 }} />);
     await waitFor(() => expect(projectTab('project-2')).toHaveAttribute('aria-selected', 'true'));
     expect(sectionButton('Preferences')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(within(tabStrip()).getAllByRole('tab')).toHaveLength(3);
   });
 
   it('opens a tab on Health check, even over unsaved settings, and returns focus to the bell', async () => {

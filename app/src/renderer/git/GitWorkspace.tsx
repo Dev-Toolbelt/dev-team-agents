@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { GitBranches, GitCleanup, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { LINE_TAB_CLASS } from '../lineTabs.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
@@ -26,9 +27,6 @@ export const GIT_AUTO_REFRESH_MS = 10_000;
 
 const SUB_TABS = ['commits', 'prs', 'changes', 'branches', 'worktrees'] as const;
 type SubTab = (typeof SUB_TABS)[number];
-
-/** The active sub-tab: orange 2 px indicator; the icon follows the text, in the AA orange of the theme (`--tab-active`). */
-const TAB_CLASS = 'data-[state=active]:text-tab-active! group-data-[variant=line]/tabs-list:data-[state=active]:after:bg-primary!';
 
 function isSubTab(value: string): value is SubTab {
   return (SUB_TABS as readonly string[]).includes(value);
@@ -303,26 +301,26 @@ export function GitWorkspace({
         }}
       >
         <TabsList variant="line" aria-label={t('git.workspace.sections')}>
-          <TabsTrigger value="commits" className={TAB_CLASS}>
+          <TabsTrigger value="commits" className={LINE_TAB_CLASS}>
             <GitCommitIcon />
             {t('git.workspace.tab.commits')}
           </TabsTrigger>
-          <TabsTrigger value="changes" className={TAB_CLASS}>
+          <TabsTrigger value="changes" className={LINE_TAB_CLASS}>
             <FileDiffIcon />
             {t('git.workspace.tab.changes')}
             <Count value={usable !== null ? changedFileCount(usable) : null} />
           </TabsTrigger>
-          <TabsTrigger value="prs" className={TAB_CLASS}>
+          <TabsTrigger value="prs" className={LINE_TAB_CLASS}>
             <GitPullRequestIcon />
             {t('git.workspace.tab.prs')}
             <Count value={prCount} />
           </TabsTrigger>
-          <TabsTrigger value="branches" className={TAB_CLASS}>
+          <TabsTrigger value="branches" className={LINE_TAB_CLASS}>
             <GitBranchIcon />
             {t('git.workspace.tab.branches')}
             <Count value={branchCount} />
           </TabsTrigger>
-          <TabsTrigger value="worktrees" className={TAB_CLASS}>
+          <TabsTrigger value="worktrees" className={LINE_TAB_CLASS}>
             <FileDirectoryIcon />
             {t('git.workspace.tab.worktrees')}
             <Count value={list.worktrees.length} />

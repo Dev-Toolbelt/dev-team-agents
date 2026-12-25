@@ -6,13 +6,13 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { NavigationState } from '../../src/shared/navigationState.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
-import { projectTab, Shell, TAB_ID } from './projectShell.js';
+import { projectTab, Shell, TAB_ID, tabStrip } from './projectShell.js';
 import { environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -45,7 +45,7 @@ async function renderShell(initialState: NavigationState = twoTabs(), platform: 
 /** Dispatches on whatever holds the focus; `false` means the key was consumed. */
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
 
-const shown = () => screen.getByRole('tab', { selected: true });
+const shown = () => within(tabStrip()).getByRole('tab', { selected: true });
 const newTabButton = () => screen.getByRole('button', { name: 'Open a project in a new tab' });
 const pickerSearch = () => screen.queryByRole('combobox', { name: 'Search projects' });
 const editable = () => screen.findByRole('switch', { name: 'Learn before every commit' });

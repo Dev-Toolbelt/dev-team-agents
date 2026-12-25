@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import type { OperationResult, PreferenceChange, PreferenceUpdateReport } from '../../src/shared/api.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
-import { projectTab, renderProject, sectionButton, Shell } from './projectShell.js';
+import { projectTab, renderProject, Shell } from './projectShell.js';
 import { deferred, environment, fakeBridge, installBridge, ok, project, projectPreferences } from './support.js';
 
 afterEach(() => {
@@ -128,45 +128,58 @@ describe('ProjectSettings — opening another project does not carry the previou
   });
 });
 
-describe('ProjectSettings — the section being read is highlighted', () => {
-  it('marks exactly one section current: the one the user jumps to', async () => {
-    // jsdom has no layout, so which section scrolling selects is checked by hand in the
-    // app; the click and the single-current rule are checked here.
-    renderSettings();
-    const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
-    await userEvent.setup().click(within(nav).getByRole('link', { name: /Context & session/ }));
-    const current = within(nav)
-      .getAllByRole('link')
-      .filter((link) => link.getAttribute('aria-current') === 'location');
-    expect(current.map((link) => link.textContent)).toEqual(['Context & session']);
-  });
-});
+describe('ProjectSettings — one group per tab', () => {
+  const tabList = () => screen.findByRole('tablist', { name: 'Settings sections' });
+  const groupTab = async (name: RegExp) => within(await tabList()).getByRole('tab', { name });
+  /** jsdom applies no CSS: a group off show is the one whose panel is marked inactive. */
+  const shownPanel = () => screen.getByLabelText('Conversation language').closest('[role="tabpanel"][data-state]');
 
-describe('ProjectSettings — the scroll spy only runs while Preferences is on show', () => {
-  it('does not measure sections while the Plugins section is open, and measures again on return', async () => {
+  it('shows the groups as tabs, General first with the project icon', async () => {
+    renderSettings();
+    const tabs = within(await tabList()).getAllByRole('tab');
+    expect(tabs.map((each) => each.textContent)).toEqual(['General', 'Context & session', 'Memory & docs', 'Worktrees', 'Notifications', 'Review, QA & CI']);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    const panel = document.getElementById(tabs[0]!.getAttribute('aria-controls')!)!;
+    expect(panel).toHaveAttribute('data-state', 'active');
+    expect(within(panel).getByRole('button', { name: 'Upload an icon for project-1' })).toBeInTheDocument();
+  });
+
+  it('keeps a hidden tab’s draft, counts it on its tab, and saves it with ⌘S from another', async () => {
+    const { bridge } = renderSettings();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('switch', { name: 'Mute notifications' }));
+    await user.click(await groupTab(/^Worktrees/));
+    await user.click(screen.getByRole('switch', { name: 'Use a worktree per task' }));
+
+    expect(await groupTab(/^Notifications/)).toHaveAccessibleName(/^Notifications, changed:\s?1$/);
+    expect(await groupTab(/^Worktrees/)).toHaveAccessibleName(/^Worktrees, changed:\s?1$/);
+    expect(shownPanel()).toHaveAttribute('data-state', 'inactive');
+    expect(screen.getByRole('switch', { name: 'Mute notifications' })).toBeChecked();
+
+    await user.keyboard('{Meta>}s{/Meta}');
+    expect(bridge.updateProjectPreferences).toHaveBeenCalledWith('proj-1', [
+      { key: 'worktree_active', action: 'set', value: true },
+      { key: 'suppress_notifications', action: 'set', value: true },
+    ]);
+  });
+
+  it('marks the tab that holds a validation error while another is on show', async () => {
     renderSettings();
     const user = userEvent.setup();
-    await screen.findByRole('navigation', { name: 'Settings sections' });
-    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    const input = await screen.findByLabelText('Remind to commit after');
+    await user.clear(input);
+    await user.type(input, '0');
+    await user.click(await groupTab(/^Worktrees/));
 
-    await user.click(sectionButton('Plugins'));
-    measure.mockClear();
-    document.dispatchEvent(new Event('scroll'));
-    expect(measure).not.toHaveBeenCalled();
-
-    await user.click(sectionButton('Preferences'));
-    expect(measure).toHaveBeenCalled();
+    expect(await groupTab(/^Context & session/)).toHaveAccessibleName(/^Context & session, changed:\s?1, has a value to fix$/);
+    expect(await groupTab(/^General/)).toHaveAccessibleName('General');
   });
 
-  it('does not measure while the whole screen is on a background tab', async () => {
-    const { setActive } = renderSettings();
-    await screen.findByRole('navigation', { name: 'Settings sections' });
-    setActive(false);
-    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
-    document.dispatchEvent(new Event('scroll'));
-    expect(measure).not.toHaveBeenCalled();
-    setActive(true);
-    expect(measure).toHaveBeenCalled();
+  it('gives each workspace tab its own group ids', async () => {
+    renderProject({ section: 'preferences' });
+    await tabList();
+    expect(document.getElementById('settings-general--tab-1')).toBeInTheDocument();
+    expect(document.getElementById('settings-general')).not.toBeInTheDocument();
   });
 });
 

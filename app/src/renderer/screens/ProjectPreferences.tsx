@@ -1,5 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Info, RotateCcw, Undo2 } from 'lucide-react';
+import {
+  Bell,
+  BookText,
+  Braces,
+  CheckCircle2,
+  Gauge,
+  GitBranch,
+  Info,
+  RotateCcw,
+  SearchCheck,
+  SlidersHorizontal,
+  TriangleAlert,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { PageLayout } from '../PageLayout.js';
@@ -16,6 +31,7 @@ import { ProjectIconField } from '../navigation/ProjectIconField.js';
 import { useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { LINE_TAB_CLASS } from '../lineTabs.js';
 import { Loading, Problem } from '../Problem.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
@@ -50,6 +66,17 @@ import type { Translate } from '../../shared/i18n/index.js';
 const SAVE_COMMAND = 'prefs set';
 
 type Drafts = Readonly<Record<string, DraftInput>>;
+
+const GROUP_ICONS: Readonly<Record<GroupId, LucideIcon>> = {
+  general: SlidersHorizontal,
+  context: Gauge,
+  memory: BookText,
+  worktrees: GitBranch,
+  notifications: Bell,
+  qa: SearchCheck,
+};
+/** The tab of the keys the table does not know. */
+const OTHER_TAB = 'other';
 
 /** One field's state, derived on every render from the loaded values plus the draft. */
 interface FieldState {
@@ -130,37 +157,8 @@ export function ProjectPreferences({
     reload();
   }, [revision]);
 
-  // The section the user is reading, highlighted in the side nav: the last one whose top
-  // has scrolled past a line near the top of the viewport, or the last one at the bottom
-  // of the page (a short final section never reaches that line). Listened for in the
-  // capture phase because the scrolling element is an ancestor, not the window.
-  const [activeSection, setActiveSection] = useState<string>(GROUPS[0]?.id ?? '');
-  // Not computed while the form is hidden (another section, or the whole screen in the
-  // background): every section is `display: none` then, all tops read 0, and the last
-  // group would be highlighted. Re-running on activation recomputes from real layout.
-  useEffect(() => {
-    if (!active) return;
-    const update = () => {
-      const sections = GROUPS.flatMap((group) => {
-        const element = document.getElementById(scoped(`settings-${group.id}`));
-        return element === null ? [] : [{ id: group.id, element }];
-      });
-      if (sections.length === 0) return;
-      const scroller = sections[0]!.element.closest('main') ?? document.scrollingElement ?? null;
-      // "At the bottom" only means something when there is anything to scroll.
-      const atBottom =
-        scroller != null &&
-        scroller.scrollHeight > scroller.clientHeight &&
-        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
-      const current = atBottom
-        ? sections[sections.length - 1]!
-        : (sections.filter((section) => section.element.getBoundingClientRect().top <= 140).pop() ?? sections[0]!);
-      setActiveSection(current.id);
-    };
-    update();
-    document.addEventListener('scroll', update, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', update, { capture: true });
-  }, [loaded !== null, active, scoped]);
+  // One group on show at a time. Every group stays mounted, so its drafts and controls survive.
+  const [tab, setTab] = useState<string>(GROUPS[0]?.id ?? '');
 
   // A saved draft is dropped only once the reload has brought the value back from the CLI,
   // so the form never flashes the old value between the save and the reload.
@@ -334,12 +332,25 @@ export function ProjectPreferences({
   })).filter((entry) => entry.fields.length > 0);
   const changedIn = (id: GroupId) =>
     FIELDS.filter((field) => field.group === id && fieldStates.get(field.key)?.changed === true).length;
+  const invalidIn = (id: GroupId) => FIELDS.some((field) => field.group === id && (fieldStates.get(field.key)?.error ?? null) !== null);
+  const tabs = [
+    ...groups.map(({ group }) => ({
+      id: group.id,
+      label: t(group.title),
+      icon: GROUP_ICONS[group.id],
+      count: changedIn(group.id),
+      invalid: invalidIn(group.id),
+    })),
+    ...(others.length > 0 ? [{ id: OTHER_TAB, label: t('projects.settings.other'), icon: Braces, count: 0, invalid: false }] : []),
+  ];
+  const shownTab = tabs.some((each) => each.id === tab) ? tab : (tabs[0]?.id ?? '');
 
   const lastSave = save.state.phase === 'done' ? save.state.result : null;
 
   return (
     <PageLayout trail={[{ label: t('nav.section.preferences') }]} className="gap-5">
-      <IconOfProject projectId={projectId} />
+      {/* Heads the first tab; on its own until there are tabs to hold it. */}
+      {loaded === null ? <IconOfProject projectId={projectId} /> : null}
 
       {/* Mounted for the screen's whole life, so a change of text is announced; a region
           created together with its text is often missed by screen readers. */}
@@ -395,84 +406,75 @@ export function ProjectPreferences({
             </div>
           ) : null}
 
-          <div className="grid gap-6 lg:grid-cols-[11rem_minmax(0,1fr)]">
-            <nav aria-label={t('projects.settings.sectionsNav')} className="hidden lg:block">
-              <ul className="sticky top-0 space-y-1 text-sm">
-                {groups.map(({ group }) => {
-                  const count = changedIn(group.id);
-                  return (
-                    <li key={group.id}>
-                      <a
-                        href={`#${scoped(`settings-${group.id}`)}`}
-                        aria-current={activeSection === group.id ? 'location' : undefined}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          setActiveSection(group.id);
-                          document.getElementById(scoped(`settings-${group.id}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }}
-                        className={cn(
-                          'flex items-center justify-between rounded-md border-l-2 px-2 py-1.5 hover:bg-accent hover:text-accent-foreground',
-                          activeSection === group.id
-                            ? 'border-primary bg-accent font-medium text-foreground'
-                            : 'border-transparent text-muted-foreground',
-                        )}
-                      >
-                        {t(group.title)}
-                        {count > 0 ? (
-                          <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground">
-                            <span className="sr-only">{t('projects.settings.changedSr')}</span>
-                            {count}
-                          </span>
-                        ) : null}
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
-
-            {/* Disabled while a save is in flight and until its reload lands — see `busy`. */}
-            <fieldset disabled={busy} aria-busy={busy} className="min-w-0 space-y-6">
-              {groups.map(({ group, fields }) => (
-                <section
-                  key={group.id}
-                  id={scoped(`settings-${group.id}`)}
-                  aria-labelledby={scoped(`settings-${group.id}-title`)}
-                  // The rows lay out by the card's width: the sidebar takes part of the window's.
-                  className="@container scroll-mt-4 rounded-xl border bg-card text-card-foreground shadow-sm"
-                >
-                  <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
-                    <h3 id={scoped(`settings-${group.id}-title`)} className="text-base font-semibold tracking-tight">
-                      {t(group.title)}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">{t(group.description)}</p>
-                  </header>
-                  <div className="divide-y px-5">
-                    {fields.map((field) => {
-                      const fieldState = fieldStates.get(field.key) as FieldState;
-                      const dependency = field.dependsOn;
-                      const dimmed =
-                        dependency !== undefined && fieldStates.get(dependency.key)?.effective === false;
-                      return (
-                        <div key={field.key}>
-                          <FieldRow
-                            field={field}
-                            state={fieldState}
-                            dimmed={dimmed}
-                            onDraft={(input) => setDraft(field.key, input)}
-                            onUndo={() => undo(field.key)}
-                            onReset={() => markReset(field.key)}
-                          />
-                          {/* Right under the pair it draws, not at the end of the group. */}
-                          {field.key === 'context_window_percent_limit' ? <ContextMeter states={fieldStates} /> : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
+          <Tabs value={shownTab} onValueChange={setTab} className="gap-4">
+            <TabsList variant="line" aria-label={t('projects.settings.sectionsNav')} className="h-auto! flex-wrap justify-start gap-y-2">
+              {tabs.map((each) => (
+                <TabsTrigger key={each.id} value={each.id} className={cn(LINE_TAB_CLASS, 'h-8 flex-none')}>
+                  <each.icon aria-hidden="true" />
+                  {each.label}
+                  {each.count > 0 ? (
+                    <span className="rounded-full bg-warning px-1.5 text-xs font-semibold text-warning-foreground tabular-nums">
+                      <span className="sr-only">{t('projects.settings.changedSr')}</span>
+                      {each.count}
+                    </span>
+                  ) : null}
+                  {each.invalid ? (
+                    <>
+                      <TriangleAlert className="text-destructive" aria-hidden="true" />
+                      <span className="sr-only">{t('projects.settings.tabInvalidSr')}</span>
+                    </>
+                  ) : null}
+                </TabsTrigger>
               ))}
+            </TabsList>
 
-              {others.length > 0 ? (
+            {groups.map(({ group, fields }, index) => (
+              <TabsContent key={group.id} value={group.id} forceMount className="space-y-5 data-[state=inactive]:hidden">
+                {/* Outside the fieldset: the icon saves on its own, so a form save does not lock it. */}
+                {index === 0 ? <IconOfProject projectId={projectId} /> : null}
+                {/* Disabled while a save is in flight and until its reload lands — see `busy`. */}
+                <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
+                  <section
+                    id={scoped(`settings-${group.id}`)}
+                    aria-labelledby={scoped(`settings-${group.id}-title`)}
+                    // The rows lay out by the card's width: the sidebar takes part of the window's.
+                    className="@container rounded-xl border bg-card text-card-foreground shadow-sm"
+                  >
+                    <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
+                      <h3 id={scoped(`settings-${group.id}-title`)} className="text-base font-semibold tracking-tight">
+                        {t(group.title)}
+                      </h3>
+                      <p className="text-sm text-muted-foreground">{t(group.description)}</p>
+                    </header>
+                    <div className="divide-y px-5">
+                      {fields.map((field) => {
+                        const fieldState = fieldStates.get(field.key) as FieldState;
+                        const dependency = field.dependsOn;
+                        const dimmed =
+                          dependency !== undefined && fieldStates.get(dependency.key)?.effective === false;
+                        return (
+                          <div key={field.key}>
+                            <FieldRow
+                              field={field}
+                              state={fieldState}
+                              dimmed={dimmed}
+                              onDraft={(input) => setDraft(field.key, input)}
+                              onUndo={() => undo(field.key)}
+                              onReset={() => markReset(field.key)}
+                            />
+                            {/* Right under the pair it draws, not at the end of the group. */}
+                            {field.key === 'context_window_percent_limit' ? <ContextMeter states={fieldStates} /> : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </fieldset>
+              </TabsContent>
+            ))}
+
+            {others.length > 0 ? (
+              <TabsContent value={OTHER_TAB} forceMount className="data-[state=inactive]:hidden">
                 <section
                   aria-labelledby={scoped('settings-other-title')}
                   className="rounded-xl border bg-card text-card-foreground shadow-sm"
@@ -499,9 +501,9 @@ export function ProjectPreferences({
                     ))}
                   </dl>
                 </section>
-              ) : null}
-            </fieldset>
-          </div>
+              </TabsContent>
+            ) : null}
+          </Tabs>
 
           <SaveBar
             dirtyCount={dirtyCount}

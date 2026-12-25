@@ -216,8 +216,8 @@ describe('ProjectPreferences in two workspace tabs', () => {
     await waitFor(() => expect(screen.getAllByRole('group', { name: 'Icon' })).toHaveLength(2));
     expect(screen.getAllByRole('heading', { level: 2, name: 'Preferences' })).toHaveLength(2);
     expect(repeatedIds()).toEqual([]);
-    const links = Array.from(document.querySelectorAll('a[href^="#settings-"]'), (link) => link.getAttribute('href')!.slice(1));
-    expect(links.length).toBeGreaterThan(0);
-    expect(links.filter((id) => document.getElementById(id) === null)).toEqual([]);
+    const controlled = screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-controls')!);
+    expect(controlled.length).toBeGreaterThan(0);
+    expect(controlled.filter((id) => document.getElementById(id) === null)).toEqual([]);
   });
 });

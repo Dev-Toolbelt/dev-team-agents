@@ -95,6 +95,11 @@ export function closeButton(name = 'project-1'): HTMLElement {
   return found;
 }
 
+/** The workspace tab strip, apart from the tabs a screen has of its own. */
+export function tabStrip(): HTMLElement {
+  return screen.getByRole('tablist', { name: 'Open projects' });
+}
+
 export function projectTab(name = 'project-1'): HTMLElement | null {
   return screen.queryByRole('tab', { name: new RegExp(`^${name}`) });
 }
