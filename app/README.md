@@ -634,15 +634,21 @@ execution trace, so the renderer never re-derives a link.
   up through groups and sessions. Missing or partial pricing stays `n/a` or partial rather than
   becoming zero. `last_output` is the CLI's redacted excerpt (at most 140 characters) of the agent's
   final report.
-- **Layout:** deterministic by default. Dragged positions are kept per project in the renderer's
-  `localStorage` and win over the computed ones; **Reset layout** clears them.
+- **Layout:** deterministic and locked. Nodes and frames cannot be dragged.
 - **Toolbar:** a vertical strip of icon buttons inside the canvas, top-left, each with a tooltip:
   fit, zoom, collapse level (a menu: sessions, turns, top-level agents, everything), focus, token
   heatmap, hide finished (on by default: ended sessions and finished turns older than the board's
-  retention are not drawn, unless they hold an open PR/MR), outline, full screen and reset. The outline (a keyboard-navigable `role="tree"` list, the
-  accessible fallback) is open by default on the right. **Full screen** uses the Fullscreen API on
-  the canvas and its panels (Esc leaves); where that is missing or refused, an overlay over the
-  window stands in. Ended sessions start collapsed; the Period filter applies.
+  retention are not drawn, unless they hold an open PR/MR) and full screen. **Full screen** is an
+  overlay over the app window, not the Fullscreen API (Esc leaves). Ended sessions start collapsed;
+  the Period filter applies.
+- **Outline:** a keyboard-navigable `role="tree"` list (the accessible fallback) on the right, with
+  search, expand all and collapse all. Each icon names what it means in a tooltip, and a running row
+  spins. The button on its title row collapses it to a narrow rail that reopens it. Its left edge
+  resizes it, by dragging, by double click (fit the text) or from the keyboard (Left, Right, Home,
+  End), from 288 px to the width of the widest open row. The width and the collapsed state are kept
+  in the app's `settings.json`, one value for every project.
+- **Focus ring:** a click on an outline row or a toolbar button leaves no ring; Tab and the arrow
+  keys show one.
 - **Session status:** an ended session's frame has a green border and the word *Ended*; an idle one
   an amber border and *Idle · waiting* (it may need your answer). An idle main node reads the same.
 - **Read-only:** nodes carry no actions yet. `canvasActions.ts` is the typed, empty registry a later

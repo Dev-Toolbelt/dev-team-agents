@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
+- **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
+- **Board and Canvas head with the section name** ("Board", "Board > Canvas") instead of the project name.
+- **The sidebar toggle sits on the top row**, the logo is larger with space below it, and the notification bell has more room from the window edge.
 - **Autopilot offers its next steps as questions (ADR-0089).** A running run says in plain words to write any message, which pauses it and shows the options. Pause and end ask the question with options you can choose, instead of telling you to type a `/devteam:autopilot` command. The typed commands still work.
 - **A run the `Stop` hook ends gets one closing turn.** When a run ends on time, at its hard maximum or stalled, the agent writes the report and asks the next-step question once. Child sprints of an orchestration do not ask.
 - **A plain-language request for autonomous work asks instead of suggesting a command.** The always-loaded routing block is version 8; `/devteam:health-check` offers the update to existing projects.
@@ -17,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/devteam:sprint status` is easier to read.** Each scope gets one heading and one table, ordered by sprint number, with status icons, one period column, and a legend in the heading. The output also lists what each open sprint depends on and which sprints can run in parallel.
 - **`devteam backlog status --json` is unchanged.** Its fields and order stay the same. The dependency data is in the text output only; `devteam backlog graph --json` has the raw graph.
 - **Update the CLI and the installed core together.** On Codex the command passes `--provider`, which an older CLI rejects.
+
+### Fixed
+- **A click in the canvas no longer leaves a thick focus ring** when a key is pressed afterwards. Keyboard navigation draws a thin one.
+- **Running rows spin in the canvas outline**, and each outline icon has a tooltip.
 
 ## [2.60.1] - 2026-12-25
 
