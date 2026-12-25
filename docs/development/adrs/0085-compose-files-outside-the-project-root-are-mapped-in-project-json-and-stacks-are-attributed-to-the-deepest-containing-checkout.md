@@ -129,3 +129,10 @@ file), so the user sees in the confirmation that the root file is not the one th
 
 The contract is `docs/specs/docker-integration-contract.md` (Amendment Log, 2026-12-01); the scenarios
 are S96–S101 of `docs/specs/docker-integration.md`.
+
+### 2026-12-25 — a second additive key, `environment`
+
+[ADR-0126](0126-the-local-environment-catalog-lives-in-project-json.md) adds the `environment` key to `project.json` beside `docker.compose_files`, for the same reason:
+it is committed topology that every teammate and worktree needs. `devteam environment record` takes the
+per-project lock of § 6, so it and `docker map` cannot overwrite each other. The gap § 6 names stays:
+`ensure`, `set_layout` and `reassign_identity` do not take that lock.
