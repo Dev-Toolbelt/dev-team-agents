@@ -207,6 +207,39 @@ describe('the outline panel width', () => {
     expect(write).toHaveBeenCalledExactlyOnceWith({ width: 334 });
   });
 
+  it('follows the rendered width when the window is resized, writing nothing', () => {
+    // Only an observed element reports, as in a browser.
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(element: Element) {
+          observed.set(element, this.callback);
+        }
+        disconnect() {
+          observed.clear();
+        }
+      },
+    );
+    try {
+      // Arrange
+      panelWidth = 350;
+      const { write, separator, width } = mount({ width: 500 });
+      expect(width()).toBe(350);
+
+      // Act
+      panelWidth = 320;
+      act(() => observed.get(document.getElementById(separator.getAttribute('aria-controls')!)!)?.());
+
+      // Assert
+      expect(width()).toBe(320);
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     ['without details', false, 650, 382],
     ['with details', true, 1000, 400],
