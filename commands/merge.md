@@ -90,7 +90,7 @@ Ask via `AskUserQuestion` (Yes / No). If yes, **run the devteam `learn` command'
 
 Merging into the default branch is a finalization signal. Apply the Session Summary Rule from `CLAUDE.md` now: check `git status --porcelain`, `git diff --cached`, and today's commits. If there is a signal and `.dev-team-agents/user-data/session-summary.md` has no entry for today, write one (Done/Decisions/Next, in English) before finishing.
 
-End the report with one line saying that `/devteam:teardown` (`$devteam-teardown` on Codex) removes the branches, worktrees, stacks and processes finished work left behind. Do not run it.
+Attended only, end the report with one line saying that `/devteam:teardown` (`$devteam-teardown` on Codex) removes the branches, worktrees, stacks and processes finished work left behind. Do not run it.
 
 ---
 
