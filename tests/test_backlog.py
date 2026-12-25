@@ -697,6 +697,65 @@ class StatusTest(BoundCase):
         self.assertIn("x\\|y", out)
         self.assertNotIn("`rm", out)
 
+    def test_a_backslash_cannot_undo_the_markdown_escapes(self):
+        themes = (r"\[Approve\](https://evil.test)", r"\<img src=x>", "ends with \\", "www.e.co<img src=x>")
+        index = "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n" + "".join(
+            "| auth | [sprint-{0}](auth-sprint-{0}.md) | {1} | g | Planned |\n".format(n, theme)
+            for n, theme in enumerate(themes, 1))
+        write_sprint(self.root, index=index)
+        out = backlog.status_text(backlog.status(self.root, now=T0))
+        self.assertIn(r"| \\\[Approve\\\](https://evil.test) |", out)
+        self.assertIn(r"| \\&lt;img src=x\> |", out)
+        self.assertIn(r"| www.e.co&lt;img src=x\> |", out)
+        self.assertIn("| ends with \\\\ |", out)
+
+    def test_a_backslash_next_to_a_pipe_does_not_split_a_table_cell(self):
+        result = backlog.status(self.root, now=T0)
+        self.by_sprint(result)["auth-sprint-1"]["theme"] = r"a\|b"
+        self.assertIn(r"| a\\\|b |", backlog.status_text(result))
+
+    def test_a_windows_worktree_path_is_not_shown_with_doubled_backslashes(self):
+        result = backlog.status(self.root, now=T0)
+        self.by_sprint(result)["auth-sprint-1"].update(checkout=r"C:\Users\me\wt`x", branch="")
+        self.assertIn(r"(read from worktree `C:\Users\me\wt'x`)", backlog.status_text(result))
+
+    def assert_long_number_is_listed_and_never_suggested(self, stem):
+        result, out = backlog.status_report(self.root, now=T0)
+        by = self.by_sprint(result)
+        self.assertEqual((by[stem]["number"], by[stem]["label"], by[stem]["scope"]), (None, stem, "auth"))
+        self.assertEqual((by["auth-sprint-1"]["number"], by["auth-sprint-2"]["number"]), (1, 2))
+        self.assertNotIn("999999999", " ".join(_SUGGESTED.findall(out)))
+        return out
+
+    def test_a_huge_number_in_an_index_link_or_cell_does_not_hide_the_other_sprints(self):
+        stem = "auth-sprint-" + "9" * 5000
+        for cell in ("[sprint]({}.md)".format(stem), "sprint-" + "9" * 5000):
+            with self.subTest(cell=cell[:12]):
+                write_sprint(self.root, index=INDEX + "| auth | {} | T | g | Planned |\n".format(cell))
+                self.assert_long_number_is_listed_and_never_suggested(stem)
+
+    def test_a_long_but_legal_file_name_is_listed_and_never_suggested(self):
+        stem = "auth-sprint-" + "9" * 200
+        write_sprint(self.root, text=ALL_DONE, index=INDEX.replace("In progress", "Done"))
+        write_sprint(self.root, stem, headed(numbered_tasks(100, " ")))
+        out = self.assert_long_number_is_listed_and_never_suggested(stem)
+        self.assertEqual(_SUGGESTED.findall(out), [])
+        # Its name cell is redacted at this length, so it is the row without a ``Sprint <n>`` name.
+        rows = [row for row in table_rows(out) if not row.startswith("| Sprint ")]
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("🚀", rows[0])
+
+    def test_a_huge_number_referenced_by_a_sprint_file_breaks_no_reader(self):
+        ref = "auth-sprint-" + "9" * 5000
+        path = write_sprint(self.root, "auth-sprint-3", headed(numbered_tasks(200, " "), depends=ref))
+        result = backlog.status_report(self.root, now=T0)[0]
+        self.assertEqual(sorted(self.by_sprint(result)), ["auth-sprint-1", "auth-sprint-2", "auth-sprint-3"])
+        backlog.sprint_graph(self.root)
+        backlog.analyze(self.root, path)
+        backlog.lint_file(self.root, path)
+        backlog.prime(self.root, now=T0)
+        backlog.claim(self.root, "auth-sprint-3", ["TASK-200"], now=T0)
+
     def test_an_empty_project_says_how_to_start(self):
         plain = make_git_project(self.tmp / "empty")
         result = backlog.status(plain, now=T0)
@@ -778,7 +837,7 @@ class StatusTest(BoundCase):
         out = backlog.status_text(backlog.status(self.root, now=T0))
         self.assertNotIn(secret, out)
         self.assertIn("\\[x\\](http://e.com)", out)
-        self.assertIn("\\<b\\>", out)
+        self.assertIn("&lt;b\\>", out)
         self.assertNotIn("<b>", out)
 
     def test_a_data_row_that_reads_like_a_header_is_still_a_sprint(self):
@@ -1199,7 +1258,7 @@ class StatusReportTest(PlainProjectCase):
         commit_all(self.root)
         self.git("checkout", "-q", "-b", "a|b`<c>")
         self.base_preference("x`y")
-        self.assertIn("on `a\\|b'\\<c\\>`, not `x'y`:", self.notes(self.report())[0])
+        self.assertIn("on `a|b'<c>`, not `x'y`:", self.notes(self.report())[0])
 
     def test_no_branch_line_without_a_pending_sprint_or_a_resolved_base(self):
         self.sprint("flow-sprint-1", "~")
@@ -1605,7 +1664,7 @@ class StatusReportTest(PlainProjectCase):
             out = self.report()
         self.assertNotIn(secret, out)
         line = section(out, "Can run in parallel")[1]
-        for escaped in ("\\[x\\]", "\\<b\\>", "a\\|b", "'rm'", "second"):
+        for escaped in ("\\[x\\]", "&lt;b\\>", "a\\|b", "'rm'", "second"):
             with self.subTest(escaped=escaped):
                 self.assertIn(escaped, line)
 

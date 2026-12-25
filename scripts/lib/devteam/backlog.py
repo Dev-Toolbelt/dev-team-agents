@@ -1277,6 +1277,16 @@ STATUS_MAX_BLOCKED_LINES = 4
 STATUS_MAX_READY = 8
 _STATUS_LABELS = {"in_progress": "In progress", "done": "Done", "pending": "Pending"}
 _STEM_PARTS = re.compile(r"^(?:(?P<scope>.+)-)?sprint-(?P<number>\d+)$")
+#: A longer number is not a sprint number: ``int()`` refuses 4300 digits on Python 3.11+ and is
+#: quadratic before that. The sprint is still listed, by its stem, and never suggested.
+STATUS_MAX_NUMBER_DIGITS = 9
+
+
+def _number(parts):
+    """The sprint number of a ``_STEM_PARTS`` match, or ``None`` without one short enough to read."""
+    if parts is None or len(parts.group("number")) > STATUS_MAX_NUMBER_DIGITS:
+        return None
+    return int(parts.group("number"))
 
 
 def _status_key(value):
@@ -1306,16 +1316,16 @@ def _status_label(state, raw):
 
 def _sprint_label(stem, parts):
     """The short display name: ``<scope>-<n>``, ``sprint-<n>``, or the stem itself."""
-    if parts is None:
+    number = _number(parts)
+    if number is None:
         return stem
-    number = int(parts.group("number"))
     return "{}-{}".format(parts.group("scope"), number) if parts.group("scope") else "sprint-{}".format(number)
 
 
 def _status_entry(stem, row, copy, branches, base):
     parts = _STEM_PARTS.match(stem)
     scope = (parts.group("scope") or "legacy") if parts else _blank((row or {}).get("scope")) or "legacy"
-    number = int(parts.group("number")) if parts else None
+    number = _number(parts)
     counts = {"total": 0, "done": 0, "in_progress": 0, "ready": 0, "blocked": 0, "remaining": 0}
     active, blocked, ready = [], [], []
     checkout = branch = None
@@ -1369,7 +1379,9 @@ def _stem_order(stem):
     parts = _STEM_PARTS.match(stem)
     if parts is None:
         return (stem, 0, stem)
-    return (parts.group("scope") or "", int(parts.group("number")), stem)
+    number = _number(parts)
+    # A number too long to read sorts after every readable one of its scope.
+    return (parts.group("scope") or "", 10 ** STATUS_MAX_NUMBER_DIGITS if number is None else number, stem)
 
 
 def _check_scope(scope):
@@ -1440,15 +1452,25 @@ def _status_entries(base, now=None):
 
 
 STATUS_MAX_DONE_LISTED = 10
-_MD_ESCAPE = str.maketrans({"|": "\\|", "[": "\\[", "]": "\\]", "<": "\\<", ">": "\\>", "`": "'"})
+_MD_ESCAPE = str.maketrans({"|": "\\|", "[": "\\[", "]": "\\]", "<": "&lt;", ">": "\\>", "`": "'", "\\": "\\\\"})
+
+
+def _excerpt(value, limit):
+    """``value`` as one line from the shared excerpt helper (redacts secrets), ``—`` when blank."""
+    from . import tasks
+
+    return (tasks.clean_line(str(value), limit) if value else None) or "—"
 
 
 def _cell(value, limit=60):
-    """``value`` as one Markdown-safe line: the shared excerpt helper (redacts secrets), then escaped."""
-    from . import tasks
+    """``value`` as one Markdown-safe line. Not for a code span: see ``_code_cell``."""
+    return _excerpt(value, limit).translate(_MD_ESCAPE)
 
-    text = (tasks.clean_line(str(value), limit) if value else None) or "—"
-    return text.translate(_MD_ESCAPE)
+
+def _code_cell(value, limit=60):
+    """``value`` for inside an inline code span, where a backslash escape would print as written, so
+    only the backtick that would close the span is replaced."""
+    return _excerpt(value, limit).replace("`", "'")
 
 
 def _tasks_cell(entry, language):
@@ -1667,8 +1689,12 @@ def _known(deps, entry):
 
 def _startable(entry):
     """Whether a pending sprint can ever be suggested: it has a task left, and its stem is a whole
-    sprint name (``$`` also matches before a final newline, which would split the typed command)."""
-    return entry["counts"]["remaining"] > 0 and _SPRINT_NAME.fullmatch(entry["sprint"]) is not None
+    sprint name (``$`` also matches before a final newline, which would split the typed command),
+    and a number in the name is short enough to read."""
+    stem = entry["sprint"]
+    if entry["number"] is None and _STEM_PARTS.match(stem):
+        return False
+    return entry["counts"]["remaining"] > 0 and _SPRINT_NAME.fullmatch(stem) is not None
 
 
 def _icon(entry, deps):
@@ -1930,7 +1956,7 @@ def _parallel_lines(deps, scope, open_entries, prefix, language):
 
 def _running_lines(entry, name, language):
     if entry["checkout"] and entry["branch"] is not None:
-        source = _cell(entry["branch"] or entry["checkout"], 120)
+        source = _code_cell(entry["branch"] or entry["checkout"], 120)
         lines = [render(language, "running_heading_worktree", name=name, source=source), ""]
     else:
         lines = [render(language, "running_heading", name=name), ""]
@@ -1979,7 +2005,7 @@ def status_text(result, deps=None, provider="claude", language=backlog_text.DEFA
     if deps and deps["off_base"]:
         branch, expected = deps["off_base"]
         key = "off_base_branch" if branch else "off_base_detached"
-        lines += ["", render(language, key, branch=_cell(branch, 120), expected=_cell(expected, 120))]
+        lines += ["", render(language, key, branch=_code_cell(branch, 120), expected=_code_cell(expected, 120))]
     done = [e for e in sprints if e["state"] == "done"]
     hidden = {e["sprint"] for e in done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]}
     # The result is open-first, so first appearance already puts scopes with open work first.
