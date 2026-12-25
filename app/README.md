@@ -638,7 +638,7 @@ execution trace, so the renderer never re-derives a link.
 - **Toolbar:** a vertical strip of icon buttons inside the canvas, top-left, each with a tooltip:
   fit, zoom, collapse level (a menu: sessions, turns, top-level agents, everything), focus, token
   heatmap, hide finished (on by default: ended sessions and finished turns older than the board's
-  retention are not drawn, unless they hold an open PR/MR) and full screen. **Full screen** is an
+  retention are not drawn, unless they hold an open PR/MR; cleared sessions are hidden too) and full screen. **Full screen** is an
   overlay over the app window, not the Fullscreen API (Esc leaves), and it opens with the outline
   collapsed. Ended sessions start collapsed; the Period filter applies.
 - **Outline:** a keyboard-navigable `role="tree"` list (the accessible fallback) on the right, with
@@ -649,6 +649,9 @@ execution trace, so the renderer never re-derives a link.
   keeps its width when resized, while End and double click fit the open rows. The width and the
   collapsed state are kept in the app's `settings.json`, one value for every project. Collapsing or
   reopening it in full screen is not saved, and leaving brings the saved state back.
+- **Clear idle and ended sessions:** the outline button after collapse all hides every session with
+  nothing running, open PR/MR or not. Each returns when it has new activity; turning hide finished off
+  shows them all. Kept per project across restarts, never deleted.
 - **Focus ring:** a click on an outline row or a toolbar button leaves no ring; Tab and the arrow
   keys show one.
 - **Session status:** an ended session's frame has a green border and the word *Ended*; an idle one

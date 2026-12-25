@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The app's canvas can clear idle and ended sessions.** A button in the outline leaves only the sessions with something running. A cleared session returns when it has new activity, and the hide finished toggle shows them all. Nothing is deleted.
 - **`/devteam:teardown` (ADR-0125).** Removes what finished work left behind: merged branches without a question, then worktrees, Docker stacks and processes after one confirmation, with volumes as a separate question (kept by default). An unattended or autopilot run only lists. `/devteam:merge` and `/devteam:sprint` name it at the end and do not run it.
 - **`devteam process list` and `devteam process stop` (ADR-0125).** Lists local processes by working directory and sends SIGTERM to the chosen ones, never SIGKILL. `process stop` carries an ask rule on every provider. Processes are not checked on Windows.
 - **`devteam temp list` and `devteam temp clean --apply` (ADR-0125).** `/devteam:teardown` also cleans the temporary folders Claude Code sessions leave behind: ended sessions' folders are removed, the current one is emptied, both only after confirmation and with their size shown. `temp clean --apply` carries an ask rule on every provider. Codex and opencode keep no such record and are reported as not checked.

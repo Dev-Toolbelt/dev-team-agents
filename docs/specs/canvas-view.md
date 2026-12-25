@@ -126,7 +126,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Then the node's header names the agent and its text reads only "Architect plan for VHI-712"; the details panel shows that text as its title, then Model and Tokens as badges, then Took, Started and Finished, before the remaining facts
 
 **Scenario S20: Finished work leaves the canvas after the retention**
-- Given the board's done retention (default 24 hours) and the toolbar's "Hide finished" toggle on, which it is by default
+- Given the board's done retention (default 24 hours) and the toolbar's "Hide finished" toggle on, which it is by default (the same toggle hides the cleared sessions of S27)
 - When a session ended longer ago than the retention and holds no open PR/MR, or a turn of a still-open session is not its latest, holds no open PR/MR, has no running or idle agent, and its last agent ended longer ago than the retention
 - Then that session or turn is not drawn, the toggle's tooltip says how many are hidden, turning the toggle off draws them again, and when every session in the period is hidden the canvas says so and offers "Show finished sessions"; nothing is deleted
 
@@ -173,6 +173,18 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - And unknown or partial prices read as such, never as $0
 - And a CLI that predates grouping shows one row per usage segment
 
+**Scenario S27: Clear idle and ended sessions**
+- Given the canvas outline, with a "Clear idle and ended sessions" button after "Collapse all"
+- When the user presses it
+- Then every drawn session that is idle or ended and has no agent running leaves the outline and the graph, open PR/MR or not; sessions with something running stay
+- And the button is disabled, and says why, when every drawn session is running
+- And a session that becomes idle or ends later stays until the next press
+- And a cleared session shows again by itself once it has newer activity (it runs again, an agent starts or ends, or a prompt is answered), and then stays until the next press; being closed or aging into ended is not activity
+- And the press never hides activity that was not on screen
+- And the toolbar's "Hide finished" toggle, turned off, shows cleared sessions again; a press turns the toggle on
+- And when nothing is left the canvas says so, offers "Show hidden sessions" with the focus on it, and leaves full screen
+- And the cleared sessions are kept per project across restarts; nothing is deleted and the board does not change
+
 ### Out of Scope
 - Node actions (stop, re-run, open terminal, open worktree) — only the empty extension point ships
 - Editing the board or trace from the canvas
@@ -197,3 +209,4 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - 2026-12-25 | software-architect (canvas outline polish) | S12: the outline's button moves into the panel, which collapses to a 40 px rail, resizes from its left edge and keeps its state across restarts; S16: the same holds in full screen; S18: no Outline button in the toolbar; S12 and S18: the thick focus ring becomes a 1 px keyboard-only cue; S21: icon tooltips and a spinning running icon | Approved plan-canvas-outline-and-shell-polish.md and ADR-0124 amendment 2026-12-25
 - 2026-12-25 | frontend-developer (canvas full screen outline) | S16: full screen always opens with the outline collapsed; toggles there are not saved, width changes are | Plan approved by the user
 - 2026-12-25 | frontend-developer (canvas full screen exit) | S16: full screen ends when the canvas stops being shown | "Show on board" left the app inert; fix approved by the user
+- 2026-12-25 | frontend-developer (canvas clear sessions) | Added S27: clear idle and ended sessions from the outline; S20: its toggle also hides them | Plan and scope change approved by the user
