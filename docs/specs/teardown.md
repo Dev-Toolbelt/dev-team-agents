@@ -93,7 +93,8 @@ New skip reasons, checked after `dirty` and before the idle rule, and again righ
 | `session_active` | A session record that has not ended has its `cwd` there, or an `in_progress` task there; or `hosts_in` found an agent or editor | provider or kind |
 | `use_unknown` | A run or session record that could still be live cannot be read | `null` |
 
-- "Not ended" is `tasks._session_status`: no `ended_at`, and seen in the last 6 hours.
+- "Not ended" is `tasks._session_status` with `worktree_use.SESSION_WINDOW`: no `ended_at`, and seen in the last
+  6 hours. The task board's shorter ended threshold does not apply here.
 - An unreadable record blocks every worktree while its file changed within that type's live window: 6 hours for
   a session, 48 hours for a run. Older ones are ignored, so a corrupt file does not block forever.
 - `hosts_in` returning `None` does not skip a worktree. It only keeps the 7-day wait, so Windows behaves as it

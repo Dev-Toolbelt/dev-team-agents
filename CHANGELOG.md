@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam docker down --if-idle`.** Refuses (`stack_not_idle`) a stack with a container in use.
 
 ### Changed
+- **A session unseen for 3 hours counts as ended, instead of 6.** It applies to the task board and the canvas on every provider. `devteam git cleanup` and `devteam process list` still protect a worktree for 6 hours.
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
 - **Canvas full screen opens with the outline collapsed.** It can be reopened there, and leaving full screen brings back its previous state.

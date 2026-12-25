@@ -59,7 +59,7 @@ STATUSES = ("pending", "in_progress", "completed", "cancelled")
 MAIN_OWNER = "main"
 
 DEFAULT_STALE_AFTER = 3600
-DEFAULT_ENDED_AFTER = 6 * 3600
+DEFAULT_ENDED_AFTER = 3 * 3600
 #: A review window still waiting on an agent this long after its last activity is settled as
 #: unread instead of being joined: a lost result must not wedge the column forever.
 PENDING_MAX_AGE = 6 * 3600

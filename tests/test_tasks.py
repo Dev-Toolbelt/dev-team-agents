@@ -560,8 +560,9 @@ class MarkAndDerivedStateTest(BoardCase):
 
     def test_a_session_unseen_for_the_ended_threshold_is_ended(self):
         self.rec(todo_write("s1", [todo("A")]), now=T0)
-        self.assertEqual(self.session(T0 + 21600)["status"], "active")
-        self.assertEqual(self.session(T0 + 21601)["status"], "ended")
+        self.assertEqual(tasks.DEFAULT_ENDED_AFTER, 3 * 3600)
+        self.assertEqual(self.session(T0 + 3 * 3600)["status"], "active")
+        self.assertEqual(self.session(T0 + 3 * 3600 + 1)["status"], "ended")
         self.assertEqual(self.session(T0 + 100, ended_after=50)["status"], "ended")
 
     def test_stale_only_when_in_progress_long_enough_in_a_live_session(self):

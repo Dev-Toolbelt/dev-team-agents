@@ -3218,7 +3218,7 @@ def build_parser():
         )
         action.add_argument(
             "--ended-after", type=int, default=tasks.DEFAULT_ENDED_AFTER, metavar="SECONDS",
-            help="a session unseen for this long counts as ended (default 21600)",
+            help="a session unseen for this long counts as ended (default {})".format(tasks.DEFAULT_ENDED_AFTER),
         )
 
     tasks_record = leaf(tasks_parser, "record", help="hook-only: fold a todo-tool payload from stdin into its session")
