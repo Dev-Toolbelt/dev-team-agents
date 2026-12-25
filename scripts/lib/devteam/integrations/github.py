@@ -189,6 +189,16 @@ class GitHub:
             raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
         return data
 
+    def protected_branches(self, account, token, owner, name):
+        """The first page (100) of the branches GitHub lists as protected (read-only; ADR-0125)."""
+        data, _headers = http.get_json(
+            account["api_url"], _repo_path(owner, name) + "/branches", self._headers(token),
+            query={"protected": "true", "per_page": "100"},
+        )
+        if not isinstance(data, list):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data
+
     def delete_branch(self, account, token, owner, name, branch):
         """``DELETE /repos/{owner}/{name}/git/refs/heads/{branch}`` (a write; ADR-0084).
 

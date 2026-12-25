@@ -9,6 +9,7 @@ its remote-tracking refs are created with `update-ref`.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -20,7 +21,7 @@ import unittest.mock
 from devteam_support import requires_shebangs
 
 import test_git_cli as base
-from devteam import docker, git_cleanup, git_read, integrations
+from devteam import autopilot, docker, git_cleanup, git_read, integrations, project, tasks, worktree_use
 from devteam.errors import DevteamError, EnvError, UsageError
 from devteam.integrations import github as github_module
 from devteam.integrations import http as integration_http
@@ -41,6 +42,13 @@ class FakeGitHub:
         self.prs, self.branches, self.deleted = [], {}, []
         self.get_errors, self.delete_errors = {}, {}
         self.open_error = None
+        self.protected, self.protected_error, self.protected_reads = [], None, 0
+
+    def protected_branches(self, values, token, owner, name):
+        self.protected_reads += 1
+        if self.protected_error is not None:
+            raise self.protected_error
+        return [{"name": n, "protected": True} for n in self.protected]
 
     def pull_requests(self, values, token, owner, name, state):
         if state == "open" and self.open_error is not None:
@@ -74,6 +82,7 @@ class CleanupCase(base.GitCase):
         self.engine = (False, "not_installed")
         self.containers = []
         self.containers_error = None
+        self.hosts = None  # what the process check answers; None is "not checked"
         real_which = git_read._which
         for target in (
             unittest.mock.patch.object(integrations, "link_config", side_effect=lambda *a, **k: self.link),
@@ -81,6 +90,7 @@ class CleanupCase(base.GitCase):
             unittest.mock.patch.object(git_read, "_which", side_effect=lambda n: None if n == "gh" else real_which(n)),
             unittest.mock.patch.object(docker, "probe", side_effect=lambda **k: FakeEngine(*self.engine)),
             unittest.mock.patch.object(docker, "list_containers", side_effect=self._list),
+            unittest.mock.patch.object(worktree_use, "hosts_in", side_effect=lambda paths, deadline=None: self.hosts),
         ):
             target.start()
             self.addCleanup(target.stop)
@@ -733,7 +743,9 @@ class DefaultBranchTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(body["default_branch"], "develop")
-        self.assertEqual(self.names(body["branches"]), ["main"])
+        # `main` is judged against `develop`, and as a long-lived name it is never a candidate
+        self.assertEqual(body["branches"], [])
+        self.assertEqual(self.skipped(body)[("branch", "main")], "protected")
 
     def test_master_is_the_fallback(self):
         # Arrange
@@ -988,8 +1000,8 @@ class RemoteTest(CleanupCase):
         # Arrange
         digest = self.preview()["digest"]
         ok = (self.gh, {"api_url": "https://api.github.com"}, "tok")
-        # the plan rebuild (merged and open pull requests) and the open-base recheck work, the delete cannot
-        integrations.ready.side_effect = [ok, ok, ok, EnvError("no token")]
+        # the plan rebuild (merged, open and protected lists) and the open-base recheck work, the delete cannot
+        integrations.ready.side_effect = [ok, ok, ok, ok, EnvError("no token")]
         # Act
         result = self.apply(digest=digest, remote=["feat"])
         # Assert
@@ -1513,6 +1525,414 @@ class CleanupEntryPointTest(CleanupCase):
         code, body = self.cli("git", "cleanup", "--apply", "--path", str(self.repo), "--digest", "0" * 64,
                               "--branch", "x", "--json")
         self.assertEqual((code, body["details"]["reason"]), (2, "preview_stale"))
+
+
+# ── ADR-0125: merged without a wait, protected branches, worktrees in use ────
+
+
+class NoWaitTest(CleanupCase):
+    # [spec:teardown#T1]
+    def test_a_branch_merged_today_by_pr_and_ancestry_is_offered_and_force_deleted(self):
+        # Arrange
+        sha = self.branch("done", merged=True, idle=False)
+        self.pr(5, "done", sha)
+        # Act
+        body = self.preview()
+        result = self.apply(branch=["done"])
+        # Assert
+        self.assertEqual([(b["reason"], b["pr"]) for b in body["branches"]], [("merged", 5)])
+        self.assertEqual(self.results(result)[("branch", "done")], ("done", None))
+        self.assertIn(["branch", "-D", "--", "done"], [a[-4:] for a in self.record])
+
+    # [spec:teardown#T2]
+    def test_ancestry_alone_still_waits(self):
+        # Arrange
+        self.branch("done", merged=True, days=3, idle=False)
+        # Act / Assert
+        self.assertEqual(self.skipped(self.preview())[("branch", "done")], "recent_activity")
+
+    # [spec:teardown#T5]
+    def test_a_worktree_at_a_merged_pr_sha_needs_no_wait_once_processes_are_checked(self):
+        # Arrange
+        wt = self.add_worktree("fresh")
+        self.pr(6, "wt-fresh", self.commit(wt, "f.txt", "f", "work"))
+        self.hosts = {}
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt], branch=["wt-fresh"])
+        # Assert
+        self.assertEqual([(w["path"], w["pr"], w["keeps_branch"]) for w in body["worktrees"]],
+                         [(wt.as_posix(), 6, False)])
+        self.assertEqual(body["use"], {"processes_checked": True})
+        self.assertEqual(result["counts"], {"done": 2, "skipped": 0, "failed": 0})
+
+    # [spec:teardown#T18]
+    def test_without_the_process_check_the_worktree_wait_stays(self):
+        # Arrange
+        wt = self.add_worktree("fresh")
+        self.pr(6, "wt-fresh", self.commit(wt, "f.txt", "f", "work"))
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "recent_activity")
+        self.assertEqual(body["use"], {"processes_checked": False})
+
+    def test_a_process_check_lost_before_the_removal_brings_the_wait_back(self):
+        # Arrange
+        wt = self.add_worktree("fresh")
+        self.pr(6, "wt-fresh", self.commit(wt, "f.txt", "f", "work"))
+        self.hosts = {}
+        digest = self.preview()["digest"]
+        worktree_use.hosts_in.side_effect = [{}, None]  # the rebuild checks, the recheck cannot
+        # Act
+        result = self.apply(digest=digest, worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "recent_activity"))
+        self.assertTrue(wt.exists())
+
+
+class ProtectedTest(CleanupCase):
+    def merged_pr_branch(self, name, number=7):
+        sha = self.branch(name, merged=True)
+        self.pr(number, name, sha)
+        self.remote_ref(name, sha)
+        self.gh.branches[name] = {"protected": False, "commit": {"sha": sha}}
+
+    # [spec:teardown#T3]
+    def test_long_lived_names_are_skipped_local_and_remote(self):
+        # Arrange
+        names = ("develop", "release/1.0", "staging")
+        for number, name in enumerate(names, 1):
+            self.merged_pr_branch(name, number)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+        self.assertEqual(body["remote"]["branches"], [])
+        for name in names:
+            self.assertEqual(self.skipped(body)[("branch", name)], "protected")
+            self.assertEqual(self.skipped(body)[("remote", name)], "protected")
+
+    def test_a_branch_github_protects_or_the_base_preference_names_is_skipped(self):
+        # Arrange
+        self.merged_pr_branch("locked-on-github", 1)
+        self.merged_pr_branch("integration-base", 2)
+        self.gh.protected = ["locked-on-github"]
+        resolved = self.repo / ".dev-team-agents" / "resolved"
+        resolved.mkdir(parents=True)
+        (resolved / "preferences.json").write_text('{"worktree_base_branch": "origin/integration-base"}')
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+        for name in ("locked-on-github", "integration-base"):
+            self.assertEqual(self.skipped(body)[("branch", name)], "protected")
+            self.assertEqual(self.skipped(body)[("remote", name)], "protected")
+
+    def test_a_worktree_of_a_protected_branch_is_not_offered(self):
+        # Arrange
+        self.gh.protected = ["locked-on-github"]
+        paths = [self.age(self.add_worktree(n, branch=b), 30) or self.repo / ".worktrees" / n
+                 for n, b in (("dev", "develop"), ("rel", "release/2"), ("gh", "locked-on-github"), ("ok", "topic"))]
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual([w["branch"] for w in body["worktrees"]], ["topic"])
+        skipped = self.skipped(body)
+        self.assertEqual([skipped[("worktree", os.path.realpath(p))] for p in paths[:3]], ["protected"] * 3)
+
+    def test_no_worktree_is_offered_when_the_protected_list_cannot_be_read(self):
+        # Arrange
+        wt = self.idle_worktree("topic")
+        self.gh.protected_error = fetch_error(500)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["worktrees"], [])
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "protection_unknown")
+
+    def test_apply_reads_the_list_again_before_a_worktree_removal(self):
+        # Arrange
+        wt = self.idle_worktree("topic")
+        digest = self.preview()["digest"]
+        for answer, reason in (({"wt-topic"}, "protected"), (None, "protection_unknown")):
+            with self.subTest(reason), unittest.mock.patch.object(
+                    git_cleanup, "_protected_list", side_effect=[set(), answer]):
+                # Act
+                result = self.apply(digest=digest, worktree=[str(wt)])
+                # Assert
+                self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", reason))
+                self.assertTrue(wt.is_dir())
+
+    def test_a_protected_branch_checked_out_in_the_main_checkout_reads_protected(self):
+        # Arrange
+        self.merged_pr_branch("develop")
+        sh(self.repo, "checkout", "-q", "develop")
+        # Act / Assert
+        self.assertEqual(self.skipped(self.preview())[("branch", "develop")], "protected")
+
+    # [spec:teardown#T4]
+    def test_no_branch_is_offered_when_the_protected_list_cannot_be_read(self):
+        # Arrange
+        self.merged_pr_branch("done")
+        cases = (("error", fetch_error(500), []), ("full page", None, ["b{}".format(i) for i in range(100)]))
+        for label, error, names in cases:
+            with self.subTest(label):
+                self.gh.protected_error, self.gh.protected = error, names
+                # Act
+                body = self.preview()
+                # Assert
+                self.assertEqual(body["branches"], [])
+                self.assertEqual(body["remote"]["branches"], [])
+                self.assertEqual(self.skipped(body)[("branch", "done")], "protection_unknown")
+                self.assertEqual(self.skipped(body)[("remote", "done")], "protection_unknown")
+
+    def test_apply_reads_the_list_again_before_a_branch_delete(self):
+        # Arrange
+        self.merged_pr_branch("done")
+        digest = self.preview()["digest"]
+        for answer, reason in (({"done"}, "protected"), (None, "protection_unknown")):
+            with self.subTest(reason), unittest.mock.patch.object(
+                    git_cleanup, "_protected_list", side_effect=[set(), answer]):
+                # Act
+                result = self.apply(digest=digest, branch=["done"])
+                # Assert
+                self.assertEqual(self.results(result)[("branch", "done")], ("skipped", reason))
+        self.assertTrue(self.exists("refs/heads/done"))
+
+    def test_without_a_pull_request_source_only_the_names_apply(self):
+        # Arrange
+        sh(self.repo, "remote", "set-url", "origin", "https://example.com/acme/widgets.git")
+        self.branch("done", merged=True)
+        self.branch("staging", merged=True)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["done"])
+        self.assertEqual(self.skipped(body)[("branch", "staging")], "protected")
+
+
+class UnsafeNameTest(CleanupCase):
+    """A name that could break out of the quotes of a shell line is never offered (ADR-0125)."""
+
+    def test_hostile_branch_names_are_skipped_local_and_remote(self):
+        # Arrange
+        names = ("fix/$(id)", "fix/`id`", "fix/a'b", 'fix/a"b', "fix/a;b", "fix/a&b", "fix/a|b")
+        for name in names:
+            self.branch(name, merged=True)
+            self.remote_ref(name, sh(self.repo, "rev-parse", "refs/heads/" + name).stdout.decode().strip())
+        self.branch("fix/fine_1.0+a@b", merged=True)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["fix/fine_1.0+a@b"])
+        self.assertEqual(body["remote"]["branches"], [])
+        for name in names:
+            self.assertEqual(self.skipped(body)[("branch", name)], "unsafe_name")
+            self.assertEqual(self.skipped(body)[("remote", name)], "unsafe_name")
+        result = self.apply(branch=["fix/$(id)"])
+        self.assertEqual(result["results"][0]["status"], "skipped")
+        self.assertTrue(self.exists("refs/heads/fix/$(id)"))
+
+    def test_a_worktree_with_a_hostile_path_or_branch_is_not_offered(self):
+        # Arrange
+        by_path = self.add_worktree("$(id)", branch="topic")
+        by_branch = self.add_worktree("plain", branch="fix/$(id)")
+        for wt in (by_path, by_branch):
+            self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual((body["worktrees"], body["after_stack"]), ([], []))
+        for wt in (by_path, by_branch):
+            self.assertEqual(self.skipped(body)[("worktree", os.path.realpath(str(wt)))], "unsafe_name")
+
+
+class UseTest(CleanupCase):
+    RUN = "ap-20261225-100000-abcd"
+
+    def record_file(self, relative, data, age=0):
+        """Write a machine-local record of the temporary repository; a string is written as is."""
+        file = project.state_dir(self.repo) / relative
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+        stamp = time.time() - age
+        os.utime(str(file), (stamp, stamp))
+        return file
+
+    def run_fixture(self, worktree, status="paused-by-user", started=None):
+        return {"schema": autopilot.SCHEMA, "steps": [], "counters": {}, "caps": {}, "status": status,
+                "started_at": started or time.time(), "branches": [{"branch": "wt-a", "worktree": str(worktree)}]}
+
+    def session(self, cwd, seen=0, ended=None, task=None):
+        record = tasks._empty_record("s-1", "p", str(cwd), time.time() - seen)
+        record.update({"provider": "claude", "ended_at": ended})
+        if task:
+            record["tasks"] = [{"key": "k", "content": "c", "owner": "main", "status": "in_progress",
+                                "created_at": time.time(), "removed_at": None, "worktree": {"path": str(task)}}]
+        return record
+
+    def reason_for(self, wt):
+        return self.skipped(self.preview()).get(("worktree", wt.as_posix()))
+
+    # [spec:teardown#T6]
+    def test_a_paused_autopilot_run_blocks_the_preview(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        self.record_file("autopilot-runs/{}/run.json".format(self.RUN), self.run_fixture(wt))
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["worktrees"], [])
+        self.assertIn({"kind": "worktree", "name": wt.as_posix(), "reason": "autopilot_run_active",
+                       "detail": self.RUN}, body["skipped"])
+
+    # [spec:teardown#T6]
+    def test_a_use_that_starts_after_the_preview_stops_the_removal(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        digest = self.preview()["digest"]
+        used = {os.path.realpath(wt): ("autopilot_run_active", self.RUN)}
+        # Act
+        with unittest.mock.patch.object(worktree_use, "inspect", side_effect=[({}, False), (used, False)]):
+            result = self.apply(digest=digest, worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "autopilot_run_active"))
+        self.assertTrue(wt.exists())
+
+    def test_an_ended_or_expired_run_does_not_block(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        cases = (self.run_fixture(wt, status="ended"), self.run_fixture(wt, started=time.time() - 25 * 3600))
+        for data in cases:
+            self.record_file("autopilot-runs/{}/run.json".format(self.RUN), data)
+            # Act / Assert
+            self.assertIsNone(self.reason_for(wt))
+
+    def test_only_an_unfinished_sprint_with_a_non_terminal_state_blocks(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        cases = (("running", None, "sprint_run_active"), ("integrated", None, None), ("running", 1, None))
+        for state, finished, expected in cases:
+            with self.subTest(state=state, finished=finished):
+                self.record_file("sprint-orchestrations/so-1/run.json", {
+                    "schema": 1, "finished_at": finished, "sprints": {"1": {"state": state, "worktree": str(wt)}}})
+                # Act / Assert
+                self.assertEqual(self.reason_for(wt), expected)
+
+    def test_a_live_session_blocks_by_cwd_or_task_and_an_old_or_ended_one_does_not(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        cases = (("cwd below", self.session(wt / "sub"), "session_active"),
+                 ("task", self.session(self.repo, task=wt), "session_active"),
+                 ("not seen", self.session(wt, seen=7 * 3600), None),
+                 ("ended", self.session(wt, ended=time.time()), None))
+        for label, data, expected in cases:
+            with self.subTest(label):
+                self.record_file("task-board/s-1.json", data)
+                # Act / Assert
+                self.assertEqual(self.reason_for(wt), expected)
+
+    # [spec:teardown#T6]
+    def test_an_agent_or_editor_process_blocks(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        self.hosts = {os.path.realpath(wt): ["editor", "agent"]}
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertIn({"kind": "worktree", "name": wt.as_posix(), "reason": "session_active",
+                       "detail": "agent, editor"}, body["skipped"])
+
+    # [spec:teardown#T7]
+    def test_a_recent_unreadable_record_blocks_every_worktree_and_an_old_one_is_ignored(self):
+        # Arrange
+        first, second = self.idle_worktree("a"), self.idle_worktree("b")
+        cases = (("task-board/broken.json", 6 * 3600),
+                 ("autopilot-runs/{}/run.json".format(self.RUN), 48 * 3600),
+                 ("sprint-orchestrations/so-1/run.json", 48 * 3600))
+        for relative, window in cases:
+            with self.subTest(relative):
+                file = self.record_file(relative, "{not json", age=window - 600)
+                # Act
+                recent = self.preview()
+                self.record_file(relative, "{not json", age=window + 600)
+                old = self.preview()
+                file.unlink()
+                # Assert
+                self.assertEqual(recent["worktrees"], [])
+                for wt in (first, second):
+                    self.assertEqual(self.skipped(recent)[("worktree", wt.as_posix())], "use_unknown")
+                self.assertEqual(len(old["worktrees"]), 2)
+
+    def test_dirty_is_reported_before_use(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        (wt / "new.txt").write_text("x")
+        self.hosts = {os.path.realpath(wt): ["agent"]}
+        # Act / Assert
+        self.assertEqual(self.reason_for(wt), "dirty")
+
+
+class AfterStackTest(CleanupCase):
+    # [spec:teardown#T8]
+    def test_a_worktree_blocked_only_by_its_stack_is_listed_apart_and_cannot_be_applied(self):
+        # Arrange
+        wt = self.idle_worktree("a")
+        self.age_ref("wt-a")
+        (self.repo / ".git" / "info").mkdir(exist_ok=True)
+        (self.repo / ".git" / "info" / "exclude").write_text(".env\n")
+        (wt / ".env").write_text("x")
+        offered = self.preview()["digest"]
+        self.engine = (True, None)
+        self.containers = [{"state": "running", "wd_norm": docker.norm(str(wt)), "project": "app-wt-a"}]
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual(body["worktrees"], [])
+        self.assertEqual([(w["path"], w["stacks"], w["ignored_files"], w["keeps_branch"])
+                          for w in body["after_stack"]], [(wt.as_posix(), ["app-wt-a"], [".env"], False)])
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "docker_stack_running")
+        self.assertNotEqual(body["digest"], offered)
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "not_in_preview"))
+        self.assertTrue(wt.exists())
+
+
+class ProtectedReadTest(unittest.TestCase):
+    TARGET = {"host": "github.example.com", "repo": "acme/widgets"}
+
+    def test_the_gh_source_reads_one_page_through_gh_api(self):
+        # Arrange
+        done = subprocess.CompletedProcess([], 0, b'[{"name": "trunk2"}]', b"")
+        with unittest.mock.patch.object(git_read, "_which", return_value="/bin/gh"), \
+                unittest.mock.patch.object(git_cleanup.subprocess, "run", return_value=done) as run:
+            # Act
+            names = git_cleanup._protected_list(self.TARGET, "gh")
+        # Assert
+        self.assertEqual(names, {"trunk2"})
+        self.assertEqual(run.call_args[0][0][1:], [
+            "api", "--method", "GET", "--hostname", "github.example.com",
+            "repos/acme/widgets/branches?protected=true&per_page=100"])
+
+    def test_a_failing_gh_read_is_unknown_and_no_source_is_empty(self):
+        # Arrange
+        done = subprocess.CompletedProcess([], 1, b"", b"boom")
+        with unittest.mock.patch.object(git_read, "_which", return_value="/bin/gh"), \
+                unittest.mock.patch.object(git_cleanup.subprocess, "run", return_value=done):
+            # Act / Assert
+            self.assertIsNone(git_cleanup._protected_list(self.TARGET, "gh"))
+        self.assertEqual(git_cleanup._protected_list(self.TARGET, None), set())
+
+    def test_the_adapter_asks_for_the_protected_branches(self):
+        # Arrange
+        with unittest.mock.patch.object(github_module.http, "get_json", return_value=([{"name": "main"}], {})) as get:
+            # Act
+            rows = github_module.GitHub().protected_branches({"api_url": "https://api.github.com"}, "tok", "a", "b")
+        # Assert
+        self.assertEqual(rows, [{"name": "main"}])
+        self.assertEqual(get.call_args[0][1], "/repos/a/b/branches")
+        self.assertEqual(get.call_args[1]["query"], {"protected": "true", "per_page": "100"})
 
 
 if __name__ == "__main__":

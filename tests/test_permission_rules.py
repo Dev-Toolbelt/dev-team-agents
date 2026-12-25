@@ -70,9 +70,12 @@ DOCKER_WRITES = [
     "devteam docker down --path /tmp/x --project app --json",
     "devteam docker up --apply --path /tmp/x --project app --expect " + "a" * 64 + " --stream --json",
     "devteam docker down --path /tmp/x --project app --stream --json",
+    "devteam docker down --path /tmp/x --project app --volumes --expect " + "a" * 64,
+    "devteam docker down --path /tmp/x --project app --if-idle --json",
 ]
 DOCKER_READS = [
     "devteam docker status",
+    "devteam docker status --volumes",
     "devteam docker status --hint --path /tmp/x",
     "devteam docker status --orphans --json",
     "devteam docker logs web --json",
@@ -129,8 +132,17 @@ LOCAL_WRITES = [
     "devteam workflow answer approval --choice a",
     "devteam workflow answer approval --choice b --notes 'bigger logo' --path /tmp/x --json",
     "devteam integration prepare github repository acme/project --path /tmp/x --json",
+    "devteam process stop",
+    "devteam process stop --path /tmp/x --worktree /tmp/x/.worktrees/old --process 4242:" + "a" * 64 + " --json",
+    "devteam temp clean --apply",
+    "devteam temp clean --apply --path /tmp/x --current --folder " + "a" * 64 + ":/tmp/x/scratchpad --json",
 ]
 LOCAL_READS = [
+    "devteam temp list",
+    "devteam temp list --path /tmp/x --current --all --json",
+    "devteam process list",
+    "devteam process list --path /tmp/x --current --all --json",
+    "devteam docker status --volumes",
     "devteam git cleanup",
     "devteam git cleanup --path /tmp/x --json",
     "devteam git branches --path /tmp/x",
@@ -146,8 +158,12 @@ LOCAL_CLAUDE_RULES = {
     "Bash(devteam docker map --apply)", "Bash(devteam docker map --apply *)",
     "Bash(devteam workflow answer)", "Bash(devteam workflow answer *)",
     "Bash(devteam integration prepare)", "Bash(devteam integration prepare *)",
+    "Bash(devteam process stop)", "Bash(devteam process stop *)",
+    "Bash(devteam temp clean --apply)", "Bash(devteam temp clean --apply *)",
 }
 LOCAL_CODEX_PATTERNS = (
+    'pattern = ["devteam", "process", "stop"]',
+    'pattern = ["devteam", "temp", "clean", "--apply"]',
     'pattern = ["devteam", "git", "cleanup", "--apply"]',
     'pattern = ["devteam", "docker", "map", "--apply"]',
     'pattern = ["devteam", "workflow", "answer"]',
@@ -283,7 +299,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])
         self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
-        self.assertEqual(text.count("prefix_rule("), 10)  # integration prepare + workflow run + workflow clarify + the four docker writes + git cleanup + docker map + workflow answer
+        self.assertEqual(text.count("prefix_rule("), 12)  # integration prepare + workflow run + workflow clarify + the four docker writes + git cleanup + docker map + workflow answer + process stop + temp clean
         self.assertEqual(text, permissions.codex_rules([]))
         for sub in permissions.UNPROMPTED_WORKFLOW:
             self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
@@ -337,7 +353,8 @@ class RuleTextTest(unittest.TestCase):
 
     def test_the_local_write_rule_text_is_exactly_the_contract(self):
         self.assertEqual(permissions.LOCAL_WRITE_PREFIXES,
-                         ("devteam git cleanup --apply", "devteam docker map --apply", "devteam workflow answer", "devteam integration prepare"))
+                         ("devteam git cleanup --apply", "devteam docker map --apply", "devteam workflow answer", "devteam integration prepare",
+                          "devteam process stop", "devteam temp clean --apply"))
         self.assertTrue(LOCAL_CLAUDE_RULES <= set(permissions.CLAUDE_ASK_RULES))
         self.assertTrue({rule[len("Bash("):-1] for rule in LOCAL_CLAUDE_RULES} <= set(permissions.OPENCODE_ASK_RULES))
         text = permissions.codex_rules([])
@@ -441,7 +458,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 12)  # two integrations + integration prepare + workflow run + workflow clarify + four docker writes + git cleanup + docker map + workflow answer
+        self.assertEqual(text.count("prefix_rule("), 14)  # two integrations + integration prepare + workflow run + workflow clarify + four docker writes + git cleanup + docker map + workflow answer + process stop + temp clean
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)

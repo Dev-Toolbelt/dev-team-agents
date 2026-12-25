@@ -2497,5 +2497,168 @@ class ChatSurfaceTest(unittest.TestCase):
         self.assertTrue({"up.md", "down.md"} <= set(names))
 
 
+class DownIfIdleTest(UpDownCase):
+    """[spec:teardown] ``docker down --if-idle`` (ADR-0125)."""
+
+    def setUp(self):
+        super().setUp()
+        self.compose_file(self.app)
+        _wt, self.row = self.wt_stack(matching=True)
+
+    def stack(self, *states):
+        row = self.row
+        rows = [dict(row, id="{}{}".format(row["id"], i), state=state) for i, state in enumerate(states)]
+        self.save(containers=rows)
+
+    def test_a_stack_with_nothing_running_goes_down(self):
+        self.stack("exited", "created", "dead")
+        self.down("app-wt-feat", "--if-idle")
+        (call,) = self.writes()
+        self.assertEqual(call["args"][-1], "down")
+
+    def test_any_other_state_is_refused_and_nothing_stops(self):
+        for state in ("running", "paused", "restarting", "removing"):
+            with self.subTest(state=state):
+                self.stack("exited", state)
+                body = self.down("app-wt-feat", "--if-idle", expect=4)
+                self.assertEqual((body["details"]["reason"], body["details"]["services"]),
+                                 ("stack_not_idle", ["web"]))
+                self.assertEqual(self.writes(), [])
+
+    def test_without_the_flag_a_running_stack_still_goes_down(self):
+        self.stack("running")
+        self.down("app-wt-feat")
+        self.assertEqual(len(self.writes()), 1)
+
+
+class DownVolumesTest(UpDownCase):
+    """[spec:teardown] ``docker status --volumes`` and ``docker down --volumes --expect`` (ADR-0125)."""
+
+    VOLUMES = [{"name": "app-wt-feat_db", "project": "app-wt-feat"},
+               {"name": "shared_fixed", "project": "app-wt-feat"},
+               {"name": "0f3a9c", "project": "app-wt-feat"}]
+
+    def isolated(self, **state):
+        self.compose_file(self.app)
+        wt, row = self.wt_stack(matching=True, volumes=["app-wt-feat_db", "shared_fixed"])
+        state.setdefault("volumes", list(self.VOLUMES))
+        self.save(containers=[row, ctr("main", "app", self.app)], **state)
+        return wt, row
+
+    def volumes_of(self, project):
+        (stack,) = [s for s in self.status("--volumes")["stacks"] if s["project"] == project]
+        return stack["volumes"]
+
+    def volume_names(self):
+        return sorted(v["name"] for v in json.loads(self.state_path.read_text(encoding="utf-8"))["volumes"])
+
+    def test_a_stack_in_a_hostile_path_is_never_offered(self):
+        self.compose_file(self.app)
+        wt = self.worktree("$(id)")   # a hostile folder under a project name that is valid
+        self.compose_file(wt)
+        self.save(containers=[ctr("web", "app-wt-id", wt)])
+        (stack,) = self.status("--volumes")["stacks"]
+        self.assertEqual((stack["skip_reason"], stack["volumes"]), ("unsafe_name", None))
+
+    def test_a_bound_checkout_that_is_gone_or_no_repository_does_not_share_every_name(self):
+        self.assertTrue(docker._not_a_repository(str(self.tmp / "nowhere")))
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        self.assertTrue(docker._not_a_repository(str(plain)))
+        (plain / ".git").mkdir()
+        self.assertFalse(docker._not_a_repository(str(plain)))   # a repository git cannot read stays a doubt
+
+    def test_status_lists_the_removable_volumes_only_with_the_flag_and_only_for_an_isolated_stack(self):
+        wt, _row = self.isolated()
+        self.assertNotIn("volumes", self.status()["stacks"][0])
+        found = self.volumes_of("app-wt-feat")
+        self.assertEqual(found["names"], ["app-wt-feat_db"])
+        payload = {"project": "app-wt-feat", "volumes": ["app-wt-feat_db"], "working_dir": docker.norm(str(wt))}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        self.assertEqual(found["digest"], hashlib.sha256(canonical.encode("utf-8")).hexdigest())
+        self.assertIsNone(self.volumes_of("app"))
+        self.assertEqual(self.writes(), [])
+
+    def test_a_volume_another_container_uses_is_not_offered(self):
+        _wt, row = self.isolated()
+        self.save(containers=[row, ctr("main", "app", self.app, volumes=["app-wt-feat_db"])])
+        self.assertEqual(self.volumes_of("app-wt-feat")["names"], [])
+
+    def test_confirmed_volumes_go_after_the_down_and_fixed_and_anonymous_ones_stay(self):
+        """T10"""
+        self.isolated()
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest)
+        down, remove = self.writes()
+        self.assertEqual(down["args"][-1], "down")
+        self.assertNotIn("-v", down["args"])
+        self.assertEqual(remove["args"], ["volume", "rm", "--", "app-wt-feat_db"])
+        self.assertEqual(remove["pin"], ["--context", "default"])
+        self.assertEqual((body["volumes_removed"], body["volumes_kept"]), (["app-wt-feat_db"], False))
+        self.assertEqual(self.volume_names(), ["0f3a9c", "shared_fixed"])
+
+    def test_without_the_flag_the_body_and_the_volumes_are_unchanged(self):
+        self.isolated()
+        body = self.down("app-wt-feat")
+        self.assertNotIn("volumes_removed", body)
+        self.assertTrue(body["volumes_kept"])
+        self.assertEqual(len(self.volume_names()), 3)
+
+    def test_the_flag_and_the_digest_go_together(self):
+        self.isolated()
+        for extra in (("--volumes",), ("--expect", "0" * 64), ("--volumes", "--expect", "short")):
+            body = self.down("app-wt-feat", *extra, expect=2)
+            self.assertEqual(body["details"]["reason"], "expect_required", extra)
+        self.assertEqual(self.writes(), [])
+
+    def test_the_main_checkouts_stack_is_not_isolated(self):
+        """T9"""
+        self.isolated()
+        body = self.down("app", "--volumes", "--expect", "0" * 64, expect=3)
+        self.assertEqual(body["details"]["reason"], "not_isolated")
+        self.assertEqual(self.writes(), [])
+
+    def test_a_volume_added_after_the_preview_stops_nothing(self):
+        """T11"""
+        self.isolated()
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        self.save(volumes=self.VOLUMES + [{"name": "app-wt-feat_new", "project": "app-wt-feat"}])
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest, expect=4)
+        self.assertEqual(body["details"]["reason"], "volumes_changed")
+        self.assertEqual(self.writes(), [])
+
+    def test_another_live_worktree_deriving_the_name_refuses(self):
+        self.isolated()
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        subprocess.run(["git", "-C", str(self.other), "worktree", "add", "-q", "-b", "twin",
+                        str(self.other / ".worktrees" / "feat")],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertIsNone(self.volumes_of("app-wt-feat"))
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest, expect=4)
+        self.assertEqual(body["details"]["reason"], "shared_project_name")
+        self.assertEqual(self.writes(), [])
+
+    def test_a_failed_down_removes_no_volume(self):
+        self.isolated(down_exit=1)
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest, expect=1)
+        self.assertEqual((body["volumes_removed"], body["volumes_kept"]), ([], True))
+        self.assertEqual(self.calls("volume", "rm"), [])
+
+    def test_a_volume_that_cannot_be_removed_or_is_still_used_is_reported(self):
+        self.isolated(fail_volume_rm=True)
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest, expect=1)
+        self.assertEqual([(f["kind"], f["name"]) for f in body["failed"]], [("volume", "app-wt-feat_db")])
+        self.assertTrue(body["volumes_kept"])
+
+    def test_a_container_left_by_the_down_keeps_its_volume(self):
+        self.isolated(down_keeps=["wt-feat"])
+        digest = self.volumes_of("app-wt-feat")["digest"]
+        body = self.down("app-wt-feat", "--volumes", "--expect", digest, expect=1)
+        self.assertEqual(body["failed"][0]["reason"], "still used by a container")
+        self.assertEqual(self.calls("volume", "rm"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

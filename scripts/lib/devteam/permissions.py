@@ -5,9 +5,10 @@ Several kinds of command are covered: a write through `devteam integration call`
 (ADR-0120), which sends the client's files to the chosen AI tool for a read-only check and spends its tokens, the four Docker
 writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
 which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084),
-`devteam docker map --apply` (ADR-0085) and `devteam workflow answer` (ADR-0086), which records the
-user's approval of a workflow step. A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
-an `up` preview match no rule. The other
+`devteam docker map --apply` (ADR-0085), `devteam workflow answer` (ADR-0086), which records the
+user's approval of a workflow step, `devteam process stop` (ADR-0125), which signals local processes, and
+`devteam temp clean --apply` (ADR-0125), which deletes temporary session folders. A Docker read (`status`, `logs`,
+`doctor`), a `clean` preview and an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status`, `artifact`, `history` and `outputs` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 
@@ -65,7 +66,12 @@ DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
 #: `workflow answer` records the user's approval of a workflow step (ADR-0086): only the user may give it.
 WORKFLOW_ANSWER_PREFIX = "devteam workflow answer"
 INTEGRATION_PREPARE_PREFIX = "devteam integration prepare"
-LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX, INTEGRATION_PREPARE_PREFIX)
+#: `process stop` sends SIGTERM to local processes (ADR-0125). `process list` only reads and matches nothing.
+PROCESS_STOP_PREFIX = "devteam process stop"
+#: `temp clean --apply` deletes temporary session folders (ADR-0125). `temp list` only reads and matches nothing.
+TEMP_CLEAN_PREFIX = "devteam temp clean --apply"
+LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX, INTEGRATION_PREPARE_PREFIX,
+                        PROCESS_STOP_PREFIX, TEMP_CLEAN_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export", "history", "outputs")
 
@@ -243,6 +249,8 @@ def codex_rules(callable_names):
         "# So do `devteam docker stop`, `clean --apply`, `up --apply` and `down` (ADR-0081); every other docker",
         "# subcommand, and a `clean` or `up` without `--apply`, is not matched.",
         "# So do `devteam git cleanup --apply` (ADR-0084) and `devteam docker map --apply` (ADR-0085); their previews are not matched.",
+        "# So does `devteam process stop` (ADR-0125); `process list` is not matched.",
+        "# So does `devteam temp clean --apply` (ADR-0125); `temp list` is not matched.",
         "",
     ]
     for name in names:
@@ -284,7 +292,7 @@ def codex_rules(callable_names):
          "devteam docker clean --apply --json", ("devteam docker clean --orphans", "devteam docker status")),
         (DOCKER_UP_APPLY_PREFIX, "Applying a Docker up starts this project's compose stack on the local engine, which needs your approval.",
          "devteam docker up --apply --json", ("devteam docker up --path /example", "devteam docker status")),
-        (DOCKER_DOWN_PREFIX, "Bringing a Docker stack down stops and removes its containers, which needs your approval.",
+        (DOCKER_DOWN_PREFIX, "Bringing a Docker stack down stops and removes its containers, and with --volumes its volumes, which needs your approval.",
          "devteam docker down --project example --json", ("devteam docker status", "devteam docker logs web")),
         (GIT_CLEANUP_APPLY_PREFIX, "Applying a git cleanup deletes local branches, linked worktrees and, through the GitHub integration, merged remote branches, which needs your approval.",
          "devteam git cleanup --apply --json", ("devteam git cleanup --path /example", "devteam git branches")),
@@ -294,6 +302,12 @@ def codex_rules(callable_names):
          "devteam workflow answer approval --choice a --json", ("devteam workflow status", "devteam workflow artifact approval")),
         (INTEGRATION_PREPARE_PREFIX, "Preparing a project repository initializes or synchronizes local Git state, which needs your approval.",
          "devteam integration prepare github repository acme/project --path /example --json", ("devteam integration show github", "devteam integration config get github repository")),
+        (PROCESS_STOP_PREFIX, "Stopping local processes sends them SIGTERM, which needs your approval.",
+         "devteam process stop --path /example --process 4242:example",
+         ("devteam process list --path /example", "devteam docker status")),
+        (TEMP_CLEAN_PREFIX, "Cleaning temporary folders deletes their files, which needs your approval.",
+         "devteam temp clean --apply --path /example --folder example:/example",
+         ("devteam temp list --path /example", "devteam docker status")),
     ):
         lines += [
             "prefix_rule(",

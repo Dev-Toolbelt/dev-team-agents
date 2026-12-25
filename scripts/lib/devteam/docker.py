@@ -57,6 +57,10 @@ LABEL_CONFIG = "com.docker.compose.project.config_files"
 
 SERVICE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*\Z")
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
+# Cleanup candidates reach a shell line written by an agent (ADR-0125): a branch or path that could break
+# out of single quotes, or expand without them, is never offered.
+_SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/+@-]+\Z")
+_UNSAFE_PATH = re.compile("['\"`$\x00-\x1f\x7f-\x9f]")
 _GO_DURATION = re.compile(r"^(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+$")
 _RFC3339 = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$")
 _ERROR_LINE = re.compile(r"(?i)\b(error|err|fatal|panic|exception|traceback|critical)\b")
@@ -524,6 +528,18 @@ def _compose_version(deadline=None):
 # ── paths ────────────────────────────────────────────────────────────────────
 
 _WINDOWS_STYLE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def safe_branch(name):
+    return _SAFE_BRANCH.match(name or "") is not None
+
+
+def safe_path(path):
+    return _UNSAFE_PATH.search(str(path or "")) is None
+
+
+def _safe_stack(stack):
+    return all(safe_path(p) for p in (stack.checkout.path, stack.working_dir, stack.wd_norm, stack.root_norm))
 
 
 def norm(path):
@@ -1295,6 +1311,12 @@ def cmd_status(args, emitter):
     orphans = [s for s in stacks if s.orphan]
     shown = [s for s in stacks if not s.orphan]
     body["stacks"] = [s.body() for s in shown]
+    if getattr(args, "volumes", False):
+        roots = all_checkouts()
+        for entry, stack in zip(body["stacks"], shown):
+            safe = _safe_stack(stack)
+            entry["skip_reason"] = None if safe else "unsafe_name"
+            entry["volumes"] = _status_volumes(engine, stack, roots) if safe else None
     for entry in body["checkouts"]:
         entry["stacks"] = sorted({s.project for s in shown if s.checkout.project_id == entry["project_id"]})
     if args.orphans:
@@ -1669,6 +1691,21 @@ def _fresh_stack(ctx, engine, project_name, wd_norm):
     return next((s for s in stacks if s.project == project_name and s.wd_norm == wd_norm), None)
 
 
+IDLE_STATES = frozenset({"exited", "created", "dead"})
+
+
+def _require_idle(engine, project_name):
+    """``down --if-idle``: refuse when any container of the project is in another state than ``IDLE_STATES``."""
+    busy = sorted({r["service"] or "" for r in list_containers(pin=engine.pin)
+                   if r["project"] == project_name and r["state"] not in IDLE_STATES})
+    if busy:
+        raise ConflictError(
+            "{} is in use again; nothing was stopped".format(_safe(project_name, 80)),
+            hint="Check `devteam docker status`; drop --if-idle only if the stack should go anyway.",
+            details={"reason": "stack_not_idle", "project": project_name,
+                     "services": [_safe(s, 80) for s in busy if s]})
+
+
 NO_COMPOSE_FILES = "no_compose_files"
 NO_COMPOSE_FILES_HUMAN = "the stack was started from files devteam cannot match; stop it from its own folder"
 
@@ -1836,7 +1873,9 @@ def cmd_clean(args, emitter):
     for stack in stacks:
         if not stack.orphan or (wanted and stack.project not in wanted):
             continue
-        if stack.shared_name or (live is None and args.apply) or (live is not None and stack.project in live):
+        if not _safe_stack(stack):
+            body["skipped"].append({"project": stack.project, "reason": "unsafe_name"})
+        elif stack.shared_name or (live is None and args.apply) or (live is not None and stack.project in live):
             body["skipped"].append({"project": stack.project, "reason": "shared_project_name"})
         else:
             candidates.append(stack)
@@ -1887,6 +1926,133 @@ def _apply_one(ctx, engine, stack, with_volumes, body):
             body["failed"] += [{"project": stack.project, "kind": kind, "name": n,
                                 "reason": _safe("timeout" if done.timed_out else "removal failed")} for n in names]
     body["removed"].append(removed)
+
+
+# ── volumes of an isolated worktree stack (ADR-0125) ─────────────────────────
+
+def _isolated_worktree_stack(stack):
+    """True when ``stack`` sits in a linked worktree or the worktree location and carries the name that root derives."""
+    if stack.rank == 0 or stack.orphan or not stack.root_norm or stack.root_norm == stack.checkout.norm:
+        return False
+    return stack.project == isolated_name(stack.checkout, stack.root_norm)
+
+
+def _name_is_shared(stack, checkouts):
+    """True when something besides this stack's root may own its project name, or that cannot be read."""
+    if stack.shared_name:
+        return True
+    for checkout in checkouts:
+        listed = checkout.git_worktrees()
+        if listed is None:
+            if _not_a_repository(checkout.path):
+                continue   # it has no worktrees to share the name with
+            return True
+        for path, prunable in listed.items():
+            if not prunable and path not in (checkout.norm, stack.root_norm) and isolated_name(checkout, path) == stack.project:
+                return True
+    return bool(_checkout_clashes(stack.project, stack.wd_norm, stack.root_norm, checkouts))
+
+
+def _not_a_repository(path):
+    """True only when ``path`` is certainly gone, or neither it nor a parent has a ``.git``; any doubt is False."""
+    current = os.path.abspath(path)
+    try:
+        os.lstat(current)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    while True:
+        try:
+            os.lstat(os.path.join(current, ".git"))
+            return False
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError:
+            return False
+        parent = os.path.dirname(current)
+        if parent == current:
+            return True
+        current = parent
+
+
+def _confirmable_volumes(stack, pin=()):
+    """Sorted volumes ``docker clean`` would remove for ``stack``; ``None`` when any read fails."""
+    result = run(["volume", "ls", "--filter", "label={}={}".format(LABEL_PROJECT, stack.project), "--format", VOLUME_FORMAT],
+                 pin=pin)
+    if not result.ok:
+        return None
+    own_ids = {r["id"] for r in stack.rows}
+    names = []
+    for line in result.stdout.splitlines():
+        cells = line.split("\t")
+        if len(cells) < 2 or cells[1] != stack.project or not cells[0].startswith(stack.project + "_"):
+            continue
+        users = run(["ps", "-a", "-q", "--no-trunc", "--filter", "volume={}".format(cells[0])], pin=pin)
+        if not users.ok:
+            return None
+        if all(i in own_ids for i in users.lines()):
+            names.append(cells[0])
+    return sorted(names)
+
+
+def _volumes_digest(stack, names):
+    payload = {"project": stack.project, "working_dir": stack.wd_norm, "volumes": sorted(names)}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _status_volumes(engine, stack, checkouts):
+    if engine.remote or not _isolated_worktree_stack(stack) or _name_is_shared(stack, checkouts):
+        return None
+    names = _confirmable_volumes(stack, engine.pin)
+    return None if names is None else {"names": names, "digest": _volumes_digest(stack, names)}
+
+
+def _down_expect(args):
+    """The ``--expect`` digest when ``--volumes`` was asked for, ``None`` for a plain ``down``."""
+    volumes, expect = getattr(args, "volumes", False), getattr(args, "expect", None)
+    if not volumes and expect is None:
+        return None
+    if not volumes or not isinstance(expect, str) or re.fullmatch(r"[0-9a-f]{64}", expect) is None:
+        raise UsageError("`down --volumes` and `--expect <digest>` go together",
+                         hint="Run `devteam docker status --volumes` first and pass the stack's volumes.digest.",
+                         details={"reason": "expect_required"})
+    return expect
+
+
+def _confirmed_volumes(engine, stack, expect):
+    """The volume names ``down --volumes`` may remove; every refusal here comes before anything stops."""
+    if not _isolated_worktree_stack(stack):
+        raise EnvError("only the volumes of a worktree's isolated stack can be removed; nothing was stopped",
+                       details={"reason": "not_isolated", "project": stack.project})
+    if _name_is_shared(stack, all_checkouts()):
+        raise ConflictError(
+            "another worktree may use the project name {}; nothing was stopped".format(_safe(stack.project, 80)),
+            details={"reason": "shared_project_name", "projects": [stack.project], "cause": "checkout"})
+    names = _confirmable_volumes(stack, engine.pin)
+    if names is None or _volumes_digest(stack, names) != expect:
+        raise ConflictError("the stack's volumes changed or cannot be read; nothing was stopped",
+                            hint="Run `devteam docker status --volumes` again and confirm the new list.",
+                            details={"reason": "volumes_changed", "project": stack.project})
+    return names
+
+
+def _remove_volumes(engine, project_name, names, body):
+    """Remove each confirmed volume that no container uses any more."""
+    for name in names:
+        users = run(["ps", "-a", "-q", "--no-trunc", "--filter", "volume={}".format(name)], pin=engine.pin)
+        if not users.ok:
+            reason = "could not check that the volume is unused"
+        elif users.lines():
+            reason = "still used by a container"
+        else:
+            done = run(["volume", "rm", "--", name], pin=engine.pin)
+            if done.ok:
+                body["volumes_removed"].append(name)
+                body["volumes_kept"] = False
+                continue
+            reason = "timeout" if done.timed_out else "removal failed"
+        body["failed"].append({"project": project_name, "kind": "volume", "name": name, "reason": reason})
 
 
 # ── up and down ──────────────────────────────────────────────────────────────
@@ -2316,10 +2482,10 @@ def _name_for_path(path, checkout):
     return _declared_name(path) or folder or hashlib.sha256((path_norm or str(path)).encode("utf-8")).hexdigest()[:8]
 
 
-def _checkout_clashes(project_name, wd_norm, root_norm=None):
+def _checkout_clashes(project_name, wd_norm, root_norm=None, checkouts=None):
     """Registered checkouts and git worktrees, other than ``wd_norm`` and ``root_norm``, whose project name resolves to ``project_name``."""
     found = set()
-    for checkout in all_checkouts():
+    for checkout in all_checkouts() if checkouts is None else checkouts:
         paths = {checkout.norm} if checkout.norm else set()
         paths.update(p for p, prunable in (checkout.git_worktrees() or {}).items() if not prunable)
         for path in paths:
@@ -2616,9 +2782,10 @@ def _cmd_up(args, emitter, sink):
 
 def _cmd_down(args, emitter, sink):
     _canonical_or_refuse(args, "down", False,
-                         "devteam docker down --path {} --project <name> [--stream]".format(_safe(args.path or "<dir>", 200)))
+                         "devteam docker down --path {} --project <name> [--volumes --expect <digest>] [--if-idle] [--stream]".format(_safe(args.path or "<dir>", 200)))
     if not PROJECT_RE.match(args.project):
         raise UsageError("invalid --project name {!r}".format(_safe(args.project, 60)))
+    expect = _down_expect(args)
     ctx = _open(args, need_bound=True)
     engine = ctx.engine
     _require_writable_engine(engine)
@@ -2632,6 +2799,8 @@ def _cmd_down(args, emitter, sink):
     body = {"engine": engine.body(), "path": str(ctx.root), "project": stack.project, "working_dir": _safe(stack.wd_norm, 500),
             "worktree": stack.worktree, "config_files": [_safe(f, 500) for f in files], "stopped": [], "failed": [],
             "skipped": [], "volumes_kept": True}
+    if expect:
+        body["volumes_removed"] = []
     if _unmatched(stack):
         body["skipped"].append(_skipped(stack))
         return body, "skipped {}: {}".format(stack.project, NO_COMPOSE_FILES_HUMAN)
@@ -2648,11 +2817,20 @@ def _cmd_down(args, emitter, sink):
             details={"reason": FILES_CHANGED, "project": stack.project,
                      "started_with": [_safe(f, 500) for f in started_with], "current": [_safe(f, 500) for f in files]},
         )
+    volumes = _confirmed_volumes(engine, fresh, expect) if expect else []
+    if getattr(args, "if_idle", False):
+        _require_idle(engine, stack.project)   # last read before the write
     done = _compose_call(sink, _compose_args(stack.project, files) + ["down"], pin=engine.pin, timeout=DOWN_TIMEOUT,
                          cwd=stack.wd_norm)
     if done.ok:
         body["stopped"] = _stopped_services(engine, stack)
+        _remove_volumes(engine, stack.project, volumes, body)
     else:
         body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
                                "reason": _safe("timeout" if done.timed_out else "compose down failed (exit {})".format(done.returncode))})
-    return body, "stopped: {}{}".format(", ".join(body["stopped"]) or "nothing", "; volumes kept" if body["stopped"] else "")
+    removed = body.get("volumes_removed")
+    if removed:
+        outcome = "; {} volume(s) removed".format(len(removed))
+    else:
+        outcome = "; volumes kept" if body["stopped"] else ""
+    return body, "stopped: {}{}".format(", ".join(body["stopped"]) or "nothing", outcome)

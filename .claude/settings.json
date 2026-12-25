@@ -176,7 +176,11 @@
       "Bash(devteam integration prepare)",
       "Bash(devteam integration prepare *)",
       "Bash(devteam workflow clarify)",
-      "Bash(devteam workflow clarify *)"
+      "Bash(devteam workflow clarify *)",
+      "Bash(devteam process stop)",
+      "Bash(devteam process stop *)",
+      "Bash(devteam temp clean --apply)",
+      "Bash(devteam temp clean --apply *)"
     ]
   }
 }

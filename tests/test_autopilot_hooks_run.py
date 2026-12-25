@@ -353,6 +353,21 @@ class PermissionHookTest(HookCase):
         self.assertEqual([e["kind"] for e in entries], ["permission"] * len(providers.ALL_PROVIDERS))
         self.assertIn("pip install requests-", entries[0]["question"])
 
+    def test_the_prompt_of_each_teardown_write_is_denied_on_every_provider(self):  # ADR-0125, T20
+        self.started()
+        for command in ("devteam git cleanup --apply --digest " + "a" * 64 + " --branch old",
+                        "devteam process stop --process 4242:" + "a" * 64,
+                        "devteam temp clean --apply --folder " + "a" * 64 + ":/tmp/x/scratchpad",
+                        "devteam docker down --project app-wt-old --volumes --expect " + "a" * 64,
+                        "devteam docker clean --apply --orphans"):
+            for provider in providers.ALL_PROVIDERS:
+                with self.subTest(provider=provider, command=command):
+                    payload = json.loads(json.dumps(CASES[provider]["permission"](provider)))
+                    payload["tool_input" if "tool_input" in payload else "args"] = {"command": command}
+                    result = self.run_hook(self.SCRIPT, payload, provider)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("denied", _deny_message(provider, result.stdout))
+
     def test_nothing_is_ever_allowed(self):
         self.started()
         for provider in providers.ALL_PROVIDERS:

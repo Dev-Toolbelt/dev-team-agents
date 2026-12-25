@@ -71,6 +71,7 @@
     "version":           { "tier": "repetitive",  "agent": "technical-writer",    "description": "Print the installed dev-team-agents version, session-banner layout.",          "plan_gate": "opt_out",     "interaction_mode": "optional", "related": [] },
     "status":            { "tier": "repetitive",  "agent": "technical-writer",    "description": "Show git status, staged/unstaged changes, and last 5 commits as formatted tables. Optional branch-name argument.", "plan_gate": "opt_out", "interaction_mode": "optional", "related": [] },
     "up":                { "tier": "backend-exec", "agent": "devops-specialist", "description": "Start the project's local environment (Docker, native, …) exactly as its docs describe.", "plan_gate": "opt_out", "interaction_mode": "optional", "related": ["down", "qa"] },
-    "down":              { "tier": "backend-exec", "agent": "devops-specialist", "description": "Stop the local environment /devteam:up started for this checkout, keeping its data.", "plan_gate": "opt_out", "interaction_mode": "optional", "related": ["up"] }
+    "down":              { "tier": "backend-exec", "agent": "devops-specialist", "description": "Stop the local environment /devteam:up started for this checkout, keeping its data.", "plan_gate": "opt_out", "interaction_mode": "optional", "related": ["up", "teardown"] },
+    "teardown":          { "tier": "backend-exec", "agent": "devops-specialist", "description": "Remove the branches, worktrees, Docker stacks and processes finished work left behind.", "plan_gate": "opt_out", "interaction_mode": "optional", "related": ["down"] }
   }
 }

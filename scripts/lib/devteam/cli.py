@@ -21,7 +21,7 @@ from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
-from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, local_process, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, temp_files, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import clarify
 from . import memory as memory_module
 from . import secrets as secrets_module
@@ -3741,6 +3741,7 @@ def build_parser():
     docker_status.add_argument("--all", action="store_true", help="every bound checkout")
     docker_status.add_argument("--orphans", action="store_true", help="also list orphan worktree stacks")
     docker_status.add_argument("--hint", action="store_true", help="session-start hint lines (text only, 2 s deadline)")
+    docker_status.add_argument("--volumes", action="store_true", help="also list the volumes `down --volumes` would remove")
     docker_status.set_defaults(func=docker_module.cmd_status)
     docker_doctor = docker_leaf("doctor", help="engine, Compose, disk and port checks")
     docker_doctor.set_defaults(func=docker_module.cmd_doctor)
@@ -3762,9 +3763,12 @@ def build_parser():
     docker_up.add_argument("--expect", metavar="DIGEST", help="with --apply: the config_digest of the preview just reviewed")
     docker_up.add_argument("--stream", action="store_true", help="with --apply: send compose's output as it is written")
     docker_up.set_defaults(func=docker_module.cmd_up)
-    docker_down = docker_leaf("down", help="bring one attributed stack down; volumes and images are kept")
+    docker_down = docker_leaf("down", help="bring one attributed stack down; images are kept, and volumes unless --volumes")
     docker_down.add_argument("--project", required=True, metavar="NAME", help="the stack to bring down")
     docker_down.add_argument("--stream", action="store_true", help="send compose's output as it is written")
+    docker_down.add_argument("--volumes", action="store_true", help="also remove an isolated worktree stack's volumes (needs --expect)")
+    docker_down.add_argument("--expect", metavar="DIGEST", help="with --volumes: the volumes digest of `docker status --volumes`")
+    docker_down.add_argument("--if-idle", action="store_true", help="refuse when a container of the stack is running, paused or restarting")
     docker_down.set_defaults(func=docker_module.cmd_down)
     docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
     docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
@@ -3773,6 +3777,44 @@ def build_parser():
     docker_clean.add_argument("--project", action="append", default=[], metavar="NAME", help="act only on this stack; repeatable")
     docker_clean.add_argument("--all", action="store_true", help="every bound checkout")
     docker_clean.set_defaults(func=docker_module.cmd_clean)
+
+    process_parser = leaf(
+        sub, "process", help="local processes left in worktrees: list them and stop the chosen ones"
+    ).add_subparsers(dest="process_cmd")
+
+    def process_leaf(name, **kwargs):
+        leafp = leaf(process_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        leafp.add_argument("--worktree", action="append", default=[], metavar="PATH",
+                           help="processes working in this linked worktree; repeatable")
+        leafp.add_argument("--current", action="store_true", help="processes working in the checkout itself")
+        leafp.add_argument("--all", action="store_true", help="orphan processes of every bound project")
+        return leafp
+
+    process_leaf("list", help="processes whose folder is gone, plus what the flags add").set_defaults(
+        func=local_process.cmd_list)
+    process_stop = process_leaf("stop", help="send SIGTERM to listed processes; written as `process stop ...`")
+    process_stop.add_argument("--process", action="append", default=[], metavar="PID:ID",
+                              help="a process from `process list`; repeatable")
+    process_stop.set_defaults(func=local_process.cmd_stop)
+
+    temp_parser = leaf(
+        sub, "temp", help="temporary folders sessions left behind: list them and clean the chosen ones"
+    ).add_subparsers(dest="temp_cmd")
+
+    def temp_leaf(name, **kwargs):
+        leafp = leaf(temp_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        leafp.add_argument("--all", action="store_true", help="folders of every bound project")
+        leafp.add_argument("--current", action="store_true", help="also this session's own folder, which is emptied")
+        return leafp
+
+    temp_leaf("list", help="folders that can be cleaned, with their size").set_defaults(func=temp_files.cmd_list)
+    temp_clean = temp_leaf("clean", help="delete listed folders; written as `temp clean --apply ...`")
+    temp_clean.add_argument("--apply", action="store_true", help="required: delete what --folder names")
+    temp_clean.add_argument("--folder", action="append", default=[], metavar="ID:PATH",
+                            help="a folder from `temp list`; repeatable")
+    temp_clean.set_defaults(func=temp_files.cmd_clean)
 
     git_parser = leaf(
         sub, "git", help="git views of a project (worktrees, status, branches, log, commits, diffs, pull requests) and `cleanup`"
@@ -4326,6 +4368,10 @@ def main(argv=None, stdout=None, stderr=None):
             )
         if getattr(args, "command", None) == "docker":
             return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
+        if getattr(args, "command", None) == "process":
+            return emitter.fail(UsageError("process needs a subcommand: list, stop"))
+        if getattr(args, "command", None) == "temp":
+            return emitter.fail(UsageError("temp needs a subcommand: list, clean"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")

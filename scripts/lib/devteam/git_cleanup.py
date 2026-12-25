@@ -10,6 +10,9 @@ Reads go through ``git_read.run_git`` (ADR-0082). Writes go through :func:`run_g
 with its own allowlist that keeps ADR-0082's environment and fixed ``-c`` guards and adds an empty
 ``core.hooksPath``, so no repository hook runs. There is no git network call and no ``git push``: a remote
 branch is deleted only through the connected GitHub integration.
+
+ADR-0125 adds: a merged pull request at the same SHA needs no idle wait, long-lived and protected branches are
+never candidates, and a worktree in use (``worktree_use``) is never removed.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ import subprocess
 import tempfile
 import time
 
-from . import creds, docker, integrations
+from . import autopilot, creds, docker, integrations, project, worktree_use
 from .errors import DevteamError, EnvError, UsageError
 from .integrations import http as integration_http
 from . import git_read
@@ -40,6 +43,10 @@ WRITE_TIMEOUT = 60
 WRITE_BUDGET = 240
 MAX_SELECTED = 500
 REMOTE = "origin"
+#: Long-lived branch names that are never candidates, local or remote (with every ``release/`` branch).
+PROTECTED_NAMES = frozenset(("main", "master", "trunk", "develop", "development", "dev", "staging", "stage",
+                             "homolog", "production", "prod", "release", "beta"))
+PROTECTED_LIST_MAX = 100
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _UNSAFE_NAME = re.compile("[\x00-\x1f\x7f]")
@@ -49,6 +56,7 @@ _DEFAULT_BODY = {
     "branches": [], "worktrees": [], "worktree_status": [], "remote": {"integration": False, "reason": None, "repository": None, "branches": []},
     "skipped": [], "unmerged_old": 0, "docker": {"checked": False, "reason": None},
     "idle_days": IDLE_DAYS, "old_days": OLD_DAYS, "results": [], "counts": {"done": 0, "skipped": 0, "failed": 0},
+    "use": {"processes_checked": False}, "after_stack": [],
 }
 
 
@@ -285,6 +293,74 @@ def _pr_evidence(root):
     return found
 
 
+# ── protected branches ───────────────────────────────────────────────────────
+
+def _protected_via_gh(host, repo):
+    """The protected-branch rows of ``repo`` through ``gh api``, or ``None`` when they cannot be read."""
+    exe = git_read._which("gh")
+    if exe is None:
+        return None
+    env = dict(os.environ)
+    env.update({"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1", "GH_SPINNER_DISABLED": "1"})
+    argv = [exe, "api", "--method", "GET", "--hostname", host,
+            "repos/{}/branches?protected=true&per_page={}".format(repo, PROTECTED_LIST_MAX)]
+    deadline = git_read._DEADLINE[0]
+    timeout = git_read.GH_TIMEOUT if deadline is None else max(1, min(git_read.GH_TIMEOUT, deadline - time.monotonic()))
+    try:
+        with tempfile.TemporaryDirectory() as neutral:
+            # nosemgrep: dangerous-subprocess-use-tainted-env-args -- an argv list with shell=False; gh was found on PATH
+            done = subprocess.run(argv, cwd=neutral, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=timeout, check=False)
+        return json.loads(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+
+
+def _protected_list(target, source):
+    """The names GitHub lists as protected, through the source that supplied the pull requests.
+
+    An empty set when there is no source; ``None`` when the list cannot be read or may be cut off.
+    """
+    if source is None:
+        return set()
+    if source == "integration":
+        try:
+            adapter, values, token = integrations.ready("github", None)
+            owner, name = target["repo"].split("/", 1)
+            rows = adapter.protected_branches(values, token, owner, name)
+        except Exception:  # noqa: BLE001 - any failure means the list is unknown (fail closed)
+            return None
+    else:
+        rows = _protected_via_gh(target["host"], target["repo"])
+    if not isinstance(rows, list) or len(rows) >= PROTECTED_LIST_MAX:
+        return None
+    if not all(isinstance(row, dict) and isinstance(row.get("name"), str) for row in rows):
+        return None
+    return {row["name"] for row in rows}
+
+
+def _base_preference(root):
+    """``(branch name or None, readable)`` of the ``worktree_base_branch`` preference."""
+    try:
+        value = autopilot._prefs(project.main_checkout(root)).get("worktree_base_branch")
+    except (DevteamError, OSError):
+        return None, False
+    if not isinstance(value, str) or not value.strip():
+        return None, True
+    name = value.strip()
+    for prefix in ("refs/heads/", REMOTE + "/"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    return name, True
+
+
+def _protection(name, base, listed):
+    """``protected``, ``protection_unknown`` (``listed`` is ``None``) or ``None`` when ``name`` may be offered."""
+    if name in PROTECTED_NAMES or name.startswith("release/") or name == base or (listed and name in listed):
+        return "protected"
+    return "protection_unknown" if listed is None else None
+
+
 _REFLOG_WINDOW = 65536
 _TZ_RE = re.compile(r"^[+-]\d{4}$")
 #: Listing of the ignored files a worktree holds (informational only, never a blocker): how many paths are
@@ -454,6 +530,7 @@ class Plan:
         self.open_bases = set()
         self.open_prs_failed = False
         self.entries = []
+        self.base_preference = None
 
 
 def _digest(plan):
@@ -497,41 +574,59 @@ def build_plan(args):
     plan.target = evidence.target
     plan.open_bases = set(evidence.open_bases)
     plan.open_prs_failed = evidence.failed
-    default_shas = {refs[ref][0] for ref in tips}
+    plan.base_preference, readable = _base_preference(ctx.root)
+    listed = _protected_list(evidence.target, evidence.source) if readable else None
     common = git_read._common_dir(ctx.root)
 
     def stale(name, sha):
         """``(reason, pr number)`` when the local branch is stale, else ``(None, None)``."""
-        if "refs/heads/" + name in merged:
-            return "merged", None
         number = evidence.match(name, sha, default)
+        if "refs/heads/" + name in merged:
+            return "merged", number
         return ("pr_merged", number) if number is not None else (None, None)
 
     # local branches
-    stale_names = {}
     deferred = []
+
+    def blocker(name, sha, reason, number):
+        """Why a stale branch is not offered, else ``None``. A merged pull request at ``sha`` needs no idle
+        wait; ancestry alone does."""
+        if not docker.safe_branch(name):
+            return "unsafe_name"
+        protection = _protection(name, plan.base_preference, listed)
+        if protection is not None:
+            return protection
+        if reason == "merged" and evidence.failed:
+            return "open_prs_unavailable"
+        if name in evidence.open_bases:
+            return "open_pr_base"
+        if number is None:
+            activity = _ref_activity(common, name, ctx.root, sha)
+            if activity is None:
+                return "activity_unknown"
+            if now - activity < IDLE_DAYS * 86400:
+                return "recent_activity"
+        return None
 
     def offer(name, sha, when, reason, number):
         """Apply the branch rules; return the offered branch's entry, or ``None`` after recording the skip."""
-        if reason == "merged" and evidence.failed:
-            _skip(body, "branch", name, "open_prs_unavailable")
+        why = blocker(name, sha, reason, number)
+        if why is not None:
+            _skip(body, "branch", name, why)
             return None
-        if name in evidence.open_bases:
-            _skip(body, "branch", name, "open_pr_base")
-            return None
-        if reason == "merged" or sha in default_shas:
-            activity = _ref_activity(common, name, ctx.root, sha)
-            if activity is None:
-                _skip(body, "branch", name, "activity_unknown")
-                return None
-            if now - activity < IDLE_DAYS * 86400:
-                _skip(body, "branch", name, "recent_activity")
-                return None
         entry = {"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason, "pr": number,
                  "worktree": None}
         body["branches"].append(entry)
-        plan.branches[name] = (sha, reason, None)
+        plan.branches[name] = (sha, number, None)
         return entry
+
+    def leaves_with(branch):
+        """Whether ``branch`` would be offered once its worktree can be removed."""
+        if branch not in local or branch == default:
+            return False
+        sha = local[branch][0]
+        reason, number = stale(branch, sha)
+        return reason is not None and blocker(branch, sha, reason, number) is None
 
     for name in sorted(local):
         sha, when, checked_out = local[name]
@@ -542,14 +637,19 @@ def build_plan(args):
             if now - when >= OLD_DAYS * 86400:
                 body["unmerged_old"] += 1
             continue
-        stale_names[name] = (reason, number)
-        if checked_out:
+        # Checked here too, so a protected branch in a checkout reads `protected`, not `checked_out`.
+        protection = _protection(name, plan.base_preference, listed) if docker.safe_branch(name) else "unsafe_name"
+        if protection is not None:
+            _skip(body, "branch", name, protection)
+        elif checked_out:
             deferred.append((name, sha, when, reason, number, checked_out))
-            continue
-        offer(name, sha, when, reason, number)
+        else:
+            offer(name, sha, when, reason, number)
 
     # worktrees
-    _plan_worktrees(plan, ctx, stale_names, now)
+    _plan_worktrees(plan, ctx, now, lambda branch, head: evidence.match(branch, head, default), leaves_with,
+                    lambda branch: "protected" if branch == default
+                    else _protection(branch, plan.base_preference, listed))
 
     # a branch checked out in a worktree that is itself offered leaves with it; any other checkout keeps it
     for name, sha, when, reason, number, checked_out in deferred:
@@ -560,7 +660,7 @@ def build_plan(args):
             continue
         offered = offer(name, sha, when, reason, number)
         if offered is not None:
-            plan.branches[name] = (sha, reason, real)
+            plan.branches[name] = (sha, number, real)
             offered["worktree"] = entry["path"]
     body["branches"].sort(key=lambda b: b["name"])
     for item in body["worktrees"]:
@@ -582,7 +682,13 @@ def build_plan(args):
     for name in sorted(remote):
         sha = remote[name][0]
         number = evidence.match(name, sha, default, same_repo=True) if evidence.source == "integration" else None
-        if name in evidence.open_bases and (number is not None or prefix + name in merged):
+        candidate = number is not None or prefix + name in merged
+        protection = _protection(name, plan.base_preference, listed) if candidate else None
+        if candidate and not docker.safe_branch(name):
+            protection = "unsafe_name"
+        if protection is not None:
+            _skip(body, "remote", name, protection)
+        elif candidate and name in evidence.open_bases:
             _skip(body, "remote", name, "open_pr_base")
         elif number is not None:
             section["branches"].append({"name": clean(name), "sha": sha, "pr": number, "deletable": True, "reason": None})
@@ -594,7 +700,7 @@ def build_plan(args):
     return plan
 
 
-def _plan_worktrees(plan, ctx, stale_names, now):
+def _plan_worktrees(plan, ctx, now, merged_pr, leaves_with, protection):
     body = plan.body
     entries = git_read.list_worktrees(ctx.root)
     plan.entries = entries
@@ -609,6 +715,9 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if real == here:
             _skip(body, "worktree", path, "current")
             continue
+        if not docker.safe_path(path) or (entry["branch"] and not docker.safe_branch(entry["branch"])):
+            _skip(body, "worktree", path, "unsafe_name")
+            continue
         if entry["locked"]:
             _skip(body, "worktree", path, "locked", entry["locked_reason"])
             continue
@@ -616,18 +725,23 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             plan.worktrees[real] = {"reason": "prunable", "branch": entry["branch"], "head": entry["head"],
                                     "path": clean(path)}
             body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
-                                      "branch": clean(entry["branch"]), "reason": "prunable", "pr": None,
+                                      "branch": clean(entry["branch"]), "head": entry["head"], "reason": "prunable", "pr": None,
                                       "keeps_branch": False, "ignored_files": [], "ignored_count": 0,
                                       "ignored_truncated": False, "ignored_nested_repos": []})
             continue
         pending.append((entry, path, real))
+    clean_ones = []
     for entry, path, real in pending:
-        branch = entry["branch"]
         if git_read._common_dir(path) != ctx.common:
             _skip(body, "worktree", path, "foreign")
             continue
-        if not branch or entry["detached"]:
+        if not entry["branch"] or entry["detached"]:
             _skip(body, "worktree", path, "no_branch")
+            continue
+        # A worktree of a long-lived branch is kept, by the rule that keeps the branch itself.
+        guarded = protection(entry["branch"])
+        if guarded is not None:
+            _skip(body, "worktree", path, guarded)
             continue
         try:
             status = git_read._status_raw(path)
@@ -639,13 +753,25 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if any(status[k] for k in ("staged", "unstaged", "untracked", "conflicted")):
             _skip(body, "worktree", path, "dirty")
             continue
-        activity = _admin_activity(path, entry["head"])
-        if activity is None:
-            _skip(body, "worktree", path, "activity_unknown")
+        clean_ones.append((entry, path, real))
+    used, checked = worktree_use.inspect(ctx.root, [real for _e, _p, real in clean_ones], git_read._DEADLINE[0])
+    body["use"] = {"processes_checked": checked}
+    for entry, path, real in clean_ones:
+        branch = entry["branch"]
+        if real in used:
+            _skip(body, "worktree", path, *used[real])
             continue
-        if now - activity < IDLE_DAYS * 86400:
-            _skip(body, "worktree", path, "recent_activity")
-            continue
+        number = merged_pr(branch, entry["head"])
+        # Without the process check there is no telling that nothing runs there, so the wait stays.
+        waived = number is not None and checked
+        if not waived:
+            activity = _admin_activity(path, entry["head"])
+            if activity is None:
+                _skip(body, "worktree", path, "activity_unknown")
+                continue
+            if now - activity < IDLE_DAYS * 86400:
+                _skip(body, "worktree", path, "recent_activity")
+                continue
         if running is None:
             running, docker_info = _running_stacks(git_read._DEADLINE[0])
             body["docker"] = docker_info
@@ -655,17 +781,19 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         norm_path = docker.norm(real)
         names = sorted({p for wd, ps in running.items()
                         if wd == norm_path or docker.within(wd, norm_path) for p in ps})
+        listed, count, truncated, nested = _ignored_listing(path)
+        item = {"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
+                "branch": clean(branch), "head": entry["head"], "reason": "stale", "pr": number, "keeps_branch": True,
+                "ignored_files": listed, "ignored_count": count, "ignored_truncated": truncated,
+                "ignored_nested_repos": nested}
         if names:
             _skip(body, "worktree", path, "docker_stack_running", ", ".join(names))
+            item.update({"stacks": [clean(n) for n in names], "keeps_branch": not leaves_with(branch)})
+            body["after_stack"].append(item)
             continue
-        reason, number = stale_names.get(branch, (None, None))
-        listed, count, truncated, nested = _ignored_listing(path)
         plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"], "path": clean(path),
-                                "ignored": [count, truncated]}
-        body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
-                                  "branch": clean(branch), "reason": "stale", "pr": number,
-                                  "keeps_branch": True, "ignored_files": listed, "ignored_count": count,
-                                  "ignored_truncated": truncated, "ignored_nested_repos": nested})
+                                "ignored": [count, truncated], "waived": waived}
+        body["worktrees"].append(item)
 
 
 def _worktree_status(plan, ctx, stale):
@@ -731,11 +859,27 @@ def _recheck_open_bases(plan):
     return read_open_bases(plan.target, plan.source)
 
 
+def _recheck_use(plan, real, started):
+    """``(reason, detail)`` when the worktree may no longer be removed, read right before the removal."""
+    used, checked = worktree_use.inspect(plan.root, [real], time.monotonic() + _deadline_left(started))
+    if real in used:
+        return used[real]
+    item = plan.worktrees[real]
+    if item["waived"] and not checked:
+        activity = _admin_activity(real, item["head"])
+        if activity is None:
+            return "activity_unknown", None
+        if time.time() - activity < IDLE_DAYS * 86400:
+            return "recent_activity", None
+    return None
+
+
 def _apply_worktrees(plan, selected, body, started):
     """Remove the selected worktrees; returns the real paths removed (a prune counts too)."""
     removed = set()
     prunable = {k for k, w in plan.worktrees.items() if w["reason"] == "prunable"}
     wanted_prunable = []
+    listed, read = None, False
     for given in selected:
         if _UNSAFE_NAME.search(given):
             _result(body, "worktree", given, "failed", "unsafe_name")
@@ -751,6 +895,13 @@ def _apply_worktrees(plan, selected, body, started):
         elif _deadline_left(started) <= 0:
             _result(body, "worktree", given, "skipped", "timeout")
         else:
+            if not read:   # once, before the first worktree removal
+                listed, read = _protected_list(plan.target, plan.source), True
+            guarded = _protection(plan.worktrees[real]["branch"], plan.base_preference, listed)
+            blocked = (guarded, None) if guarded else _recheck_use(plan, real, started)
+            if blocked is not None:
+                _result(body, "worktree", given, "skipped", *blocked)
+                continue
             done = run_git_write(["worktree", "remove", "--", real], plan.root, filters_for=real)
             if done.ok:
                 removed.add(real)
@@ -777,7 +928,9 @@ def _apply_worktrees(plan, selected, body, started):
 
 
 def _apply_branches(plan, selected, body, started, removed):
-    open_bases = _recheck_open_bases(plan) if any(n in plan.branches for n in selected) else set()
+    wanted = any(n in plan.branches for n in selected)
+    open_bases = _recheck_open_bases(plan) if wanted else set()
+    listed = _protected_list(plan.target, plan.source) if wanted else set()
     for name in selected:
         if _UNSAFE_NAME.search(name):
             _result(body, "branch", name, "failed", "unsafe_name")
@@ -785,7 +938,7 @@ def _apply_branches(plan, selected, body, started, removed):
         if name not in plan.branches:
             _result(body, "branch", name, "skipped", "not_in_preview")
             continue
-        sha, reason, worktree = plan.branches[name]
+        sha, number, worktree = plan.branches[name]
         if worktree is not None and worktree not in removed:
             _result(body, "branch", name, "skipped", "checked_out")
             continue
@@ -798,11 +951,15 @@ def _apply_branches(plan, selected, body, started, removed):
         if name in open_bases:
             _result(body, "branch", name, "skipped", "open_pr_base")
             continue
+        protection = _protection(name, plan.base_preference, listed)
+        if protection is not None:
+            _result(body, "branch", name, "skipped", protection)
+            continue
         if _tip(plan.root, "refs/heads/" + name) != sha:
             _result(body, "branch", name, "skipped", "branch_moved")
             continue
-        # `-D` is for the squash-merge case only, and the tip was just checked against the merged pull request.
-        done = run_git_write(["branch", "-D" if reason == "pr_merged" else "-d", "--", name], plan.root)
+        # `-D` only with a merged pull request as proof, and the tip was just checked against it.
+        done = run_git_write(["branch", "-D" if number is not None else "-d", "--", name], plan.root)
         if done.ok:
             _result(body, "branch", name, "done")
         else:
@@ -990,6 +1147,8 @@ def _human(body):
     lines = ["default branch: {}".format(body["default_branch"])]
     lines += ["branch   {}  ({})".format(b["name"], b["reason"]) for b in body["branches"]]
     lines += ["worktree {}  ({}){}".format(w["display_path"], w["reason"], _ignored_note(w)) for w in body["worktrees"]]
+    lines += ["after    {}  (stack running: {}){}".format(
+        w["display_path"], ", ".join(w["stacks"]), _ignored_note(w)) for w in body["after_stack"]]
     lines += ["remote   {}{}".format(r["name"], "" if r["deletable"] else "  (read-only: {})".format(r["reason"]))
               for r in body["remote"]["branches"]]
     lines += ["skipped  {} {}: {}".format(s["kind"], s["name"], s["reason"]) for s in body["skipped"]]

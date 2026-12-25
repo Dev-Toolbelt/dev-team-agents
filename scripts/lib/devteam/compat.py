@@ -518,6 +518,9 @@ READ_ONLY = {
     ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
     ("docker", "usage"): "reads the engine's container, image and volume sizes by compose label; writes nothing",
     ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
+    ("process", "list"): "reads the registry, git and the local process table; writes nothing (ADR-0125)",
+    ("temp", "list"): "reads the registry, git, the process table, session transcripts and temp folders; writes "
+    "nothing (ADR-0125)",
     ("git", "worktrees"): "reads the project's worktree list and each one's status through read-only git; writes nothing",
     ("git", "status"): "reads one worktree's staged, unstaged and untracked files through read-only git; writes nothing",
     ("git", "branches"): "reads local and remote branch refs through read-only git; writes nothing",
@@ -624,7 +627,11 @@ STORE_NEUTRAL = {
     ("docker", "up"): "previews, or with --apply starts, a bound checkout's compose stack on the local "
     "engine; it writes no declared store shape (ADR-0081)",
     ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
-    "declared store shape and never removes volumes or images (ADR-0081)",
+    "declared store shape, never removes images, and removes volumes only with --volumes (ADR-0081, ADR-0125)",
+    ("process", "stop"): "sends SIGTERM to chosen local processes of a bound checkout; it writes no declared "
+    "store shape (ADR-0125)",
+    ("temp", "clean"): "deletes chosen temporary session folders under the system temp directory; it writes no "
+    "declared store shape (ADR-0125)",
     ("git", "cleanup"): "previews, or with --apply deletes stale local branches, linked worktrees and (through the "
     "GitHub integration) merged remote branches; it writes no declared store shape (ADR-0084)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
@@ -702,6 +709,16 @@ NEEDS_MACHINE_LAYOUT = {
         ("docker", leaf): "attributes stacks to the bound checkouts the registry lists — on a pre-split "
         "store it would find none and report an empty engine, with exit 0"
         for leaf in ("project", "status", "usage", "clean")
+    },
+    **{
+        ("process", leaf): "attributes processes to the bound checkouts the registry lists — on a pre-split "
+        "store it would find none and report nothing to stop, with exit 0"
+        for leaf in ("list", "stop")
+    },
+    **{
+        ("temp", leaf): "attributes temporary folders to the bound checkouts the registry lists — on a pre-split "
+        "store it would find none and report nothing to clean, with exit 0"
+        for leaf in ("list", "clean")
     },
     ("insights", "report"): "finds each project's traces through the registry — on a "
     "pre-split store it would report no data at all, with exit 0",
