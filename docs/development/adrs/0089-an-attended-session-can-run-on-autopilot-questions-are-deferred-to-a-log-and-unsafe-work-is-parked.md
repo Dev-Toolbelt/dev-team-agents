@@ -138,6 +138,8 @@ While a run is active:
   no logged decision), ending the run
   `stalled`; and when the last non-blank line of the last assistant message is `[//]: # (autopilot: waiting)` (a link reference definition, invisible in chat; the older `<!-- autopilot: waiting -->` is still accepted; each such stop is counted and reported, section 15), or the agent ran `devteam autopilot wait` within the last five minutes (section 17), which
   the agent does while it waits for background work. That marker or signal can only let a session stop, never keep one going.
+  A stop that ends the run (budget, hard maximum or stall) is itself blocked once, for the closing turn of
+  section 24; the next stop passes.
 - **Compaction re-primes the run.** After a compaction or a resume, `devteam autopilot prime`
   returns at most five lines (run id, the rule, the current step, where the log is) and they reach
   the session through the context-hints channel (ADR-0048), the way ADR-0044 re-primes active sprint
@@ -151,7 +153,7 @@ While a run is active:
   session (a prompt opening with `Another Claude session sent a message:` then `<agent-message …>`)
   does not pause it either, so such a session can neither pause nor stop the run: only the user
   typing in this session does. The user is back; the session is attended again until
-  the user resumes the run.
+  the user resumes the run, and the agent asks what to do with the paused run (section 24).
 
 Every autopilot hook is silent and exits 0 when no run is active and nothing matches. The guard gates
 in bash before any Python starts: the command value is cut at the end of its JSON string (a
@@ -244,8 +246,10 @@ The protocol's steps stay: resolve the worktree without the quiz, announce it, r
 review cycle. Its trigger changes from "the user signals fully autonomous execution" to "an
 autopilot run is active". Where it stopped and asked (merge conflict, `[SPEC-DRIFT]`, BLOCKING still
 open), it now parks under section 3. A natural-language request to work autonomously or overnight is
-answered with a suggestion to run `/devteam:autopilot`; it activates nothing. The always-loaded
-routing block (`devteam:routing v5`) carries that one-line suggestion, so it reaches every turn.
+answered with a question that offers to prepare a run (section 24; until 2026-12-25, a suggestion to
+type `/devteam:autopilot`); neither the request nor the answer activates anything. The always-loaded
+routing block carries that line (since `devteam:routing v5`, as a question since v8), so it reaches
+every turn.
 
 ### 8. The run record and the decisions log are machine-local, not a memory layer
 
@@ -774,6 +778,41 @@ command shapes kept the rest of the GitHub surface parked, and the new rules clo
 write past the narrower lists.
 
 **Sections touched.** Sections 2 (classes), 3 (park) and 4 (the guard).
+
+### 24. Next steps are questions, and a run the Stop hook ends gets one closing turn (2026-12-25)
+
+**What changed.** The user picks the next step from a question instead of typing a command. The questions,
+their options and when each is asked live only in `skills/shared/autopilot/SKILL.md` § Next-step Questions;
+commands, agents and hooks point to it. The typed commands keep working.
+
+- **While a run is active nothing is asked**, because the guard denies the question (section 4). The start
+  announcement and the status say in plain words that any message pauses the run and brings up the options.
+- **Paused and ended runs, and a natural-language request to work alone, get a question.** The report is
+  printed and the run ended before the closing question, since only an ended or paused run lets it through.
+- **One closing turn.** When the Stop check ends a run (`budget-exhausted`, `expired`, `stalled`), it now blocks
+  that one stop, with a reason that asks for the report and the closing question and forbids new work. Before,
+  it let the stop through, so the agent had no turn to report. The run is already `ended` when the block is
+  returned, and an ended run never blocks, so the turn cannot repeat. A run with an `orchestration_id`
+  (section 22) is not blocked: nobody is in a child session, and its parent reports.
+
+**What did not change.** The guard's rules, the consent labels and the `--json` keys. Only an exact `Autopilot…`
+label arms (section 5), so no other option may start with `Autopilot`, and "continue" typed as free text still
+arms nothing: it gets the question.
+
+**Why.** The user had to know and type commands to stop, review or resume. Allowing questions during a run
+was rejected: an unanswered one would hold the run, and the guard would have to be loosened.
+
+**Limits.**
+- The guard is off in the closing turn, since the run has ended. Only the reason's text forbids new work there.
+- The closing turn runs past the budget or the hard maximum, by that one turn.
+- It depends on the provider continuing the turn (section 10, "Continue after `Stop`"; the opencode re-prompt is
+  unconfirmed live). A run ended as `expired` by a read of the record gets no closing turn either. In both cases
+  the `autopilot.finished` notice still fires and the status offers the review.
+- A Codex session without the question tool shows a numbered list (ADR-0033), whose answer cannot arm, so
+  resuming there still needs the typed command.
+- A run left paused holds its branch and worktree until it is resumed, ended or past its hard maximum.
+
+**Sections touched.** Sections 4 (Stop, pause) and 7 (natural-language request).
 
 ## Consequences
 
