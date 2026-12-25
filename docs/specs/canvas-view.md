@@ -176,7 +176,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 **Scenario S27: Clear idle and ended sessions**
 - Given the canvas outline, with a "Clear idle and ended sessions" button after "Collapse all"
 - When the user presses it
-- Then every drawn session that is idle or ended and has no agent running leaves the outline and the graph, open PR/MR or not; sessions with something running stay
+- Then every drawn session that is idle or ended, has no agent running and is not reported as active by the board leaves the outline and the graph, open PR/MR or not; sessions with something running stay
 - And the button is disabled, and says why, when every drawn session is running
 - And a session that becomes idle or ends later stays until the next press
 - And a cleared session shows again by itself once it has newer activity (it runs again, an agent starts or ends, or a prompt is answered), and then stays until the next press; being closed or aging into ended is not activity, except the known limits in ADR-0063 (amendment 2026-12-25)

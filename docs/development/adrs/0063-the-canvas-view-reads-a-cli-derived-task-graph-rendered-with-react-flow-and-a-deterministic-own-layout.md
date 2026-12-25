@@ -183,7 +183,8 @@ A node's `model_costs` is grouped by the CLI per `(provider, model)` with `model
 ## Amendment — 2026-12-25: cleared sessions
 
 The outline's "Clear idle and ended sessions" hides, with the retention filter and under the same
-toggle, every drawn idle or ended session with no agent running (`canvas-view.md` S27). Unlike
+toggle, every drawn idle or ended session with no agent running and not reported as active by the board
+(`canvas-view.md` S27). Unlike
 retention it ignores an open PR/MR. A cleared session returns when it has activity newer than what was
 on screen at the press. The renderer takes that activity from the graph's agents and turns and from
 the board feed's session, because the graph has no turn for a prompt answered without an agent. It
