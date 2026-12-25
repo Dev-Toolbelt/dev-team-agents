@@ -160,7 +160,7 @@ class HookCase(AutopilotCase):
     """A bound, committed project on a feature branch; the hooks run against the real store."""
 
     #: Absolute, so a subclass that also runs on Windows never reaches WSL's launcher. None only without bash.
-    bash = BASH
+    bash_exe = BASH
 
     def setUp(self):
         super().setUp()
@@ -181,7 +181,7 @@ class HookCase(AutopilotCase):
             path.write_text(text, encoding="utf-8")
             environ["DEVTEAM_HOOK_PAYLOAD"] = str(path)
             text = ""
-        return subprocess.run([self.bash, str(Path(hooks) / script)], input=text, capture_output=True, text=True,
+        return subprocess.run([self.bash_exe, str(Path(hooks) / script)], input=text, capture_output=True, text=True,
                               cwd=str(cwd or self.root), env=environ, timeout=120)
 
     def entries(self, run):
