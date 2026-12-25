@@ -81,7 +81,8 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Then the same hierarchy is reachable as an accessible tree, selecting an item selects the matching node on the canvas, and the button in the panel's title row collapses the panel to a 40 px rail that keeps the same button, which opens it again
 - And collapsing keeps the focus on that button, and reopening shows the same search and open rows
 - And dragging the panel's left edge resizes it, from 288 px up to the widest open row plus 16 px and never below 288 px; the edge also takes the keyboard (Left widens, Right narrows, Home goes to the minimum, End to the maximum), and a double click fits the text, or returns to the minimum when already at the maximum
-- And a wide panel always leaves the canvas at least 256 px, without changing the saved width
+- And a wide panel leaves the canvas at least 256 px unless the panel is already at its 288 px minimum, without changing the saved width
+- And a panel left wider than its open rows, by rows folded since, keeps its width when resized, while End and a double click fit the open rows
 - And the collapsed state and the width are one setting for the whole app and survive a restart
 - And a row shows a 1 px focus cue only while the user navigates with the keyboard, never after a click
 
