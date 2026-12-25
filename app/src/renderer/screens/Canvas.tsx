@@ -181,7 +181,7 @@ function CanvasBoard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState(false);
   const [heatOn, setHeatOn] = useState(false);
-  const [outlinePanel, changeOutlinePanel] = useOutlineView();
+  const [savedOutline, changeSavedOutline] = useOutlineView();
 
   const collapsed = useMemo(() => effectiveCollapsed(graph, choices), [graph, choices]);
   const expanded = useMemo(() => explicitlyExpanded(choices), [choices]);
@@ -349,6 +349,7 @@ function CanvasBoard({
   useEffect(() => {
     if (empty) leaveFullScreen();
   }, [empty, leaveFullScreen]);
+  const [outlinePanel, changeOutlinePanel] = useOutlineOnScreen(savedOutline, changeSavedOutline, fullScreen);
 
   if (empty) {
     // Everything the period keeps finished before the retention: say so, and offer the way back.
@@ -465,6 +466,23 @@ function useOutlineView(): [OutlineView, (patch: OutlinePatch) => void] {
   return workspace === null ? [local, changeLocal] : [workspace.state.outline ?? {}, workspace.setOutline];
 }
 
+/** In full screen the collapsed state belongs to the visit and is never saved; the width still is. */
+function useOutlineOnScreen(
+  saved: OutlineView,
+  changeSaved: (patch: OutlinePatch) => void,
+  { on, outlineOpen, setOutlineOpen }: { on: boolean; outlineOpen: boolean; setOutlineOpen: (open: boolean) => void },
+): [OutlineView, (patch: OutlinePatch) => void] {
+  const changeInFullScreen = useCallback(
+    ({ collapsed, width }: OutlinePatch) => {
+      if (collapsed !== undefined) setOutlineOpen(!collapsed);
+      if (width !== undefined) changeSaved({ width });
+    },
+    [changeSaved, setOutlineOpen],
+  );
+  if (!on) return [saved, changeSaved];
+  return [normalizeOutline({ width: saved.width, collapsed: !outlineOpen }) ?? {}, changeInFullScreen];
+}
+
 /**
  * Full screen for the canvas and its side panels: an overlay over the whole app window, which
  * Esc or the toolbar button leaves. Not the Fullscreen API — the session refuses every
@@ -474,6 +492,7 @@ function useOutlineView(): [OutlineView, (patch: OutlinePatch) => void] {
 function useFullScreen(onChange: () => void) {
   const [on, setOn] = useState(false);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -516,9 +535,13 @@ function useFullScreen(onChange: () => void) {
     };
   }, [on, element]);
 
-  const toggle = useCallback(() => setOn((was) => !was), []);
+  // Every entry starts with the outline collapsed, in the same render so the fit measures it.
+  const toggle = useCallback(() => {
+    setOn((was) => !was);
+    setOutlineOpen(false);
+  }, []);
   const leave = useCallback(() => setOn(false), []);
-  return { ref: setElement, on, toggle, leave };
+  return { ref: setElement, on, toggle, leave, outlineOpen, setOutlineOpen };
 }
 
 /** Sonner's toast region: rendered in place, not portalled, and kept usable over the overlay. */

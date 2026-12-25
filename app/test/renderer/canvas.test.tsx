@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
 import { WorkspaceProvider } from '../../src/renderer/navigation/WorkspaceProvider.js';
-import { DEFAULT_NAVIGATION_STATE, type OutlineView } from '../../src/shared/navigationState.js';
+import { DEFAULT_NAVIGATION_STATE, type NavigationState, type OutlineView } from '../../src/shared/navigationState.js';
 import { Board } from './boardHost.js';
 import type { BoardFeed, BoardSession, TaskGraph, TaskGraphResult } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
@@ -727,10 +727,7 @@ describe('Canvas view', () => {
       expect(container).toHaveAttribute('data-full-screen', 'overlay');
       expect(container).toHaveClass('fixed', 'inset-0', 'z-50', 'bg-background');
       expect(container).toContainElement(canvas);
-      expect(container).toContainElement(screen.getByRole('tree', { name: 'Canvas outline' }));
-      await user.click(screen.getByRole('button', { name: 'Collapse outline' }));
       expect(container).toContainElement(screen.getByRole('button', { name: 'Expand outline' }));
-      await user.click(screen.getByRole('button', { name: 'Expand outline' }));
       // Modal: the dialog names itself, and what it covers leaves the tab order.
       expect(screen.getByRole('dialog', { name: 'Canvas full screen' })).toBe(container);
       expect(container).toHaveAttribute('aria-modal', 'true');
@@ -744,6 +741,46 @@ describe('Canvas view', () => {
       expect(container).toHaveAttribute('data-full-screen', 'off');
       expect(container).not.toHaveClass('fixed');
       expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+    });
+
+    const outlineTree = () => screen.queryByRole('tree', { name: 'Canvas outline' });
+    const press = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole('button', { name }));
+
+    it('[spec:canvas-view#S16] collapses the outline on every entry, though it can be reopened', async () => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+
+      await press(user, 'Full screen');
+      expect(outlineTree()).not.toBeInTheDocument();
+      await press(user, 'Expand outline');
+      expect(outlineTree()).toBeInTheDocument();
+      await press(user, 'Collapse outline');
+      expect(outlineTree()).not.toBeInTheDocument();
+      await press(user, 'Expand outline');
+
+      await press(user, 'Exit full screen');
+      await press(user, 'Full screen');
+      expect(outlineTree()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the button', (user: ReturnType<typeof userEvent.setup>) => press(user, 'Exit full screen')],
+      ['Esc', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    ])('[spec:canvas-view#S16] brings the outline back as it was on leaving by %s', async (_, leave) => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+
+      await press(user, 'Full screen');
+      await leave(user);
+      expect(outlineTree()).toBeInTheDocument();
+
+      await press(user, 'Collapse outline');
+      await press(user, 'Full screen');
+      await press(user, 'Expand outline');
+      await leave(user);
+      expect(outlineTree()).not.toBeInTheDocument();
     });
 
     it('[spec:canvas-view#S16] leaves full screen on Esc', async () => {
@@ -786,6 +823,7 @@ describe('Canvas view', () => {
       push({ ok: true, graph: sampleGraph() });
       expect(await screen.findByRole('button', { name: 'Full screen' })).toBeInTheDocument();
       expect(screen.getByRole('region', { name: 'Canvas' }).closest('[data-full-screen]')).toHaveAttribute('data-full-screen', 'off');
+      expect(outlineTree()).toBeInTheDocument();
     });
   });
 
@@ -1034,13 +1072,14 @@ describe('Canvas view — collapsed outline', () => {
 });
 
 describe('Canvas view — the saved outline', () => {
-  async function renderSaved(outline: OutlineView, tabs = 1) {
+  async function renderSaved(outline: OutlineView, tabs = 1, save = vi.fn((state: NavigationState) => Promise.resolve({ ok: true as const, state }))) {
     installBridge(
       fakeBridge({
         taskBoard: vi.fn(() => Promise.resolve(feed())),
         onTaskBoard: vi.fn(() => () => undefined),
         taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
         onTaskGraph: vi.fn(() => () => undefined),
+        saveNavigationState: save,
       }),
     );
     render(
@@ -1074,6 +1113,24 @@ describe('Canvas view — the saved outline', () => {
     await user.keyboard('{Home}');
     expect(widths()).toEqual(['288', '288']);
   });
+
+  it.each<OutlineView>([{ width: 360 }, { collapsed: true, width: 360 }])(
+    '[spec:canvas-view#S16] saves a width changed in full screen and keeps the saved collapsed state (%o)',
+    async (outline) => {
+      const save = vi.fn((state: NavigationState) => Promise.resolve({ ok: true as const, state }));
+      const user = await renderSaved(outline, 1, save);
+
+      await user.click(screen.getByRole('button', { name: 'Full screen' }));
+      await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+      act(() => screen.getByRole('separator', { name: 'Resize outline' }).focus());
+      await user.keyboard('{ArrowRight}');
+      await user.click(screen.getByRole('button', { name: 'Collapse outline' }));
+      await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+      act(() => void window.dispatchEvent(new Event('pagehide')));
+
+      expect(save.mock.lastCall![0].outline).toEqual({ ...outline, width: 344 });
+    },
+  );
 });
 
 describe('Canvas view — models table', () => {
