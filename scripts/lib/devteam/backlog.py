@@ -1499,13 +1499,35 @@ def _scope_graph(base, scope, entries):
     }
 
 
+def _direct_predecessors(graph, stem):
+    """The predecessors a dependency line names, for a sprint that is in ``graph``."""
+    declared = graph["nodes"][stem]["metadata"]["depends_on_sprints"]["state"] == "declared"
+    # In a declared file a task edge only repeats a direct predecessor or reaches further back.
+    incoming = graph["incoming"].get(stem, {})
+    return [p for p, sources in incoming.items() if not declared or "declared" in sources]
+
+
 def _dependencies(base, entries, result):
     """What the text needs beyond the result: every scope's entries, the graph of each listed
-    scope with open sprints, and the sprints whose done copy is only in a worktree."""
-    open_scopes = {e["scope"] for e in result["sprints"] if e["state"] != "done"}
+    scope with open sprints and of each other scope a shown predecessor's icon depends on, and
+    the sprints whose done copy is only in a worktree."""
+    by_stem = {e["sprint"]: e for e in entries}
+    open_entries = [e for e in result["sprints"] if e["state"] != "done"]
+    graphs = {scope: _scope_graph(base, scope, entries) for scope in {e["scope"] for e in open_entries}}
+    for entry in open_entries:
+        graph = graphs[entry["scope"]]
+        if entry["sprint"] not in graph["nodes"]:
+            continue
+        for stem in _direct_predecessors(graph, entry["sprint"]):
+            other = by_stem.get(stem)
+            # Only a pending predecessor's icon reads a graph: its own scope's, filtered out or not.
+            if other is None or other["scope"] in graphs:
+                continue
+            if other["state"] == "pending" and not other["file_missing"] and not _free_text(other):
+                graphs[other["scope"]] = _scope_graph(base, other["scope"], entries)
     return {
-        "entries": {e["sprint"]: e for e in entries},
-        "graphs": {scope: _scope_graph(base, scope, entries) for scope in open_scopes},
+        "entries": by_stem,
+        "graphs": graphs,
         "unmerged": {
             e["sprint"] for e in entries
             if e["state"] == "done" and e["checkout"] and Path(e["checkout"]).resolve() != base.resolve()
@@ -1570,8 +1592,7 @@ def _dependency_lines(deps, scope, open_entries):
             continue
         declared = node["metadata"]["depends_on_sprints"]["state"] == "declared"
         incoming = graph["incoming"].get(stem, {})
-        # In a declared file a task edge only repeats a direct predecessor or reaches further back.
-        direct = [p for p, sources in incoming.items() if not declared or "declared" in sources]
+        direct = _direct_predecessors(graph, stem)
         if not direct:
             lines.append("- {}{}".format(name, " depends on nothing" if declared else ": dependencies not declared"))
             continue
