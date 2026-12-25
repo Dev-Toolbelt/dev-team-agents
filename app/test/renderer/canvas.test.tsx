@@ -781,6 +781,39 @@ describe('Canvas view', () => {
       await press(user, 'Expand outline');
       await leave(user);
       expect(outlineTree()).not.toBeInTheDocument();
+      await press(user, 'Full screen');
+      expect(outlineTree()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a tree row', () => within(outlineTree()!).getAllByRole('treeitem')[0]!, '{Escape}'],
+      ['the search box', () => screen.getByRole('textbox', { name: 'Search canvas hierarchy' }), '{Escape}'],
+      ['Expand all', () => screen.getByRole('button', { name: 'Expand all' }), '{Escape}{Escape}'],
+      ['the resize edge', () => screen.getByRole('separator', { name: 'Resize outline' }), '{Escape}'],
+    ])('[spec:canvas-view#S16] moves focus from %s to the rail button when leaving collapses the outline', async (_, target, escapes) => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+      await press(user, 'Collapse outline');
+      await press(user, 'Full screen');
+      await press(user, 'Expand outline');
+      act(() => target().focus());
+
+      // A focused button with a tooltip spends the first Esc closing it.
+      await user.keyboard(escapes);
+
+      expect(screen.getByRole('button', { name: 'Expand outline' })).toHaveFocus();
+      expect(screen.queryByRole('tooltip', { name: 'Expand outline' })).not.toBeInTheDocument();
+    });
+
+    it('[spec:canvas-view#S16] leaves focus alone when the outline collapses without holding it', async () => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+
+      await press(user, 'Full screen');
+
+      expect(screen.getByRole('button', { name: 'Exit full screen' })).toHaveFocus();
     });
 
     it('[spec:canvas-view#S16] leaves full screen on Esc', async () => {

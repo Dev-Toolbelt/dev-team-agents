@@ -85,6 +85,19 @@ export function CanvasOutlinePanel({
   const [rendered, setRendered] = useState(0);
   const shownWidth = onScreen(width, rendered);
 
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [showHint, setShowHint] = useState(false);
+  const returning = useRef(false);
+
+  // Collapsing from outside (leaving full screen) hides whatever held the focus. This runs before
+  // anything forces layout, and the focus it hands over must not raise the toggle's tooltip.
+  useLayoutEffect(() => {
+    if (!collapsed || !panel.current!.contains(document.activeElement)) return;
+    returning.current = true;
+    toggle.current!.focus();
+    returning.current = false;
+  }, [collapsed]);
+
   // The observer covers the changes no render here sees, such as the window being resized.
   useLayoutEffect(() => {
     const element = panel.current!;
@@ -169,36 +182,43 @@ export function CanvasOutlinePanel({
         collapsed ? '' : detailsOpen ? 'max-w-[max(288px,calc(100%-600px))]' : 'max-w-[max(288px,calc(100%-268px))]'
       }`}
     >
-      {collapsed ? null : (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t('board.outline.resize')}
-          aria-controls={id}
-          aria-valuemin={OUTLINE_MIN_WIDTH}
-          aria-valuemax={Math.max(fit, shownWidth)}
-          aria-valuenow={shownWidth}
-          tabIndex={0}
-          onFocus={() => measure()}
-          onPointerDown={startDrag}
-          onPointerMove={moveDrag}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          onLostPointerCapture={endDrag}
-          onDoubleClick={() => {
-            const { fitting, shown } = measure();
-            resize(shown === fitting ? OUTLINE_MIN_WIDTH : fitting, shown);
-          }}
-          onKeyDown={onKeyDown}
-          className={`absolute inset-y-2 -left-[5px] z-10 w-2 cursor-col-resize touch-none rounded-full outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:rounded-full hover:after:bg-primary ${ringClass}`}
-        />
-      )}
+      <div
+        role="separator"
+        hidden={collapsed}
+        aria-orientation="vertical"
+        aria-label={t('board.outline.resize')}
+        aria-controls={id}
+        aria-valuemin={OUTLINE_MIN_WIDTH}
+        aria-valuemax={Math.max(fit, shownWidth)}
+        aria-valuenow={shownWidth}
+        tabIndex={0}
+        onFocus={() => measure()}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onDoubleClick={() => {
+          const { fitting, shown } = measure();
+          resize(shown === fitting ? OUTLINE_MIN_WIDTH : fitting, shown);
+        }}
+        onKeyDown={onKeyDown}
+        className={`absolute inset-y-2 -left-[5px] z-10 w-2 cursor-col-resize touch-none rounded-full outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:rounded-full hover:after:bg-primary ${ringClass}`}
+      />
       <div className={`flex shrink-0 items-center gap-2 ${collapsed ? 'justify-center p-1' : 'justify-between border-b py-1 pr-1 pl-3'}`}>
         <h3 hidden={collapsed} className="truncate text-sm font-medium">
           {t('board.outline.title')}
         </h3>
-        <Hint content={toggleLabel} side="left">
+        <Hint
+          content={toggleLabel}
+          side="left"
+          open={showHint}
+          onOpenChange={(open) => {
+            if (!open || !returning.current) setShowHint(open);
+          }}
+        >
           <Button
+            ref={toggle}
             variant="ghost"
             size="icon-sm"
             className={ringClass}
