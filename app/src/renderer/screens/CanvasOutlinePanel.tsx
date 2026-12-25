@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ const RESERVED = 268;
 const RESERVED_WITH_DETAILS = 600;
 
 const pixels = (value: string) => Number.parseFloat(value) || 0;
+/** The CSS cap may hold the panel below the width asked for; an unlaid-out panel reports 0. */
+const onScreen = (width: number, rendered: number) => (rendered > 0 ? Math.min(width, rendered) : width);
 
 /**
  * The width at which every open row is readable, within what the window leaves. A row's text is
@@ -80,11 +82,32 @@ export function CanvasOutlinePanel({
   const collapsed = view.collapsed === true;
   const width = dragged ?? view.width ?? OUTLINE_MIN_WIDTH;
 
+  const [rendered, setRendered] = useState(0);
+  const shownWidth = onScreen(width, rendered);
+
+  // The observer covers the changes no render here sees, such as the window being resized.
+  useLayoutEffect(() => {
+    const element = panel.current!;
+    const read = () => setRendered(element.offsetWidth);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [width, detailsOpen, collapsed]);
+
+  // Collapsing takes the edge away, and with it any pointer event that would end the drag.
+  useLayoutEffect(
+    () => () => {
+      drag.current = null;
+      setDragged(null);
+    },
+    [collapsed],
+  );
+
   const measure = () => {
     const element = panel.current!;
     const fitting = fittingWidth(element, detailsOpen);
-    // The width on screen, which the CSS cap may hold below the saved one.
-    const shown = element.offsetWidth > 0 ? Math.min(width, element.offsetWidth) : width;
+    const shown = onScreen(width, element.offsetWidth);
     setFit(fitting);
     // Rows folded since the last resize do not pull the panel in on the next one.
     return { fitting, shown, limit: Math.max(fitting, shown) };
@@ -92,7 +115,7 @@ export function CanvasOutlinePanel({
   const clamp = (value: number, limit: number) => Math.round(Math.max(OUTLINE_MIN_WIDTH, Math.min(limit, value)));
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag.current !== null) return;
     event.preventDefault();
     const { shown, limit } = measure();
     event.currentTarget.focus();
@@ -106,12 +129,17 @@ export function CanvasOutlinePanel({
     current.width = clamp(current.startWidth + current.startX - event.clientX, current.limit);
     setDragged(current.width);
   };
-  const endDrag = () => {
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
-    if (current === null) return;
+    if (current === null || current.pointerId !== event.pointerId) return;
     drag.current = null;
     setDragged(null);
     if (current.width !== current.startWidth) onViewChange({ width: current.width });
+  };
+
+  // Writing the width already on screen would overwrite a wider saved one the window is capping.
+  const resize = (next: number, shown: number) => {
+    if (next !== shown) onViewChange({ width: next });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -125,7 +153,7 @@ export function CanvasOutlinePanel({
         : event.key === 'End'
           ? fitting
           : clamp(shown + (event.key === 'ArrowLeft' ? STEP : -STEP), limit);
-    onViewChange({ width: next });
+    resize(next, shown);
   };
 
   const toggleLabel = t(collapsed ? 'board.outline.expand' : 'board.outline.collapse');
@@ -148,8 +176,8 @@ export function CanvasOutlinePanel({
           aria-label={t('board.outline.resize')}
           aria-controls={id}
           aria-valuemin={OUTLINE_MIN_WIDTH}
-          aria-valuemax={Math.max(fit, width)}
-          aria-valuenow={width}
+          aria-valuemax={Math.max(fit, shownWidth)}
+          aria-valuenow={shownWidth}
           tabIndex={0}
           onFocus={() => measure()}
           onPointerDown={startDrag}
@@ -159,7 +187,7 @@ export function CanvasOutlinePanel({
           onLostPointerCapture={endDrag}
           onDoubleClick={() => {
             const { fitting, shown } = measure();
-            onViewChange({ width: shown >= fitting ? OUTLINE_MIN_WIDTH : fitting });
+            resize(shown === fitting ? OUTLINE_MIN_WIDTH : fitting, shown);
           }}
           onKeyDown={onKeyDown}
           className={`absolute inset-y-2 -left-[5px] z-10 w-2 cursor-col-resize touch-none rounded-full outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:rounded-full hover:after:bg-primary ${ringClass}`}

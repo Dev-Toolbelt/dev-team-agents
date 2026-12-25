@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, Search, UserRound } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -57,7 +57,7 @@ const KIND_WORD: Readonly<Record<OutlineItem['kind'], MessageKey | null>> = { se
  * same hierarchy, reachable without a pointer. Arrow keys move, open and close; Home and End
  * jump; Enter or Space selects the item on the canvas. One tab stop (roving `tabindex`).
  */
-export function CanvasOutline({
+export const CanvasOutline = memo(function CanvasOutline({
   items,
   selectedId,
   onSelect,
@@ -239,7 +239,7 @@ export function CanvasOutline({
       </ul>}
     </div>
   );
-}
+});
 
 /** An icon that states something: named for assistive technology and explained on hover. */
 function Stated({ label, hint = label, children }: { label: string; hint?: string; children: ReactNode }) {

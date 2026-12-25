@@ -17,7 +17,9 @@ import { BUTTON_FOCUS_BORDER, usePointerFocus } from '../usePointerFocus.js';
 
 // `nodrag nopan` keeps a press on the toolbar from reaching React Flow's pan handler.
 const BUTTON_CLASS = 'nodrag nopan text-muted-foreground hover:text-foreground';
-const PRESSED_CLASS = 'border-primary bg-primary/10 text-primary hover:text-primary focus-visible:border-primary dark:focus-visible:border-primary';
+// The `dark:` and `hover:` forms outweigh those of the outline `Button`.
+const PRESSED_CLASS =
+  'border-primary bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary focus-visible:border-primary dark:border-primary dark:bg-primary/10 dark:hover:bg-primary/10 dark:focus-visible:border-primary';
 const DISABLED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export interface CanvasToolbarProps {

@@ -105,7 +105,7 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
   return (
     <div
       data-collapsed={collapsed}
-      className={cn('relative flex h-full shrink-0 flex-col gap-2 border-r bg-card/60 pb-3', collapsed ? 'w-16 px-1.5 pt-3' : 'w-56 px-2.5 pt-1', className)}
+      className={cn('relative flex h-full shrink-0 flex-col gap-2 border-r bg-card/60 pb-3', collapsed ? 'w-16 px-1.5 pt-3' : 'w-56 px-2.5 pt-0.5', className)}
     >
       {windowButtons && collapsed ? <div aria-hidden="true" data-window-buttons="" className="app-drag h-6 shrink-0" /> : null}
       {/* Expanded, this row is level with the macOS window buttons, which sit at its left. */}

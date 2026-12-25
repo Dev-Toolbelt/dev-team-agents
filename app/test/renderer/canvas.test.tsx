@@ -11,6 +11,8 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
+import { WorkspaceProvider } from '../../src/renderer/navigation/WorkspaceProvider.js';
+import { DEFAULT_NAVIGATION_STATE, type OutlineView } from '../../src/shared/navigationState.js';
 import { Board } from './boardHost.js';
 import type { BoardFeed, BoardSession, TaskGraph, TaskGraphResult } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
@@ -520,6 +522,11 @@ describe('Canvas view', () => {
     expect(screen.queryByText('Old session')).not.toBeInTheDocument();
     const toggle = within(toolbar).getByRole('button', { name: 'Hide finished older than 1 day' });
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toHaveClass('border-primary', 'bg-primary/10', 'hover:bg-primary/10', 'focus-visible:border-primary');
+    expect(toggle).toHaveClass('dark:border-primary', 'dark:bg-primary/10', 'dark:hover:bg-primary/10', 'dark:focus-visible:border-primary');
+    expect(toggle).not.toHaveClass('dark:border-input');
+    expect(toggle).not.toHaveClass('dark:bg-input/30');
+    expect(toggle).not.toHaveClass('dark:hover:bg-input/50');
     act(() => toggle.focus());
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Hiding ended sessions and finished turns older than 1 day (1 hidden)');
     await user.click(toggle);
@@ -1023,6 +1030,49 @@ describe('Canvas view — collapsed outline', () => {
       act(() => button.blur());
       await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
     }
+  });
+});
+
+describe('Canvas view — the saved outline', () => {
+  async function renderSaved(outline: OutlineView, tabs = 1) {
+    installBridge(
+      fakeBridge({
+        taskBoard: vi.fn(() => Promise.resolve(feed())),
+        onTaskBoard: vi.fn(() => () => undefined),
+        taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
+        onTaskGraph: vi.fn(() => () => undefined),
+      }),
+    );
+    render(
+      <WorkspaceProvider initialState={{ ...DEFAULT_NAVIGATION_STATE, outline }}>
+        {Array.from({ length: tabs }, (_, index) => (
+          <Board key={index} clock={clock} />
+        ))}
+      </WorkspaceProvider>,
+    );
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getAllByRole('group', { name: 'View' })).toHaveLength(tabs));
+    for (const view of screen.getAllByRole('group', { name: 'View' })) await user.click(within(view).getByRole('button', { name: 'Canvas' }));
+    await waitFor(() => expect(screen.getAllByRole('toolbar', { name: 'Canvas controls' })).toHaveLength(tabs), { timeout: 5_000 });
+    return user;
+  }
+  const widths = () => screen.getAllByRole('separator', { name: 'Resize outline' }).map((each) => each.getAttribute('aria-valuenow'));
+
+  it('[spec:canvas-view#S12] opens collapsed and at the saved width', async () => {
+    const user = await renderSaved({ collapsed: true, width: 360 });
+    expect(screen.queryByRole('separator', { name: 'Resize outline' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+    expect(widths()).toEqual(['360']);
+  });
+
+  it('[spec:canvas-view#S12] shares one width between two project tabs', async () => {
+    const user = await renderSaved({ width: 360 }, 2);
+    expect(widths()).toEqual(['360', '360']);
+
+    act(() => screen.getAllByRole('separator', { name: 'Resize outline' })[0]!.focus());
+    await user.keyboard('{Home}');
+    expect(widths()).toEqual(['288', '288']);
   });
 });
 
