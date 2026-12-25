@@ -62,7 +62,6 @@ export interface IntakePrefill {
 }
 
 export interface IntakeRequest {
-  readonly nonce: number;
   readonly view: IntakeView;
   /** Where to go back to when the intake closes; `null` stays on Projects. */
   readonly returnPlace: ShellPlace | null;
@@ -106,6 +105,8 @@ export interface RunsContextValue {
   readonly runAgain: (ref: WorkflowRunRef) => Promise<void>;
   readonly intakeRequest: IntakeRequest | null;
   readonly requestIntake: (view: IntakeView, prefill?: IntakePrefill) => void;
+  /** The Projects screen took the request; mounting it later must not replay it. */
+  readonly clearIntakeRequest: () => void;
   /** Navigation of the shell. */
   readonly navigate: (place: ShellPlace) => void;
   readonly place: ShellPlace;
@@ -513,11 +514,12 @@ export function RunsProvider({
     (view, prefill) => {
       const from = placeRef.current;
       const atHome = from.tabId === HOME_PLACE.tabId && from.section === HOME_PLACE.section;
-      setIntakeRequest((previous) => ({ nonce: (previous?.nonce ?? 0) + 1, view, returnPlace: atHome ? null : from, prefill: prefill ?? null }));
+      setIntakeRequest({ view, returnPlace: atHome ? null : from, prefill: prefill ?? null });
       navigate(HOME_PLACE);
     },
     [navigate],
   );
+  const clearIntakeRequest = useCallback(() => setIntakeRequest(null), []);
 
   const runAgain = useCallback(
     async (ref: WorkflowRunRef) => {
@@ -591,6 +593,7 @@ export function RunsProvider({
       runAgain,
       intakeRequest,
       requestIntake,
+      clearIntakeRequest,
       navigate,
       place: shownPlace,
       openProject: (projectId: string) => openProjectRef.current(projectId),
@@ -602,7 +605,7 @@ export function RunsProvider({
       setDockOpen,
       autoOpenDock,
     }),
-    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, detailOf, openDetail, closeDetail, minimize, dropTab, resumeRun, runAgain, intakeRequest, requestIntake, navigate, shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
+    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, detailOf, openDetail, closeDetail, minimize, dropTab, resumeRun, runAgain, intakeRequest, requestIntake, clearIntakeRequest, navigate,shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
   );
 
   const draftsValue = useMemo(() => ({ drafts, setDraft, clearDraft }), [drafts, setDraft, clearDraft]);

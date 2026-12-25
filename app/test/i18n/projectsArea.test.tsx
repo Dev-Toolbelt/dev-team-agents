@@ -137,7 +137,7 @@ describe('the project list and its row [spec:app-interface-translation#S2]', () 
     await screen.findByText('dir-a');
     expect(screen.queryByRole('columnheader', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(screen.queryByText('missing')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /dir-a — open settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /dir-a — open project/i })).not.toBeInTheDocument();
     expect(screen.getByText('dir-a')).toBeInTheDocument();
   });
 
@@ -149,7 +149,7 @@ describe('the project list and its row [spec:app-interface-translation#S2]', () 
     expect(screen.getByText('missing')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Notifications' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Worktree' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /dir-a — open settings/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /dir-a — open project/i })).toBeInTheDocument();
   });
 
   it('shows the unbind dialog in Portuguese, with the quarantine path as received [spec:app-interface-translation#S2]', async () => {

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, type RefObject } from 'react';
 import { Coins, Cpu, FolderGit2, GitBranch } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -88,6 +88,7 @@ export function TaskDetailDialog({
   node,
   now,
   asOf,
+  board,
   onClose,
 }: {
   item: KanbanItem | null;
@@ -95,11 +96,13 @@ export function TaskDetailDialog({
   node: GraphNode | undefined;
   now: number;
   asOf?: number | undefined;
+  /** The board that opened the dialog: another tab may hold a card with the same key. */
+  board: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
   return (
     <Dialog open={item !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      {item === null ? null : <TaskDetail item={item} projectId={projectId} node={node} now={now} asOf={asOf} />}
+      {item === null ? null : <TaskDetail item={item} projectId={projectId} node={node} now={now} asOf={asOf} board={board} />}
     </Dialog>
   );
 }
@@ -110,12 +113,14 @@ function TaskDetail({
   node,
   now,
   asOf,
+  board,
 }: {
   item: KanbanItem;
   projectId: string;
   node: GraphNode | undefined;
   now: number;
   asOf?: number | undefined;
+  board: RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   const { session, task } = item;
@@ -157,7 +162,7 @@ function TaskDetail({
       className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
       onCloseAutoFocus={(event) => {
         // No trigger element: hand focus back to the card the dialog was opened from.
-        const card = Array.from(document.querySelectorAll<HTMLElement>('[data-card]')).find((each) => each.dataset['card'] === key);
+        const card = Array.from(board.current?.querySelectorAll<HTMLElement>('[data-card]') ?? []).find((each) => each.dataset['card'] === key);
         const opener = card?.querySelector<HTMLElement>('[data-card-open]');
         if (opener !== null && opener !== undefined) {
           event.preventDefault();

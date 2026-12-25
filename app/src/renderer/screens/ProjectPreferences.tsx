@@ -88,7 +88,6 @@ interface AwaitingReload {
  * about than an explicit Save. A failed save stops at the failing key and says which keys
  * were written before it — the batch is not a transaction and the screen does not pretend
  * otherwise.
- *
  */
 export function ProjectPreferences({
   projectId,
@@ -136,7 +135,6 @@ export function ProjectPreferences({
   // of the page (a short final section never reaches that line). Listened for in the
   // capture phase because the scrolling element is an ancestor, not the window.
   const [activeSection, setActiveSection] = useState<string>(GROUPS[0]?.id ?? '');
-  //
   // Not computed while the form is hidden (another section, or the whole screen in the
   // background): every section is `display: none` then, all tops read 0, and the last
   // group would be highlighted. Re-running on activation recomputes from real layout.

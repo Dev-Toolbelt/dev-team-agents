@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ProjectRecord } from '../../shared/api.js';
 import { hostPlatformFrom, isSameDirectory } from '../../shared/directoryPaths.js';
 import { derivedProjectIconColor, type ProjectIcon, type ProjectIcons } from '../../shared/projectIcons.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { useCopy } from '../newProject/copy.js';
 import { EnsureRuns, useRunNames, useRuns } from '../runs/RunsProvider.js';
 import { basename } from '../screens/ProjectRow.js';
@@ -48,6 +49,13 @@ export function useProjectsDirectory(): ProjectsDirectoryValue {
   const value = useContext(DirectoryContext);
   if (value === null) throw new Error('useProjectsDirectory needs a ProjectsDirectoryProvider');
   return value;
+}
+
+/** What to call a project nothing names yet: the list is on its way, or could not be read. */
+export function useUnnamedProject(): string {
+  const t = useT();
+  const { list } = useProjectsDirectory();
+  return list.phase === 'done' && !list.result.ok ? t('nav.picker.unavailable') : t('nav.picker.loading');
 }
 
 export function ProjectsDirectoryProvider({ children }: { children: ReactNode }) {

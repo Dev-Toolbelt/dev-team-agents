@@ -176,12 +176,12 @@ describe('ProjectSettings — navigation', () => {
     const user = userEvent.setup();
     render(<Shell environment={environment()} initialState={DEFAULT_NAVIGATION_STATE} />);
 
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
+    await user.click(await screen.findByRole('button', { name: 'project-1 — open project' }));
     await vi.waitFor(() => expect(projectTab()).toHaveFocus());
     expect(projectTab()).toHaveAttribute('aria-selected', 'true');
 
     await user.click(screen.getByRole('tab', { name: 'All projects' }));
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
+    await user.click(await screen.findByRole('button', { name: 'project-1 — open project' }));
     expect(screen.getAllByRole('tab')).toHaveLength(2);
   });
 

@@ -578,6 +578,7 @@ function Kanban({
         node={openItem === null ? undefined : nodes.get(cardKey(openItem.session.session_id, openItem.task.key))}
         now={openItem?.task.column === 'in_progress' ? tick : coarseNow}
         asOf={project.as_of}
+        board={root}
         onClose={() => setOpenCard(null)}
       />
     </div>

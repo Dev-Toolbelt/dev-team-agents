@@ -59,7 +59,8 @@ import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './sto
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
 import { applicationMenuTemplate, trayMenuTemplate } from './menuTemplates.js';
-import { hasPendingSettingsWrites, readSettings, settleSettingsWrites, writeAutomaticUpdates, writeBoardSettings, writeOpenAtLogin } from './settings.js';
+import { holdQuitForWrites } from './quitWrites.js';
+import { hasPendingSettingsWrites,readSettings, settleSettingsWrites, writeAutomaticUpdates, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
 import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
 
@@ -593,12 +594,7 @@ if (!primaryInstance) {
       app.quit();
     });
   });
-  // The renderer's last save (the workspace tabs) arrives while the windows close, after `before-quit`.
-  app.on('will-quit', (event) => {
-    if (!hasPendingSettingsWrites()) return;
-    event.preventDefault();
-    void settleSettingsWrites(WRITE_SETTLE_MS).finally(() => app.quit());
-  });
+  holdQuitForWrites(app, hasPendingSettingsWrites, () => settleSettingsWrites(WRITE_SETTLE_MS));
   void app.whenReady().then(onReady);
 }
 

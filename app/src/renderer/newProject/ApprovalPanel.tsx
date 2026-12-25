@@ -29,7 +29,7 @@ export function ApprovalPanel({
 }) {
   const COPY = useCopy();
   const scopedId = useScopedId();
-  const [choice,setChoice] = useState<string | null>(null);
+  const [choice, setChoice] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [problem, setProblem] = useState<string | null>(null);

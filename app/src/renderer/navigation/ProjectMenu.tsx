@@ -14,7 +14,7 @@ import { bindModeDescription, bindModeLabel } from '../bindModes.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { EditableProjectTitle } from '../screens/EditableProjectTitle.js';
 import { PinDialog, UnbindDialog } from '../screens/ProjectDialogs.js';
-import { HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from '../screens/ProjectHealthCheck.js';
+import { EnsureProjectHealthChecks, HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from '../screens/ProjectHealthCheck.js';
 import { ProjectPath } from '../screens/ProjectPath.js';
 import { basename } from '../screens/ProjectRow.js';
 import { WriteButton } from '../WriteButton.js';
@@ -34,8 +34,12 @@ export interface ProjectMenuProps {
 }
 
 export function ProjectMenu(props: ProjectMenuProps) {
-  // Keyed: a health result or an open dialog of one project must not carry over to another.
-  return <Menu key={props.project.project_id} {...props} />;
+  // Keyed: an open dialog of one project must not carry over to another.
+  return (
+    <EnsureProjectHealthChecks>
+      <Menu key={props.project.project_id} {...props} />
+    </EnsureProjectHealthChecks>
+  );
 }
 
 function Menu({ project, environment, open, onOpenChange, healthCheckNonce = 0, onHealthCheckConsumed, returnFocusTo }: ProjectMenuProps) {

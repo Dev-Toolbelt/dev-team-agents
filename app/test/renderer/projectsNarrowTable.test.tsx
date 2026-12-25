@@ -45,7 +45,9 @@ const span = (row: HTMLElement, layout: 'wide' | 'narrow') =>
 describe('Projects — the narrow table', () => {
   it('repeats every hidden column, named, under the project name', async () => {
     mount();
-    const row = (await screen.findByRole('button', { name: /project-1 — open settings/i })).closest('tr')!;
+    // The folders land after the list and remount the rows: query only once they are in.
+    await screen.findByText(/drag projects here/i);
+    const row = (await screen.findByRole('button', { name: /project-1 — open project/i })).closest('tr')!;
     const details = row.querySelector<HTMLElement>('[data-narrow-details]')!;
 
     expect(hasClasses(details, NARROW_ONLY)).toBe(true);

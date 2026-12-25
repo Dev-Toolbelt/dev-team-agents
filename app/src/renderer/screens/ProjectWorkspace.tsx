@@ -173,7 +173,13 @@ export function ProjectWorkspace({
       )}
       {panel(
         'plugins',
-        <ProjectPlugins project={project} environment={environment} onDirtyChange={setPluginDirty} onRunningChange={setPluginRunning} />,
+        <ProjectPlugins
+          project={project}
+          environment={environment}
+          onDirtyChange={setPluginDirty}
+          onRunningChange={setPluginRunning}
+          active={onShow('plugins')}
+        />,
       )}
       {panel(
         'integrations',
@@ -237,15 +243,16 @@ function Library({
   request: LibraryFocus | undefined;
   onRequestHandled: (() => void) | undefined;
 }) {
-  const outputs = useRunOutputs(project);
+  const outputs = useRunOutputs(project, active);
   const [focus, setFocus] = useState<LibraryFocus | null>(null);
   const handled = useRef(0);
   useEffect(() => {
-    if (request === undefined || request.token === handled.current || outputs.state.phase === 'loading') return;
+    // A stale list may not hold the run asked for yet: the request waits for the read on return.
+    if (request === undefined || request.token === handled.current || outputs.state.phase === 'loading' || outputs.stale) return;
     handled.current = request.token;
     if (outputs.state.phase === 'ready') setFocus(request);
     onRequestHandled?.();
-  }, [request, outputs.state.phase]);
+  }, [request, outputs.state.phase, outputs.stale]);
 
   return (
     <ProjectRunOutputs

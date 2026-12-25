@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { useT } from '../i18n/LanguageProvider.js';
 import { ProjectIcon } from './ProjectIcon.js';
 import { ProjectPicker, useProjectEntries } from './ProjectPicker.js';
-import { useProjectsDirectory } from './ProjectsDirectory.js';
+import { useProjectsDirectory, useUnnamedProject } from './ProjectsDirectory.js';
 
 export interface ProjectSwitcherProps {
   /** The project of the tab on show; `null` is All projects. */
@@ -28,8 +28,9 @@ export function ProjectSwitcher({ projectId, collapsed, onPick, onPickAll, onNew
   const t = useT();
   const entries = useProjectEntries();
   const { projectNames, iconOf } = useProjectsDirectory();
+  const unnamed = useUnnamedProject();
   const entry = entries.find((each) => each.id === projectId);
-  const name = projectId === null ? t('nav.allProjects') : (entry?.name ?? projectNames[projectId] ?? t('nav.picker.loading'));
+  const name = projectId === null ? t('nav.allProjects') : (entry?.name ?? projectNames[projectId] ?? unnamed);
   const label = t('nav.switcher.current', { name });
 
   return (

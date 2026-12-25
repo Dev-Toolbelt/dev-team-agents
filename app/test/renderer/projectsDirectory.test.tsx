@@ -64,7 +64,7 @@ describe('ProjectsDirectory — the list', () => {
         <Projects environment={environment()} />
       </ProjectsDirectoryProvider>,
     );
-    await screen.findByRole('button', { name: /alpha — open settings/i });
+    await screen.findByRole('button', { name: /alpha — open project/i });
 
     expect(listProjects).toHaveBeenCalledTimes(1);
     expect(projectNames).toHaveBeenCalledTimes(1);

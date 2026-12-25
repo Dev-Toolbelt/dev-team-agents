@@ -88,7 +88,7 @@ const renderShell = () => renderScreen(<Shell environment={environment()} initia
 
 /** Opens the project's tab from the list, then its menu; Pin and Unbind live there now. */
 async function openProjectMenu(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: /project-1 — open settings/i }));
+  await user.click(await screen.findByRole('button', { name: /project-1 — open project/i }));
   await user.click(await screen.findByRole('button', { name: 'Project menu for project-1' }));
 }
 
@@ -99,7 +99,7 @@ async function acknowledgeUnbind(user: ReturnType<typeof userEvent.setup>, dialo
 
 describe('Projects — preference badges and the path', () => {
   function rowFor(name: string) {
-    return screen.getByRole('button', { name: new RegExp(`${name} — open settings`) }).closest('tr')!;
+    return screen.getByRole('button', { name: new RegExp(`${name} — open project`) }).closest('tr')!;
   }
 
   it('has no Path column, and the path is on the name\'s tooltip', async () => {
@@ -116,7 +116,7 @@ describe('Projects — preference badges and the path', () => {
     }
     // `auto_update` does nothing in a bound project (ADR-0071), so the table has no column for it.
     expect(screen.queryByRole('columnheader', { name: 'Auto-update' })).not.toBeInTheDocument();
-    await user.hover(screen.getByRole('button', { name: /project-1 — open settings/i }));
+    await user.hover(screen.getByRole('button', { name: /project-1 — open project/i }));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('/repo/project-1');
   });
 

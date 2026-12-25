@@ -1,13 +1,56 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
-import { useAction } from '../useOperation.js';
+import { unreachable } from '../useOperation.js';
 import { isWithheld } from '../writeActionGating.js';
 import { WriteButton } from '../WriteButton.js';
 import type { DoctorReport, EnvironmentReport, OperationResult } from '../../shared/api.js';
+
+interface HealthCheck {
+  readonly running: boolean;
+  readonly result: OperationResult<DoctorReport> | null;
+}
+
+interface HealthChecks {
+  readonly checks: Readonly<Record<string, HealthCheck>>;
+  /** Starts one check for the project; a second one while it runs is ignored. */
+  readonly run: (projectId: string) => void;
+}
+
+const HealthChecksContext = createContext<HealthChecks | null>(null);
+
+const NOT_RUN: HealthCheck = { running: false, result: null };
+
+/**
+ * Every project's last health check, held above the project menu: the menu is drawn only for the
+ * tab on show, and a running check or its result must survive a tab change.
+ */
+export function ProjectHealthChecks({ children }: { children: ReactNode }) {
+  const [checks, setChecks] = useState<HealthChecks['checks']>({});
+  const pending = useRef(new Set<string>());
+  const run = useCallback((projectId: string) => {
+    if (pending.current.has(projectId)) return;
+    pending.current.add(projectId);
+    setChecks((previous) => ({ ...previous, [projectId]: { running: true, result: null } }));
+    void Promise.resolve()
+      .then(() => window.devteam.projectHealthCheck(projectId))
+      .catch(unreachable)
+      .then((result) => {
+        pending.current.delete(projectId);
+        setChecks((previous) => ({ ...previous, [projectId]: { running: false, result } }));
+      });
+  }, []);
+  const value = useMemo(() => ({ checks, run }), [checks, run]);
+  return <HealthChecksContext.Provider value={value}>{children}</HealthChecksContext.Provider>;
+}
+
+/** Uses the store above when there is one; a menu rendered on its own brings it. */
+export function EnsureProjectHealthChecks({ children }: { children: ReactNode }) {
+  return useContext(HealthChecksContext) === null ? <ProjectHealthChecks>{children}</ProjectHealthChecks> : <>{children}</>;
+}
 
 /**
  * The project's health check (ADR-0078): `devteam doctor <path>`, which also stamps
@@ -23,26 +66,21 @@ export function useProjectHealthCheck(
   requestNonce: number,
   onRequestConsumed: () => void,
   environment: EnvironmentReport | null,
-): { readonly running: boolean; readonly result: OperationResult<DoctorReport> | null; readonly run: () => void } {
-  const action = useAction((id: string) => window.devteam.projectHealthCheck(id));
+): HealthCheck & { readonly run: () => void } {
+  const store = useContext(HealthChecksContext);
+  if (store === null) throw new Error('useProjectHealthCheck needs ProjectHealthChecks');
   const handled = useRef(0);
-  const running = action.state.phase === 'pending';
+  const { running, result } = store.checks[projectId] ?? NOT_RUN;
 
   useEffect(() => {
     if (requestNonce <= 0 || requestNonce === handled.current) return;
     handled.current = requestNonce;
     onRequestConsumed();
     const withheld = environment === null || isWithheld(environment.withheld, 'doctor').withheld;
-    if (!running && !withheld) void action.run(projectId);
+    if (!withheld) store.run(projectId);
   }, [requestNonce]);
 
-  return {
-    running,
-    result: action.state.phase === 'done' ? action.state.result : null,
-    run: () => {
-      if (!running) void action.run(projectId);
-    },
-  };
+  return { running, result, run: () => store.run(projectId) };
 }
 
 export function HealthCheckButton({

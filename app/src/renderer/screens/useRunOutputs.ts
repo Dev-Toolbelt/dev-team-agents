@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { OperationResult, ProjectRecord, WorkflowOrigin, WorkflowOutputs } from '../../shared/api.js';
+import { useOnActivate } from '../useOnDeactivate.js';
 import { unreachable } from '../useOperation.js';
 
 /** What the project's run history says of one run; only a run listed there can be linked to. */
@@ -27,16 +28,25 @@ function samePath(a: string, b: string): boolean {
 
 /**
  * The outputs of one bound project, read when its Library first opens and again when a run on it
- * ends. A refresh keeps what is on screen until the new answer lands; `revision` counts the
- * refreshes that followed a run's end.
+ * ends; a run that ends while the Library is hidden is read on return. A refresh keeps what is on
+ * screen until the new answer lands; `revision` counts the refreshes that followed a run's end, and
+ * `stale` is true from a run's end until the read that covers it lands.
  */
-export function useRunOutputs(project: ProjectRecord): {
+export function useRunOutputs(
+  project: ProjectRecord,
+  active: boolean,
+): {
   readonly state: RunOutputsState;
+  readonly stale: boolean;
   readonly revision: number;
   readonly retry: () => void;
 } {
   const [state, setState] = useState<RunOutputsState>({ phase: 'loading' });
   const [revision, setRevision] = useState(0);
+  const [stale, setStale] = useState(false);
+  const shown = useRef(active);
+  shown.current = active;
+  const missedEnd = useRef(false);
   const alive = useRef(true);
   const sequence = useRef(0);
 
@@ -65,6 +75,7 @@ export function useRunOutputs(project: ProjectRecord): {
       }
       if (!alive.current || mine !== sequence.current) return;
       setState(next);
+      if (!missedEnd.current) setStale(false);
       if (afterRun) setRevision((count) => count + 1);
     },
     [project.path, project.project_id],
@@ -74,7 +85,10 @@ export function useRunOutputs(project: ProjectRecord): {
     alive.current = true;
     void read(false);
     const unsubscribe = window.devteam.onWorkflowEvent((message) => {
-      if (message.event.event === 'end' && samePath(message.projectPath, project.path)) void read(true);
+      if (message.event.event !== 'end' || !samePath(message.projectPath, project.path)) return;
+      setStale(true);
+      if (shown.current) void read(true);
+      else missedEnd.current = true;
     });
     return () => {
       alive.current = false;
@@ -82,10 +96,17 @@ export function useRunOutputs(project: ProjectRecord): {
     };
   }, [read, project.path]);
 
+  useOnActivate(active, () => {
+    if (!missedEnd.current) return;
+    missedEnd.current = false;
+    void read(true);
+  });
+
   const retry = useCallback(() => {
     setState({ phase: 'loading' });
+    missedEnd.current = false;
     void read(false);
   }, [read]);
 
-  return { state, revision, retry };
+  return { state, stale, revision, retry };
 }

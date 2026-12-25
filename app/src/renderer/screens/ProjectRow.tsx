@@ -276,7 +276,7 @@ export function ProjectRow({
       <TableCell style={depth > 0 ? { paddingLeft: `calc(0.5rem + ${depth * 1.5}rem)` } : undefined}>
         {/* The name only. `project_id` is a UUID that means nothing to the reader and is
             never rendered — `devteam list` in a terminal is where a debugger gets it. The
-            name is the way into the project's settings, so it is a real button. */}
+            name opens the project, so it is a real button. */}
         <span className={cn('flex items-center gap-2', NARROW_WRAP_ROW)}>
           <ProjectIcon icon={icon} name={name} />
           <Hint

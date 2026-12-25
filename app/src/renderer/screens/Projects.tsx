@@ -149,11 +149,11 @@ function ProjectsScreen({
   const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
 
   // An intake another tab asked for: the Runs start cards, or Run again.
-  const handledIntake = useRef(runsCtx.intakeRequest?.nonce ?? 0);
+  // Taken once, so it may be asked before this screen first mounts and is never replayed.
   useEffect(() => {
     const request = runsCtx.intakeRequest;
-    if (request === null || request.nonce === handledIntake.current) return;
-    handledIntake.current = request.nonce;
+    if (request === null) return;
+    runsCtx.clearIntakeRequest();
     flowReturnPlace.current = request.returnPlace;
     setFlow(request.view.kind === 'intake' ? request.view : { ...request.view, prefill: request.prefill });
   }, [runsCtx.intakeRequest]);

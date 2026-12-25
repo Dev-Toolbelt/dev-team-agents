@@ -31,7 +31,7 @@ export function PluginCatalogCard({ plugin, onOpen }: { plugin: PluginView; onOp
       <span className="flex flex-1 flex-col gap-3 p-4">
         <span className="flex items-start justify-between gap-3">
           <span className="min-w-0">
-            <h3 className="block truncate text-base font-semibold">{plugin.title}</h3>
+            <h4 className="block truncate text-base font-semibold">{plugin.title}</h4>
             {plugin.category?.label ? <span className="mt-0.5 block text-xs text-muted-foreground">{plugin.category.label}</span> : null}
           </span>
           <Badge variant={standing.variant} className={standing.className}>{standing.label}</Badge>

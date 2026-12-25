@@ -317,6 +317,13 @@ it('words the PATH notice in Portuguese with the folder name only', async () => 
   expect(await screen.findByText('Adicione a pasta bin ao seu PATH para usar esta ferramenta.')).toBeInTheDocument();
 });
 
+it('nests categories and card titles under the page title', async () => {
+  installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValue(ok(listing())) }));
+  render(<GlobalPlugins environment={environment()} />);
+  expect(await screen.findByRole('heading', { level: 4, name: 'RTK' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3 })).toBeInTheDocument();
+});
+
 it('keeps the page header while the list loads and after it fails', async () => {
   const pending = deferred<OperationResult<GlobalPluginList>>();
   installBridge(fakeBridge({ globalPlugins: vi.fn().mockReturnValueOnce(pending.promise) }));

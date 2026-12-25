@@ -10,6 +10,7 @@ import { BoardFeedProvider } from '../boardFeed.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { NotificationBell } from '../NotificationBell.js';
 import { RunsProvider, useRuns } from '../runs/RunsProvider.js';
+import { ProjectHealthChecks } from '../screens/ProjectHealthCheck.js';
 import type { ProjectsCommand } from '../screens/Projects.js';
 import type { WorkspaceStatus } from '../screens/ProjectWorkspace.js';
 import { toastInfo } from '../toasts.js';
@@ -19,7 +20,7 @@ import type { NavigationTab, SectionId } from '../../shared/navigationState.js';
 import { LeaveTabDialog, type LeaveRequest } from './LeaveTabDialog.js';
 import { ProjectMenu } from './ProjectMenu.js';
 import { useProjectEntries } from './ProjectPicker.js';
-import { ProjectsDirectoryProvider, useProjectsDirectory } from './ProjectsDirectory.js';
+import { ProjectsDirectoryProvider, useProjectsDirectory, useUnnamedProject } from './ProjectsDirectory.js';
 import { ProjectSwitcher } from './ProjectSwitcher.js';
 import { Sidebar } from './Sidebar.js';
 import { stripTabId, TabStrip } from './TabStrip.js';
@@ -67,7 +68,9 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   return (
     <ProjectsDirectoryProvider>
       <BoardFeedProvider>
-        <Shell {...props} />
+        <ProjectHealthChecks>
+          <Shell {...props} />
+        </ProjectHealthChecks>
       </BoardFeedProvider>
     </ProjectsDirectoryProvider>
   );
@@ -241,7 +244,8 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
     },
   });
 
-  const nameOfTab = (each: NavigationTab) => entries.find((entry) => entry.id === each.projectId)?.name ?? directory.projectNames[each.projectId] ?? t('nav.picker.loading');
+  const unnamed = useUnnamedProject();
+  const nameOfTab = (each: NavigationTab) => entries.find((entry) => entry.id === each.projectId)?.name ?? directory.projectNames[each.projectId] ?? unnamed;
   const guarded = guard === null ? undefined : state.tabs.find((each) => each.id === guard.tabId);
   const leaveRequest: LeaveRequest | null =
     guard === null || guarded === undefined

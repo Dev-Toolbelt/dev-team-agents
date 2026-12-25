@@ -94,7 +94,7 @@ describe('App — the footer and the navigation', () => {
     const user = userEvent.setup();
     installBridge(fakeBridge({ listProjects: vi.fn(() => Promise.resolve(ok({ current: '2.48.0', projects: [project()] }))) }));
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
+    await user.click(await screen.findByRole('button', { name: 'project-1 — open project' }));
     await user.click(sectionButton('Board'));
     expect(sectionButton('Board')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();

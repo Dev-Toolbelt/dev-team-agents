@@ -16,7 +16,7 @@ import type { NavigationTab } from '../../shared/navigationState.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { ProjectIcon } from './ProjectIcon.js';
 import { ProjectPicker, useProjectEntries } from './ProjectPicker.js';
-import { useProjectsDirectory } from './ProjectsDirectory.js';
+import { useProjectsDirectory, useUnnamedProject } from './ProjectsDirectory.js';
 import { sectionById } from './sections.js';
 import { tabShortcutLabel } from './useTabShortcuts.js';
 
@@ -80,6 +80,7 @@ export function TabStrip({
   const t = useT();
   const entries = useProjectEntries();
   const { projectNames, iconOf } = useProjectsDirectory();
+  const unnamed = useUnnamedProject();
   const keysId = useId();
   const root = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string | null, HTMLButtonElement>());
@@ -91,8 +92,8 @@ export function TabStrip({
   const ids: (string | null)[] = [null, ...tabs.map((tab) => tab.id)];
   const named = tabs.map((tab) => {
     const entry = entries.find((each) => each.id === tab.projectId);
-    // Before the list answers, the stored name is all there is; never the bare id.
-    const name = entry?.name ?? projectNames[tab.projectId] ?? t('nav.picker.loading');
+    // Without the list, the stored name is all there is; never the bare id.
+    const name = entry?.name ?? projectNames[tab.projectId] ?? unnamed;
     const title = t('nav.tabs.title', { name, section: t(sectionById(tab.section).labelKey) });
     return { tab, name, title, icon: entry?.icon ?? iconOf(tab.projectId) };
   });

@@ -403,7 +403,7 @@ A record to append by hand (the project's state directory is the path in its `.d
 echo '{"id":"'$(date +%s)'-1-1","ts":'$(date +%s)',"project_id":"<id>","session_id":"manual","level":"warning","code":"manual.test","message":"Manual check","dedupe_key":"","expires_at":0}' >> "$(cat .dev-team-agents/state-dir)/notifications.jsonl"
 ```
 
-**Project preferences are not app data.** The settings screen (click a project's name) reads
+**Project preferences are not app data.** The project's Preferences section (clicking a project's name opens or focuses its tab; a new tab starts on Board) reads
 `devteam prefs list` and writes through `devteam prefs set|unset --scope project`, so every
 change lands in the store's project layer and in the project's `resolved/preferences.json`,
 exactly as if it had been made in a terminal. The app keeps no copy of any preference.
@@ -509,12 +509,12 @@ case-insensitive with numeric-aware sorting, at both the root level and inside f
 shows, from `list --json`'s `preferences`, an On/Off badge for Worktree and Notifications — a dash when
 the CLI did not report the value. `auto_update` has no column and no row in Project Settings: it does
 nothing in a bound project, where a new version is applied with `devteam update` (ADR-0071). Pin and
-Unbind are on the project's own screen; Unbind asks for an explicit acknowledgement first.
+Unbind are in the project menu beside the project's name in the sidebar; Unbind asks for an explicit acknowledgement first.
 
 The Projects screen groups bound projects into folders (ADR-0021). Like a project's display name
 (ADR-0016), folders are the app's own record — `projectFolders` in `settings.json` — and never
 reach the CLI, `project.json` or the store. They are per machine. A project's display name is the
-title of its Project Settings screen and is edited in place: click the title (a text cursor shows on
+name is edited from the project menu beside the project's name in the sidebar (**Rename**), in place: click the name (a text cursor shows on
 hover), type, then **Enter** or ✓ saves and **Esc** or ✕ cancels. Saving an empty name goes back to the
 folder's basename. Display names are stored app-locally in `settings.json` and never reach the CLI or
 `project.json`.

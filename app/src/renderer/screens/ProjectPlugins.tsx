@@ -11,6 +11,7 @@ import { PageLayout } from '../PageLayout.js';
 import { PluginCard } from '../plugins/PluginCard.js';
 import { PluginCatalogCard } from '../plugins/PluginCatalogCard.js';
 import { Empty, Loading, Problem } from '../Problem.js';
+import { useOnActivate } from '../useOnDeactivate.js';
 import { useOperation } from '../useOperation.js';
 
 /**
@@ -26,9 +27,12 @@ export function ProjectPlugins({
   environment,
   onDirtyChange,
   onRunningChange,
+  active = true,
 }: {
   project: ProjectRecord;
   environment: EnvironmentReport | null;
+  /** Whether the section is on show; it stays mounted while hidden and reads again on return. */
+  active?: boolean;
   onDirtyChange: (count: number) => void;
   /** How many actions are running across all cards, so leaving can warn about them. */
   onRunningChange: (count: number) => void;
@@ -37,6 +41,8 @@ export function ProjectPlugins({
   const scoped = useScopedId();
   const projectId = project.project_id;
   const { state, refreshing, reload } = useOperation(() => window.devteam.projectPlugins(projectId), [projectId]);
+  // Another tab of the same project may have written since; drafts live in the cards and stay.
+  useOnActivate(active, reload);
   const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
   const setCardOpen = useCallback((name: string, open: boolean) => {
     setOpenCards((previous) => (previous[name] === open ? previous : { ...previous, [name]: open }));
