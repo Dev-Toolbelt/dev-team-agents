@@ -639,15 +639,16 @@ execution trace, so the renderer never re-derives a link.
   fit, zoom, collapse level (a menu: sessions, turns, top-level agents, everything), focus, token
   heatmap, hide finished (on by default: ended sessions and finished turns older than the board's
   retention are not drawn, unless they hold an open PR/MR) and full screen. **Full screen** is an
-  overlay over the app window, not the Fullscreen API (Esc leaves). Ended sessions start collapsed;
-  the Period filter applies.
+  overlay over the app window, not the Fullscreen API (Esc leaves), and it opens with the outline
+  collapsed. Ended sessions start collapsed; the Period filter applies.
 - **Outline:** a keyboard-navigable `role="tree"` list (the accessible fallback) on the right, with
   search, expand all and collapse all. Each icon names what it means in a tooltip, and a running row
   spins. The button on its title row collapses it to a narrow rail that reopens it. Its left edge
   resizes it, by dragging, by double click (fit the text) or from the keyboard (Left, Right, Home,
   End), from 288 px to the width of the widest open row. A panel left wider by rows folded since
   keeps its width when resized, while End and double click fit the open rows. The width and the
-  collapsed state are kept in the app's `settings.json`, one value for every project.
+  collapsed state are kept in the app's `settings.json`, one value for every project. Collapsing or
+  reopening it in full screen is not saved, and leaving brings the saved state back.
 - **Focus ring:** a click on an outline row or a toolbar button leaves no ring; Tab and the arrow
   keys show one.
 - **Session status:** an ended session's frame has a green border and the word *Ended*; an idle one

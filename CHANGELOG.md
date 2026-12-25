@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
+- **Canvas full screen opens with the outline collapsed.** It can be reopened there, and leaving full screen brings back its previous state.
 - **Board and Canvas head with the section name** ("Board", "Board > Canvas") instead of the project name.
 - **The sidebar toggle sits on the top row**, the logo is larger with space below it, and the notification bell has more room from the window edge.
 - **Autopilot offers its next steps as questions (ADR-0089).** A running run says in plain words to write any message, which pauses it and shows the options. Pause and end ask the question with options you can choose, instead of telling you to type a `/devteam:autopilot` command. The typed commands still work.

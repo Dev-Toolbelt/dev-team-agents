@@ -92,7 +92,9 @@ decisions 2 and 6. Plan:
   Canvas outline panel. It is one value for the whole app, not one per project or tab, and it is
   absent at the defaults (open, 288 px). Reading drops a width that is not a finite number, and
   rounds and clamps the rest to 288–2000 px. A saved state without the field stays valid. A window
-  too narrow for the saved width shows a narrower panel and does not overwrite it.
+  too narrow for the saved width shows a narrower panel and does not overwrite it. In the canvas's
+  full screen the panel starts collapsed on every entry, and that collapsed state is never saved;
+  a width changed there is.
 - The expanded sidebar starts with a header row that holds the collapse button at its right, and the
   logo sits below it at full width. On macOS the row is level with the window buttons. Windows and
   Linux draw the same row without them, so the layout is the same on every platform. The collapsed
