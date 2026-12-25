@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAccount } from '../account/AccountContext.js';
 import { BoardFeedProvider } from '../boardFeed.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { MAIN_AREA_CLASS } from '../mainAreaClass.js';
 import { NotificationBell } from '../NotificationBell.js';
 import { RunsProvider, useRuns } from '../runs/RunsProvider.js';
 import { ProjectHealthChecks } from '../screens/ProjectHealthCheck.js';
@@ -24,6 +25,7 @@ import { ProjectsDirectoryProvider, useProjectsDirectory, useUnnamedProject } fr
 import { ProjectSwitcher } from './ProjectSwitcher.js';
 import { Sidebar } from './Sidebar.js';
 import { stripTabId, TabStrip } from './TabStrip.js';
+import { useSidebarCollapse } from './useSidebarCollapse.js';
 import { useTabShortcuts } from './useTabShortcuts.js';
 import { useWorkspace } from './WorkspaceProvider.js';
 import { AllProjectsTab, ProjectTab, workspacePanelId, type WorkspaceShared } from './WorkspaceTab.js';
@@ -342,7 +344,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   const record = tab === null ? undefined : directory.projects?.find((each) => each.project_id === tab.projectId);
   const unsavedTabIds = new Set(state.tabs.filter((each) => (statuses[each.id]?.unsavedTotal ?? 0) > 0).map((each) => each.id));
   const bell = useRef<HTMLDivElement>(null);
-  const collapsed = state.sidebarCollapsed;
+  const { collapsed, setCollapsed } = useSidebarCollapse(tab, state.sidebarCollapsed, workspace.setSidebarCollapsed);
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -351,7 +353,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
         current={section}
         onSelect={showSection}
         collapsed={collapsed}
-        onCollapsedChange={workspace.setSidebarCollapsed}
+        onCollapsedChange={setCollapsed}
         windowButtons={onMac}
         {...(tab !== null ? { unsaved: statuses[tab.id]?.unsaved ?? {} } : {})}
         switcher={
@@ -401,8 +403,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
             ) : undefined
           }
         />
-        {/* `relative` makes this the containing block of every `sr-only` text inside; `min-h-0` keeps it in the window. */}
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-auto px-6 py-5">
+        <main className={MAIN_AREA_CLASS}>
           {banners}
           {visited.has(null) ? (
             <AllProjectsTab

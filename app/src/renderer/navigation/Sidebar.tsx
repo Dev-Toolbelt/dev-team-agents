@@ -6,7 +6,7 @@ import { useId, type ReactNode } from 'react';
 import { PanelLeftClose } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Hint } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { SectionId } from '../../shared/navigationState.js';
 import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
@@ -49,7 +49,6 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
     const name = count === 0 ? label : `${label}, ${countText}`;
     const button = (
       <button
-        key={id}
         type="button"
         aria-current={id === current ? 'page' : undefined}
         aria-label={name}
@@ -77,12 +76,12 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
         )}
       </button>
     );
-    return collapsed ? (
-      <Hint key={id} content={name} side="right">
-        {button}
-      </Hint>
-    ) : (
-      button
+    // The wrapper stays in both widths: a button remounted by the collapse would drop the focus.
+    return (
+      <Tooltip key={id}>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        {collapsed ? <TooltipContent side="right">{name}</TooltipContent> : null}
+      </Tooltip>
     );
   }
 
@@ -109,13 +108,14 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
       className={cn('relative flex h-full shrink-0 flex-col gap-2 border-r bg-card/60 py-3', collapsed ? 'w-16 px-1.5' : 'w-56 px-2.5', className)}
     >
       {windowButtons ? <div aria-hidden="true" data-window-buttons="" className="app-drag h-6 shrink-0" /> : null}
-      <div className={cn('app-drag flex shrink-0 items-center', collapsed ? 'justify-center' : 'justify-between gap-2')}>
-        <h1 className={cn(collapsed ? 'sr-only' : 'min-w-0 pl-1')}>
+      {/* The switcher row's columns: the wordmark is as wide as the switcher, the button sits over its menu. */}
+      <div className={cn('app-drag flex shrink-0 items-center', collapsed ? 'justify-center' : 'gap-1')}>
+        <h1 className={cn(collapsed ? 'sr-only' : 'min-w-0 flex-1')}>
           <span className="sr-only">dev-team-agents</span>
           {collapsed ? null : (
             <>
-              <img src={wordmarkLight} alt="" aria-hidden="true" className="h-7 w-auto dark:hidden" />
-              <img src={wordmarkDark} alt="" aria-hidden="true" className="hidden h-7 w-auto mix-blend-screen dark:block" />
+              <img src={wordmarkLight} alt="" aria-hidden="true" className="h-auto w-full dark:hidden" />
+              <img src={wordmarkDark} alt="" aria-hidden="true" className="hidden h-auto w-full mix-blend-screen dark:block" />
             </>
           )}
         </h1>

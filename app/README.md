@@ -186,6 +186,9 @@ no tab bar inside a project. Each tab is either **All projects** or one project.
   Global Skills).
 - **Runs**, **Settings** and **Account** sit at the foot of the sidebar in both scopes.
 - The sidebar collapses to icons. Its state is kept across restarts.
+- A visit to **Board** collapses the sidebar, and leaving it brings back the saved state. A visit is
+  one tab on the Board, so changing tabs starts or ends one. Expanding it there holds until the visit
+  ends. Nothing done with the toggle on the Board is saved.
 
 ### Tabs
 
@@ -221,9 +224,18 @@ no tab bar inside a project. Each tab is either **All projects** or one project.
   its first two letters (`nuvicms` gives NU).
 - An image is PNG or JPEG, up to 1 MB. Click the icon, or drop an image on it, to upload. The app
   re-encodes it to a square 128 px PNG. **Remove image** returns the icon to its initials.
-- The field sits at the top of **Preferences**.
+- The field sits at the top of the first tab of **Preferences**.
 - The icon is app-local. The color is stored in `settings.json`, and the image in the app's data
   folder. Teammates do not see it. It is kept after an unbind, so binding the project again restores it.
+
+### Preferences tabs
+
+- **Preferences** shows one group at a time, as line tabs like the ones on **Git**. Unknown keys get an
+  **Other** tab.
+- A tab shows how many of its fields have unsaved changes, and a warning mark while one of them holds
+  a value to fix.
+- Every group stays mounted, so drafts, the save bar and Cmd/Ctrl+S work from any tab. The save bar
+  sits above the status bar, beside the sidebar.
 
 ### Restored after a restart
 

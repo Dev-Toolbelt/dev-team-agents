@@ -8,7 +8,7 @@ import { Check, FolderPlus, Folders, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Hint } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { BoardProject } from '../../shared/api.js';
 import type { ProjectIcon as ProjectIconData } from '../../shared/projectIcons.js';
@@ -81,13 +81,11 @@ export function ProjectPicker({ trigger, hint, hintSide = 'bottom', side = 'bott
         setHinting(false);
       }}
     >
-      {hint === undefined ? (
-        button
-      ) : (
-        <Hint content={hint} side={hintSide} open={hinting && !open} onOpenChange={setHinting}>
-          {button}
-        </Hint>
-      )}
+      {/* The wrapper stays with or without a hint: a trigger remounted by it would drop the focus. */}
+      <Tooltip open={hint !== undefined && hinting && !open} onOpenChange={setHinting}>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        {hint !== undefined ? <TooltipContent side={hintSide}>{hint}</TooltipContent> : null}
+      </Tooltip>
       <PopoverContent
         side={side}
         align={align}

@@ -63,7 +63,8 @@ export function ProjectSwitcher({ projectId, collapsed, onPick, onPickAll, onNew
           </Button>
         }
       />
-      {menu}
+      {/* The menu's column is kept without a menu, so the switcher is one width on every tab. */}
+      <div className={collapsed ? 'contents' : 'size-8 shrink-0'}>{menu}</div>
     </div>
   );
 }
