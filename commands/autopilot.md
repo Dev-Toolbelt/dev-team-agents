@@ -40,7 +40,7 @@ Read the first word of $ARGUMENTS:
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
    Plan approval is always attended; it is never part of a run. Autopilot § Pre-flight point 1 covers a plan approved only in chat.
-2. **Existing run.** `devteam autopilot status --json`; other live runs in `runs` never block a start (autopilot § Parallel runs). A run `active` on this branch or worktree → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` on it → ask **Autopilot — resume it** (recommended, § Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
+2. **Existing run.** `devteam autopilot status --json`; other live runs in `runs` never block a start (autopilot § Parallel runs). A run `active` on this branch or worktree: when its `session_id` is this session, text 1 of autopilot § Next-step Questions; otherwise the reason the start cannot proceed on that branch, with the other-session question of the same section. Then stop. A run `paused-by-user` on it → autopilot § Next-step Questions question 2; when the user picks **End the run**, continue the start here.
 3. **Pre-flight.** Autopilot § Pre-flight, every point, attended. A budget flag in the arguments answers point 4 without asking. This command has no strategy step of its own, so point 6 isolates the run and every spawn of it carries that `WORKTREE_PATH` and `BRANCH`.
 4. **An `Autopilot…` label of point 7** → from the run's worktree, with `--allow` exactly as the label grants (autopilot § When It Applies):
 
@@ -74,7 +74,7 @@ Autopilot § Review, attended, with the run id from the arguments or, without on
 devteam autopilot end --path <run worktree> --run <run-id> --reason stopped --json
 ```
 
-Then autopilot § Morning Report for that run id (the run already ended, so its closing `end` is skipped). An agent still running finishes its current work; nothing new is spawned.
+Then autopilot § Morning Report for that run id (the run already ended, so its closing `end` is skipped), then its question 3 or 4 (autopilot § Next-step Questions). An agent still running finishes its current work; nothing new is spawned.
 
 ## Status
 
@@ -82,8 +82,8 @@ Then autopilot § Morning Report for that run id (the run already ended, so its 
 
 | State | Next action |
 |---|---|
-| `active` | No question: in the run's own session the guard would deny it and log it as a decision. Output exactly one line naming `/devteam:autopilot stop` and `/devteam:autopilot review <run-id>` |
-| `paused-by-user` | Ask **Autopilot — resume it** (recommended, § Resume) / **Stop it** (§ Stop) / **Review it now** (§ Review) |
+| `active` | Text 1 of autopilot § Next-step Questions when its `session_id` is this session; otherwise the other-session question of that section. No question in the run's own session: the guard would deny it |
+| `paused-by-user` | Question 2 of autopilot § Next-step Questions |
 | No run | Read `devteam autopilot list --json`. Ask **Review <latest run-id>** (offered when a run exists, recommended when it has decisions) / **Start a run** (§ Start, latest approved plan) / **Nothing now** |
 
 ---
