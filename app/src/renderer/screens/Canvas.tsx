@@ -47,12 +47,14 @@ import {
 } from '../canvasModel.js';
 import { CanvasGroup, type CanvasFlowGroup } from './CanvasGroup.js';
 import { CanvasClock, CanvasNode, STATUS_ICON, STATUS_TEXT_CLASS, WorktreeChip, type CanvasFlowNode } from './CanvasNode.js';
-import { CanvasOutline } from './CanvasOutline.js';
+import { CanvasOutlinePanel } from './CanvasOutlinePanel.js';
 import { CanvasToolbar } from './CanvasToolbar.js';
 import { ModelCostTable } from './ModelCostTable.js';
 import { PrBadge } from './PrBadge.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { useWorkspaceOptional } from '../navigation/WorkspaceProvider.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
+import { normalizeOutline, type OutlinePatch, type OutlineView } from '../../shared/navigationState.js';
 import type { BoardProject, GraphFindingDetail, GraphFindingDisposition, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
 
 const NODE_TYPES: NodeTypes = { canvasNode: CanvasNode, canvasGroup: CanvasGroup };
@@ -179,7 +181,7 @@ function CanvasBoard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState(false);
   const [heatOn, setHeatOn] = useState(false);
-  const [outlineOn, setOutlineOn] = useState(true);
+  const [outlinePanel, changeOutlinePanel] = useOutlineView();
 
   const collapsed = useMemo(() => effectiveCollapsed(graph, choices), [graph, choices]);
   const expanded = useMemo(() => explicitlyExpanded(choices), [choices]);
@@ -338,7 +340,7 @@ function CanvasBoard({
     const frame = requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], padding: 0.6, duration: 200, maxZoom: 1.2 }));
     return () => cancelAnimationFrame(frame);
   }, [pendingFit, flowNodes, flow]);
-  const outline = useMemo(() => outlineTree(graph, view.index, t), [graph, view.index, t]);
+  const outlineItems = useMemo(() => outlineTree(graph, view.index, t), [graph, view.index, t]);
 
   const fullScreen = useFullScreen(() => void flow.fitView({ padding: 0.1, duration: 200 }));
   // Nothing left to show takes the canvas, and its full screen, away: it comes back windowed.
@@ -416,8 +418,6 @@ function CanvasBoard({
                     onHideOld={() => setHideOldOn((was) => !was)}
                     retentionLabel={formatRetention(retentionHours, t)}
                     hiddenCount={hiddenOld}
-                    outlineOn={outlineOn}
-                    onOutline={() => setOutlineOn((was) => !was)}
                     fullScreen={fullScreen.on}
                     onFullScreen={fullScreen.toggle}
                   />
@@ -431,11 +431,14 @@ function CanvasBoard({
               </ReactFlow>
             </CanvasClock.Provider>
           </div>
-          {outlineOn ? (
-            <div className="w-72 shrink-0 overflow-auto rounded-lg border bg-card" data-panel="outline">
-              <CanvasOutline items={outline} selectedId={selectedId} onSelect={revealInCanvas} />
-            </div>
-          ) : null}
+          <CanvasOutlinePanel
+            items={outlineItems}
+            selectedId={selectedId}
+            onSelect={revealInCanvas}
+            view={outlinePanel}
+            onViewChange={changeOutlinePanel}
+            detailsOpen={selectedNode !== undefined}
+          />
           {selectedNode !== undefined ? (
             <NodeDetail
               node={selectedNode}
@@ -452,6 +455,14 @@ function CanvasBoard({
       </div>
     </div>
   );
+}
+
+/** The outline's saved state; kept here when the canvas renders outside the workspace. */
+function useOutlineView(): [OutlineView, (patch: OutlinePatch) => void] {
+  const workspace = useWorkspaceOptional();
+  const [local, setLocal] = useState<OutlineView>({});
+  const changeLocal = useCallback((patch: OutlinePatch) => setLocal((was) => normalizeOutline({ ...was, ...patch }) ?? {}), []);
+  return workspace === null ? [local, changeLocal] : [workspace.state.outline ?? {}, workspace.setOutline];
 }
 
 /**

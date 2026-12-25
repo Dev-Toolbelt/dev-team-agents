@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { ArchiveX, Crosshair, Flame, Layers, ListTree, Maximize2, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArchiveX, Crosshair, Flame, Layers, Maximize2, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,10 +13,11 @@ import {
 import { Hint } from '@/components/ui/tooltip';
 import { COLLAPSE_LEVELS, type CollapseLevel } from '../canvasModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { BUTTON_FOCUS_BORDER, usePointerFocus } from '../usePointerFocus.js';
 
 // `nodrag nopan` keeps a press on the toolbar from reaching React Flow's pan handler.
 const BUTTON_CLASS = 'nodrag nopan text-muted-foreground hover:text-foreground';
-const PRESSED_CLASS = 'border-primary bg-primary/10 text-primary hover:text-primary';
+const PRESSED_CLASS = 'border-primary bg-primary/10 text-primary hover:text-primary focus-visible:border-primary dark:focus-visible:border-primary';
 const DISABLED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export interface CanvasToolbarProps {
@@ -38,8 +39,6 @@ export interface CanvasToolbarProps {
   readonly retentionLabel: string;
   /** How many sessions and turns the retention hides right now. */
   readonly hiddenCount: number;
-  readonly outlineOn: boolean;
-  readonly onOutline: () => void;
   readonly fullScreen: boolean;
   readonly onFullScreen: () => void;
 }
@@ -62,11 +61,13 @@ function ToolButton({
   hint,
   pressed,
   disabled = false,
+  ringClass,
   onClick,
   children,
 }: {
   id: string;
   roving: Roving;
+  ringClass: string;
   label: string;
   hint?: string;
   pressed?: boolean;
@@ -92,7 +93,7 @@ function ToolButton({
           }
           onClick();
         }}
-        className={`${BUTTON_CLASS} ${DISABLED_CLASS} ${pressed === true ? PRESSED_CLASS : ''}`}
+        className={`${BUTTON_CLASS} ${DISABLED_CLASS} ${ringClass} ${pressed === true ? PRESSED_CLASS : BUTTON_FOCUS_BORDER}`}
       >
         {children}
       </Button>
@@ -126,6 +127,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
   const levelLabel = levelKey === undefined ? props.level : t(levelKey);
   const [active, setActive] = useState('fit');
   const roving: Roving = { active, onFocus: setActive };
+  const { ringClass, containerProps } = usePointerFocus();
 
   // The menu hands focus back to its trigger on close; that focus must not raise the trigger's
   // tooltip, or the next Esc would only close the tooltip.
@@ -140,15 +142,16 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       aria-label={t('board.toolbar.controls')}
       aria-orientation="vertical"
       onKeyDown={moveFocus}
+      {...containerProps}
       className="nodrag nopan flex flex-col gap-1 rounded-lg border bg-card/95 p-1 shadow-sm backdrop-blur-sm"
     >
-      <ToolButton id="fit" roving={roving} label={t('board.toolbar.fit')} onClick={props.onFitView}>
+      <ToolButton id="fit" roving={roving} ringClass={ringClass} label={t('board.toolbar.fit')} onClick={props.onFitView}>
         <Scan aria-hidden="true" />
       </ToolButton>
-      <ToolButton id="zoom-in" roving={roving} label={t('board.toolbar.zoomIn')} onClick={props.onZoomIn}>
+      <ToolButton id="zoom-in" roving={roving} ringClass={ringClass} label={t('board.toolbar.zoomIn')} onClick={props.onZoomIn}>
         <ZoomIn aria-hidden="true" />
       </ToolButton>
-      <ToolButton id="zoom-out" roving={roving} label={t('board.toolbar.zoomOut')} onClick={props.onZoomOut}>
+      <ToolButton id="zoom-out" roving={roving} ringClass={ringClass} label={t('board.toolbar.zoomOut')} onClick={props.onZoomOut}>
         <ZoomOut aria-hidden="true" />
       </ToolButton>
       <Divider />
@@ -170,7 +173,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
               tabIndex={active === 'show' ? 0 : -1}
               onFocus={() => setActive('show')}
               aria-label={t('board.toolbar.showLevel', { level: levelLabel })}
-              className={BUTTON_CLASS}
+              className={`${BUTTON_CLASS} ${ringClass} ${BUTTON_FOCUS_BORDER}`}
             >
               <Layers aria-hidden="true" />
             </Button>
@@ -210,7 +213,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       </DropdownMenu>
       <ToolButton
         id="focus"
-        roving={roving}
+        roving={roving} ringClass={ringClass}
         label={t('board.toolbar.focus')}
         hint={props.focusDisabled ? t('board.toolbar.focusNone') : t('board.toolbar.focusHint')}
         pressed={props.focusOn}
@@ -221,7 +224,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       </ToolButton>
       <ToolButton
         id="heat"
-        roving={roving}
+        roving={roving} ringClass={ringClass}
         label={t('board.toolbar.heat')}
         hint={t('board.toolbar.heatHint')}
         pressed={props.heatOn}
@@ -231,7 +234,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       </ToolButton>
       <ToolButton
         id="hide-old"
-        roving={roving}
+        roving={roving} ringClass={ringClass}
         label={t('board.toolbar.hideOld', { age: props.retentionLabel })}
         hint={
           props.hideOldOn
@@ -246,17 +249,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <ArchiveX aria-hidden="true" />
       </ToolButton>
       <Divider />
-      <ToolButton
-        id="outline"
-        roving={roving}
-        label={t('board.toolbar.outline')}
-        hint={t('board.toolbar.outlineHint')}
-        pressed={props.outlineOn}
-        onClick={props.onOutline}
-      >
-        <ListTree aria-hidden="true" />
-      </ToolButton>
-      <ToolButton id="full-screen" roving={roving} label={props.fullScreen ? t('board.toolbar.exitFullScreen') : t('board.toolbar.fullScreen')} onClick={props.onFullScreen}>
+      <ToolButton id="full-screen" roving={roving} ringClass={ringClass} label={props.fullScreen ? t('board.toolbar.exitFullScreen') : t('board.toolbar.fullScreen')} onClick={props.onFullScreen}>
         {props.fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
       </ToolButton>
     </div>

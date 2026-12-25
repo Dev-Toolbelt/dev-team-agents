@@ -461,7 +461,7 @@ describe('Canvas view', () => {
     expect(canvas).toContainElement(toolbar);
     expect(toolbar).toHaveAttribute('aria-orientation', 'vertical');
     expect(toolbar.closest('.react-flow__panel')).toHaveClass('top', 'left');
-    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen']) {
+    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Full screen']) {
       const button = within(toolbar).getByRole('button', { name });
       expect(button).toHaveClass('nodrag', 'nopan');
       expect(button).not.toHaveTextContent(name);
@@ -488,7 +488,6 @@ describe('Canvas view', () => {
       ['Focus', 'Focus: select an agent to focus on it'],
       ['Token heatmap', 'Token heatmap: shade agents by the tokens of their subtree'],
       ['Hide finished older than 1 day', 'Hiding ended sessions and finished turns older than 1 day'],
-      ['Outline', 'Outline: the canvas as a keyboard-navigable list'],
       ['Full screen', 'Full screen'],
     ];
     for (const [name, hint] of hints) {
@@ -562,7 +561,7 @@ describe('Canvas view', () => {
     expect(button('Fit view')).toHaveFocus();
     await user.keyboard('{ArrowUp}');
     expect(button('Full screen')).toHaveFocus();
-    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}');
+    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
     expect(button('Focus')).toHaveFocus();
     await user.keyboard('{Home}');
     expect(button('Fit view')).toHaveFocus();
@@ -591,22 +590,103 @@ describe('Canvas view', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
-  it('[spec:canvas-view#S12] opens the outline by default, to the right of the canvas, and toggles it', async () => {
+  it('[spec:canvas-view#S12] opens the outline by default, to the right of the canvas, and collapses it from its own title row', async () => {
     const user = userEvent.setup();
     renderCanvas();
-    await openCanvas(user);
+    const toolbar = await openCanvas(user);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
-    const outline = screen.getByRole('button', { name: 'Outline' });
-    expect(outline).toHaveAttribute('aria-pressed', 'true');
+    expect(within(toolbar).queryByRole('button', { name: /outline/i })).not.toBeInTheDocument();
     const tree = screen.getByRole('tree', { name: 'Canvas outline' });
     expect(canvas.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(canvas).not.toContainElement(tree);
 
-    await user.click(outline);
-    expect(outline).toHaveAttribute('aria-pressed', 'false');
+    const toggle = screen.getByRole('button', { name: 'Collapse outline' });
+    await user.click(toggle);
     expect(screen.queryByRole('tree', { name: 'Canvas outline' })).not.toBeInTheDocument();
-    await user.click(outline);
-    expect(screen.getByRole('tree', { name: 'Canvas outline' })).toBeInTheDocument();
+    expect(screen.queryByRole('separator', { name: 'Resize outline' })).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleName('Expand outline');
+    expect(toggle.closest('[data-panel="outline"]')).toHaveStyle({ width: '40px' });
+
+    await user.click(toggle);
+    expect(screen.getByRole('tree', { name: 'Canvas outline' })).toBe(tree);
+  });
+
+  it('keeps the search and the open rows while the outline is collapsed', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvas(user);
+    const rows = () => within(screen.getByRole('tree', { name: 'Canvas outline' })).getAllByRole('treeitem').length;
+    const open = rows();
+    await user.click(screen.getByRole('button', { name: 'Collapse outline' }));
+    await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+    expect(rows()).toBe(open);
+
+    await user.type(screen.getByRole('textbox', { name: 'Search canvas hierarchy' }), 'Review');
+    await user.click(screen.getByRole('button', { name: 'Collapse outline' }));
+    await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+    expect(screen.getByRole('textbox', { name: 'Search canvas hierarchy' })).toHaveValue('Review');
+  });
+
+  it('draws no ring after a click, whatever key follows, until a navigation key is used', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const toolbar = await openCanvas(user);
+    const fit = within(toolbar).getByRole('button', { name: 'Fit view' });
+    await user.click(fit);
+    await user.keyboard('{Shift}');
+    expect(fit).toHaveClass('focus-visible:ring-0');
+    expect(fit).not.toHaveClass('focus-visible:ring-1', 'focus-visible:ring-[3px]');
+    await user.keyboard('{ArrowDown}');
+    expect(within(toolbar).getByRole('button', { name: 'Zoom in' })).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset');
+
+    const row = within(screen.getByRole('tree', { name: 'Canvas outline' })).getAllByRole('treeitem')[0]!;
+    await user.click(row);
+    await user.keyboard('{Shift}');
+    expect(row).toHaveClass('focus-visible:ring-0');
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveClass('focus-visible:ring-1');
+  });
+
+  it('draws the ring when Tab enters after a click elsewhere', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const toolbar = await openCanvas(user);
+    // A press that moves no focus, so no blur can clear the pointer mark.
+    fireEvent.pointerDown(toolbar);
+    expect(toolbar).toHaveAttribute('data-pointer-focus');
+    await user.tab();
+    expect(toolbar).not.toHaveAttribute('data-pointer-focus');
+  });
+
+  it('keeps the orange border on a pressed toolbar button', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const toolbar = await openCanvas(user);
+    const heat = within(toolbar).getByRole('button', { name: 'Token heatmap' });
+    await user.click(heat);
+    expect(heat).toHaveClass('border-primary', 'text-primary', 'focus-visible:border-primary', 'focus-visible:ring-0');
+  });
+
+  it('explains each outline icon in a tooltip and spins only the running ones', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvas(user);
+    const tree = screen.getByRole('tree', { name: 'Canvas outline' });
+    const running = within(tree).getAllByRole('img', { name: 'Running' });
+    for (const icon of running) expect(icon.querySelector('svg')).toHaveClass('animate-spin');
+    const still = within(tree)
+      .getAllByRole('img')
+      .filter((icon) => icon.getAttribute('aria-label') !== 'Running');
+    expect(still.length).toBeGreaterThan(0);
+    for (const icon of still) expect(icon.querySelector('.animate-spin')).toBeNull();
+    for (const name of ['Claude Code', 'Running', 'Implementation']) {
+      await user.hover(within(tree).getAllByRole('img', { name })[0]!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+      await user.unhover(within(tree).getAllByRole('img', { name })[0]!);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    }
   });
 
   describe('full screen', () => {
@@ -641,6 +721,9 @@ describe('Canvas view', () => {
       expect(container).toHaveClass('fixed', 'inset-0', 'z-50', 'bg-background');
       expect(container).toContainElement(canvas);
       expect(container).toContainElement(screen.getByRole('tree', { name: 'Canvas outline' }));
+      await user.click(screen.getByRole('button', { name: 'Collapse outline' }));
+      expect(container).toContainElement(screen.getByRole('button', { name: 'Expand outline' }));
+      await user.click(screen.getByRole('button', { name: 'Expand outline' }));
       // Modal: the dialog names itself, and what it covers leaves the tab order.
       expect(screen.getByRole('dialog', { name: 'Canvas full screen' })).toBe(container);
       expect(container).toHaveAttribute('aria-modal', 'true');

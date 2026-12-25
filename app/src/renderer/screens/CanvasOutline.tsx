@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, Search, UserRound } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import { filterOutlineTree, ROLE_FAMILY_KEY, statusTone, type OutlineItem } from '../canvasModel.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { BUTTON_FOCUS_BORDER } from '../usePointerFocus.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { SESSION_STATUS } from './CanvasGroup.js';
@@ -60,10 +61,13 @@ export function CanvasOutline({
   items,
   selectedId,
   onSelect,
+  ringClass,
 }: {
   items: readonly OutlineItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** The focus ring of rows and buttons, from the panel's `usePointerFocus`. */
+  ringClass: string;
 }) {
   const t = useT();
   // Collapsed by default. Expand/Collapse all set the default and clear the exceptions; a row
@@ -153,7 +157,7 @@ export function CanvasOutline({
   };
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="m-2 flex shrink-0 items-center gap-1">
         <label className="relative block min-w-0 flex-1">
           <span className="sr-only">{t('board.outline.search')}</span>
@@ -167,17 +171,17 @@ export function CanvasOutline({
           />
         </label>
         <Hint content={t('board.outline.expandAll')}>
-          <Button variant="outline" size="icon-sm" aria-label={t('board.outline.expandAll')} onClick={() => setAll(true)}>
+          <Button variant="outline" size="icon-sm" className={`${ringClass} ${BUTTON_FOCUS_BORDER}`} aria-label={t('board.outline.expandAll')} onClick={() => setAll(true)}>
             <ChevronsUpDown aria-hidden="true" />
           </Button>
         </Hint>
         <Hint content={t('board.outline.collapseAll')}>
-          <Button variant="outline" size="icon-sm" aria-label={t('board.outline.collapseAll')} onClick={() => setAll(false)}>
+          <Button variant="outline" size="icon-sm" className={`${ringClass} ${BUTTON_FOCUS_BORDER}`} aria-label={t('board.outline.collapseAll')} onClick={() => setAll(false)}>
             <ChevronsDownUp aria-hidden="true" />
           </Button>
         </Hint>
       </div>
-      {rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t('board.outline.none')}</p> : <ul role="tree" aria-label={t('board.outline.tree')} className="space-y-px px-2 pb-2 text-sm" onKeyDown={onKeyDown}>
+      {rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t('board.outline.none')}</p> : <ul role="tree" aria-label={t('board.outline.tree')} className="min-h-0 flex-1 space-y-px overflow-auto px-2 pb-2 text-sm" onKeyDown={onKeyDown}>
       {rows.map((row) => {
         const { item } = row;
         const hasChildren = item.children.length > 0;
@@ -206,7 +210,7 @@ export function CanvasOutline({
             }}
             onFocus={() => setFocusedId(item.id)}
             style={{ paddingLeft: `${(row.level - 1) * 14 + 4}px` }}
-            className={`flex cursor-default items-center gap-1 rounded-sm py-1 pr-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+            className={`flex cursor-default items-center gap-1 rounded-sm py-1 pr-2 outline-hidden ${ringClass} ${
               selected ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-accent/60'
             }`}
           >
@@ -225,7 +229,7 @@ export function CanvasOutline({
               <span aria-hidden="true" className="inline-block size-3.5 shrink-0" />
             )}
             <OutlineIdentity item={item} />
-            <span className="min-w-0 truncate" title={item.label}>
+            <span className="min-w-0 truncate" title={item.label} data-outline-label="">
               {word !== '' ? <span className="text-muted-foreground">{word}: </span> : null}
               {item.label}
             </span>
@@ -237,6 +241,17 @@ export function CanvasOutline({
   );
 }
 
+/** An icon that states something: named for assistive technology and explained on hover. */
+function Stated({ label, hint = label, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <Hint content={hint}>
+      <span role="img" aria-label={label} className="inline-flex shrink-0">
+        {children}
+      </span>
+    </Hint>
+  );
+}
+
 function OutlineIdentity({ item }: { item: OutlineItem }) {
   const t = useT();
   if (item.kind === 'session') {
@@ -244,9 +259,16 @@ function OutlineIdentity({ item }: { item: OutlineItem }) {
     const StatusIcon = status?.icon;
     return (
       <>
-        {item.provider !== null ? <ProviderIcon provider={item.provider} decorative /> : null}
-        {item.provider !== null ? <span className="sr-only">{providerLabel(item.provider)}</span> : null}
-        {StatusIcon !== undefined && status !== null ? <StatusIcon className={`size-3.5 shrink-0 ${status.text}`} aria-label={t(status.label)} /> : null}
+        {item.provider !== null ? (
+          <Stated label={providerLabel(item.provider)}>
+            <ProviderIcon provider={item.provider} decorative />
+          </Stated>
+        ) : null}
+        {StatusIcon !== undefined && status !== null ? (
+          <Stated label={t(status.label)} hint={t(status.hint ?? status.label)}>
+            <StatusIcon className={`size-3.5 ${status.text}`} aria-hidden="true" />
+          </Stated>
+        ) : null}
       </>
     );
   }
@@ -254,15 +276,23 @@ function OutlineIdentity({ item }: { item: OutlineItem }) {
     const OriginIcon = item.promptOrigin === 'user' ? UserRound : item.promptOrigin === 'model' ? Bot : CircleHelp;
     const label =
       item.promptOrigin === 'user' ? t('board.group.userPrompt') : item.promptOrigin === 'model' ? t('board.group.modelPrompt') : t('board.group.originUnknown');
-    return <OriginIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={label} />;
+    return (
+      <Stated label={label}>
+        <OriginIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      </Stated>
+    );
   }
   const tone = statusTone(item.status as Parameters<typeof statusTone>[0], t);
   const StatusIcon = STATUS_ICON[tone.tone];
   const family = item.role ?? 'builtin';
   return (
     <>
-      <StatusIcon className={`size-3.5 shrink-0 ${STATUS_TEXT_CLASS[tone.tone]}`} aria-label={tone.label} />
-      <Bot className={`size-3 shrink-0 rounded-sm ${ROLE_BG_CLASS[family]}`} aria-label={t(ROLE_FAMILY_KEY[family])} />
+      <Stated label={tone.label}>
+        <StatusIcon className={`size-3.5 ${STATUS_TEXT_CLASS[tone.tone]} ${tone.tone === 'running' ? 'animate-spin' : ''}`} aria-hidden="true" />
+      </Stated>
+      <Stated label={t(ROLE_FAMILY_KEY[family])}>
+        <Bot className={`size-3 rounded-sm ${ROLE_BG_CLASS[family]}`} aria-hidden="true" />
+      </Stated>
     </>
   );
 }

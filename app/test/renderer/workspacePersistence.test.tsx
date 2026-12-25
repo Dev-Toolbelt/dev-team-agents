@@ -156,6 +156,15 @@ describe('saving', () => {
     expect(bridge.saveNavigationState).toHaveBeenCalledWith({ ...projectState('docker'), sidebarCollapsed: true });
   });
 
+  it('writes the outline panel with the tabs', async () => {
+    const { bridge, change, elapse } = mountProvider();
+    change((each) => each.setOutline({ width: 400 }));
+    change((each) => each.setOutline({ collapsed: true }));
+    await elapse(SAVE_DELAY_MS);
+    expect(bridge.saveNavigationState).toHaveBeenCalledOnce();
+    expect(bridge.saveNavigationState).toHaveBeenCalledWith({ ...projectState('git'), outline: { collapsed: true, width: 400 } });
+  });
+
   it('writes nothing for a change that changes nothing', async () => {
     const { bridge, view, change, elapse } = mountProvider();
     change((each) => each.setSection(TAB_ID, 'git'));

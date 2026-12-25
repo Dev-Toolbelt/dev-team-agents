@@ -106,9 +106,9 @@ function mountBoard(language: 'en' | 'pt-BR', feed: BoardFeed, graph: TaskGraphR
 
 const sampleFeed = () => boardFeed({ projects: [projectA()] });
 
-/** The project's board is up once its heading, the project's own name, is drawn. */
+/** The project's board is up once its kanban, drawn only with the project's data, is there. */
 async function openProjectTab() {
-  await screen.findByRole('heading', { level: 2, name: 'storefront' });
+  await screen.findByRole('group', { name: /^(Kanban columns|Colunas do kanban)$/ });
 }
 
 /** The Board/Canvas switch is the pair of buttons that carry aria-pressed; its group name is translated. */
@@ -256,7 +256,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
     const toolbar = await openCanvasInPortuguese(user);
     const names = within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
     expect(names.length).toBeGreaterThan(5);
-    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen']) {
+    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Full screen']) {
       expect(names).not.toContain(english);
     }
     expect(toolbar).not.toHaveAttribute('aria-label', 'Canvas controls');
@@ -293,7 +293,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
     await openProjectTab();
     await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
     const toolbar = await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 });
-    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Token heatmap', 'Outline', 'Full screen']) {
+    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Token heatmap', 'Full screen']) {
       expect(within(toolbar).getByRole('button', { name })).toBeInTheDocument();
     }
     expect(screen.getByRole('tree', { name: 'Canvas outline' })).toBeInTheDocument();
