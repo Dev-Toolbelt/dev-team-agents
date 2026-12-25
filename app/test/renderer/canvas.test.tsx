@@ -806,6 +806,49 @@ describe('Canvas view', () => {
       expect(screen.queryByRole('tooltip', { name: 'Expand outline' })).not.toBeInTheDocument();
     });
 
+    it('[spec:canvas-view#S16] leaves full screen on "Show on board", with the board usable before its card takes focus', async () => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+      const container = screen.getByRole('region', { name: 'Canvas' }).closest<HTMLElement>('[data-full-screen]')!;
+      await press(user, 'Full screen');
+      await press(user, 'Expand outline');
+      await press(user, 'Expand all');
+      fireEvent.click(screen.getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+      // jsdom focuses inside `inert`, a browser does not: note what the card sat under when focused.
+      const inertAtFocus: boolean[] = [];
+      const focus = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'focus')!.value as (this: HTMLElement, options?: FocusOptions) => void;
+      stub(HTMLElement.prototype, 'focus', {
+        writable: true,
+        value(this: HTMLElement, options?: FocusOptions) {
+          if (this.hasAttribute('data-card')) inertAtFocus.push(this.closest('[inert]') !== null);
+          focus.call(this, options);
+        },
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Show on board' }));
+
+      await waitFor(() => expect(document.activeElement).toHaveAttribute('data-card', 's1:t4'));
+      expect(inertAtFocus).toEqual([false]);
+      expect(container).toHaveAttribute('data-full-screen', 'off');
+      expect(document.body.querySelector('[inert]')).toBeNull();
+      expect(document.activeElement!.closest('[hidden]')).toBeNull();
+    });
+
+    it('[spec:canvas-view#S16] leaves full screen when the canvas stops being shown by any other way', async () => {
+      const user = userEvent.setup();
+      renderCanvas();
+      await openCanvas(user);
+      const container = screen.getByRole('region', { name: 'Canvas' }).closest<HTMLElement>('[data-full-screen]')!;
+      await press(user, 'Full screen');
+
+      // Stands for a change from outside the overlay: a tab shortcut or a notification click.
+      fireEvent.click(within(screen.getByRole('group', { name: 'View', hidden: true })).getByRole('button', { name: 'Board', hidden: true }));
+
+      expect(container).toHaveAttribute('data-full-screen', 'off');
+      expect(document.body.querySelector('[inert]')).toBeNull();
+    });
+
     it('[spec:canvas-view#S16] leaves focus alone when the outline collapses without holding it', async () => {
       const user = userEvent.setup();
       renderCanvas();

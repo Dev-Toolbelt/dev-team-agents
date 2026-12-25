@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A click in the canvas no longer leaves a thick focus ring** when a key is pressed afterwards. Keyboard navigation draws a thin one.
 - **Running rows spin in the canvas outline**, and each outline icon has a tooltip.
+- **"Show on board" in canvas full screen no longer leaves the app stuck.** Full screen now ends whenever the canvas is no longer shown.
 
 ## [2.60.1] - 2026-12-25
 

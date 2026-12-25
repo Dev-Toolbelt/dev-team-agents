@@ -342,7 +342,10 @@ function CanvasBoard({
   }, [pendingFit, flowNodes, flow]);
   const outlineItems = useMemo(() => outlineTree(graph, view.index, t), [graph, view.index, t]);
 
-  const fullScreen = useFullScreen(() => void flow.fitView({ padding: 0.1, duration: 200 }));
+  const fullScreen = useFullScreen(active, () => {
+    // A hidden canvas has no size to fit; it keeps the view it had.
+    if (active) void flow.fitView({ padding: 0.1, duration: 200 });
+  });
   // Nothing left to show takes the canvas, and its full screen, away: it comes back windowed.
   const empty = graph.groups.length === 0;
   const leaveFullScreen = fullScreen.leave;
@@ -489,8 +492,11 @@ function useOutlineOnScreen(
  * permission (main/security.ts), `fullscreen` included, so a request there changes nothing.
  * `onChange` runs after each switch, so the view can fit the new size.
  */
-function useFullScreen(onChange: () => void) {
+function useFullScreen(shown: boolean, onChange: () => void) {
   const [on, setOn] = useState(false);
+  // A canvas taken off screen (another view, section or tab) cannot keep the app inert. Settled
+  // during render so `inert` is gone before the new screen's effects move focus.
+  if (on && !shown) setOn(false);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const onChangeRef = useRef(onChange);

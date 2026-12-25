@@ -106,6 +106,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - When the user presses the toolbar's Full screen button
 - Then the canvas with its outline and details panels covers the whole app window, the button reads "Exit full screen", and pressing it or Esc returns to the normal view; while it is on, what it covers cannot take focus, and it closes by itself when nothing is left to show; it does not use the system Fullscreen API, whose permission the app's session refuses
 - And every entry into full screen shows the outline collapsed to its rail; it can be reopened and resized there, the collapsed state lasting only for that visit, and leaving (button, Esc or nothing left to show) brings back the saved one; a width changed in full screen is saved as usual
+- And full screen also ends when the canvas stops being shown (Show on board, another view, section or tab), leaving nothing blocked
 
 **Scenario S17: Ended and idle sessions stand out**
 - Given a session that has ended and a session, with its main node, that is idle
@@ -195,3 +196,4 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - 2026-12-05 | software-architect (board and canvas UX polish) | S10 becomes a locked layout (no drag, no Reset layout, stored positions ignored); S11 and S15 drop dragged positions; added S25 (outline collapsed by default, expand/collapse all) and S26 (per-model table; the CLI groups model_costs and adds calls) | Approved plan-board-canvas-ux-polish.md (D2) and ADR-0063 amendment 2026-12-05
 - 2026-12-25 | software-architect (canvas outline polish) | S12: the outline's button moves into the panel, which collapses to a 40 px rail, resizes from its left edge and keeps its state across restarts; S16: the same holds in full screen; S18: no Outline button in the toolbar; S12 and S18: the thick focus ring becomes a 1 px keyboard-only cue; S21: icon tooltips and a spinning running icon | Approved plan-canvas-outline-and-shell-polish.md and ADR-0124 amendment 2026-12-25
 - 2026-12-25 | frontend-developer (canvas full screen outline) | S16: full screen always opens with the outline collapsed; toggles there are not saved, width changes are | Plan approved by the user
+- 2026-12-25 | frontend-developer (canvas full screen exit) | S16: full screen ends when the canvas stops being shown | "Show on board" left the app inert; fix approved by the user
