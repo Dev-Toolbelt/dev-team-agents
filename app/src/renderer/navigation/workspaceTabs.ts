@@ -11,7 +11,11 @@ import {
   isProjectSection,
   normalizeOutline,
   sectionTabId,
+  withClearedSessions,
+  withoutClearedSessions,
   type BoardView,
+  type ClearedMarks,
+  type ClearedSessions,
   type GlobalSectionId,
   type NavigationState,
   type NavigationTab,
@@ -128,6 +132,23 @@ export function setOutline(state: NavigationState, patch: OutlinePatch): Navigat
   delete next.outline;
   if (outline !== undefined) next.outline = outline;
   return next;
+}
+
+function withCleared(state: NavigationState, clearedSessions: ClearedSessions | undefined): NavigationState {
+  if (clearedSessions === state.clearedSessions) return state;
+  const next: { -readonly [Key in keyof NavigationState]: NavigationState[Key] } = { ...state };
+  delete next.clearedSessions;
+  if (clearedSessions !== undefined) next.clearedSessions = clearedSessions;
+  return next;
+}
+
+export function clearSessions(state: NavigationState, projectId: string, marks: ClearedMarks): NavigationState {
+  return withCleared(state, withClearedSessions(state.clearedSessions, projectId, marks));
+}
+
+/** A cleared session seen with newer activity is no longer cleared. */
+export function restoreSessions(state: NavigationState, projectId: string, sessionIds: readonly string[]): NavigationState {
+  return withCleared(state, withoutClearedSessions(state.clearedSessions, projectId, sessionIds));
 }
 
 /** Pinning moves a project tab to the end of the pinned ones; unpinning, to the start of the rest. */

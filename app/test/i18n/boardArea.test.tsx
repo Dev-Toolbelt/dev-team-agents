@@ -256,7 +256,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
     const toolbar = await openCanvasInPortuguese(user);
     const names = within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
     expect(names.length).toBeGreaterThan(5);
-    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Full screen']) {
+    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide cleared, and finished older than 1 day', 'Full screen']) {
       expect(names).not.toContain(english);
     }
     expect(toolbar).not.toHaveAttribute('aria-label', 'Canvas controls');

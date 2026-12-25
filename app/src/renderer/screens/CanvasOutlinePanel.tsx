@@ -64,6 +64,8 @@ export function CanvasOutlinePanel({
   view,
   onViewChange,
   detailsOpen,
+  canClear,
+  onClear,
 }: {
   items: readonly OutlineItem[];
   selectedId: string | null;
@@ -71,6 +73,8 @@ export function CanvasOutlinePanel({
   view: OutlineView;
   onViewChange: (patch: OutlinePatch) => void;
   detailsOpen: boolean;
+  canClear: boolean;
+  onClear: () => void;
 }) {
   const t = useT();
   const id = useId();
@@ -231,7 +235,7 @@ export function CanvasOutlinePanel({
         </Hint>
       </div>
       <div hidden={collapsed} className="flex min-h-0 flex-1 flex-col">
-        <CanvasOutline items={items} selectedId={selectedId} onSelect={onSelect} ringClass={ringClass} />
+        <CanvasOutline items={items} selectedId={selectedId} onSelect={onSelect} ringClass={ringClass} canClear={canClear} onClear={onClear} />
       </div>
     </div>
   );

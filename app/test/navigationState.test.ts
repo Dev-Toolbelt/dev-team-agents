@@ -6,11 +6,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_NAVIGATION_STATE,
+  MAX_CLEARED_PER_PROJECT,
   MAX_NAVIGATION_TABS,
   SECTION_SCOPES,
   isGlobalSection,
   isProjectSection,
   normalizeNavigationState,
+  withClearedSessions,
+  withoutClearedSessions,
   type NavigationState,
   type NavigationTab,
   type SectionId,
@@ -154,5 +157,39 @@ describe('the outline panel', () => {
     [400.6, { width: 401 }],
   ])('reads a width of %s', (width, expected) => {
     expect(read({ width })).toEqual(expected);
+  });
+});
+
+describe('cleared sessions', () => {
+  const read = (clearedSessions: unknown) => normalizeNavigationState({ ...STATE, clearedSessions }).clearedSessions;
+
+  it('[spec:canvas-view#S27] is absent from older state and when nothing usable is in it', () => {
+    expect(normalizeNavigationState(STATE)).not.toHaveProperty('clearedSessions');
+    for (const value of [null, 'all', [], {}, { 'proj-1': 5 }, { 'proj-1': { s: -1 } }]) expect(read(value)).toBeUndefined();
+  });
+
+  it('[spec:canvas-view#S27] drops a bad project, session or moment and keeps the rest', () => {
+    const long = 'p'.repeat(PROJECT_ID_MAX_LENGTH + 1);
+    const marks = { ok: 100, zero: 0, '': 1, nan: Number.NaN, inf: Number.POSITIVE_INFINITY, text: '100', minus: -5 };
+    expect(read({ a: marks, '': { ok: 1 }, [long]: { ok: 1 } })).toEqual({ a: { ok: 100, zero: 0 } });
+  });
+
+  it('[spec:canvas-view#S27] keeps an id named like a prototype member as plain data', () => {
+    const marks = read(JSON.parse('{"__proto__": {"__proto__": 5}}'))!;
+    expect(Object.hasOwn(marks, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(marks)).toBe(Object.prototype);
+    expect(withClearedSessions({}, 'constructor', { toString: 7 })).toEqual({ constructor: { toString: 7 } });
+  });
+
+  it('[spec:canvas-view#S27] keeps the sessions written last, never moves a mark back and can forget one', () => {
+    const full = { p: Object.fromEntries(Array.from({ length: MAX_CLEARED_PER_PROJECT }, (_, index) => [`s${index}`, 1000])) };
+    const next = withClearedSessions(full, 'p', { s0: 2000 })!;
+    expect(withClearedSessions(next, 'p', { s0: 1500 })).toBe(next);
+    const over = withClearedSessions(next, 'p', { new: 1 })!;
+    expect(Object.keys(over['p']!)).toHaveLength(MAX_CLEARED_PER_PROJECT);
+    expect(over['p']).toMatchObject({ s0: 2000, new: 1 });
+    expect(over['p']).not.toHaveProperty('s1');
+    expect(withoutClearedSessions(over, 'p', ['gone'])).toBe(over);
+    expect(withoutClearedSessions({ p: { a: 1 } }, 'p', ['a'])).toBeUndefined();
   });
 });

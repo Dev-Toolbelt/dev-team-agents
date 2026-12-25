@@ -38,6 +38,7 @@ import {
   roleFamily,
   sessionIdOf,
   sessionOf,
+  sessionStates,
   statusTone,
   formatTokens,
   displayedCost,
@@ -54,8 +55,17 @@ import { PrBadge } from './PrBadge.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { useWorkspaceOptional } from '../navigation/WorkspaceProvider.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
-import { normalizeOutline, type OutlinePatch, type OutlineView } from '../../shared/navigationState.js';
-import type { BoardProject, GraphFindingDetail, GraphFindingDisposition, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
+import {
+  clearedMarks,
+  normalizeOutline,
+  withClearedSessions,
+  withoutClearedSessions,
+  type ClearedMarks,
+  type ClearedSessions,
+  type OutlinePatch,
+  type OutlineView,
+} from '../../shared/navigationState.js';
+import type { BoardProject, BoardSession, GraphFindingDetail, GraphFindingDisposition, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
 
 const NODE_TYPES: NodeTypes = { canvasNode: CanvasNode, canvasGroup: CanvasGroup };
 
@@ -111,6 +121,7 @@ export function Canvas({
       <CanvasBoard
         graph={result.graph}
         projectId={project.project_id}
+        sessions={project.sessions}
         period={period}
         retentionHours={retentionHours}
         active={active}
@@ -147,6 +158,7 @@ function GraphProblem({ result }: { result: Extract<TaskGraphResult, { ok: false
 function CanvasBoard({
   graph: fullGraph,
   projectId,
+  sessions,
   period,
   retentionHours,
   active,
@@ -155,6 +167,8 @@ function CanvasBoard({
 }: {
   graph: TaskGraph;
   projectId: string;
+  /** The board's sessions, which date activity the graph does not. */
+  sessions: readonly BoardSession[];
   period: Period;
   retentionHours: number;
   active: boolean;
@@ -167,14 +181,46 @@ function CanvasBoard({
   const cutoff = periodCutoff(period, coarseNow);
   const inPeriod = useMemo(() => filterGraphByPeriod(fullGraph, cutoff), [fullGraph, cutoff]);
   const [hideOldOn, setHideOldOn] = useState(true);
+  const [marks, clearSessions, restoreSessions] = useClearedSessions(projectId);
+  const states = useMemo(() => sessionStates(inPeriod, sessions), [inPeriod, sessions]);
+  // Joined into strings so a board update that changes neither list does not lay the graph out again.
+  const markOf = (sessionId: string) => (marks !== undefined && Object.hasOwn(marks, sessionId) ? marks[sessionId] : undefined);
+  const clearedKey = states
+    .filter((each) => each.clearable && each.activity <= (markOf(each.sessionId) ?? -1))
+    .map((each) => each.groupId)
+    .join('\n');
+  const resumedKey = states
+    .filter((each) => each.activity > (markOf(each.sessionId) ?? Infinity))
+    .map((each) => each.sessionId)
+    .join('\n');
+  useEffect(() => {
+    if (resumedKey !== '') restoreSessions(resumedKey.split('\n'));
+  }, [resumedKey, restoreSessions]);
+  const cleared = useMemo(() => new Set(clearedKey === '' ? [] : clearedKey.split('\n')), [clearedKey]);
   const retention = useMemo(
-    () => (hideOldOn ? filterGraphByRetention(inPeriod, retentionCutoff(retentionHours, coarseNow)) : null),
-    [hideOldOn, inPeriod, retentionHours, coarseNow],
+    () => (hideOldOn ? filterGraphByRetention(inPeriod, retentionCutoff(retentionHours, coarseNow), cleared) : null),
+    [hideOldOn, inPeriod, retentionHours, coarseNow, cleared],
   );
   const graph = retention?.graph ?? inPeriod;
   const hiddenOld = retention === null ? 0 : retention.hiddenSessions + retention.hiddenTurns;
   const anyRunning = useMemo(() => graph.nodes.some((each) => each.status === 'running'), [graph]);
   const tick = Math.max(useClock(clock, 1, active && anyRunning), fullGraph.as_of);
+  const drawn = useMemo(() => new Set(graph.groups.map((each) => each.id)), [graph]);
+  const clearable = states.filter((each) => each.clearable && drawn.has(each.groupId));
+  const canClear = clearable.length > 0;
+  // Read at click time, so the memoized outline gets one callback across live updates.
+  const clearing = useRef<{ marks: ClearedMarks; all: boolean }>({ marks: {}, all: false });
+  clearing.current = {
+    marks: Object.fromEntries(clearable.map((each) => [each.sessionId, each.activity])),
+    all: clearable.length === graph.groups.filter((each) => each.kind === 'session').length,
+  };
+  // Clearing the last sessions takes the button away with the canvas; focus moves to the way back.
+  const focusWayBack = useRef(false);
+  const clear = useCallback(() => {
+    focusWayBack.current = clearing.current.all;
+    clearSessions(clearing.current.marks);
+    setHideOldOn(true);
+  }, [clearSessions]);
 
   const [level, setLevel] = useState<CollapseLevel>('all');
   const [choices, setChoices] = useState<CollapseChoices>(() => new Map());
@@ -355,14 +401,23 @@ function CanvasBoard({
   const [outlinePanel, changeOutlinePanel] = useOutlineOnScreen(savedOutline, changeSavedOutline, fullScreen);
 
   if (empty) {
-    // Everything the period keeps finished before the retention: say so, and offer the way back.
+    // Everything the period keeps is old or cleared: say so, and offer the way back.
     if (hiddenOld > 0) {
       return (
         <div className="space-y-3">
-          <Empty>{t('board.canvas.allOld', { age: formatRetention(retentionHours, t) })}</Empty>
+          <Empty>{t(marks === undefined ? 'board.canvas.allOld' : 'board.canvas.allHidden', { age: formatRetention(retentionHours, t) })}</Empty>
           <div className="flex justify-center">
-            <Button variant="outline" size="sm" onClick={() => setHideOldOn(false)}>
-              {t('board.canvas.showFinished')}
+            <Button
+              ref={(button) => {
+                if (button === null || !focusWayBack.current) return;
+                focusWayBack.current = false;
+                button.focus();
+              }}
+              variant="outline"
+              size="sm"
+              onClick={() => setHideOldOn(false)}
+            >
+              {t(marks === undefined ? 'board.canvas.showFinished' : 'board.canvas.showHidden')}
             </Button>
           </div>
         </div>
@@ -442,6 +497,8 @@ function CanvasBoard({
             view={outlinePanel}
             onViewChange={changeOutlinePanel}
             detailsOpen={selectedNode !== undefined}
+            canClear={canClear}
+            onClear={clear}
           />
           {selectedNode !== undefined ? (
             <NodeDetail
@@ -467,6 +524,29 @@ function useOutlineView(): [OutlineView, (patch: OutlinePatch) => void] {
   const [local, setLocal] = useState<OutlineView>({});
   const changeLocal = useCallback((patch: OutlinePatch) => setLocal((was) => normalizeOutline({ ...was, ...patch }) ?? {}), []);
   return workspace === null ? [local, changeLocal] : [workspace.state.outline ?? {}, workspace.setOutline];
+}
+
+/** The project's cleared sessions; kept here when the canvas renders outside the workspace. */
+function useClearedSessions(projectId: string): [ClearedMarks | undefined, (marks: ClearedMarks) => void, (sessionIds: readonly string[]) => void] {
+  const workspace = useWorkspaceOptional();
+  const [local, setLocal] = useState<ClearedSessions>();
+  const save = workspace?.clearSessions;
+  const drop = workspace?.restoreSessions;
+  const clear = useCallback(
+    (marks: ClearedMarks) => {
+      if (save !== undefined) save(projectId, marks);
+      else setLocal((was) => withClearedSessions(was, projectId, marks));
+    },
+    [save, projectId],
+  );
+  const restore = useCallback(
+    (sessionIds: readonly string[]) => {
+      if (drop !== undefined) drop(projectId, sessionIds);
+      else setLocal((was) => withoutClearedSessions(was, projectId, sessionIds));
+    },
+    [drop, projectId],
+  );
+  return [clearedMarks(workspace === null ? local : workspace.state.clearedSessions, projectId), clear, restore];
 }
 
 /** In full screen the collapsed state belongs to the visit and is never saved; the width still is. */
