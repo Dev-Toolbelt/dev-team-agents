@@ -84,6 +84,20 @@ to 4:
 - A dismissal of the Docker warnings is held in memory while a tab of the project is open. It ends
   when the warning list changes.
 
+**Amended 2026-12-25 (canvas outline state and the sidebar header).** This amendment adds to
+decisions 2 and 6. Plan:
+[`plan-canvas-outline-and-shell-polish.md`](../plan-canvas-outline-and-shell-polish.md).
+
+- `navigation` gains an optional `outline?: { collapsed?: true; width?: number }`, the state of the
+  Canvas outline panel. It is one value for the whole app, not one per project or tab, and it is
+  absent at the defaults (open, 288 px). Reading drops a width that is not a finite number, and
+  rounds and clamps the rest to 288–2000 px. A saved state without the field stays valid. A window
+  too narrow for the saved width shows a narrower panel and does not overwrite it.
+- The expanded sidebar starts with a header row that holds the collapse button at its right, and the
+  logo sits below it at full width. On macOS the row is level with the window buttons. Windows and
+  Linux draw the same row without them, so the layout is the same on every platform. The collapsed
+  sidebar is unchanged.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |

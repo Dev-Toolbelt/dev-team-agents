@@ -78,7 +78,12 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 **Scenario S12: Outline keyboard navigation**
 - Given the canvas is open
 - When the user uses the outline, open by default in a panel to the right of the canvas, with the keyboard (arrow keys to move, expand and collapse, Enter to select)
-- Then the same hierarchy is reachable as an accessible tree, selecting an item selects the matching node on the canvas, and the toolbar's Outline button hides and shows the panel
+- Then the same hierarchy is reachable as an accessible tree, selecting an item selects the matching node on the canvas, and the button in the panel's title row collapses the panel to a 40 px rail that keeps the same button, which opens it again
+- And collapsing keeps the focus on that button, and reopening shows the same search and open rows
+- And dragging the panel's left edge resizes it, from 288 px up to the widest open row plus 16 px and never below 288 px; the edge also takes the keyboard (Left widens, Right narrows, Home goes to the minimum, End to the maximum), and a double click fits the text, or returns to the minimum when already at the maximum
+- And a wide panel always leaves the canvas at least 256 px, without changing the saved width
+- And the collapsed state and the width are one setting for the whole app and survive a restart
+- And a row shows a 1 px focus cue only while the user navigates with the keyboard, never after a click
 
 **Scenario S13: Last output excerpt is redacted and capped**
 - Given an agent whose final message contains a secret-shaped value and runs over several lines and more than 140 characters
@@ -99,6 +104,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Given the canvas is open
 - When the user presses the toolbar's Full screen button
 - Then the canvas with its outline and details panels covers the whole app window, the button reads "Exit full screen", and pressing it or Esc returns to the normal view; while it is on, what it covers cannot take focus, and it closes by itself when nothing is left to show; it does not use the system Fullscreen API, whose permission the app's session refuses
+- And the outline collapses, reopens and resizes in full screen as in the normal view
 
 **Scenario S17: Ended and idle sessions stand out**
 - Given a session that has ended and a session, with its main node, that is idle
@@ -109,6 +115,8 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Given the canvas is open
 - When the user looks for the canvas controls
 - Then they are a vertical toolbar of icon buttons in the canvas's top-left corner, each named for assistive technology and explained by a tooltip, and the collapse level is chosen from a menu
+- And the toolbar has no Outline button, because the outline panel holds its own (S12)
+- And a pressed button keeps the orange border and icon, and a button shows a 1 px focus cue only while the user navigates with the keyboard, never after a click
 
 **Scenario S19: The work reads once, and the details lead with what matters**
 - Given an agent whose task text starts with its own name, as in "software-architect: Architect plan for VHI-712"
@@ -125,6 +133,8 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - When the outline is open
 - Then its rows reuse the Canvas provider, status and role icons and tones, always pair color with an icon or word, and place a search field before the first session
 - And a case-insensitive search matches the visible session, provider, command, prompt, agent, status and description text, preserves every matching row's ancestors and keyboard tree metadata, and reports an empty result without changing the saved collapsed state
+- And hovering a session status, agent status, prompt origin, agent role or provider icon shows a tooltip that names what it means, in the app's language
+- And the status icon of a running row spins, as on the canvas cards and in the details panel
 
 **Scenario S22: Card timing stays on one line**
 - Given a node whose model, mode, tokens, duration and findings compete for the fixed card width
@@ -182,3 +192,4 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - 2026-12-02 | software-architect (Canvas readability) | Added S21-S24: searchable status-aware outline, single-line timing, structured finding dispositions and prompt identity | Approved Canvas readability plan
 - 2026-12-02 | software-architect (project cost metrics) | Nodes, turns and sessions may carry additive list-price estimates, coverage and per-model detail; missing or legacy pricing remains distinct from zero | Approved `project-cost-metrics.md` S1-S3, S9-S11 and ADR-0087
 - 2026-12-05 | software-architect (board and canvas UX polish) | S10 becomes a locked layout (no drag, no Reset layout, stored positions ignored); S11 and S15 drop dragged positions; added S25 (outline collapsed by default, expand/collapse all) and S26 (per-model table; the CLI groups model_costs and adds calls) | Approved plan-board-canvas-ux-polish.md (D2) and ADR-0063 amendment 2026-12-05
+- 2026-12-25 | software-architect (canvas outline polish) | S12: the outline's button moves into the panel, which collapses to a 40 px rail, resizes from its left edge and keeps its state across restarts; S16: the same holds in full screen; S18: no Outline button in the toolbar; S12 and S18: the thick focus ring becomes a 1 px keyboard-only cue; S21: icon tooltips and a spinning running icon | Approved plan-canvas-outline-and-shell-polish.md and ADR-0124 amendment 2026-12-25
