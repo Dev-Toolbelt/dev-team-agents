@@ -17,6 +17,7 @@ oldest released ones are dropped past ``MAX_CLAIMS`` — an open claim is never 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -1477,25 +1478,48 @@ _STATUS_ICONS = (
     ("⏳", "pending"), ("❔", "other"), ("⚠️", "file missing"),
 )
 _NO_MUTUAL = "has no mutual Runs with"
+#: Bounds the search for the largest parallel set, which grows one set per seed.
+STATUS_MAX_SET_SEEDS = 32
+#: ``sprint_graph`` errors about what a sprint depends on; header errors are told by their message.
+_DEPENDENCY_ERROR_CODES = (
+    "self_dependency", "task_dependency_not_declared", "ambiguous_task_dependency", "missing_task_dependency",
+)
 
 
-def _scope_graph(base, scope, entries):
-    """``sprint_graph`` of one scope. Old ``sprint-<n>`` files have no scope there, so ``legacy``
-    reads the whole graph and keeps only the errors of its own sprints and their predecessors."""
-    if scope != "legacy" and not _SPRINT_NAME.match(scope):
-        return {"nodes": {}, "incoming": {}, "adjacent": {}, "errors": []}
-    graph = sprint_graph(base, None if scope == "legacy" else scope)
-    incoming, adjacent = {}, {}
+def _index_graph(graph):
+    """The project-wide ``sprint_graph`` as the maps each scope is derived from."""
+    incoming, adjacent, scopes = {}, {}, {}
     for edge in graph["edges"]:
         incoming.setdefault(edge["to"], {})[edge["from"]] = edge["sources"]
         adjacent.setdefault(edge["from"], set()).add(edge["to"])
-    errors = graph["errors"]
-    if scope == "legacy":
-        relevant = _predecessor_closure(incoming, (e["sprint"] for e in entries if e["scope"] == scope))
-        errors = [item for item in errors if item["sprint"] in relevant]
+    for node in graph["nodes"]:
+        scopes.setdefault(node["scope"], []).append(node["id"])
     return {
         "nodes": {node["id"]: node for node in graph["nodes"]},
-        "incoming": incoming, "adjacent": adjacent, "errors": errors,
+        "incoming": incoming, "adjacent": adjacent, "scopes": scopes, "errors": graph["errors"],
+    }
+
+
+def _scope_graph(full, scope, entries):
+    """What ``sprint_graph`` returns for one scope, cut from the unscoped graph so the files are read
+    once per report. Old ``sprint-<n>`` files have no scope there, so ``legacy`` keeps the whole graph
+    and only the errors of its own sprints and their predecessors."""
+    if full is None or (scope != "legacy" and not _SPRINT_NAME.match(scope)):
+        return {"nodes": {}, "incoming": {}, "adjacent": {}, "errors": []}
+    if scope == "legacy":
+        seed = (e["sprint"] for e in entries if e["scope"] == scope)
+    else:
+        seed = full["scopes"].get(scope, ())
+    relevant = _predecessor_closure(full["incoming"], seed)
+    errors = [item for item in full["errors"] if item["sprint"] in relevant]
+    if scope == "legacy":
+        return dict(full, errors=errors)
+    adjacent = {stem: full["adjacent"].get(stem, set()) & relevant for stem in relevant}
+    return {
+        "nodes": {stem: full["nodes"][stem] for stem in relevant if stem in full["nodes"]},
+        "incoming": {stem: full["incoming"][stem] for stem in relevant if stem in full["incoming"]},
+        "adjacent": {stem: targets for stem, targets in adjacent.items() if targets},
+        "errors": errors,
     }
 
 
@@ -1509,11 +1533,12 @@ def _direct_predecessors(graph, stem):
 
 def _dependencies(base, entries, result):
     """What the text needs beyond the result: every scope's entries, the graph of each listed
-    scope with open sprints and of each other scope a shown predecessor's icon depends on, and
-    the sprints whose done copy is only in a worktree."""
+    scope with open sprints and of each other scope a shown predecessor's icon depends on, every
+    edge of the project, and the sprints whose done copy is only in a worktree."""
     by_stem = {e["sprint"]: e for e in entries}
     open_entries = [e for e in result["sprints"] if e["state"] != "done"]
-    graphs = {scope: _scope_graph(base, scope, entries) for scope in {e["scope"] for e in open_entries}}
+    full = _index_graph(sprint_graph(base)) if open_entries else None
+    graphs = {scope: _scope_graph(full, scope, entries) for scope in {e["scope"] for e in open_entries}}
     for entry in open_entries:
         graph = graphs[entry["scope"]]
         if entry["sprint"] not in graph["nodes"]:
@@ -1524,15 +1549,39 @@ def _dependencies(base, entries, result):
             if other is None or other["scope"] in graphs:
                 continue
             if other["state"] == "pending" and not other["file_missing"] and not _free_text(other):
-                graphs[other["scope"]] = _scope_graph(base, other["scope"], entries)
+                graphs[other["scope"]] = _scope_graph(full, other["scope"], entries)
     return {
         "entries": by_stem,
         "graphs": graphs,
-        "unmerged": {
-            e["sprint"] for e in entries
-            if e["state"] == "done" and e["checkout"] and Path(e["checkout"]).resolve() != base.resolve()
-        },
+        "adjacent": full["adjacent"] if full else {},
+        "unmerged": _unmerged(base, entries),
     }
+
+
+def _unmerged(base, entries):
+    """Sprints read as done from a worktree while the main checkout's own copy is missing or not
+    done. A tie between copies can pick the worktree even when both are done."""
+    elsewhere = [
+        e for e in entries
+        if e["state"] == "done" and e["checkout"] and Path(e["checkout"]).resolve() != base.resolve()
+    ]
+    if not elsewhere:
+        return set()
+    own = {path.name: path for path in sprint_files(base)}
+    rows = {}
+    for row in _index_rows(_index_text(base)):
+        if row["stem"]:
+            rows.setdefault(row["stem"], row)
+
+    def done_here(entry):
+        path = own.get(entry["file"])
+        text = _read(path) if path is not None else None
+        if text is None:
+            return False
+        raw = rows.get(entry["sprint"], {}).get("status", "").strip()
+        return (_status_key(raw) if raw else _sprint_state(parse(text))) == "done"
+
+    return {e["sprint"] for e in elsewhere if not done_here(e)}
 
 
 def _free_text(entry):
@@ -1552,6 +1601,12 @@ def _known(deps, entry):
     return graph
 
 
+def _startable(entry):
+    """Whether a pending sprint can ever be suggested: it has a task left, and its stem is a whole
+    sprint name (``$`` also matches before a final newline, which would split the typed command)."""
+    return entry["counts"]["remaining"] > 0 and _SPRINT_NAME.fullmatch(entry["sprint"]) is not None
+
+
 def _icon(entry, deps):
     if entry["file_missing"]:
         return "⚠️"
@@ -1562,7 +1617,9 @@ def _icon(entry, deps):
     graph = _known(deps, entry)
     if graph is None:
         return "⏳"
-    return "🟢" if all(_merged(deps, p) for p in graph["incoming"].get(entry["sprint"], ())) else "🔒"
+    if not all(_merged(deps, p) for p in graph["incoming"].get(entry["sprint"], ())):
+        return "🔒"
+    return "🟢" if _startable(entry) else "⏳"
 
 
 def _sprint_name(entry, scope=None):
@@ -1581,6 +1638,15 @@ def _and(names):
     return names[0] if len(names) == 1 else "{} and {}".format(", ".join(names[:-1]), names[-1])
 
 
+def _broken_dependencies(graph, stem):
+    """Whether the graph has an error of ``stem``'s own about what it depends on."""
+    return any(
+        item["sprint"] == stem
+        and (item["code"] in _DEPENDENCY_ERROR_CODES or item["message"].startswith("Depends on sprints "))
+        for item in graph["errors"]
+    )
+
+
 def _dependency_lines(deps, scope, open_entries):
     graph = deps["graphs"][scope]
     lines = ["**Dependencies**"]
@@ -1589,6 +1655,9 @@ def _dependency_lines(deps, scope, open_entries):
         node = graph["nodes"].get(stem)
         if node is None:
             lines.append("- {}: dependencies unknown".format(name))
+            continue
+        if entry["state"] == "pending" and _broken_dependencies(graph, stem):
+            lines.append("- {}: dependencies invalid".format(name))
             continue
         declared = node["metadata"]["depends_on_sprints"]["state"] == "declared"
         incoming = graph["incoming"].get(stem, {})
@@ -1628,26 +1697,38 @@ def _clash(graph, left, right):
 
 
 def _safe_set(graph, stems):
-    """The largest set found by growing greedily from each sprint, in selection order."""
+    """The largest set found by growing greedily from each of the first ``STATUS_MAX_SET_SEEDS``
+    sprints, in selection order."""
     ordered = [node["id"] for node in _by_priority([graph["nodes"][stem] for stem in stems])]
+    compatible = {stem: set() for stem in ordered}
+    for left, right in itertools.combinations(ordered, 2):
+        if _clash(graph, right, left) is None:
+            compatible[left].add(right)
+            compatible[right].add(left)
     best = []
-    for seed in ordered:
-        chosen = [seed]
+    for seed in ordered[:STATUS_MAX_SET_SEEDS]:
+        chosen, allowed = [seed], set(compatible[seed])
         for stem in ordered:
-            if stem not in chosen and all(_clash(graph, stem, other) is None for other in chosen):
+            if stem in allowed:
                 chosen.append(stem)
+                allowed &= compatible[stem]
         if len(chosen) > len(best):
             best = chosen
     return best
 
 
-def _held_reason(graph, entry, running):
-    """Why a ready sprint cannot start next to a running one, or ``None``."""
+def _held_reason(graph, adjacent, entry, running):
+    """Why a ready sprint cannot start next to a running one, or ``None``. ``adjacent`` holds every
+    edge of the project: a scope's graph lacks the path to a dependent in another scope."""
     node = graph["nodes"][entry["sprint"]]
     for other in running:
         stem, name = other["sprint"], _sprint_name(other, entry["scope"])
+        if _reachable(adjacent, entry["sprint"], stem):
+            return "the running {} depends on it".format(name)
+        if _reachable(adjacent, stem, entry["sprint"]):
+            return "depends on the running {}".format(name)
         if other["scope"] != entry["scope"]:
-            # Sets are per scope; across scopes only a declared conflict holds a sprint.
+            # Sets are per scope; across scopes only a path or a declared conflict holds a sprint.
             why = "conflicts with" if stem in node["conflicts"] else None
         elif stem not in graph["nodes"]:
             why = "has unknown compatibility with"
@@ -1687,7 +1768,7 @@ def _parallel_lines(deps, scope, open_entries, prefix):
     for entry in waiting:
         if _icon(entry, deps) != "🟢":
             continue
-        reason = _held_reason(graph, entry, running)
+        reason = _held_reason(graph, deps["adjacent"], entry, running)
         if reason:
             held.append((entry, reason))
         else:
@@ -1709,6 +1790,9 @@ def _parallel_lines(deps, scope, open_entries, prefix):
         rest = [stem for stem in ready if stem not in chosen]
         if rest:
             lines.append("- Also ready, not in the same run: {}".format(", ".join(names(rest))))
+        elsewhere = [_sprint_name(e, scope) for e in running if e["scope"] != scope]
+        if elsewhere:
+            lines.append("- Also running: {}; compatibility between scopes is not checked".format(_and(elsewhere)))
     elif held:
         lines.append("- Now: nothing can start next to what is running")
     elif not waiting:
@@ -1732,8 +1816,9 @@ def _parallel_lines(deps, scope, open_entries, prefix):
     opened = [
         e["sprint"] for e in waiting
         if e["sprint"] not in ready and not _free_text(e) and not e["file_missing"] and _known(deps, e)
+        and _startable(e)
         and all(p in assumed or _merged(deps, p) for p in graph["incoming"].get(e["sprint"], ()))
-        and not _held_reason(graph, e, still_running)
+        and not _held_reason(graph, deps["adjacent"], e, still_running)
     ]
     if awaited and opened:
         lines.append("- After {} {} merged: {}".format(

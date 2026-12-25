@@ -43,7 +43,7 @@ A reply that reports the outcome of a delivery the user asked for (a deploy, rel
 - **Pure markdown only** — no HTML, no raw ANSI, no escape sequences
 - **No box-drawing Unicode** — never use `┌ ─ ┐ │ └ ┘ ┃ ━ ┏ ┓ ┗ ┛ ┣ ┫ ┳ ┻ ╋ ═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬`
 - **No decorative Unicode symbols** — never use `☐ ☑ ☒ ✓ ✗ ★ ☆ ✦ ✧ ❗ ❓ ➜ → ⇒ ⇨ · • ◦ ‣`
-- **No emojis for decoration** — use `✅` `❌` `⚠️` `📌` `🔄` only when they carry real semantic meaning (completion, error, warning, action item, pending). Never use emojis purely decoratively. The icons `🔴` `🟠` `🟡` `🔵` carry severity meaning only in the level headings and overview table of `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Presentation, whose title also opens with `🔍`; elsewhere they appear only where a fixed status key defines them (`/devteam:status`, `/devteam:sprint status`). Such a key may give a listed icon its own meaning (`🔄` is in progress in `/devteam:sprint status`).
+- **No emojis for decoration** — use `✅` `❌` `⚠️` `📌` `🔄` only when they carry real semantic meaning (completion, error, warning, action item, pending). Never use emojis purely decoratively. The icons `🔴` `🟠` `🟡` `🔵` carry severity meaning only in the level headings and overview table of `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Presentation, whose title also opens with `🔍`; elsewhere they appear only where a fixed status key defines them (`/devteam:status`, `/devteam:sprint status`). Such a key may give a listed icon its own meaning (`🔄` is in progress in `/devteam:sprint status`) and may define its own icons (`🟢` `🔒` `⏳` `❔` there).
 - **Markdown tables** — use `|---|---|` syntax, never ASCII box-drawing tables
 
 ## Section Structure

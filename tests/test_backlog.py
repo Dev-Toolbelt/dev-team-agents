@@ -1272,6 +1272,132 @@ class StatusReportTest(PlainProjectCase):
         self.assertIn("- Held: Sprint 1, conflicts with the running core Sprint 1", section(out, "Can run in parallel"))
         self.assertEqual(self.commands, [])
 
+    def test_a_sprint_running_in_another_scope_is_disclosed_next_to_a_suggestion(self):
+        self.sprint("core-sprint-1", "~")
+        self.sprint("flow-sprint-1")
+        for scope in (None, "flow"):
+            with self.subTest(scope=scope):
+                lines = self.report(scope).splitlines()
+                self.assertIn("- Also running: core Sprint 1; compatibility between scopes is not checked", lines)
+                self.assertEqual(self.commands, [["flow-sprint-1"]])
+
+        self.sprint("flow-sprint-1", "x")
+        self.sprint("flow-sprint-2", depends="flow-sprint-3")
+        self.sprint("flow-sprint-3", "~")
+        self.assertNotIn("Also running", self.report("flow"))
+
+    def test_the_hold_reason_follows_the_direction_of_the_dependency(self):
+        # The running sprint was started before the one it depends on.
+        self.sprint("flow-sprint-1")
+        self.sprint("flow-sprint-2", "~", depends="flow-sprint-1")
+        self.assertIn("- Held: Sprint 1, the running Sprint 2 depends on it",
+                      section(self.report(), "Can run in parallel"))
+        self.assertEqual(self.commands, [])
+
+    def test_a_dependency_path_across_scopes_holds_a_ready_sprint(self):
+        for running, ready, reason in (
+            (("core-sprint-1", "flow-sprint-2"), ("flow-sprint-1", "none"), "the running core Sprint 1 depends on it"),
+            (("core-sprint-1", "none"), ("flow-sprint-1", "flow-sprint-2"), "depends on the running core Sprint 1"),
+        ):
+            with self.subTest(reason=reason):
+                # A done sprint sits between the two, so the ready one stays ready.
+                middle = "core-sprint-1" if running[1] == "none" else ready[0]
+                self.sprint("core-sprint-1", "~", depends=running[1])
+                self.sprint("flow-sprint-2", "x", depends=middle)
+                self.sprint("flow-sprint-1", depends=ready[1])
+                self.assertIn("- Held: Sprint 1, {}".format(reason),
+                              section(self.report("flow"), "Can run in parallel"))
+                self.assertEqual(self.commands, [])
+
+    # ── merged, invalid and empty ──
+
+    def test_a_done_sprint_the_main_checkout_also_has_done_is_merged_despite_a_claim(self):
+        for indexed in (False, True):
+            with self.subTest(indexed=indexed):
+                self.setUp()
+                self.sprint("flow-sprint-1", " " if indexed else "x")
+                self.sprint("flow-sprint-2", depends="flow-sprint-1")
+                if indexed:
+                    self.index(index_row("flow-sprint-1", "Done"), index_row("flow-sprint-2"))
+                commit_all(self.root)
+                self.worktree("wt", "sprint/flow-1")
+                claim = {"sprint": "flow-sprint-1.md", "task": "TASK-001", "owner": "o",
+                         "claimed_at": T0, "expires_at": T0 + 600}
+                with mock.patch.object(backlog, "read_claims", return_value=[claim]):
+                    entries = backlog.status(self.root, now=T0)["sprints"]
+                    out = self.report()
+                done = [e for e in entries if e["sprint"] == "flow-sprint-1"][0]
+                self.assertEqual(Path(done["checkout"]).name, "wt")
+                self.assertNotIn("not merged yet", out)
+                self.assertEqual(self.commands, [["flow-sprint-2"]])
+
+    def test_a_broken_declared_dependency_is_not_reported_as_none(self):
+        for depends in ("flow-sprint-9", "Sprint 1", "flow-sprint-1"):
+            with self.subTest(depends=depends):
+                self.sprint("flow-sprint-1", depends=depends)
+                self.assertEqual(section(self.report(), "Dependencies"), ["- Sprint 1: dependencies invalid"])
+
+    def test_a_sprint_with_no_work_left_is_never_suggested(self):
+        for marks in (("x",), ()):
+            with self.subTest(tasks=len(marks)):
+                self.next_task += 20
+                write_sprint(self.root, "flow-sprint-1", headed(numbered_tasks(self.next_task, *marks)))
+                self.index(index_row("flow-sprint-1"))
+                out = self.report()
+                self.assertEqual(table_rows(out)[0].split(" | ")[2], "⏳")
+                self.assertEqual(self.commands, [])
+
+    def test_a_sprint_with_no_work_left_is_not_in_the_lookahead(self):
+        self.sprint("flow-sprint-1", "~")
+        self.sprint("flow-sprint-2", "x", depends="flow-sprint-1")
+        self.index(index_row("flow-sprint-1", "In progress"), index_row("flow-sprint-2"))
+        out = self.report()
+        self.assertNotIn("After", "\n".join(section(out, "Can run in parallel")))
+
+    def test_a_file_name_ending_in_a_newline_is_listed_but_never_suggested(self):
+        self.sprint("flow-sprint-1\n")
+        try:
+            result, out = backlog.status_report(self.root, now=T0)
+        except OSError:
+            self.skipTest("the file system refuses a newline in a name")
+        self.assertEqual([e["sprint"] for e in result["sprints"]], ["flow-sprint-1\n"])
+        self.assertNotIn("/devteam:sprint", out)
+
+    # ── cost ──
+
+    def test_the_graph_is_built_once_and_cut_to_what_each_scope_would_return(self):
+        self.sprint("core-sprint-1", "x")
+        self.sprint("core-sprint-2", depends="core-sprint-9")
+        self.sprint("flow-sprint-1", depends="core-sprint-1")
+        self.sprint("flow-sprint-2", depends="flow-sprint-1")
+        self.sprint("ui-sprint-1")
+        with mock.patch.object(backlog, "sprint_graph", wraps=backlog.sprint_graph) as built:
+            backlog.status_report(self.root, now=T0)
+        self.assertEqual(built.call_count, 1)
+
+        entries = backlog.status(self.root, now=T0)["sprints"]
+        full = backlog._index_graph(backlog.sprint_graph(self.root))
+
+        def shape(graph):
+            return dict(graph, nodes={
+                stem: {k: v for k, v in node.items() if k not in ("in_scope", "priority", "selected")}
+                for stem, node in graph["nodes"].items()
+            }, scopes=None)
+
+        for scope in ("core", "flow", "ui"):
+            with self.subTest(scope=scope):
+                own = backlog._index_graph(backlog.sprint_graph(self.root, scope))
+                self.assertEqual(shape(dict(backlog._scope_graph(full, scope, entries), scopes=None)), shape(own))
+
+    def test_the_parallel_set_compares_each_pair_once(self):
+        stems = ["flow-sprint-{}".format(n) for n in range(1, 7)]
+        for stem in stems:
+            self.sprint(stem, runs=", ".join(s for s in stems if s != stem))
+        with mock.patch.object(backlog, "_clash", wraps=backlog._clash) as clash:
+            self.report()
+        self.assertEqual(clash.call_count, 15)
+        self.assertEqual(self.commands, [stems])
+
     # ── contracts ──
 
     def test_the_report_returns_the_unchanged_status_result(self):
