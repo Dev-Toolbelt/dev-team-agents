@@ -323,6 +323,11 @@ per published port instead of one per address family). Entries are sorted by `ho
   - `privileged_hook` — a `post_start` or `pre_stop` hook with `privileged: true`;
   - `root_file_ignored` (added 2026-12-01, S101) — `service: null`, when `files_source` is `mapped` and a root compose file
     exists; `detail` `project.json maps <files>; <root_file> at the root is not used`.
+- **One start at a time** (added 2026-12-25, ADR-0127): once the target is resolved, `--apply` takes a store lock keyed by the
+  compose project name, without waiting, and holds it until Compose returns and the response is built. When a live process
+  holds it → 4, `up_in_progress`, `details.project`, and nothing starts. Another project name is never blocked. A lock whose
+  process is gone is taken over after 30 s. A preview takes no lock, and `down` and `stop` do not check it. With `--stream`
+  the refusal is the one-line JSON of the other refusals before Compose.
 - **Apply**: the target and the refusals above run again on labels re-read now; then `compose config` runs again, and a
   digest other than `--expect` → 4, `config_changed`, and nothing starts (S82). Then
   `docker --context <ctx> compose -p <project> -f <files…> up -d`, `cwd` the working directory,
@@ -522,7 +527,8 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
 2026-11-30 amendments `unknown_project` (2), `project_required` (2), `expect_required` (2), `no_compose` (3), `orphan` (3),
 `compose_missing` (3), `config_unreadable` (3), `worktree_not_started` (3), `remote_include` (3), `config_changed` (4), and since
 the 2026-12-01 amendments `apply_required` (2), `file_or_clear` (2), `invalid_mapping` (2), `stream_requires_apply` (2) and
-`stack_running` (4), and `files_changed` (4 on `down`; a `skipped` reason on `stop`). `no_compose_files` is a
+`stack_running` (4), and `files_changed` (4 on `down`; a `skipped` reason on `stop`), and since the 2026-12-25 amendment
+`up_in_progress` (4, on `up --apply`). `no_compose_files` is a
 `skipped` reason, never a refusal. A `failed` entry's
 `reason` is free text from that same sanitizer (for example a network still attached to a container outside the set).
 
@@ -549,6 +555,8 @@ the 2026-12-01 amendments `apply_required` (2), `file_or_clear` (2), `invalid_ma
    and `down` with its canonical-form and ask-rule tests over `ALL_PROVIDERS`, and the `test_json_contract.py` fixtures in
    one CLI change; then the app's stream operations, the `devteam:docker-output` channel, the log panel and the compose
    files strip, since they consume the stream events and the new `project` fields.
+9. Amendment 2026-12-25 (ADR-0127): the `up --apply` lock and `up_in_progress` in `docker.py`, before the skill lets a
+   sub-agent start a stack.
 
 ### Open Points
 - none
@@ -565,3 +573,4 @@ the 2026-12-01 amendments `apply_required` (2), `file_or_clear` (2), `invalid_ma
 - 2026-12-01 | software-architect | A valid `docker.compose_files` mapping now wins over the root compose file (Discovery invariant, `project.config_files`, `files_source`); `project` gains `files_in_use` and `root_file`, and `candidates` is always filled with the root files first; `--stream` on `up --apply` and `down` (JSON Lines `output` and `result` events, `output_lines`, `output_dropped`, lines sanitized and capped at 500 characters and 5000 events, one-line refusals, `stream_requires_apply`), canonical forms with an optional `--stream`, ask-rule prefixes unchanged; `map --apply` refuses `stack_running` (4) and reports `stack_check`; IPC `operationId` on `docker:up` / `docker:down`, push channel `devteam:docker-output`, cached project read; dependency step 8 | User decisions 2026-12-01 (mapping wins over the root file; the live log stays below the card until closed); ADR-0081 and ADR-0085 amendments of the same date
 - 2026-12-01 | software-architect | Scoped-review fix round: `down` refuses `files_changed` (4, `started_with`, `current`) and `stop` skips with it when a stack's `config_files` label differs from the Discovery files (label read for comparison only, never as `-f`); `clean` unaffected (removes by ID); `root_file_ignored` risk on `up`; the streamed pre-Compose error line carries `event: "error"` and `exit_code`; output redaction is best-effort; `down`'s `stopped` comes from a container list read after `compose down`; the app falls back to the non-stream call when a CLI rejects `--stream` | User decisions R1 and R2 (2026-12-01); scoped-review findings
 - 2026-12-25 | backend-developer | `status --volumes` and `down --volumes --expect` for isolated worktree stacks (`not_isolated`, `volumes_changed`, `volumes_removed`); `down --if-idle` (`stack_not_idle`); `unsafe_name` in `status --volumes` and the `clean` preview | ADR-0125, docs/specs/teardown.md § B
+- 2026-12-25 | software-architect | `up --apply` takes a lock per compose project name and refuses a second simultaneous start with `up_in_progress` (4, `details.project`); no response field changes | ADR-0127 lets sub-agents start a stack, and parallel ones could otherwise run `compose up` for the same project at once
