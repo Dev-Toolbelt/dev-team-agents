@@ -87,6 +87,7 @@ switch (scenario) {
       generated_at: 1790000000,
       stale_after: 3600,
       ended_after: 21600,
+      idle_ended_after: 10800,
       projects: [
         {
           project_id: 'proj-a',

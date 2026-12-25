@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam docker down --if-idle`.** Refuses (`stack_not_idle`) a stack with a container in use.
 
 ### Changed
-- **An idle session counts as ended after 3 hours unseen, instead of 6.** It applies to the task board and the canvas on every provider. A session that is working, or has a task or agent still running, keeps 6 hours, and so does the worktree guard of `devteam git cleanup` and `devteam process list`. `--ended-after` still applies to every session, and `tasks list --json` gains `idle_ended_after`.
+- **An idle session counts as ended after 3 hours unseen, instead of 6.** It applies to the task board and the canvas on every provider. A session that is working, or has a task or agent still running, keeps 6 hours, and so does the worktree guard of `devteam git cleanup` and `devteam process list`. `--ended-after` still applies to every session, and `tasks list --json` gains `idle_ended_after`. By default `ended_after` no longer covers idle sessions with nothing running: read `status`.
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
 - **Canvas full screen opens with the outline collapsed.** It can be reopened there, and leaving full screen brings back its previous state.
