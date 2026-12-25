@@ -114,6 +114,12 @@ describe('TabStrip — what it shows', () => {
     expect(tabNamed('alpha · Board').closest('.no-drag')).not.toBeNull();
   });
 
+  it('keeps the bell clear of the window edge', async () => {
+    await mount({ props: { bell: <button type="button">Bell</button> } });
+
+    expect(screen.getByRole('button', { name: 'Bell' }).parentElement).toHaveClass('mr-3', 'no-drag');
+  });
+
   it('marks a tab with unsaved edits', async () => {
     await mount({ props: { unsavedTabIds: new Set(['t1']) } });
 

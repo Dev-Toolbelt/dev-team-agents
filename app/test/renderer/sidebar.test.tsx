@@ -72,6 +72,28 @@ describe('Sidebar', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Git');
   });
 
+  it('puts the toggle on the window-button row, ahead of the logo, in one element for both widths', () => {
+    const { rerender } = sidebar({ windowButtons: true });
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' });
+    const logo = screen.getByRole('heading', { name: 'dev-team-agents' });
+
+    expect(toggle.compareDocumentPosition(logo)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(toggle.parentElement).toHaveAttribute('data-window-buttons');
+
+    rerender({ collapsed: true });
+
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBe(toggle);
+    expect(toggle.parentElement).not.toHaveAttribute('data-window-buttons');
+    expect(document.querySelectorAll('[data-window-buttons]')).toHaveLength(1);
+  });
+
+  it('keeps the same top row where there are no window buttons', () => {
+    sidebar();
+
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' }).parentElement).toHaveClass('h-8', 'justify-end');
+    expect(document.querySelector('[data-window-buttons]')).toBeNull();
+  });
+
   it('shows the switcher and leaves room for the window buttons when asked', () => {
     sidebar({ switcher: <button type="button">Switcher</button>, windowButtons: true });
 

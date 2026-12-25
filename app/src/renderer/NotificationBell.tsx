@@ -133,7 +133,7 @@ export function NotificationBell({
           {feed.unread > 0 ? (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
+              className="absolute top-px right-px min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
             >
               {feed.unread > 99 ? '99+' : feed.unread}
             </span>

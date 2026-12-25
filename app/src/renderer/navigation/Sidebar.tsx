@@ -105,20 +105,14 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
   return (
     <div
       data-collapsed={collapsed}
-      className={cn('relative flex h-full shrink-0 flex-col gap-2 border-r bg-card/60 py-3', collapsed ? 'w-16 px-1.5' : 'w-56 px-2.5', className)}
+      className={cn('relative flex h-full shrink-0 flex-col gap-2 border-r bg-card/60 pb-3', collapsed ? 'w-16 px-1.5 pt-3' : 'w-56 px-2.5 pt-1', className)}
     >
-      {windowButtons ? <div aria-hidden="true" data-window-buttons="" className="app-drag h-6 shrink-0" /> : null}
-      {/* The switcher row's columns: the wordmark is as wide as the switcher, the button sits over its menu. */}
-      <div className={cn('app-drag flex shrink-0 items-center', collapsed ? 'justify-center' : 'gap-1')}>
-        <h1 className={cn(collapsed ? 'sr-only' : 'min-w-0 flex-1')}>
-          <span className="sr-only">dev-team-agents</span>
-          {collapsed ? null : (
-            <>
-              <img src={wordmarkLight} alt="" aria-hidden="true" className="h-auto w-full dark:hidden" />
-              <img src={wordmarkDark} alt="" aria-hidden="true" className="hidden h-auto w-full mix-blend-screen dark:block" />
-            </>
-          )}
-        </h1>
+      {windowButtons && collapsed ? <div aria-hidden="true" data-window-buttons="" className="app-drag h-6 shrink-0" /> : null}
+      {/* Expanded, this row is level with the macOS window buttons, which sit at its left. */}
+      <div
+        data-window-buttons={windowButtons && !collapsed ? '' : undefined}
+        className={cn('app-drag flex shrink-0', collapsed ? 'justify-center' : 'h-8 items-center justify-end')}
+      >
         {/* One button in both widths, so focus stays on it across the change. */}
         <Button
           variant="ghost"
@@ -131,6 +125,15 @@ export function Sidebar({ scope, current, onSelect, collapsed, onCollapsedChange
           {collapsed ? <img src={symbol} alt="" aria-hidden="true" className="size-7" /> : <PanelLeftClose aria-hidden="true" />}
         </Button>
       </div>
+      <h1 className={cn(collapsed ? 'sr-only' : 'app-drag mb-1 shrink-0')}>
+        <span className="sr-only">dev-team-agents</span>
+        {collapsed ? null : (
+          <>
+            <img src={wordmarkLight} alt="" aria-hidden="true" className="h-auto w-full dark:hidden" />
+            <img src={wordmarkDark} alt="" aria-hidden="true" className="hidden h-auto w-full mix-blend-screen dark:block" />
+          </>
+        )}
+      </h1>
       {switcher !== undefined ? <div className="shrink-0">{switcher}</div> : null}
       <nav aria-label={t('nav.sidebar.label')} className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{groups.filter((each) => each !== 'footer').map(group)}</div>

@@ -417,7 +417,7 @@ export function TabStrip({
         />
       ) : null}
       <div className="min-w-2 flex-1 self-stretch" />
-      {bell !== undefined ? <div className="no-drag mb-1 shrink-0">{bell}</div> : null}
+      {bell !== undefined ? <div className="no-drag mr-3 mb-1 shrink-0">{bell}</div> : null}
       <p id={keysId} className="sr-only">
         {t('nav.tabs.keys', { modifier: modifierName })}
       </p>
