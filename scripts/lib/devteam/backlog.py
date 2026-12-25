@@ -397,6 +397,26 @@ def _graph_cycles(graph):
     return found
 
 
+def _predecessor_closure(incoming, seed):
+    """``seed`` plus every sprint it depends on, directly or transitively."""
+    found = set(seed)
+    pending = list(found)
+    while pending:
+        for predecessor in incoming.get(pending.pop(), ()):
+            if predecessor not in found:
+                found.add(predecessor)
+                pending.append(predecessor)
+    return found
+
+
+def _by_priority(candidates):
+    """Graph nodes in selection order: fewest conflicts among themselves, most dependents, id."""
+    ids = {node["id"] for node in candidates}
+    return sorted(candidates, key=lambda node: (
+        len(ids.intersection(node["conflicts"])), -len(node["dependents"]), node["id"]
+    ))
+
+
 def _sprint_state(parsed):
     """Task-derived sprint state. It is structural data, never proof of integration."""
     states = [task["status"] for task in parsed["tasks"]]
@@ -636,14 +656,9 @@ def sprint_graph(root, scope=None):
     for source, target in edge_sources:
         incoming[target].add(source)
 
-    relevant = set(nodes) if scope is None else {stem for stem, node in nodes.items() if node["in_scope"]}
-    pending = list(relevant)
-    while pending:
-        target = pending.pop()
-        for predecessor in incoming[target]:
-            if predecessor not in relevant:
-                relevant.add(predecessor)
-                pending.append(predecessor)
+    relevant = set(nodes) if scope is None else _predecessor_closure(
+        incoming, (stem for stem, node in nodes.items() if node["in_scope"])
+    )
 
     visible_errors = [item for item in errors if item["sprint"] in relevant]
     visible_warnings = [item for item in warnings if item["sprint"] in relevant]
@@ -654,11 +669,7 @@ def sprint_graph(root, scope=None):
         node["conflicts"] = sorted(other for pair in conflict_sources for other in pair if stem in pair and other != stem)
         node["structurally_ready"] = node["status"] == "pending" and not node["blocked_by"]
 
-    candidates = [node for node in nodes.values() if node["in_scope"] and node["structurally_ready"]]
-    candidate_ids = {node["id"] for node in candidates}
-    candidates.sort(key=lambda node: (
-        len(candidate_ids.intersection(node["conflicts"])), -len(node["dependents"]), node["id"]
-    ))
+    candidates = _by_priority([node for node in nodes.values() if node["in_scope"] and node["structurally_ready"]])
     chosen = []
     for priority, node in enumerate(candidates, 1):
         node["priority"] = priority
@@ -1359,19 +1370,37 @@ def _stem_order(stem):
     return (parts.group("scope") or "", int(parts.group("number")), stem)
 
 
+def _check_scope(scope):
+    if scope is not None and not (isinstance(scope, str) and _SPRINT_NAME.match(scope)):
+        raise UsageError(
+            "invalid scope {}".format(_safe(scope, 60)),
+            hint="A scope is a lowercase slug such as app-i18n.",
+        )
+
+
 def status(root, scope=None, now=None):
     """Every sprint of the project, open ones first: the index joined with the sprint files.
 
     A running sprint keeps its status in its integration worktree, so each sprint is read from
     the checkout that holds its freshest copy, and its index row from that same checkout.
     """
-    if scope is not None and not (isinstance(scope, str) and _SPRINT_NAME.match(scope)):
-        raise UsageError(
-            "invalid scope {}".format(_safe(scope, 60)),
-            hint="A scope is a lowercase slug such as app-i18n.",
-        )
+    _check_scope(scope)
+    return _status_result(_status_entries(main_root(root), now), scope)
+
+
+def _status_result(entries, scope):
+    entries = [e for e in entries if scope is None or e["scope"] == scope]
+    order = {"in_progress": 0, "pending": 1, "done": 2}
+    entries.sort(key=lambda e: order[e["state"]])
+    totals = {"sprints": len(entries), "in_progress": 0, "pending": 0, "done": 0}
+    for entry in entries:
+        totals[entry["state"]] += 1
+    return {"sprints": entries, "totals": totals}
+
+
+def _status_entries(base, now=None):
+    """One entry per sprint of every scope, in index order, unindexed files after."""
     now = time.time() if now is None else now
-    base = main_root(root)
     live = [c for c in read_claims(base) if _live(c, now)]
     claimed_sprints = {c["sprint"] for c in live}
     checkouts, branches = _checkouts(base)
@@ -1404,15 +1433,8 @@ def status(root, scope=None, now=None):
         if found:
             copy = _freshest_copy(stem + ".md", found, base, branches, live, now, claimed_sprints, parsed_by_checkout)
             row = rows_of(copy[0]).get(stem) or row
-        entry = _status_entry(stem, row, copy, branches, base)
-        if scope is None or entry["scope"] == scope:
-            entries.append(entry)
-    order = {"in_progress": 0, "pending": 1, "done": 2}
-    entries.sort(key=lambda e: order[e["state"]])
-    totals = {"sprints": len(entries), "in_progress": 0, "pending": 0, "done": 0}
-    for entry in entries:
-        totals[entry["state"]] += 1
-    return {"sprints": entries, "totals": totals}
+        entries.append(_status_entry(stem, row, copy, branches, base))
+    return entries
 
 
 STATUS_MAX_DONE_LISTED = 10
@@ -1429,52 +1451,349 @@ def _cell(value, limit=60):
 
 def _tasks_cell(entry):
     if entry["file_missing"]:
-        return "file missing"
+        return "—"
     counts = entry["counts"]
     text = "{}/{}".format(counts["done"], counts["total"])
-    extra = []
-    if counts["in_progress"]:
-        extra.append("{} active".format(counts["in_progress"]))
-    if counts["blocked"]:
-        extra.append("{} blocked".format(counts["blocked"]))
-    return text + (" done · " + " · ".join(extra) if extra else "")
+    if entry["state"] != "in_progress":
+        return text
+    blocked = " · {} blocked".format(counts["blocked"]) if counts["blocked"] else ""
+    return text + " done" + blocked
 
 
-def status_text(result):
-    """The Markdown status: a totals heading, one table, then a block per sprint in progress.
-    Task names and index cells are sprint-file data: single line, `|` and backticks escaped, quoted."""
+def _period_cell(entry):
+    started, finished = entry["started"], entry["finished"]
+    if finished:
+        return "{} - {}".format(_cell(started, 24) if started else "?", _cell(finished, 24))
+    if not started or entry["state"] == "pending":
+        return "—"
+    return "{} - {}".format(_cell(started, 24), "…" if entry["state"] == "in_progress" else "?")
+
+
+# ── status: dependencies and what can run in parallel ───────────────────────
+
+STATUS_MAX_GRAPH_ERRORS = 4
+_STATUS_ICONS = (
+    ("✅", "done"), ("🔄", "in progress"), ("🟢", "ready"), ("🔒", "waiting"),
+    ("⏳", "pending"), ("❔", "other"), ("⚠️", "file missing"),
+)
+_NO_MUTUAL = "has no mutual Runs with"
+
+
+def _scope_graph(base, scope, entries):
+    """``sprint_graph`` of one scope. Old ``sprint-<n>`` files have no scope there, so ``legacy``
+    reads the whole graph and keeps only the errors of its own sprints and their predecessors."""
+    if scope != "legacy" and not _SPRINT_NAME.match(scope):
+        return {"nodes": {}, "incoming": {}, "adjacent": {}, "errors": []}
+    graph = sprint_graph(base, None if scope == "legacy" else scope)
+    incoming, adjacent = {}, {}
+    for edge in graph["edges"]:
+        incoming.setdefault(edge["to"], {})[edge["from"]] = edge["sources"]
+        adjacent.setdefault(edge["from"], set()).add(edge["to"])
+    errors = graph["errors"]
+    if scope == "legacy":
+        relevant = _predecessor_closure(incoming, (e["sprint"] for e in entries if e["scope"] == scope))
+        errors = [item for item in errors if item["sprint"] in relevant]
+    return {
+        "nodes": {node["id"]: node for node in graph["nodes"]},
+        "incoming": incoming, "adjacent": adjacent, "errors": errors,
+    }
+
+
+def _dependencies(base, entries, result):
+    """What the text needs beyond the result: every scope's entries, the graph of each listed
+    scope with open sprints, and the sprints whose done copy is only in a worktree."""
+    open_scopes = {e["scope"] for e in result["sprints"] if e["state"] != "done"}
+    return {
+        "entries": {e["sprint"]: e for e in entries},
+        "graphs": {scope: _scope_graph(base, scope, entries) for scope in open_scopes},
+        "unmerged": {
+            e["sprint"] for e in entries
+            if e["state"] == "done" and e["checkout"] and Path(e["checkout"]).resolve() != base.resolve()
+        },
+    }
+
+
+def _free_text(entry):
+    return entry["state"] == "pending" and entry["status"].lower() not in ("pending", "planned")
+
+
+def _merged(deps, stem):
+    entry = deps["entries"].get(stem)
+    return entry is not None and entry["state"] == "done" and stem not in deps["unmerged"]
+
+
+def _known(deps, entry):
+    """The sprint's graph, or ``None`` when its dependencies are unknown or invalid."""
+    graph = deps["graphs"].get(entry["scope"]) if deps else None
+    if graph is None or graph["errors"] or entry["sprint"] not in graph["nodes"]:
+        return None
+    return graph
+
+
+def _icon(entry, deps):
+    if entry["file_missing"]:
+        return "⚠️"
+    if entry["state"] != "pending":
+        return "✅" if entry["state"] == "done" else "🔄"
+    if _free_text(entry):
+        return "❔"
+    graph = _known(deps, entry)
+    if graph is None:
+        return "⏳"
+    return "🟢" if all(_merged(deps, p) for p in graph["incoming"].get(entry["sprint"], ())) else "🔒"
+
+
+def _sprint_name(entry, scope=None):
+    """``Sprint <n>`` from the file name, qualified when the sprint is of another scope than ``scope``."""
+    name = "Sprint {}".format(entry["number"]) if entry["number"] is not None else _cell(entry["sprint"], 80)
+    if scope is not None and entry["scope"] != scope:
+        return "{} {}".format(_cell(entry["scope"], 80), name)
+    return name
+
+
+def _number_order(entry):
+    return (entry["number"] is None, entry["number"] or 0, entry["sprint"])
+
+
+def _and(names):
+    return names[0] if len(names) == 1 else "{} and {}".format(", ".join(names[:-1]), names[-1])
+
+
+def _dependency_lines(deps, scope, open_entries):
+    graph = deps["graphs"][scope]
+    lines = ["**Dependencies**"]
+    for entry in open_entries:
+        stem, name = entry["sprint"], _sprint_name(entry)
+        node = graph["nodes"].get(stem)
+        if node is None:
+            lines.append("- {}: dependencies unknown".format(name))
+            continue
+        declared = node["metadata"]["depends_on_sprints"]["state"] == "declared"
+        incoming = graph["incoming"].get(stem, {})
+        # In a declared file a task edge only repeats a direct predecessor or reaches further back.
+        direct = [p for p, sources in incoming.items() if not declared or "declared" in sources]
+        if not direct:
+            lines.append("- {}{}".format(name, " depends on nothing" if declared else ": dependencies not declared"))
+            continue
+        parts = []
+        for predecessor in sorted(direct, key=_stem_order):
+            other = deps["entries"].get(predecessor)
+            if other is None:
+                part = "⏳ {}".format(_cell(predecessor, 80))
+            else:
+                part = "{} {}".format(_icon(other, deps), _sprint_name(other, scope))
+            if predecessor in deps["unmerged"]:
+                part += " (done, not merged yet)"
+            if all(source.startswith("task:") for source in incoming[predecessor]):
+                part += " (inferred from tasks)"
+            parts.append(part)
+        lines.append("- {} depends on {}".format(name, ", ".join(parts)))
+    return lines
+
+
+def _clash(graph, left, right):
+    """Why two sprints must not run together, or ``None``: the graph's paths and declared
+    conflicts, then `/devteam:sprint`'s own rule that each names the other in ``Runs with``."""
+    nodes, adjacent = graph["nodes"], graph["adjacent"]
+    if _reachable(adjacent, left, right) or _reachable(adjacent, right, left):
+        return "depends on"
+    if right in nodes[left]["metadata"]["conflicts_with"]["refs"]:
+        return "conflicts with"
+    mutual = (
+        right in nodes[left]["metadata"]["runs_with"]["refs"]
+        and left in nodes[right]["metadata"]["runs_with"]["refs"]
+    )
+    return None if mutual else _NO_MUTUAL
+
+
+def _safe_set(graph, stems):
+    """The largest set found by growing greedily from each sprint, in selection order."""
+    ordered = [node["id"] for node in _by_priority([graph["nodes"][stem] for stem in stems])]
+    best = []
+    for seed in ordered:
+        chosen = [seed]
+        for stem in ordered:
+            if stem not in chosen and all(_clash(graph, stem, other) is None for other in chosen):
+                chosen.append(stem)
+        if len(chosen) > len(best):
+            best = chosen
+    return best
+
+
+def _held_reason(graph, entry, running):
+    """Why a ready sprint cannot start next to a running one, or ``None``."""
+    node = graph["nodes"][entry["sprint"]]
+    for other in running:
+        stem, name = other["sprint"], _sprint_name(other, entry["scope"])
+        if other["scope"] != entry["scope"]:
+            # Sets are per scope; across scopes only a declared conflict holds a sprint.
+            why = "conflicts with" if stem in node["conflicts"] else None
+        elif stem not in graph["nodes"]:
+            why = "has unknown compatibility with"
+        else:
+            why = _clash(graph, entry["sprint"], stem)
+        if why == _NO_MUTUAL:
+            return "no mutual `Runs with` with the running {}".format(name)
+        if why:
+            return "{} the running {}".format(why, name)
+    return None
+
+
+def _typed_arguments(entry):
+    """What `/devteam:sprint` takes for this sprint: ``<scope> <n>``, else the file's path."""
+    stem, scope = entry["sprint"], entry["scope"]
+    if stem == "{}-sprint-{}".format(scope, entry["number"]) and _SPRINT_NAME.match(scope):
+        return "{} {}".format(scope, entry["number"])
+    return (SPRINTS_DIR / entry["file"]).as_posix()
+
+
+def _parallel_lines(deps, scope, open_entries, prefix):
+    graph = deps["graphs"][scope]
+    lines = ["**Can run in parallel**"]
+    if graph["errors"]:
+        lines.append("- No recommendation, the dependency graph has errors:")
+        lines += ["  - {}".format(_cell(item["message"], 200)) for item in graph["errors"][:STATUS_MAX_GRAPH_ERRORS]]
+        more = len(graph["errors"]) - STATUS_MAX_GRAPH_ERRORS
+        if more > 0:
+            lines.append("  - … {} more".format(more))
+        lines.append("- Details: `devteam backlog graph {}--json`".format("" if scope == "legacy" else scope + " "))
+        return lines
+    running = sorted((e for e in deps["entries"].values() if e["state"] == "in_progress"), key=_number_order)
+    local = [e for e in running if e["scope"] == scope]
+    waiting = [e for e in open_entries if e["state"] == "pending"]
+    by_stem = {e["sprint"]: e for e in waiting}
+    ready, held = [], []
+    for entry in waiting:
+        if _icon(entry, deps) != "🟢":
+            continue
+        reason = _held_reason(graph, entry, running)
+        if reason:
+            held.append((entry, reason))
+        else:
+            ready.append(entry["sprint"])
+
+    def in_order(stems):
+        return sorted(stems, key=lambda stem: _number_order(by_stem[stem]))
+
+    def names(stems):
+        return [_sprint_name(by_stem[stem]) for stem in in_order(stems)]
+
+    chosen = in_order(_safe_set(graph, ready))
+    if chosen:
+        note = ""
+        if len(chosen) == 1:
+            note = ", alongside {}".format(_and([_sprint_name(e) for e in local])) if local else ", no parallel option now"
+        lines.append("- Now: {}{}".format(" + ".join(names(chosen)), note))
+        lines.append("  `{}sprint {}`".format(prefix, " ".join(_typed_arguments(by_stem[s]) for s in chosen)))
+        rest = [stem for stem in ready if stem not in chosen]
+        if rest:
+            lines.append("- Also ready, not in the same run: {}".format(", ".join(names(rest))))
+    elif held:
+        lines.append("- Now: nothing can start next to what is running")
+    elif not waiting:
+        lines.append("- Now: nothing, no other sprint is open")
+    elif all(_icon(e, deps) == "🔒" for e in waiting):
+        lines.append("- Now: nothing, every pending sprint waits for another one")
+    else:
+        lines.append("- Now: nothing is ready to start")
+    lines += ["- Held: {}, {}".format(_sprint_name(entry), reason) for entry, reason in held]
+
+    # What opens once the running and not-yet-merged sprints are in the base branch.
+    upstream = {p for e in open_entries for p in graph["incoming"].get(e["sprint"], ())}
+    awaited = sorted(
+        (e for e in deps["entries"].values()
+         if (e["state"] == "in_progress" or e["sprint"] in deps["unmerged"])
+         and (e["sprint"] in upstream or (e["scope"] == scope and e["state"] == "in_progress"))),
+        key=_number_order,
+    )
+    assumed = {e["sprint"] for e in awaited}
+    still_running = [e for e in running if e["sprint"] not in assumed]
+    opened = [
+        e["sprint"] for e in waiting
+        if e["sprint"] not in ready and not _free_text(e) and not e["file_missing"] and _known(deps, e)
+        and all(p in assumed or _merged(deps, p) for p in graph["incoming"].get(e["sprint"], ()))
+        and not _held_reason(graph, e, still_running)
+    ]
+    if awaited and opened:
+        lines.append("- After {} {} merged: {}".format(
+            _and([_sprint_name(e, scope) for e in awaited]), "is" if len(awaited) == 1 else "are",
+            " + ".join(names(_safe_set(graph, opened)))))
+    return lines
+
+
+def _running_lines(entry, name):
+    source = ""
+    if entry["checkout"] and entry["branch"] is not None:
+        source = " (read from worktree `{}`)".format(_cell(entry["branch"] or entry["checkout"], 120))
+    lines = ["**{} now**{}".format(name, source)]
+    for task in entry["in_progress"][:STATUS_MAX_ACTIVE_LINES]:
+        note = " · claimed ({}m left)".format(task["claim_expires_in"] // 60) if task["claim_expires_in"] is not None else ""
+        lines.append('- In progress: {} "{}" · {} · wave {}{}'.format(
+            _cell(task["id"], 32), _cell(task["name"], 120).replace('"', "'"), _cell(task["agent"] or "?", 64), _cell(task["wave"] or "?", 16), note))
+    if len(entry["in_progress"]) > STATUS_MAX_ACTIVE_LINES:
+        lines.append("- … {} more in progress".format(len(entry["in_progress"]) - STATUS_MAX_ACTIVE_LINES))
+    for task in entry["blocked"][:STATUS_MAX_BLOCKED_LINES]:
+        lines.append("- Blocked: {} by {}".format(_cell(task["id"], 32), ", ".join(_cell(b, 32) for b in task["blocked_by"])))
+    if len(entry["blocked"]) > STATUS_MAX_BLOCKED_LINES:
+        lines.append("- … {} more blocked".format(len(entry["blocked"]) - STATUS_MAX_BLOCKED_LINES))
+    if entry["ready"]:
+        more = len(entry["ready"]) - STATUS_MAX_READY
+        lines.append("- Ready next: {}{}".format(", ".join(_cell(r, 32) for r in entry["ready"][:STATUS_MAX_READY]), " … +{}".format(more) if more > 0 else ""))
+    return lines
+
+
+def status_text(result, deps=None, provider="claude"):
+    """The Markdown status: an icon legend with totals; per scope a table, the dependencies and
+    what can run in parallel; then a block per sprint in progress. ``deps`` comes from
+    ``status_report``; without it the dependency sections are left out. Task names, index cells and
+    graph messages are sprint-file data: single line, `|` and backticks escaped."""
+    from .autopilot import TYPED_PREFIX
+
+    prefix = TYPED_PREFIX[provider]
     sprints = result["sprints"]
     if not sprints:
-        return "no sprints yet — plan one with /devteam:plan"
-    totals = result["totals"]
-    parts = ["{} {}".format(totals[k], label) for k, label in (("in_progress", "in progress"), ("pending", "pending"), ("done", "done")) if totals[k]]
-    lines = ["## Sprints — " + " · ".join(parts), "",
-             "| Sprint | Theme | Status | Tasks | Started | Finished | Time spent |", "|---|---|---|---|---|---|---|"]
+        return "no sprints yet — plan one with {}plan".format(prefix)
+    icons = [_icon(e, deps) for e in sprints]
+    lines = ["## Sprints: " + " · ".join(
+        "{} {} {}".format(icon, icons.count(icon), label) for icon, label in _STATUS_ICONS if icon in icons)]
     done = [e for e in sprints if e["state"] == "done"]
-    hidden = done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]
-    listed = [e for e in sprints if not any(e is h for h in hidden)]
-    for entry in listed:
-        lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
-            _cell(entry["label"], 80), _cell(entry["theme"]), _cell(entry["status"], 24), _tasks_cell(entry),
-            _cell(entry["started"], 24), _cell(entry["finished"], 24), _cell(entry["time_spent"], 24)))
-    if hidden:
-        lines += ["", "… {} earlier done sprints (--json lists all)".format(len(hidden))]
-    for entry in listed:
-        if entry["state"] != "in_progress" or entry["file_missing"]:
-            continue
-        source = " — read from worktree `{}`".format(_cell(entry["branch"] or entry["checkout"], 120)) if entry["checkout"] and entry["branch"] is not None else ""
-        lines += ["", "### {}{}".format(_cell(entry["label"], 80), source)]
-        for task in entry["in_progress"][:STATUS_MAX_ACTIVE_LINES]:
-            note = " · claimed ({}m left)".format(task["claim_expires_in"] // 60) if task["claim_expires_in"] is not None else ""
-            lines.append('- In progress: {} "{}" · {} · wave {}{}'.format(
-                _cell(task["id"], 32), _cell(task["name"], 120).replace('"', "'"), _cell(task["agent"] or "?", 64), _cell(task["wave"] or "?", 16), note))
-        if len(entry["in_progress"]) > STATUS_MAX_ACTIVE_LINES:
-            lines.append("- … {} more in progress".format(len(entry["in_progress"]) - STATUS_MAX_ACTIVE_LINES))
-        for task in entry["blocked"][:STATUS_MAX_BLOCKED_LINES]:
-            lines.append("- Blocked: {} by {}".format(_cell(task["id"], 32), ", ".join(_cell(b, 32) for b in task["blocked_by"])))
-        if len(entry["blocked"]) > STATUS_MAX_BLOCKED_LINES:
-            lines.append("- … {} more blocked".format(len(entry["blocked"]) - STATUS_MAX_BLOCKED_LINES))
-        if entry["ready"]:
-            more = len(entry["ready"]) - STATUS_MAX_READY
-            lines.append("- Ready next: {}{}".format(", ".join(_cell(r, 32) for r in entry["ready"][:STATUS_MAX_READY]), " … +{}".format(more) if more > 0 else ""))
+    hidden = {e["sprint"] for e in done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]}
+    # The result is open-first, so first appearance already puts scopes with open work first.
+    scopes = list(dict.fromkeys(e["scope"] for e in sprints))
+    running = []
+    for scope in scopes:
+        entries = sorted((e for e in sprints if e["scope"] == scope), key=_number_order)
+        listed = [e for e in entries if e["sprint"] not in hidden]
+        lines += ["", "### {}".format(_cell(scope, 80))]
+        if len(listed) < len(entries):
+            lines += ["", "… {} earlier done sprints (--json lists all)".format(len(entries) - len(listed))]
+        if listed:
+            lines += ["", "| Sprint | Theme | Status | Tasks | Period | Time spent |", "|---|---|---|---|---|---|"]
+        for entry in listed:
+            icon = _icon(entry, deps)
+            if icon == "❔":
+                icon = "{} {}".format(icon, _cell(entry["status"], 24))
+            lines.append("| {} | {} | {} | {} | {} | {} |".format(
+                _sprint_name(entry), _cell(entry["theme"]), icon, _tasks_cell(entry),
+                _period_cell(entry), _cell(entry["time_spent"], 24)))
+        open_entries = [e for e in entries if e["state"] != "done"]
+        if deps and open_entries:
+            lines += [""] + _dependency_lines(deps, scope, open_entries)
+            lines += [""] + _parallel_lines(deps, scope, open_entries, prefix)
+        running += [e for e in open_entries if e["state"] == "in_progress" and not e["file_missing"]]
+    for entry in running:
+        name = _sprint_name(entry)
+        if len(scopes) > 1:
+            name = "{} {}".format(_cell(entry["scope"], 80), name)
+        lines += [""] + _running_lines(entry, name)
     return "\n".join(lines)
+
+
+def status_report(root, scope=None, provider="claude", now=None):
+    """``(status result, its Markdown text)``; the result is what ``status`` returns."""
+    _check_scope(scope)
+    base = main_root(root)
+    # Kept unfiltered too, so a predecessor of another scope still has a known state.
+    entries = _status_entries(base, now)
+    result = _status_result(entries, scope)
+    return result, status_text(result, _dependencies(base, entries, result), provider)
