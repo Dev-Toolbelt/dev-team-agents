@@ -1267,10 +1267,7 @@ def cmd_backlog_ready(args, emitter):
 
 
 def cmd_backlog_status(args, emitter):
-    result, text = backlog.status_report(_backlog_root(args), args.scope, args.provider)
-    if args.scope and not result["sprints"]:
-        return result, "no sprints for scope {}".format(args.scope)
-    return result, text
+    return backlog.status_report(_backlog_root(args), args.scope, args.provider)
 
 
 def cmd_backlog_lint(args, emitter):
