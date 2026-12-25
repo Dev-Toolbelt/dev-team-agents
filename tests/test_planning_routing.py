@@ -394,7 +394,7 @@ class CompactRoutingTest(unittest.TestCase):
     def test_block_asks_a_question_for_autonomous_requests(self):
         line = next((l for l in _template_block().splitlines() if l.startswith(self.AUTONOMOUS_LINE_START)), "")
         for needle in ("starts nothing by itself", "without being asked",
-                       "question 6 of `autopilot` skill § Next-step Questions",
+                       "question 6", ".dev-team-agents/skills/shared/autopilot/SKILL.md", "§ Next-step Questions",
                        "typed command or a chosen `Autopilot…` option", "§ When It Applies"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, line)

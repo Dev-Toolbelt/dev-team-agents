@@ -170,8 +170,8 @@ class ShellGuardTest(support.HookCase):
         entry = self.entries(run)[-1]
         self.assertEqual((entry["kind"], entry["class"]), ("action", "B"))
         self.assertEqual(entry["question"], "Tracker write deferred: a GitHub issue write — gh issue create --title x --body y")
-        self.assertEqual(entry["taken"], "refused by the guard; the remote write is offered at the next attended "
-                                         "/devteam:sprint Step 2")
+        self.assertEqual(entry["taken"], "refused by the guard; the remote write is offered at the start of the next "
+                                         "attended sprint")
         self.assertIn("gh issue create", entry["context"])
         self.assertEqual(entry["source"], "hook")
         self.assertIn("The guard logged it as {}".format(entry["id"]), result.stderr)

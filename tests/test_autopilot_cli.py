@@ -781,7 +781,8 @@ class StopCheckTest(AutopilotCase):
         self.assertTrue(result["block"])
         self.assertTrue(reason.startswith("[DEVTEAM:AUTOPILOT]"), reason)
         self.assertEqual(reason.splitlines(), [reason])
-        for needle in (run["run_id"], "ended ({})".format(end_reason), "Start no new work", "§ Next-step Questions"):
+        for needle in (run["run_id"], "ended ({})".format(end_reason), "start no new work before they answer", "push",
+                       "§ Next-step Questions"):
             self.assertIn(needle, reason)
         for command in ("/devteam:", "$devteam-"):
             self.assertNotIn(command, reason)
@@ -808,10 +809,11 @@ class StopCheckTest(AutopilotCase):
         self.assertEqual(len(self.finished()), 1)
 
     def test_another_session_or_no_session_id_gets_no_closing_block(self):
-        self.started(hours=1)
-        for session in ("stranger", None):
+        run = self.started(hours=1)
+        for session, status in (("stranger", "active"), (None, "ended")):
             with self.subTest(session=session):
                 self.assertEqual(self.stop(offset=3601, session_id=session), {"block": False, "reason": ""})
+                self.assertEqual(self.stored(run)["status"], status)
 
     def test_the_hard_maximum_ends_the_run_expired(self):
         run = self.started(hours=1)
@@ -1323,9 +1325,25 @@ class PrimeTest(AutopilotCase):
 class NextStepQuestionsTest(unittest.TestCase):
     """The skill's questions can only offer labels that arm, and fit the question tool."""
 
+    def skill(self):
+        return (Path(__file__).resolve().parents[1] / "skills/shared/autopilot/SKILL.md").read_text(encoding="utf-8")
+
     def section(self):
-        text = (Path(__file__).resolve().parents[1] / "skills/shared/autopilot/SKILL.md").read_text(encoding="utf-8")
-        return text.split("\n## Next-step Questions\n", 1)[1].split("\n## ", 1)[0]
+        return self.skill().split("\n## Next-step Questions\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_the_start_announcement_is_text_1_and_names_no_command(self):
+        text = self.section().split("**1. Active", 1)[1].split("**2. Paused", 1)[0]
+        for command in ("/devteam:", "$devteam-"):
+            self.assertNotIn(command, text)
+        start = self.skill().split("\n**Start.**", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("text 1 of § Next-step Questions", start)
+
+    def test_the_only_command_named_to_the_user_is_the_resume_without_a_question_tool(self):
+        named = [line for line in self.section().splitlines() if "/devteam:" in line or "$devteam-" in line]
+        self.assertEqual(len(named), 1, named)
+        self.assertTrue(named[0].startswith("- Without a question tool"), named[0])
+        self.assertEqual(re.findall(r"(?:/devteam:|\$devteam-)[a-z-]+(?: [a-z]+)?", named[0]),
+                         ["/devteam:autopilot resume", "$devteam-autopilot resume"])
 
     def test_every_autopilot_label_is_a_chosen_label(self):
         labels = set(re.findall(r"`(Autopilot — [^`]*)`", self.section()))
