@@ -188,7 +188,9 @@ retention it ignores an open PR/MR. A cleared session returns when it has activi
 on screen at the press. The renderer takes that activity from the graph's agents and turns and from
 the board feed's session, because the graph has no turn for a prompt answered without an agent. It
 ignores everything at or after the session's end, since closing a session stamps both at once. The
-CLI contract is unchanged.
+CLI contract is unchanged. This matches sessions by id and compares CLI-provided timestamps to decide
+visibility only; it derives no link, status or total, so it is not the join rejected in Alternatives.
 
-Known limit: a cleared idle session that answers a prompt with no tool call and is then closed, all
-while its canvas is not mounted, stays hidden until the toggle is turned off.
+Known limits: a cleared idle session that answers a prompt with no tool call and is then closed, all
+while its canvas is not mounted, stays hidden until the toggle is turned off. A session quit mid-turn,
+cleared, resumed and quit without a prompt comes back.

@@ -179,7 +179,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Then every drawn session that is idle or ended and has no agent running leaves the outline and the graph, open PR/MR or not; sessions with something running stay
 - And the button is disabled, and says why, when every drawn session is running
 - And a session that becomes idle or ends later stays until the next press
-- And a cleared session shows again by itself once it has newer activity (it runs again, an agent starts or ends, or a prompt is answered), and then stays until the next press; being closed or aging into ended is not activity
+- And a cleared session shows again by itself once it has newer activity (it runs again, an agent starts or ends, or a prompt is answered), and then stays until the next press; being closed or aging into ended is not activity, except the known limits in ADR-0063 (amendment 2026-12-25)
 - And the press never hides activity that was not on screen
 - And the toolbar's "Hide finished" toggle, turned off, shows cleared sessions again; a press turns the toggle on
 - And when nothing is left the canvas says so, offers "Show hidden sessions" with the focus on it, and leaves full screen
