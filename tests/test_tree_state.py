@@ -14,14 +14,14 @@ from pathlib import Path
 
 import autopilot_hooks_support as support
 from autopilot_hooks_support import _shapes, _shell
-from devteam_support import REPO_ROOT, requires_bash, rmtree
+from devteam_support import BASH, REPO_ROOT, requires_git_bash, rmtree
 
 SCRIPT = REPO_ROOT / "scripts" / "tree-state.sh"
 COMPARE = ("diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--name-only")
 HASH = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})\n$")
 
 
-@requires_bash()
+@requires_git_bash()
 class TreeStateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -53,7 +53,7 @@ class TreeStateTest(unittest.TestCase):
         self.git("commit", "-q", "-m", "c")
 
     def run_script(self, cwd=None, env=None):
-        result = subprocess.run(["bash", str(SCRIPT)], cwd=str(cwd or self.root), env=dict(self.env, **(env or {})),
+        result = subprocess.run([BASH, SCRIPT.as_posix()], cwd=str(cwd or self.root), env=dict(self.env, **(env or {})),
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual(result.stdout.count("\n"), 1, result.stdout)
@@ -133,6 +133,22 @@ class TreeStateTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(str(self.root / ".git"))), entries)
         self.assertEqual(os.listdir(str(tmp)), [])
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), refs)
+
+    def test_non_latin_repo_path_under_the_c_locale(self):
+        parent = self.tmp / "\u65e5\u672c"
+        parent.mkdir()
+        moved = parent / "repo"
+        self.root.rename(moved)
+        self.root = moved
+        self.write("a.txt", "changed\n")
+
+        def outside():
+            return sorted(p.relative_to(self.tmp).as_posix() for p in self.tmp.rglob("*") if self.root not in p.parents)
+
+        before = outside()
+        tree = self.state(env={"LC_ALL": "C"})
+        self.assertEqual(outside(), before)
+        self.assertEqual(self.git("cat-file", "-t", tree), "tree")
 
     def test_linked_worktree(self):
         linked = self.tmp / "linked"
@@ -291,7 +307,7 @@ class TreeStateTest(unittest.TestCase):
         self.write("x.dat", "x\n")
         for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
             with self.subTest(number):
-                process = subprocess.Popen(["bash", str(SCRIPT)], cwd=str(self.root), env=self.env, text=True,
+                process = subprocess.Popen([BASH, SCRIPT.as_posix()], cwd=str(self.root), env=self.env, text=True,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 deadline = time.monotonic() + 30
                 while not started.exists() and time.monotonic() < deadline:
@@ -345,9 +361,12 @@ class TreeStateTest(unittest.TestCase):
         self.assertEqual(set(marker.read_text(encoding="utf-8").split()), {"filter"})
 
 
-@requires_bash()
+@requires_git_bash()
 class TreeStateGuardTest(support.HookCase):
     """The autopilot guard (ADR-0089) lets the call through during a run, on every provider."""
+
+    # HookCase is skipped off POSIX and the flag is inherited; this class is gated on bash alone.
+    __unittest_skip__ = BASH is None
 
     def test_the_guard_does_not_block_the_script(self):
         run = self.started()

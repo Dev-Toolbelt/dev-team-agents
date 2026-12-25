@@ -65,7 +65,8 @@ The rules live in `skills/shared/scoped-test-execution/SKILL.md` § Checks Hando
 - **Read-only `.git` makes every row stale.** Under `codex sandbox -P :workspace` (codex-cli 0.177.4, macOS)
   `tree-state.sh` prints `unavailable` in a normal checkout, because the git directory is read-only. Every row is
   then stale and the reviewers rerun the checks. A linked worktree was not verified outside `/tmp`. Tests pass on
-  macOS and Linux (git 2.39.5 and 2.56.1); Windows is untested.
+  macOS and Linux (git 2.39.5 and 2.56.1). On Windows, `tree-state.sh` is verified locally under Git Bash
+  (git 2.55), after the object store path written to `alternates` was converted with `cygpath -m`.
 
 ### Neutral
 - CI is unchanged and still runs the full suite.

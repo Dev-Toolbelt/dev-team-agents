@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`scripts/tree-state.sh` printed `unavailable` on Windows Git Bash.** The object store path written to the temporary `alternates` file is now converted with `cygpath -m`, so native `git.exe` can read it. macOS and Linux are unchanged.
+
 ## [2.60.0] - 2026-12-24
 
 ### Added

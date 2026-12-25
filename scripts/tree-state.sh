@@ -48,6 +48,10 @@ compute() {
         /* | ?:*) ;;
         *) objects="$PWD/$objects" ;;
     esac
+    # Native git.exe reads this path from a file, where MSYS does not convert `/c/...`.
+    if command -v cygpath >/dev/null; then
+        objects="$(LC_ALL=C.UTF-8 cygpath -m "$objects")" || return 1
+    fi
     # A caller such as a git hook may export a relative GIT_DIR, which the `cd` below would break.
     if [ -n "${GIT_DIR:-}" ]; then
         export GIT_DIR="$git_dir" GIT_WORK_TREE="$top"

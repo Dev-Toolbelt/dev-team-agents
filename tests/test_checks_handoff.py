@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from devteam_support import REPO_ROOT, StoreTestCase, requires_bash, rmtree
+from devteam_support import BASH, REPO_ROOT, StoreTestCase, requires_git_bash, rmtree
 
 from devteam import bind, providers, versions
 
@@ -63,7 +63,7 @@ class ProviderCasesTest(unittest.TestCase):
         self.assertEqual(set(CASES), set(providers.ALL_PROVIDERS))
 
 
-@requires_bash()
+@requires_git_bash()
 class RenderedPointersTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -74,7 +74,7 @@ class RenderedPointersTest(unittest.TestCase):
             target = tmp / provider
             target.mkdir()
             subprocess.run(
-                ["bash", RENDER.as_posix(), "--provider", provider,
+                [BASH, RENDER.as_posix(), "--provider", provider,
                  "--source-dir", REPO_ROOT.as_posix(), "--target-dir", target.as_posix()],
                 check=True, capture_output=True, text=True, encoding="utf-8",
             )
@@ -95,7 +95,7 @@ class RenderedPointersTest(unittest.TestCase):
                     self.assertIn(SECTION, text)
 
 
-@requires_bash()
+@requires_git_bash()
 class BoundProjectTest(StoreTestCase):
     def setUp(self):
         super().setUp()
@@ -110,7 +110,7 @@ class BoundProjectTest(StoreTestCase):
     def test_bound_project_carries_the_section_and_the_script_it_names(self):
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
-                missing = [tool for tool in CASES[provider]["tools"] if shutil.which(tool) is None]
+                missing = [tool for tool in CASES[provider]["tools"] if (BASH if tool == "bash" else shutil.which(tool)) is None]
                 if missing:
                     self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
                 root = self.new_project("handoff-" + provider)
