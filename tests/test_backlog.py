@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_bash, rmtree  # noqa: E402
 
-from devteam import backlog, bind, paths, providers  # noqa: E402
+from devteam import autopilot, backlog, bind, paths, providers  # noqa: E402
 from devteam.errors import ConflictError, EnvError, UsageError  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -652,7 +654,7 @@ class StatusTest(BoundCase):
         sprints = self.by_sprint(backlog.status(self.root, now=T0))
         self.assertEqual(sprints["app-i18n-sprint-1"]["time_spent"], "2h")
         self.assertEqual((sprints["auth-sprint-1"]["time_spent"], sprints["auth-sprint-1"]["started"]), (None, "2026-01-02"))
-        rows = [l for l in backlog.status_text(backlog.status(self.root, now=T0)).splitlines() if l.startswith("| auth-1")]
+        rows = [l for l in backlog.status_text(backlog.status(self.root, now=T0)).splitlines() if l.startswith("| Sprint 1 | Auth |")]
         self.assertTrue(rows[0].endswith("| — |"))
 
     def test_the_gated_layout_index_is_read(self):
@@ -737,7 +739,7 @@ class StatusTest(BoundCase):
         result = backlog.status(self.root, now=T0)
         self.assertEqual(len(result["sprints"]), 12)
         text = backlog.status_text(result)
-        self.assertEqual(len([l for l in text.splitlines() if l.startswith("| auth-")]), 10)
+        self.assertEqual(len([l for l in text.splitlines() if re.match(r"\| Sprint \d+ \|", l)]), 10)
         self.assertIn("… 2 earlier done sprints (--json lists all)", text)
 
     def test_unindexed_sprints_sort_by_scope_and_number_numerically(self):
@@ -844,7 +846,509 @@ class StatusCliTest(BoundCase):
     def test_the_text_form_is_the_markdown_table(self):
         code, out, _err = self.run_cli("backlog", "status", "--path", str(self.root))
         self.assertEqual(code, 0)
-        self.assertIn("| auth-1 |", out)
+        self.assertIn("| Sprint 1 |", out)
+
+
+#: What the user types on each provider. A provider added to ALL_PROVIDERS without an entry here
+#: fails `test_every_provider_has_a_typed_command`.
+TYPED_COMMANDS = {"claude": "/devteam:", "opencode": "/devteam:", "codex": "$devteam-"}
+
+_SUGGESTED = re.compile(r"`(?:/devteam:|\$devteam-)sprint ([^`]+)`")
+
+TIMED_HEADER = (
+    "| Scope | Sprint | Theme | Goal | Started | Finished | Time spent | Status |\n"
+    "|---|---|---|---|---|---|---|---|\n"
+)
+
+
+def index_row(stem, status="Planned", theme="T", started="—", finished="—", spent="—"):
+    scope, number = stem.rsplit("-sprint-", 1)
+    return "| {} | [sprint-{}]({}.md) | {} | g | {} | {} | {} | {} |\n".format(
+        scope, number, stem, theme, started, finished, spent, status)
+
+
+def numbered_tasks(first, *marks):
+    """One independent task per status mark (``x``, ``~`` or a space), ids counting from ``first``."""
+    return "".join(
+        "### TASK-{:03d} — t\n**Wave**: A\n**Depends on**: none\n**Status**: [{}] s\n\n".format(first + i, mark)
+        for i, mark in enumerate(marks))
+
+
+def headed(tasks, depends="none", conflicts="none", runs="none"):
+    return "# Sprint\n\n**Depends on sprints**: {}\n**Conflicts with**: {}\n**Runs with**: {}\n\n## Tasks\n\n{}".format(
+        depends, conflicts, runs, tasks)
+
+
+def legacy(tasks, runs="none"):
+    return "# Sprint\n\n**Runs with**: {}\n\n## Tasks\n\n{}".format(runs, tasks)
+
+
+def suggested_stems(case, root, out):
+    """The sprints of every suggested command, after checking each one against `/devteam:sprint`'s
+    own rule: every sprint exists and every pair names each other in ``Runs with``."""
+    directory = backlog.sprints_dir(root)
+    commands = []
+    for arguments in _SUGGESTED.findall(out):
+        tokens, files = arguments.split(), []
+        while tokens:
+            token = tokens.pop(0)
+            if token.endswith(".md"):
+                files.append(Path(root) / token)
+            else:
+                files.append(directory / "{}-sprint-{}.md".format(token, tokens.pop(0)))
+        runs = {}
+        for path in files:
+            case.assertTrue(path.is_file(), "suggested sprint file does not exist: {}".format(path))
+            runs[path.stem] = backlog.parse(path.read_text(encoding="utf-8"))["metadata"]["runs_with"]["refs"]
+        stems = [path.stem for path in files]
+        for left in stems:
+            for right in stems:
+                if left != right:
+                    case.assertIn(right, runs[left], "{} does not name {} in Runs with".format(left, right))
+        commands.append(stems)
+    return commands
+
+
+def section(out, title):
+    """The lines under the bold ``title``, up to the next blank line."""
+    lines = out.splitlines()
+    start = lines.index("**{}**".format(title)) + 1
+    end = lines.index("", start) if "" in lines[start:] else len(lines)
+    return lines[start:end]
+
+
+def table_rows(out):
+    return [l for l in out.splitlines() if l.startswith("| ") and not l.startswith("| Sprint | Theme")]
+
+
+class StatusReportTest(PlainProjectCase):
+    """The readable status text (docs/development/plan-readable-sprint-status.md)."""
+
+    next_task = 0
+
+    def sprint(self, stem, *marks, **header):
+        """A sprint file with declared headers; its task ids are unique per call."""
+        self.next_task += 20
+        write_sprint(self.root, stem, headed(numbered_tasks(self.next_task, *(marks or (" ",))), **header))
+
+    def index(self, *rows):
+        directory = backlog.sprints_dir(self.root)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "sprints.md").write_text(TIMED_HEADER + "".join(rows), encoding="utf-8")
+
+    def report(self, scope=None, provider="claude"):
+        out = backlog.status_report(self.root, scope, provider, now=T0)[1]
+        self.commands = suggested_stems(self, self.root, out)
+        return out
+
+    def worktree(self, name, branch):
+        tree = self.tmp / name
+        subprocess.run(["git", "worktree", "add", "-q", str(tree), "-b", branch], cwd=str(self.root), check=True, capture_output=True)
+        return tree
+
+    # ── the plan's example ──
+
+    def test_the_approved_example_and_what_it_becomes_once_sprint_2_is_merged(self):
+        scope = "kalu-phase-1-1"
+        stem = (scope + "-sprint-{}").format
+        day = "2026-12-25 "
+        rows = {
+            1: ("Done", "Foundations", "01:05", "01:33", "0d 0h 28m"),
+            2: ("Planned", "Art and Sound for Approval", None, None, "—"),
+            3: ("Done", "Playable Route", "02:08", "04:33", "0d 2h 25m"),
+            4: ("Done", "Match State", "11:08", "12:00", "0d 0h 52m"),
+            5: ("Planned", "Enemies and Lives", None, None, "—"),
+            6: ("Planned", "Coins and Items", None, None, "—"),
+            7: ("Planned", "Screens and Full Cycle", None, None, "—"),
+            8: ("Planned", "Sound, Validation and Catalog", None, None, "—"),
+        }
+
+        def index_rows(**second_row):
+            out = []
+            for n, (status, theme, start, end, spent) in rows.items():
+                values = dict(status=status, theme=theme, started=day + start if start else "—",
+                              finished=day + end if end else "—", spent=spent)
+                if n == 2:
+                    values.update(second_row)
+                out.append(index_row(stem(n), **values))
+            return out
+
+        def second(active_mark, other_mark):
+            text = (
+                "### TASK-007 — base\n**Depends on**: none\n**Status**: [x] Done\n\n"
+                "### TASK-008 — Title screen art\n**Agent**: frontend-developer\n**Wave**: A\n"
+                "**Depends on**: none\n**Status**: [{}] s\n\n".format(active_mark))
+            for ident, depends in (("009", "none"), ("010", "TASK-008"), ("011", "none"), ("012", "none")):
+                text += "### TASK-{} — t\n**Depends on**: {}\n**Status**: [{}] s\n\n".format(ident, depends, other_mark)
+            return headed(text, depends=stem(1))
+
+        self.sprint(stem(1), *"xxxx")
+        self.sprint(stem(3), *"xxxxx")
+        self.sprint(stem(4), *"xxx")
+        self.sprint(stem(5), *"      ", depends="{}, {}".format(stem(2), stem(4)), runs=stem(6))
+        self.sprint(stem(6), *"     ", depends=stem(2), runs=stem(5))
+        self.sprint(stem(7), *"     ", depends="{}, {}".format(stem(5), stem(6)))
+        self.sprint(stem(8), *"   ", depends=stem(7))
+        # The main checkout still shows sprint 2 pending; only its worktree knows it runs.
+        write_sprint(self.root, stem(2), second(" ", " "))
+        self.index(*index_rows())
+        commit_all(self.root)
+        tree = self.worktree("wt", "sprint/kalu-phase-1-1-2")
+        write_sprint(tree, stem(2), second("~", " "))
+        (backlog.sprints_dir(tree) / "sprints.md").write_text(
+            TIMED_HEADER + "".join(index_rows(status="In progress", started=day + "01:05")), encoding="utf-8")
+
+        expected = """## Sprints: ✅ 3 done · 🔄 1 in progress · 🔒 4 waiting
+
+### kalu-phase-1-1
+
+| Sprint | Theme | Status | Tasks | Period | Time spent |
+|---|---|---|---|---|---|
+| Sprint 1 | Foundations | ✅ | 4/4 | 2026-12-25 01:05 - 2026-12-25 01:33 | 0d 0h 28m |
+| Sprint 2 | Art and Sound for Approval | 🔄 | 1/6 done · 1 blocked | 2026-12-25 01:05 - … | — |
+| Sprint 3 | Playable Route | ✅ | 5/5 | 2026-12-25 02:08 - 2026-12-25 04:33 | 0d 2h 25m |
+| Sprint 4 | Match State | ✅ | 3/3 | 2026-12-25 11:08 - 2026-12-25 12:00 | 0d 0h 52m |
+| Sprint 5 | Enemies and Lives | 🔒 | 0/6 | — | — |
+| Sprint 6 | Coins and Items | 🔒 | 0/5 | — | — |
+| Sprint 7 | Screens and Full Cycle | 🔒 | 0/5 | — | — |
+| Sprint 8 | Sound, Validation and Catalog | 🔒 | 0/3 | — | — |
+
+**Dependencies**
+- Sprint 2 depends on ✅ Sprint 1
+- Sprint 5 depends on 🔄 Sprint 2, ✅ Sprint 4
+- Sprint 6 depends on 🔄 Sprint 2
+- Sprint 7 depends on 🔒 Sprint 5, 🔒 Sprint 6
+- Sprint 8 depends on 🔒 Sprint 7
+
+**Can run in parallel**
+- Now: nothing, every pending sprint waits for another one
+- After Sprint 2 is merged: Sprint 5 + Sprint 6
+
+**Sprint 2 now** (read from worktree `sprint/kalu-phase-1-1-2`)
+- In progress: TASK-008 "Title screen art" · frontend-developer · wave A
+- Blocked: TASK-010 by TASK-008
+- Ready next: TASK-009, TASK-011, TASK-012"""
+        self.assertEqual(self.report(), expected)
+        self.assertEqual(self.commands, [])
+
+        write_sprint(self.root, stem(2), second("x", "x"))
+        self.index(*index_rows(status="Done", started=day + "01:05", finished=day + "03:00"))
+        merged = self.report()
+        self.assertIn(
+            "**Can run in parallel**\n- Now: Sprint 5 + Sprint 6\n"
+            "  `/devteam:sprint kalu-phase-1-1 5 kalu-phase-1-1 6`", merged)
+        self.assertEqual(self.commands, [[stem(5), stem(6)]])
+
+    # ── table ──
+
+    def test_rows_ascend_by_file_number_and_a_missing_number_leaves_a_gap(self):
+        for number in (10, 1, 3):
+            self.sprint("flow-sprint-{}".format(number))
+        self.index(*(index_row("flow-sprint-{}".format(n)) for n in (10, 3, 1)))
+        self.assertEqual([r.split(" | ")[0] for r in table_rows(self.report())], ["| Sprint 1", "| Sprint 3", "| Sprint 10"])
+
+    def test_a_file_name_without_a_number_shows_as_is(self):
+        self.sprint("cleanup")
+        self.assertEqual(table_rows(self.report())[0].split(" | ")[0], "| cleanup")
+
+    def test_each_scope_has_its_table_and_scopes_with_open_work_come_first(self):
+        self.sprint("alpha-sprint-1", "x")
+        self.sprint("beta-sprint-1")
+        out = self.report()
+        self.assertEqual([l for l in out.splitlines() if l.startswith("### ")], ["### beta", "### alpha"])
+        finished = out[out.index("### alpha"):]
+        self.assertNotIn("**Dependencies**", finished)
+        self.assertNotIn("**Can run in parallel**", finished)
+
+    def test_the_done_limit_hides_the_earliest_and_says_so_at_the_top_of_their_scope(self):
+        for number in range(1, 13):
+            self.sprint("flow-sprint-{}".format(number), "x")
+        out = self.report()
+        lines = out.splitlines()
+        self.assertEqual(lines[lines.index("### flow") + 2], "… 2 earlier done sprints (--json lists all)")
+        self.assertEqual([r.split(" | ")[0] for r in table_rows(out)], ["| Sprint {}".format(n) for n in range(3, 13)])
+
+    def test_every_status_has_its_icon_and_the_heading_counts_them(self):
+        self.sprint("flow-sprint-1", "x")
+        self.sprint("flow-sprint-2", "~", runs="flow-sprint-3")
+        self.sprint("flow-sprint-3", runs="flow-sprint-2")
+        self.sprint("flow-sprint-4", depends="flow-sprint-2")
+        self.sprint("flow-sprint-5")
+        self.sprint("broken-sprint-1", depends="broken-sprint-9")
+        self.index(
+            index_row("flow-sprint-1", "Done"), index_row("flow-sprint-2", "In progress"),
+            index_row("flow-sprint-3", "Pending"), index_row("flow-sprint-4", "Planned"),
+            index_row("flow-sprint-5", "On hold [x] `q`"), index_row("flow-sprint-6", "Done"),
+        )
+        out = self.report()
+        rows = {(r.split(" | ")[0], r.split(" | ")[2]): r for r in table_rows(out)}
+        for key in (("| Sprint 1", "✅"), ("| Sprint 2", "🔄"), ("| Sprint 3", "🟢"), ("| Sprint 4", "🔒"),
+                    ("| Sprint 1", "⏳"), ("| Sprint 6", "⚠️")):
+            with self.subTest(row=key):
+                self.assertIn(key, rows)
+        free = [r for r in table_rows(out) if r.startswith("| Sprint 5 ")][0]
+        self.assertEqual(free.split(" | ")[2], "❔ On hold \\[x\\] 'q'")
+        self.assertEqual(rows[("| Sprint 6", "⚠️")].split(" | ")[3], "—")
+        self.assertEqual(
+            out.splitlines()[0],
+            "## Sprints: ✅ 1 done · 🔄 1 in progress · 🟢 1 ready · 🔒 1 waiting · ⏳ 1 pending · ❔ 1 other · ⚠️ 1 file missing")
+        self.assertEqual(self.commands, [["flow-sprint-3"]])
+
+    def test_the_heading_lists_only_the_icons_in_use(self):
+        self.sprint("flow-sprint-1", "x")
+        self.assertEqual(self.report().splitlines()[0], "## Sprints: ✅ 1 done")
+
+    def test_every_period_form(self):
+        cases = (
+            (1, "x", "Done", "d1", "d2", "d1 - d2"),
+            (2, "~", "In progress", "d1", "—", "d1 - …"),
+            (3, " ", "Planned", "—", "—", "—"),
+            (4, " ", "Planned", "d1", "—", "—"),
+            (5, "x", "Done", "—", "d2", "? - d2"),
+        )
+        for number, mark, *_ in cases:
+            self.sprint("flow-sprint-{}".format(number), mark)
+        self.index(*(index_row("flow-sprint-{}".format(n), status, started=s, finished=f) for n, _, status, s, f, _ in cases))
+        rows = table_rows(self.report())
+        for (number, *_, period), row in zip(cases, rows):
+            with self.subTest(sprint=number):
+                self.assertEqual(row.split(" | ")[4], period)
+
+    def test_the_tasks_cell_of_a_running_sprint_has_no_active_count(self):
+        text = numbered_tasks(1, "x", "~", " ") + "### TASK-004 — t\n**Depends on**: TASK-002\n**Status**: [ ] s\n"
+        write_sprint(self.root, "flow-sprint-1", headed(text))
+        self.assertEqual(table_rows(self.report())[0].split(" | ")[3], "1/4 done · 1 blocked")
+
+    # ── states ──
+
+    def test_a_sprint_done_only_in_a_worktree_keeps_its_dependents_locked_until_merged(self):
+        self.sprint("flow-sprint-1")
+        self.sprint("flow-sprint-2", depends="flow-sprint-1")
+        commit_all(self.root)
+        tree = self.worktree("wt", "sprint/flow-1")
+        done = (backlog.sprints_dir(tree) / "flow-sprint-1.md").read_text(encoding="utf-8").replace("[ ]", "[x]")
+        write_sprint(tree, "flow-sprint-1", done)
+        out = self.report()
+        self.assertEqual([r.split(" | ")[2] for r in table_rows(out)], ["✅", "🔒"])
+        self.assertEqual(section(out, "Dependencies"), ["- Sprint 2 depends on ✅ Sprint 1 (done, not merged yet)"])
+        self.assertEqual(section(out, "Can run in parallel"), [
+            "- Now: nothing, every pending sprint waits for another one",
+            "- After Sprint 1 is merged: Sprint 2"])
+        self.assertEqual(self.commands, [])
+
+    # ── compatibility ──
+
+    def test_ready_sprints_related_through_a_transitive_dependency_are_never_suggested_together(self):
+        # 1 -> 2 (done) -> 3: sprints 1 and 3 are both ready, and still ordered.
+        self.sprint("flow-sprint-1")
+        self.sprint("flow-sprint-2", "x", depends="flow-sprint-1")
+        self.sprint("flow-sprint-3", depends="flow-sprint-2")
+        self.report()
+        self.assertEqual(self.commands, [["flow-sprint-1"]])
+
+        self.sprint("flow-sprint-1", "~")
+        out = self.report()
+        self.assertIn("- Held: Sprint 3, depends on the running Sprint 1", section(out, "Can run in parallel"))
+        self.assertEqual(self.commands, [])
+
+    def test_two_ready_sprints_that_conflict_are_not_suggested_together(self):
+        self.sprint("flow-sprint-1", conflicts="flow-sprint-2")
+        self.sprint("flow-sprint-2", conflicts="flow-sprint-1")
+        self.assertEqual(section(self.report(), "Can run in parallel"), [
+            "- Now: Sprint 1, no parallel option now",
+            "  `/devteam:sprint flow 1`",
+            "- Also ready, not in the same run: Sprint 2"])
+
+    def test_a_ready_sprint_that_cannot_join_the_running_one_is_held_with_the_reason(self):
+        for conflicts, reason in (
+            (("flow-sprint-2", "flow-sprint-1"), "conflicts with the running Sprint 1"),
+            (("none", "none"), "no mutual `Runs with` with the running Sprint 1"),
+        ):
+            with self.subTest(reason=reason):
+                self.sprint("flow-sprint-1", "~", conflicts=conflicts[0])
+                self.sprint("flow-sprint-2", conflicts=conflicts[1])
+                self.assertEqual(section(self.report(), "Can run in parallel"), [
+                    "- Now: nothing can start next to what is running",
+                    "- Held: Sprint 2, {}".format(reason),
+                    "- After Sprint 1 is merged: Sprint 2"])
+                self.assertEqual(self.commands, [])
+
+    def test_a_compatible_ready_sprint_is_suggested_alongside_the_running_one(self):
+        self.sprint("flow-sprint-1", "~", runs="flow-sprint-2")
+        self.sprint("flow-sprint-2", runs="flow-sprint-1")
+        self.assertEqual(section(self.report(), "Can run in parallel"), [
+            "- Now: Sprint 2, alongside Sprint 1", "  `/devteam:sprint flow 2`"])
+
+    def test_the_largest_set_wins_over_the_one_a_plain_greedy_pick_finds(self):
+        # In selection order sprint 1 comes first and only fits sprint 2; 2, 3 and 4 fit each other.
+        for number, others in ((1, (2,)), (2, (1, 3, 4)), (3, (2, 4)), (4, (2, 3))):
+            self.sprint("flow-sprint-{}".format(number), runs=", ".join("flow-sprint-{}".format(n) for n in others))
+        out = self.report()
+        self.assertEqual(self.commands, [["flow-sprint-2", "flow-sprint-3", "flow-sprint-4"]])
+        self.assertIn("- Also ready, not in the same run: Sprint 1", out.splitlines())
+
+    # ── edge cases ──
+
+    def test_legacy_files_infer_dependencies_from_tasks_and_need_mutual_runs_with(self):
+        write_sprint(self.root, "flow-sprint-1", legacy(numbered_tasks(1, "x")))
+        write_sprint(self.root, "flow-sprint-2", legacy(
+            "### TASK-010 — t\n**Depends on**: TASK-001\n**Status**: [ ] s\n", runs="flow-sprint-3"))
+        write_sprint(self.root, "flow-sprint-3", legacy(numbered_tasks(20, " "), runs="flow-sprint-2"))
+        write_sprint(self.root, "flow-sprint-4", legacy(numbered_tasks(30, " ")))
+        out = self.report()
+        self.assertEqual(section(out, "Dependencies"), [
+            "- Sprint 2 depends on ✅ Sprint 1 (inferred from tasks)",
+            "- Sprint 3: dependencies not declared",
+            "- Sprint 4: dependencies not declared"])
+        self.assertEqual(self.commands, [["flow-sprint-2", "flow-sprint-3"]])
+        self.assertIn("- Also ready, not in the same run: Sprint 4", out.splitlines())
+
+    def test_old_sprint_files_without_a_scope_are_suggested_by_path(self):
+        write_sprint(self.root, "sprint-1", legacy(numbered_tasks(1, " ")))
+        out = self.report()
+        self.assertIn("  `/devteam:sprint docs/backlog/sprints/sprint-1.md`", out.splitlines())
+        self.assertEqual(self.commands, [["sprint-1"]])
+
+    def test_a_cycle_stops_the_recommendation_of_its_scope_only(self):
+        self.sprint("cyc-sprint-1", depends="cyc-sprint-2")
+        self.sprint("cyc-sprint-2", depends="cyc-sprint-1")
+        self.sprint("flow-sprint-1")
+        out = self.report()
+        broken = out[out.index("### cyc"):out.index("### flow")].rstrip("\n")
+        parallel = section(broken, "Can run in parallel")
+        self.assertEqual(parallel[0], "- No recommendation, the dependency graph has errors:")
+        self.assertIn("sprint dependency cycle", parallel[1])
+        self.assertEqual(parallel[-1], "- Details: `devteam backlog graph cyc --json`")
+        self.assertNotIn("Now:", broken)
+        self.assertEqual(self.commands, [["flow-sprint-1"]])
+
+    def test_exactly_one_ready_sprint_has_no_parallel_option(self):
+        self.sprint("flow-sprint-1")
+        out = self.report()
+        self.assertEqual(section(out, "Dependencies"), ["- Sprint 1 depends on nothing"])
+        self.assertEqual(section(out, "Can run in parallel"), [
+            "- Now: Sprint 1, no parallel option now", "  `/devteam:sprint flow 1`"])
+
+    def test_with_everything_done_both_sections_are_left_out(self):
+        self.sprint("flow-sprint-1", "x")
+        self.sprint("flow-sprint-2", "x", depends="flow-sprint-1")
+        out = self.report()
+        self.assertNotIn("**Dependencies**", out)
+        self.assertNotIn("**Can run in parallel**", out)
+
+    # ── other scopes ──
+
+    def test_a_predecessor_of_another_scope_is_named_with_its_scope_under_a_filter(self):
+        self.sprint("core-sprint-1", "x")
+        self.sprint("flow-sprint-1", depends="core-sprint-1")
+        out = self.report("flow")
+        self.assertNotIn("### core", out)
+        self.assertEqual(section(out, "Dependencies"), ["- Sprint 1 depends on ✅ core Sprint 1"])
+        self.assertEqual(self.commands, [["flow-sprint-1"]])
+
+    def test_a_scope_filter_does_not_change_the_icon_of_a_predecessor_of_another_scope(self):
+        self.sprint("core-sprint-1")
+        self.sprint("flow-sprint-1", depends="core-sprint-1")
+        for scope in (None, "flow"):
+            with self.subTest(scope=scope):
+                self.assertIn("- Sprint 1 depends on 🟢 core Sprint 1", self.report(scope).splitlines())
+
+    def test_a_running_predecessor_of_another_scope_is_named_in_the_lookahead(self):
+        self.sprint("core-sprint-1", "~")
+        self.sprint("flow-sprint-1", depends="core-sprint-1")
+        self.assertEqual(section(self.report("flow"), "Can run in parallel"), [
+            "- Now: nothing, every pending sprint waits for another one",
+            "- After core Sprint 1 is merged: Sprint 1"])
+
+    def test_a_sprint_running_in_another_scope_holds_a_ready_one_only_on_a_declared_conflict(self):
+        self.sprint("core-sprint-1", "~")
+        self.sprint("flow-sprint-1")
+        self.report("flow")
+        self.assertEqual(self.commands, [["flow-sprint-1"]])
+
+        self.sprint("core-sprint-1", "~", conflicts="flow-sprint-1")
+        self.sprint("flow-sprint-1", conflicts="core-sprint-1")
+        out = self.report("flow")
+        self.assertIn("- Held: Sprint 1, conflicts with the running core Sprint 1", section(out, "Can run in parallel"))
+        self.assertEqual(self.commands, [])
+
+    # ── contracts ──
+
+    def test_the_report_returns_the_unchanged_status_result(self):
+        self.sprint("flow-sprint-1", "x")
+        self.sprint("flow-sprint-2", depends="flow-sprint-1")
+        for scope in (None, "flow"):
+            for provider in providers.ALL_PROVIDERS:
+                with self.subTest(scope=scope, provider=provider):
+                    self.assertEqual(backlog.status_report(self.root, scope, provider, now=T0)[0],
+                                     backlog.status(self.root, scope, now=T0))
+
+    def test_the_text_of_a_bare_result_leaves_the_dependency_sections_out(self):
+        self.sprint("flow-sprint-1")
+        out = backlog.status_text(backlog.status(self.root, now=T0))
+        self.assertIn("| Sprint 1 |", out)
+        self.assertNotIn("**Dependencies**", out)
+        self.assertNotIn("**Can run in parallel**", out)
+
+    def test_graph_error_text_is_redacted_and_escaped(self):
+        secret = "ghp_" + "a1B2c3D4e5" * 4
+        self.sprint("flow-sprint-1")
+        real = backlog.sprint_graph
+
+        def hostile(root, scope=None):
+            message = "{} [x](u) <b>a|b</b> `rm`\nsecond".format(secret)
+            return dict(real(root, scope), errors=[{"code": "c", "sprint": "flow-sprint-1", "message": message}])
+
+        with mock.patch.object(backlog, "sprint_graph", hostile):
+            out = self.report()
+        self.assertNotIn(secret, out)
+        line = section(out, "Can run in parallel")[1]
+        for escaped in ("\\[x\\]", "\\<b\\>", "a\\|b", "'rm'", "second"):
+            with self.subTest(escaped=escaped):
+                self.assertIn(escaped, line)
+
+
+class StatusProviderCliTest(BoundCase):
+    def setUp(self):
+        super().setUp()
+        directory = backlog.sprints_dir(self.root)
+        (directory / "auth-sprint-1.md").unlink()
+        (directory / "sprints.md").unlink()
+        for number, other in ((1, 2), (2, 1)):
+            write_sprint(self.root, "auth-sprint-{}".format(number),
+                         headed(numbered_tasks(number, " "), runs="auth-sprint-{}".format(other)))
+
+    def text(self, *args):
+        code, out, err = self.run_cli("backlog", "status", *args, "--path", str(self.root))
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_every_provider_has_a_typed_command(self):
+        self.assertEqual(set(TYPED_COMMANDS), set(providers.ALL_PROVIDERS))
+        self.assertEqual(TYPED_COMMANDS, autopilot.TYPED_PREFIX)
+
+    def test_the_suggested_command_is_typed_the_way_each_provider_expects(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                out = self.text("--provider", provider)
+                self.assertIn("  `{}sprint auth 1 auth 2`".format(TYPED_COMMANDS[provider]), out.splitlines())
+                self.assertEqual(suggested_stems(self, self.root, out), [["auth-sprint-1", "auth-sprint-2"]])
+
+    def test_without_the_flag_the_command_is_typed_for_claude(self):
+        self.assertEqual(self.text(), self.text("--provider", "claude"))
+
+    def test_the_provider_flag_leaves_the_json_unchanged(self):
+        plain = json.loads(self.text("--json"))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertEqual(json.loads(self.text("--provider", provider, "--json")), plain)
+
+    def test_an_empty_project_names_the_plan_command_of_each_provider(self):
+        for path in backlog.sprint_files(self.root):
+            path.unlink()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn("plan one with {}plan".format(TYPED_COMMANDS[provider]), self.text("--provider", provider))
 
 
 class CliTest(BoundCase):

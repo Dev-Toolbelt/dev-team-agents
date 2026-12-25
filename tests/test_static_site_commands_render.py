@@ -76,6 +76,17 @@ class StaticSiteCommandsRenderTest(unittest.TestCase):
                     self.assertIn(later, text[after:], later)
                     self.assertNotIn(later, text[:start], later)
 
+    def test_the_sprint_status_mode_passes_the_provider_flag_only_for_a_codex_session(self):
+        # Every provider receives the same conditional sentence; an older CLI never sees the flag elsewhere.
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                text = COMMAND_FILES[provider](self.targets[provider], "sprint")
+                start = text.index("**Status mode.**")
+                paragraph = text[start:text.index("\n\n", start)]
+                self.assertIn("only when this session runs on Codex, also add `--provider codex`", paragraph)
+                self.assertIn("on any other provider omit the flag", paragraph)
+                self.assertEqual(paragraph.count("--provider"), 1)
+
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(COMMAND_FILES), set(providers.ALL_PROVIDERS))
 
