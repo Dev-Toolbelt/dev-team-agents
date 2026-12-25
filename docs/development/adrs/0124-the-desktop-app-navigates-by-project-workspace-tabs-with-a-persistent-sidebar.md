@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
 **Relates to:** [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md) (the app is a CLI client), [ADR-0016](0016-the-project-display-name-is-app-local-and-never-reaches-the-cli.md) and [ADR-0021](0021-project-folders-are-an-app-local-tree-capped-by-a-depth-limit.md) (app-local project records), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (JSON contract), [ADR-0063](0063-the-canvas-view-reads-a-cli-derived-task-graph-rendered-with-react-flow-and-a-deterministic-own-layout.md) (Board and Canvas), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md) (notification clicks), [ADR-0090](0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md) (interface text)
-**Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/navigation/*`, `app/src/renderer/runs/**`, `app/src/renderer/screens/ProjectDockerEnvironment.tsx`, `app/src/renderer/PageLayout.tsx`, `app/src/renderer/screens/CanvasOutlinePanel.tsx`, `app/src/shared/navigationState.ts`, `app/src/shared/projectIcons.ts`, `app/src/main/projectIcon*.ts`, `app/src/main/navigationIpc.ts`
+**Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/navigation/*`, `app/src/renderer/runs/**`, `app/src/renderer/screens/ProjectDockerEnvironment.tsx`, `app/src/renderer/PageLayout.tsx`, `app/src/renderer/screens/Canvas.tsx`, `app/src/renderer/screens/CanvasOutlinePanel.tsx`, `app/src/shared/navigationState.ts`, `app/src/shared/projectIcons.ts`, `app/src/main/projectIcon*.ts`, `app/src/main/navigationIpc.ts`
 
 Plan: [`plan-app-navigation-workspace-tabs.md`](../plan-app-navigation-workspace-tabs.md).
 
@@ -93,8 +93,8 @@ decisions 2 and 6. Plan:
   absent at the defaults (open, 288 px). Reading drops a width that is not a finite number, and
   rounds and clamps the rest to 288–2000 px. A saved state without the field stays valid. A window
   too narrow for the saved width shows a narrower panel and does not overwrite it. In the canvas's
-  full screen the panel starts collapsed on every entry, and that collapsed state is never saved;
-  a width changed there is.
+  full screen the panel starts collapsed on every entry, and leaving restores the saved state.
+  Neither that collapse nor a toggle made there is saved; a width change is.
 - The expanded sidebar starts with a header row that holds the collapse button at its right, and the
   logo sits below it at full width. On macOS the row is level with the window buttons. Windows and
   Linux draw the same row without them, so the layout is the same on every platform. The collapsed
