@@ -2441,8 +2441,9 @@ def _stop_check_unlocked(root, payload, now):
 
 def _closing_reason(run):
     """One line: the opencode plugin forwards only the lines that start ``[DEVTEAM:AUTOPILOT]``."""
-    return ("[DEVTEAM:AUTOPILOT] Autopilot run {0} ended ({1}) and takes no further steps. Start no new work. Print the "
-            "morning report (`devteam autopilot report {0}`), then ask question 5 of § Next-step Questions in "
+    return ("[DEVTEAM:AUTOPILOT] Autopilot run {0} ended ({1}) and takes no further steps. The user may be away: start no "
+            "new work before they answer (no file change, commit, push, merge, pull request, deploy or spawned agent). "
+            "Print the morning report (`devteam autopilot report {0}`), then ask question 5 of § Next-step Questions in "
             "skills/shared/autopilot/SKILL.md.".format(run["run_id"], run["end_reason"]))
 
 

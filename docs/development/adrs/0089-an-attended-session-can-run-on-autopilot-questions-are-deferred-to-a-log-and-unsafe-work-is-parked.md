@@ -792,8 +792,10 @@ commands, agents and hooks point to it. The typed commands keep working.
 - **One closing turn.** When the Stop check ends a run (`budget-exhausted`, `expired`, `stalled`), it now blocks
   that one stop, with a reason that asks for the report and the closing question and forbids new work. Before,
   it let the stop through, so the agent had no turn to report. The run is already `ended` when the block is
-  returned, and an ended run never blocks, so the turn cannot repeat. A run with an `orchestration_id`
-  (section 22) is not blocked: nobody is in a child session, and its parent reports.
+  returned, and an ended run never blocks, so the turn cannot repeat. No new work starts before the user
+  answers the closing question; the chosen option then proceeds. A Stop that names no session gets no closing
+  turn, since no session can answer it. A run with an `orchestration_id` (section 22) asks no question and is not
+  blocked: its root session reports.
 
 **What did not change.** The guard's rules, the consent labels and the `--json` keys. Only an exact `Autopilot…`
 label arms (section 5), so no other option may start with `Autopilot`, and "continue" typed as free text still
@@ -803,7 +805,7 @@ arms nothing: it gets the question.
 was rejected: an unanswered one would hold the run, and the guard would have to be loosened.
 
 **Limits.**
-- The guard is off in the closing turn, since the run has ended. Only the reason's text forbids new work there.
+- The guard is off in the closing turn, since the run has ended. The reason's text and the class C rules hold there until the user answers.
 - The closing turn runs past the budget or the hard maximum, by that one turn.
 - It depends on the provider continuing the turn (section 10, "Continue after `Stop`"; the opencode re-prompt is
   unconfirmed live). A run ended as `expired` by a read of the record gets no closing turn either. In both cases

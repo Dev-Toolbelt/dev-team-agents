@@ -40,7 +40,7 @@ Classify each request before acting, and reuse the flow that already exists for 
 | A bug | `/devteam:fix` |
 | Implementation in one layer, or across layers | `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile`, `/devteam:fullstack` |
 | A review, a security audit, QA | `/devteam:review`, `/devteam:security`, `/devteam:qa` |
-| Run an approved plan unattended / overnight | Ask question 6 of autopilot § Next-step Questions, naming no command; only the user's typed command or chosen `Autopilot…` option starts a run (autopilot § When It Applies) |
+| Run an approved plan unattended / overnight | Ask question 6 of `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Next-step Questions, naming no command; only the user's typed command or chosen `Autopilot…` option starts a run (autopilot § When It Applies) |
 | Anything else | Orchestration § Orchestration Flow, with agents from the Agent Roster only |
 
 Read the command file and follow it as the main conversation; the command's own gates still apply. A question you can answer by reading two files is yours, not an agent's.

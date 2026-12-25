@@ -40,7 +40,7 @@ Read the first word of $ARGUMENTS:
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
    Plan approval is always attended; it is never part of a run. Autopilot § Pre-flight point 1 covers a plan approved only in chat.
-2. **Existing run.** `devteam autopilot status --json`; other live runs in `runs` never block a start (autopilot § Parallel runs). A run `active` on this branch or worktree: when its `session_id` is this session, text 1 of autopilot § Next-step Questions; otherwise the reason the start cannot proceed on that branch, with the other-session question of the same section. Then stop. A run `paused-by-user` on it → autopilot § Next-step Questions question 2; when the user picks **End the run**, continue the start here.
+2. **Existing run.** `devteam autopilot status --json`; other live runs in `runs` never block a start (autopilot § Parallel runs). A run `active` on this branch or worktree: when its `session_id` is this session, text 1 of autopilot § Next-step Questions; otherwise the reason the start cannot proceed on that branch, with the other-session question of the same section. Then stop. A run `paused-by-user` on it → autopilot § Next-step Questions question 2; when the user picks **End the run**, end it (`end --reason stopped`), print the report, skip question 3 or 4 and continue the start here.
 3. **Pre-flight.** Autopilot § Pre-flight, every point, attended. A budget flag in the arguments answers point 4 without asking. This command has no strategy step of its own, so point 6 isolates the run and every spawn of it carries that `WORKTREE_PATH` and `BRANCH`.
 4. **An `Autopilot…` label of point 7** → from the run's worktree, with `--allow` exactly as the label grants (autopilot § When It Applies):
 
@@ -60,7 +60,7 @@ Read the first word of $ARGUMENTS:
 devteam autopilot resume --path <run worktree> --run <run-id> [--until HH:MM | --for <hours>] --json
 ```
 
-`no_paused_run` → show `status` and stop. `not_armed` (resuming needs the user's typed `/devteam:autopilot resume` or a chosen `Autopilot — resume it`, autopilot § When It Applies) → ask **Autopilot — resume it** / **Cancel**, and run it again on the first. On success, announce the run id and its new end time in one line, then continue § Start point 5 from the first step that is neither `done` nor `parked` (autopilot § Progress and Checkpoints → Resume). Never redo a `done` step.
+`no_paused_run` → show `status` and stop. `not_armed` (resuming needs the user's typed `/devteam:autopilot resume` or a chosen `Autopilot — resume it`, autopilot § When It Applies) → ask question 2 of autopilot § Next-step Questions once; if the answer is `Autopilot — resume it`, run it again. A second `not_armed` is not asked again: show the reason and stop. With `details.unrouted`, show the `devteam sync` hint of autopilot § Pre-flight → Start instead and ask nothing more. On success, announce the run id and its new end time in one line, then continue § Start point 5 from the first step that is neither `done` nor `parked` (autopilot § Progress and Checkpoints → Resume). Never redo a `done` step.
 
 ## Review
 

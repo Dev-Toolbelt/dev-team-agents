@@ -12,7 +12,7 @@ An autopilot run executes an approved plan while the user is away. Every would-b
 
 ## When It Applies
 
-A run is active only after `devteam autopilot start` succeeded for this session. `devteam autopilot status --json` (its `runs` lists every live run) is the only answer to "is a run active"; without one, every rule below is off and the attended flow applies as written.
+A run is active only after `devteam autopilot start` succeeded for this session. `devteam autopilot status --json` (its `runs` lists every live run) is the only answer to "is a run active"; without one, every rule below is off and the attended flow applies as written, except the closing turn of § Next-step Questions 5.
 
 **Activation.** Only the user arms a session, in one of two ways:
 
@@ -26,7 +26,7 @@ A run is active only after `devteam autopilot start` succeeded for this session.
 | `Autopilot — local commits only` | § Pre-flight point 7; the Run mode questions | Nothing: commits on the run's branch only |
 | `Autopilot — push the run branch` | Same | `push` |
 | `Autopilot — push the run branch and open a draft PR` | Same | `push`, `draft-pr` |
-| `Autopilot — resume it` | `/devteam:autopilot` on a paused run | Nothing new: the run keeps what it started with |
+| `Autopilot — resume it` | Question 2 of § Next-step Questions, on a paused run | Nothing new: the run keeps what it started with |
 | `Autopilot — resume parked steps` | § Review step 5 | Nothing |
 
 - The labels are matched exactly: never translate them and never add a suffix such as `(Recommended)`; the recommendation and the descriptions go in the option's description, in the user's language. An option label starts with `Autopilot` only when choosing it arms a run.
@@ -208,14 +208,14 @@ Per step, in order (every call carries `--run <id>`, § Parallel runs):
 | `blocked` | Every remaining step is parked or depends on a parked item |
 | `budget-exhausted` | The `until` time was reached |
 | `stalled` | The no-progress cap was reached: stops with no new commit or step change |
-| `stopped` | The user ran `/devteam:autopilot stop` |
+| `stopped` | The user typed a stop, or chose **End the run** in question 2 |
 | `expired` | The 24 h hard max was reached |
 
 - **Caps** live in the record (`caps`): continuations, no-progress stops, hard max. The Stop hook enforces them and ends the run itself on the budget, the hard max and a stall. The agent never raises a cap.
 - **Budget check.** Read `status` before each step; past `until`, end with `budget-exhausted`.
-- **Pause.** A prompt the user types during the run sets it `paused-by-user`. From then on the session is attended: questions are asked again with `AskUserQuestion`, open entries stay in the log for the review, and question 2 of § Next-step Questions is asked in that same reply.
+- **Pause.** A prompt the user types during the run sets it `paused-by-user`. From then on the session is attended: questions are asked again with `AskUserQuestion`, open entries stay in the log for the review, and question 2 of § Next-step Questions is asked once the reply's instruction is carried out, if the run is still paused.
 - **Stop.** A typed stop ends the run of the session it was typed in: `devteam autopilot end --run <id> --reason stopped` first. The morning report follows, rendered from the ended record, then question 3 or 4 (§ Morning Report).
-- **Ended by the hook.** The `Stop` hook ends a run on `budget-exhausted`, `expired` or `stalled` and blocks that turn once, with a reason starting `[DEVTEAM:AUTOPILOT]`. That block is the agent's one closing turn: the report, then question 5 of § Next-step Questions. Runs with an `orchestration_id` are not blocked; their root session asks.
+- **Ended by the hook.** The `Stop` hook ends a run on `budget-exhausted`, `expired` or `stalled` and blocks that turn once, with a reason starting `[DEVTEAM:AUTOPILOT]`. That block is the agent's one closing turn: the report, then question 5 of § Next-step Questions. Runs with an `orchestration_id` are not blocked (§ Next-step Questions).
 - **Push and draft PR.** After the last step, `devteam autopilot push` when `push` is granted, then `devteam autopilot draft-pr` when `draft-pr` is, once per run branch with `--branch` (§ Remote Actions).
 
 ---
@@ -226,7 +226,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 | The run ends | Order |
 |---|---|
-| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions |
+| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id`) |
 | By hand (a typed stop) | `end --reason stopped` first (§ Budget and End), then the report, the session parts and question 3 or 4 |
 | Already ended (the Stop hook on budget, hard max or stall; a stop from another session) | The report and the session parts; `end` is skipped. The hook's closing turn asks question 5; another session's end asks question 3 or 4 |
 
@@ -253,49 +253,51 @@ The report renders from the record, not the session, so it can come after `end`.
 2. Ask in batches of up to 4 entries per `AskUserQuestion` call, one question per entry carrying its D-id, question, what was taken and its confidence. Options: `Accept`, `Revert`, `Decide later`, and `Other` to change it (free text). A parked entry offers its logged options instead of `Accept` and `Revert`.
 3. Record each answer: `devteam autopilot resolve <run-id> <D-id> --status accepted|changed|reverted|later --resolution "…"`.
 4. **Change** and **Revert** re-spawn the entry's `agent` in the run's worktree with the new decision and the entry's `revert` hint, then a scoped review of the commits it added.
-5. **Parked items** resume once answered: attended in this session, or as a new run. For a new run, re-run § Pre-flight points 3–5 and 7, the close offering `Autopilot — resume parked steps` and `Run attended`; on the first, from the run's worktree, `devteam autopilot start --plan <the run's plan> --command <the run's command> --step "<title>" … --json`, one `--step` per answered parked step, in plan order, with no `--allow`.
+5. **Parked items** resume once answered: attended in this session, or as a new run. For a new run, re-run § Pre-flight points 3–5 and 7, the close offering `Autopilot — resume parked steps` and `Run attended`; on the first, from the run's worktree, `devteam autopilot start --plan <the run's plan> --command <the run's command> --step "<title>" … --json`, one `--step` per step neither done nor parked, or per answered parked step, in plan order, with no `--allow`.
 6. **Durable knowledge.** An accepted decision that stays true after this run is routed through `.dev-team-agents/skills/shared/project-context/SKILL.md` § Memory Layers (`/devteam:learn`), referenced from the log, never copied.
-7. **Again.** When entries are still open at the end, ask question 3 again with what is left (§ Next-step Questions), without the review option once none remains.
+7. **Again.** Return to the question the review came from: question 2 without its review option on a paused run (always asked); otherwise question 3 or 4, also when nothing is left. Only `open` entries count as left to review; `later` ones do not bring the review option back.
 
 ---
 
 ## Next-step Questions
 
-The one home of every question and text a run shows the user. Commands, agents and hooks point here and never restate it.
+The one home of the questions and texts a run shows the user while it is paused or has ended. Commands, agents and hooks point here and never restate it; the `No run` question of `commands/autopilot.md` § Status is outside it.
 
+- A run with an `orchestration_id` never asks any of these questions, however it ends: its root session reports.
 - Question text and option labels are in the user's language, except labels that start with `Autopilot`: those stay exact, and no other label may start with `Autopilot`.
 - No user-facing text in these states names a command. The user answers by choosing an option or by writing a message.
-- Without a question tool (Codex without one), show the options as a numbered list. Resuming then still needs the typed `$devteam-autopilot resume` (§ When It Applies).
+- Without a question tool (Codex without one), show the options as a numbered list. The resume option is then answered by typing `/devteam:autopilot resume` (`$devteam-autopilot resume` on Codex): the only exception to the rule above.
+- No answer, a cancelled question or an empty result means `Nothing now` (`Leave it paused` for question 2). Never take the recommended option for the user.
 
 **1. Active (no question).** One plain message: the run works until HH:MM on branch X with what its label granted. To stop, review or change something, write any message: it pauses the run and shows question 2. The run id appears only when several runs are live.
 
-**2. Paused.** Asked once per pause, and again when the user brings the run up (§ Resume, § Status).
+**2. Paused.** Asked once per pause, and again when the user brings the run up (`commands/autopilot.md` § Resume, § Status).
 
 | Option | Does |
 |---|---|
-| `Autopilot — resume it` (recommended; the description gives the time left) | Resumes from the first open step |
-| Review what was decided | § Review, then asks again without this option |
-| End the run | `end --reason stopped`, the report, then question 3 or 4 |
+| `Autopilot — resume it` (recommended; the description gives the new end time, or the default 12 h budget when the old end has passed, then passed as `--until`, and what the run may still push) | Resumes from the first open step; the command is in `commands/autopilot.md` § Resume |
+| Review what was decided | § Review, then question 2 again without this option |
+| End the run | `end --reason stopped`, the report, then question 3 or 4 (skipped when a start is in progress, `commands/autopilot.md` § Start) |
 | Leave it paused | Nothing; the description says when it expires |
 
-A real instruction in the user's message is carried out first, and this question then closes that same reply, so a long instruction never leaves the run paused without the user having been asked; "Stop" or "review" runs directly, and "Continue" gets the question, since free text never arms.
+A real instruction in the user's message is carried out first; this question is asked only if the run is still paused after that, so a long instruction never leaves the run paused without the user having been asked. A typed stop ends the run: the report and question 3 or 4 follow, never question 2. "Continue" gets the question, since free text never arms.
 
 **3. Ended with entries to review.** Order: report, `end`, then this question, which states the steps done and the decisions to review.
 
 | Option | When | Does |
 |---|---|---|
 | Review the N decisions (Recommended) | Always in this state | § Review, then asks again with what is left |
-| Continue the remaining steps | A step is neither done nor parked | § Pre-flight points 3–5 and 7 for those steps; the final label is what arms |
-| Open a pull request | Commits and a remote exist, and the run opened no PR | The flow of `commands/pr.md` with its own confirmations, one PR per branch |
+| Continue the remaining steps | A step is neither done nor parked, or an answered parked step is left (§ Review point 5) | § Pre-flight points 3–5 and 7 for those steps; the final label is what arms |
+| Open a pull request | Commits and a remote exist, and the run opened no PR | In the branch's own worktree, against the run's base branch, with the flow of `commands/pr.md` and its own confirmations, one PR per branch; uncommitted files are shown and asked about before any commit |
 | Nothing now | Always | Closes |
 
 **4. Ended with nothing to review.** Question 3 without the review option. Recommended: continue when steps remain, else the pull request. With only "Nothing now" left, nothing is asked.
 
-**5. Ended by the hook.** In the closing turn: the report, then question 3 or 4, with the reason in plain words. No new work starts in that turn. Child sprints of an orchestration do not ask; the root session does.
+**5. Ended by the hook.** In the closing turn: the report, then question 3 or 4, with the reason in plain words. The Never Under Autopilot list and decision class C still apply in this turn until the user answers, though the run has ended: no file change, commit, push, merge, pull request, deploy or spawn before the answer; after it, the chosen option proceeds. If the session still owns another active run, print the report and skip the question, since the guard would deny it.
 
 **6. Natural-language request to work alone.** "Prepare an autonomous run?" — `Prepare it now` (Recommended), which opens the attended pre-flight of § Pre-flight, or `Work with me here`. Neither arms anything.
 
-**Other session.** An active run seen from another session: `Review so far` / `Leave it running`, saying that it can be ended only in the session that owns it.
+**Other session.** An active run seen from another session: `Review so far` (read-only: the report and its entries; no `resolve`, no re-spawn until the run is paused or ended) / `Leave it running`, saying that it can be ended only in the session that owns it.
 
 ---
 
