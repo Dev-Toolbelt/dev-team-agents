@@ -46,13 +46,13 @@ function setup(feed: BoardFeed | Promise<BoardFeed> = storefront()) {
 
 function Hosted({ projectId = 'proj-a', active = true, initial = 'board' }: { projectId?: string; active?: boolean; initial?: BoardView }) {
   const [view, setView] = useState<BoardView>(initial);
-  return <ProjectBoard projectId={projectId} name="Storefront" view={view} onViewChange={setView} active={active} clock={clock} />;
+  return <ProjectBoard projectId={projectId} view={view} onViewChange={setView} active={active} clock={clock} />;
 }
 
 const heading = () => screen.getByRole('heading', { level: 2 });
 
 describe('ProjectBoard', () => {
-  it('shows the project under its name, with the switch and controls in the header', async () => {
+  it('heads the board with the section name, with the switch and controls in the header', async () => {
     setup();
     render(
       <BoardFeedProvider>
@@ -60,7 +60,7 @@ describe('ProjectBoard', () => {
       </BoardFeedProvider>,
     );
     expect(await screen.findByText('Wire the cart')).toBeInTheDocument();
-    expect(heading()).toHaveTextContent(/^Storefront$/);
+    expect(heading()).toHaveTextContent(/^Board$/);
     const header = heading().closest('header')!;
     expect(within(header).getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(within(header).getByLabelText('Period')).toHaveValue('7d');
@@ -80,7 +80,7 @@ describe('ProjectBoard', () => {
     await user.click(screen.getByRole('button', { name: 'Canvas' }));
     expect(await screen.findByText('canvas stub')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Canvas' })).toHaveAttribute('aria-pressed', 'true');
-    expect(heading()).toHaveTextContent(/^Storefront\s*Canvas$/);
+    expect(heading()).toHaveTextContent(/^Board\s*Canvas$/);
     expect(heading().closest('section')).toHaveClass('flex-1');
   });
 

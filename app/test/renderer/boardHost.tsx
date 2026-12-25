@@ -5,7 +5,6 @@
 import { useState } from 'react';
 
 import { BoardFeedProvider, useBoardFeed } from '../../src/renderer/boardFeed.js';
-import { boardProjectName } from '../../src/renderer/boardModel.js';
 import { ProjectBoard } from '../../src/renderer/screens/ProjectBoard.js';
 import type { BoardView } from '../../src/shared/navigationState.js';
 
@@ -23,12 +22,9 @@ function FirstProject({ clock, active = true }: HostedBoardProps) {
   if (projectId === null && first !== undefined) setProjectId(first.project_id);
   // With an empty feed the tab still shows a project: the one the fixtures call `proj-a`.
   const shown = projectId ?? 'proj-a';
-  const project = feed.projects.find((each) => each.project_id === shown);
-  const name = project === undefined ? 'storefront' : boardProjectName(project, {});
   return (
     <ProjectBoard
       projectId={shown}
-      name={name}
       view={view}
       onViewChange={setView}
       active={active}

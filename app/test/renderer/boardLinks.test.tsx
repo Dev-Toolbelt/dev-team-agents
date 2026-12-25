@@ -32,7 +32,7 @@ function renderBoard(feed: BoardFeed, overrides: Parameters<typeof fakeBridge>[0
 
 async function openKanban(project: BoardProject, overrides: Parameters<typeof fakeBridge>[0] = {}) {
   const bridge = renderBoard(boardFeed({ projects: [project] }), overrides);
-  await screen.findByRole('heading', { level: 2, name: 'storefront' });
+  await screen.findByRole('group', { name: 'Kanban columns' });
   return bridge;
 }
 
@@ -186,7 +186,7 @@ describe('Board — link failures and refresh failures', () => {
   it('a manual refresh the main process could not complete shows the problem alert', async () => {
     const refreshTaskBoard = vi.fn(() => Promise.resolve(boardFeed({ refreshError: 'the CLI is unavailable' })));
     renderBoard(boardFeed({ projects: [linkedProject()] }), { refreshTaskBoard });
-    await screen.findByText('storefront');
+    await screen.findByRole('group', { name: 'Kanban columns' });
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     expect(await screen.findByText(/could not be refreshed: the CLI is unavailable/)).toBeInTheDocument();
   });

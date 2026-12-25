@@ -23,7 +23,6 @@ import { ProjectBoard } from '../screens/ProjectBoard.js';
 import { isWorkspaceSection, ProjectWorkspace, type WorkspaceStatus } from '../screens/ProjectWorkspace.js';
 import { Projects, type ProjectsCommand } from '../screens/Projects.js';
 import { Settings } from '../screens/Settings.js';
-import { useProjectEntries } from './ProjectPicker.js';
 import { useProjectsDirectory } from './ProjectsDirectory.js';
 import { sectionById } from './sections.js';
 import { TabScope } from './tabScope.js';
@@ -227,7 +226,6 @@ export function ProjectTab({
   const workspace = useWorkspace();
   const runs = useRuns();
   const { projects, list, reload } = useProjectsDirectory();
-  const entries = useProjectEntries();
   const listed = projects?.find((each) => each.project_id === tab.projectId);
   // A later list read that fails must not take the sections, and their drafts, off the screen.
   const [record, setRecord] = useState<ProjectRecord | undefined>(listed);
@@ -235,7 +233,6 @@ export function ProjectTab({
   const section = tab.section;
   const mounted = useVisited(section, active);
   const hosted = isWorkspaceSection(section) ? section : null;
-  const name = entries.find((each) => each.id === tab.projectId)?.name;
 
   return (
     <Panel tabId={tab.id} active={active} fill={section === 'board' && tab.boardView === 'canvas'}>
@@ -259,7 +256,6 @@ export function ProjectTab({
                   projectId={tab.projectId}
                   view={tab.boardView}
                   onViewChange={(view) => workspace.setBoardView(tab.id, view)}
-                  name={name}
                   active={active && section === 'board'}
                 />
               </SectionSlot>

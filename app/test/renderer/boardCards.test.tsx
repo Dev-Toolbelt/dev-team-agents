@@ -121,7 +121,7 @@ async function openKanban(
   const ui = <Board clock={clock} />;
   render(options.wrap === undefined ? ui : options.wrap(ui));
   const user = userEvent.setup();
-  await screen.findByRole('heading', { level: 2, name: 'storefront' });
+  await screen.findByRole('group', { name: /^(Kanban columns|Colunas do kanban)$/ });
   await screen.findAllByRole('article');
   if (options.graph !== null) await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledWith('proj-a'));
   return { user, bridge, push: (next) => act(() => push(next)) };

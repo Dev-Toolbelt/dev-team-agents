@@ -50,7 +50,7 @@ function renderBoard(feed: BoardFeed, overrides: Parameters<typeof fakeBridge>[0
 async function openKanban(project: BoardProject, overrides: Parameters<typeof fakeBridge>[0] = {}, boardClock: () => number = clock) {
   const user = userEvent.setup({ advanceTimers: (ms) => void ms });
   const harness = renderBoard(boardFeed({ projects: [project] }), overrides, boardClock);
-  await screen.findByRole('heading', { level: 2, name: 'storefront' });
+  await screen.findByRole('group', { name: 'Kanban columns' });
   return { user, ...harness };
 }
 

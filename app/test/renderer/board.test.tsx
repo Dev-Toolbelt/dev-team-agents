@@ -380,11 +380,10 @@ describe('Project kanban', () => {
     expect(screen.queryByRole('button', { name: /resume/i })).not.toBeInTheDocument();
   });
 
-  it('shows the project name without its path', async () => {
+  it('heads with the section name, without the project name or path', async () => {
     await openKanban();
-    // The project name is the page heading; there is no second heading of its own.
-    expect(screen.getByRole('heading', { level: 2, name: 'storefront' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 3, name: 'storefront' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Board' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'storefront' })).not.toBeInTheDocument();
     expect(screen.queryByText('/repo/storefront')).not.toBeInTheDocument();
   });
 
@@ -545,7 +544,7 @@ describe('Board — loading, failures and races', () => {
     await shown();
     await user.click(screen.getByRole('button', { name: /refresh/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be refreshed: main is gone');
-    expect(screen.getByText('storefront')).toBeInTheDocument();
+    expect(screen.getByText('a1- task 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled();
   });
 

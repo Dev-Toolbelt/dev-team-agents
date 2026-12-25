@@ -45,26 +45,26 @@ async function openProject() {
 }
 
 describe('Board page header', () => {
-  it('shows the trail for each view: project and canvas', async () => {
+  it('shows the trail for each view: board and canvas', async () => {
     const user = userEvent.setup();
     renderBoard();
     await openProject();
-    expect(heading()).toHaveTextContent(/^storefront$/);
+    expect(heading()).toHaveTextContent(/^Board$/);
 
     await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
-    expect(heading()).toHaveTextContent(/^storefront\s*Canvas$/);
+    expect(heading()).toHaveTextContent(/^Board\s*Canvas$/);
     expect(within(heading()).getByText('Canvas')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('returns from the canvas to the project board from the project crumb', async () => {
+  it('returns from the canvas to the board from the board crumb', async () => {
     const user = userEvent.setup();
     renderBoard();
     await openProject();
     await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
 
-    await user.click(within(heading()).getByRole('button', { name: 'storefront' }));
+    await user.click(within(heading()).getByRole('button', { name: 'Board' }));
 
-    expect(heading()).toHaveTextContent(/^storefront$/);
+    expect(heading()).toHaveTextContent(/^Board$/);
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

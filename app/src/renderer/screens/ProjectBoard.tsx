@@ -50,7 +50,6 @@ import { SegmentedControl } from '../SegmentedControl.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import {
   PERIODS,
-  boardProjectName,
   buildKanban,
   buildNodeLookup,
   cardKey,
@@ -133,15 +132,12 @@ export function ProjectBoard({
   projectId,
   view,
   onViewChange,
-  name,
   active = true,
   clock = Date.now,
 }: {
   projectId: string;
   view: BoardView;
   onViewChange: (view: BoardView) => void;
-  /** The project's display name; without one, its folder name. */
-  name?: string | undefined;
   active?: boolean;
   clock?: () => number;
 }) {
@@ -151,12 +147,11 @@ export function ProjectBoard({
   // A failure notice belongs to each board: leaving this one drops it here and nowhere else.
   const [dismissed, setDismissed] = useState<BoardProblem | null>(null);
   const project = useMemo(() => feed.projects.find((each) => each.project_id === projectId), [feed.projects, projectId]);
-  const shownName = name ?? (project === undefined ? undefined : boardProjectName(project, {}));
   const canvas = view === 'canvas';
 
   useOnDeactivate(active, () => setDismissed(problem));
 
-  const trail: PageCrumb[] = [{ label: shownName ?? t('board.heading'), ...(canvas ? { onSelect: () => onViewChange('board') } : {}) }];
+  const trail: PageCrumb[] = [{ label: t('nav.section.board'), ...(canvas ? { onSelect: () => onViewChange('board') } : {}) }];
   if (canvas) trail.push({ label: t('board.panel.canvas') });
 
   return (
