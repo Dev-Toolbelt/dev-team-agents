@@ -253,7 +253,7 @@ The report renders from the record, not the session, so it can come after `end`.
 2. Ask in batches of up to 4 entries per `AskUserQuestion` call, one question per entry carrying its D-id, question, what was taken and its confidence. Options: `Accept`, `Revert`, `Decide later`, and `Other` to change it (free text). A parked entry offers its logged options instead of `Accept` and `Revert`.
 3. Record each answer: `devteam autopilot resolve <run-id> <D-id> --status accepted|changed|reverted|later --resolution "…"`.
 4. **Change** and **Revert** re-spawn the entry's `agent` in the run's worktree with the new decision and the entry's `revert` hint, then a scoped review of the commits it added.
-5. **Parked items** resume once answered: attended in this session, or as a new run. For a new run, re-run § Pre-flight points 3–5 and 7, the close offering `Autopilot — resume parked steps` and `Run attended`; on the first, from the run's worktree, `devteam autopilot start --plan <the run's plan> --command <the run's command> --step "<title>" … --json`, one `--step` per step neither done nor parked, or per answered parked step, in plan order, with no `--allow`.
+5. **Continue** (question 3's Continue, or parked steps answered): re-run § Pre-flight points 3–5 and 7, then one `start` call from the run's own worktree and branch (never a new worktree), with `--step` for each step neither done nor parked and each answered parked step, in plan order: `devteam autopilot start --plan <the run's plan> --command <the run's command> --step "<title>" … --json`. Closing labels: when every step to run was parked, `Autopilot — resume parked steps` (no `--allow`) and `Run attended`; when any was never parked, the labels of § Pre-flight point 7, with `--allow` exactly as the chosen label grants. `Run attended` runs the same steps attended.
 6. **Durable knowledge.** An accepted decision that stays true after this run is routed through `.dev-team-agents/skills/shared/project-context/SKILL.md` § Memory Layers (`/devteam:learn`), referenced from the log, never copied.
 7. **Again.** Return to the question the review came from: question 2 without its review option on a paused run (always asked); otherwise question 3 or 4, also when nothing is left. Only `open` entries count as left to review; `later` ones do not bring the review option back.
 
@@ -275,7 +275,7 @@ The one home of the questions and texts a run shows the user while it is paused 
 
 | Option | Does |
 |---|---|
-| `Autopilot — resume it` (recommended; the description gives the new end time, or the default 12 h budget when the old end has passed, then passed as `--until`, and what the run may still push) | Resumes from the first open step; the command is in `commands/autopilot.md` § Resume |
+| `Autopilot — resume it` (recommended; the description gives the end time that results and what the run may still push) | Resumes from the first open step; the command is in `commands/autopilot.md` § Resume. Without a budget the end stays if still ahead; otherwise the default 12 h applies, capped at start + 24 h. Never a `--until` the user did not give |
 | Review what was decided | § Review, then question 2 again without this option |
 | End the run | `end --reason stopped`, the report, then question 3 or 4 (skipped when a start is in progress, `commands/autopilot.md` § Start) |
 | Leave it paused | Nothing; the description says when it expires |
@@ -287,7 +287,7 @@ A real instruction in the user's message is carried out first; this question is 
 | Option | When | Does |
 |---|---|---|
 | Review the N decisions (Recommended) | Always in this state | § Review, then asks again with what is left |
-| Continue the remaining steps | A step is neither done nor parked, or an answered parked step is left (§ Review point 5) | § Pre-flight points 3–5 and 7 for those steps; the final label is what arms |
+| Continue the remaining steps | A step is neither done nor parked, or an answered parked step is left | The one `start` call of § Review point 5, whose closing labels arm the run |
 | Open a pull request | Commits and a remote exist, and the run opened no PR | In the branch's own worktree, against the run's base branch, with the flow of `commands/pr.md` and its own confirmations, one PR per branch; uncommitted files are shown and asked about before any commit |
 | Nothing now | Always | Closes |
 
