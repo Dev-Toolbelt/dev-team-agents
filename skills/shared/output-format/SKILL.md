@@ -22,21 +22,13 @@ This also cuts output tokens: a padded answer costs more to generate than a tigh
 
 ## Delivery Confirmation Heading
 
-A reply that reports the outcome of a delivery the user asked for (a deploy, release, publish, push, merge, or an update to an environment, store or registry) opens with a level-2 heading that starts with an emoji, so the outcome is visible at a glance in the chat:
+Every close opens with a title line: a level-2 heading that starts with `## ✅`, `## ⚠️` or `## ❌`, so the outcome is visible at a glance in the chat. The one exception is the investigation close with no change, whose title is the conclusion with no icon (reference § Variants). A close is the last message of an activity the user asked for, deliveries included.
 
-| Outcome | Heading |
-|---|---|
-| Delivered | `## ✅ <what was delivered>` |
-| Already current, nothing to change | `## ✅ <what is already current>` |
-| Delivered with something still pending | `## ⚠️ <what was delivered and what is pending>` |
-| Failed or not done | `## ❌ <what did not happen>` |
-
-- The heading names the target and the version, commit or tag when known: `## ✅ Production updated to 46d38f1`.
-- It is written in the user's language; the details (what went in, health checks, pending steps) follow below it.
-- Only the final report of the delivery gets it, never a plan, a progress update or an ordinary answer.
-- The heading is required even on a two-line confirmation; it overrides the Readability Rule's "headers only when the content needs navigation".
-- A fixed message a command says to output exactly or verbatim keeps its wording; the heading goes above it.
-- A sub-agent that performed the delivery opens its final summary with the same heading, so the main conversation relays it unchanged.
+- The full close (section order, labels in `en` and `pt-BR`, icon meaning, final question, variants, examples) is defined once in `.dev-team-agents/skills/shared/output-format/references/closing-message.md`. Load it when writing a close.
+- The title names the target and, when known, the version, commit or tag: `## ✅ Production updated to 46d38f1`. It is written in the user's language.
+- A plan, a progress update, an ordinary answer or a sub-agent report never gets it. The one exception: a sub-agent that performed a delivery opens its final summary with the same title, so the main conversation relays it unchanged.
+- The title is required even on a two-line confirmation; it overrides the Readability Rule's "headers only when the content needs navigation".
+- A fixed message a command says to output exactly or verbatim keeps its wording; the title goes above it.
 
 ## Core Rules
 
