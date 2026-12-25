@@ -9,7 +9,7 @@ import type { GitCleanupWorktreeStatus, GitWorktree } from '../../shared/api.js'
 import { useT } from '../i18n/LanguageProvider.js';
 import { CleanupBanner, type CleanupOffer } from './CleanupBanner.js';
 import { displayPath, mergedLabel, normalizeWorktreePath, shortSha, trackText, workingTreeState, worktreeCleanupBadge } from './format.js';
-import { DockerIcon } from './brandIcons.js';
+import { DockerIcon } from '../brandIcons.js';
 
 function WorkingTree({ worktree }: { worktree: GitWorktree }) {
   const t = useT();

@@ -2,7 +2,7 @@
  * Docker mark from Simple Icons (https://simpleicons.org), released under CC0 1.0. Bundled as a path so no
  * icon package or CDN is loaded. The Docker name and logo are trademarks of Docker, Inc.
  */
-import type { IconProps } from './octicons.js';
+import type { IconProps } from './git/octicons.js';
 
 export function DockerIcon({ className, ...rest }: IconProps) {
   return (

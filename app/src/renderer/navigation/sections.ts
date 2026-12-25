@@ -7,7 +7,6 @@ import {
   ChartColumn,
   CirclePlay,
   CircleUserRound,
-  Container,
   Folders,
   GitBranch,
   KeyRound,
@@ -18,11 +17,16 @@ import {
   SlidersHorizontal,
   Sparkles,
   SquareKanban,
-  type LucideIcon,
 } from 'lucide-react';
+import type { ComponentType } from 'react';
+
+import { DockerIcon } from '../brandIcons.js';
 
 import type { MessageKey } from '../../shared/i18n/index.js';
 import { SECTION_SCOPES, type SectionId, type SectionScope } from '../../shared/navigationState.js';
+
+/** A lucide icon or a brand mark: drawn in `currentColor`, sized by the class it is given. */
+export type SectionIcon = ComponentType<{ className?: string; 'aria-hidden'?: 'true' }>;
 
 /** The sidebar's blocks. `home` has no heading, and `footer` sits at the bottom. */
 export type SectionGroup = 'project' | 'configure' | 'home' | 'extensions' | 'footer';
@@ -39,11 +43,11 @@ export interface Section {
   readonly id: SectionId;
   readonly scope: SectionScope;
   readonly group: SectionGroup;
-  readonly icon: LucideIcon;
+  readonly icon: SectionIcon;
   readonly labelKey: MessageKey;
 }
 
-function section(id: SectionId, group: SectionGroup, icon: LucideIcon): Section {
+function section(id: SectionId, group: SectionGroup, icon: SectionIcon): Section {
   return { id, scope: SECTION_SCOPES[id], group, icon, labelKey: `nav.section.${id}` };
 }
 
@@ -52,7 +56,7 @@ export const SECTIONS: readonly Section[] = [
   section('board', 'project', SquareKanban),
   section('library', 'project', Library),
   section('git', 'project', GitBranch),
-  section('docker', 'project', Container),
+  section('docker', 'project', DockerIcon),
   section('preferences', 'configure', SlidersHorizontal),
   section('plugins', 'configure', Puzzle),
   section('integrations', 'configure', Plug),
