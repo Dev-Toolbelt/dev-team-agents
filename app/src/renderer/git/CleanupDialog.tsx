@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { GitCleanup, GitCleanupWorktree, OperationResult } from '../../shared/api.js';
 import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
@@ -81,6 +82,12 @@ function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
   );
 }
 
+/** A merged pull request skips the idle wait, so its text makes no claim about idle days. */
+function staleText(worktree: GitCleanupWorktree, days: number, t: Translate): string {
+  if (worktree.pr !== null) return t(worktree.keeps_branch ? 'git.cleanup.staleKeepsPr' : 'git.cleanup.staleMergedPr', { pr: worktree.pr });
+  return t(worktree.keeps_branch ? 'git.cleanup.staleKeeps' : 'git.cleanup.staleMerged', { days });
+}
+
 function Results({ applied }: { applied: GitCleanup }) {
   const t = useT();
   return (
@@ -95,7 +102,10 @@ function Results({ applied }: { applied: GitCleanup }) {
             <span className="text-muted-foreground">{result.kind}</span>
             <span className="break-all font-mono">{result.name}</span>
             {result.status !== 'done' && (result.reason !== null || result.detail !== null) ? (
-              <span className="text-xs text-muted-foreground">{result.detail ?? cleanupReasonText(result.reason, t)}</span>
+              <span className="text-xs text-muted-foreground">
+                {cleanupReasonText(result.reason, t)}
+                {result.detail !== null ? <> {result.detail}</> : null}
+              </span>
             ) : null}
           </li>
         ))}
@@ -205,7 +215,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={worktrees.has(worktree.path)}
                   onChange={(on) => selectWorktree(worktree.path, on)}
                   label={worktree.display_path}
-                  detail={`${worktree.branch ?? t('git.detached')} · ${t(worktree.keeps_branch ? 'git.cleanup.staleKeeps' : 'git.cleanup.staleMerged', { days: cleanup.idle_days })}`}
+                  detail={`${worktree.branch ?? t('git.detached')} · ${staleText(worktree, cleanup.idle_days, t)}`}
                   extra={<IgnoredFiles worktree={worktree} />}
                 />
               ))}

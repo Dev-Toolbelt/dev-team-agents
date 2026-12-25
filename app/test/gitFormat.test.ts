@@ -291,6 +291,16 @@ describe('cleanupReasonText', () => {
     expect(cleanupReasonText('some_new_code')).toBe('some new code');
     expect(cleanupReasonText(null)).toBe('');
   });
+
+  it('words the protected-branch and in-use reasons', () => {
+    expect(cleanupReasonText('protected')).toBe('it is a protected or long-lived branch');
+    expect(cleanupReasonText('protection_unknown')).toBe('the protected branches could not be read, so it is kept');
+    expect(cleanupReasonText('autopilot_run_active')).toBe('an autopilot run is working there');
+    expect(cleanupReasonText('sprint_run_active')).toBe('a sprint run is working there');
+    expect(cleanupReasonText('session_active')).toBe('an agent session or editor is using it');
+    expect(cleanupReasonText('use_unknown')).toBe('whether it is in use could not be read, so it is kept');
+    expect(cleanupReasonText('unsafe_name')).toBe('name has characters that are not safe in a command; kept');
+  });
 });
 
 describe('worktree cleanup badges', () => {
@@ -306,6 +316,13 @@ describe('worktree cleanup badges', () => {
     expect(label('docker_unchecked')?.label).toBe('Docker not checked');
     expect(label('locked')?.label).toBe('Locked');
     expect(label('no_branch')?.label).toBe('Detached');
+    expect(label('autopilot_run_active')?.label).toBe('Autopilot run active');
+    expect(label('sprint_run_active')?.label).toBe('Sprint run active');
+    expect(label('session_active')?.label).toBe('In use');
+    expect(label('use_unknown')?.label).toBe('Use not checked');
+    expect(label('protected')?.label).toBe('Protected branch');
+    expect(label('protection_unknown')?.label).toBe('Protection not checked');
+    expect(label('unsafe_name')?.label).toBe('Unsafe name');
   });
 
   it('shows nothing for the viewed worktree and a generic label with the raw reason otherwise', async () => {

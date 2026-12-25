@@ -56,4 +56,11 @@ describe('CleanupDialog', () => {
     expect(screen.getByText(/unmerged work and is kept/)).toBeInTheDocument();
     expect(screen.getAllByText(/clean, merged and idle/)).toHaveLength(1);
   });
+
+  it('makes no idle claim for a worktree whose pull request is merged', () => {
+    draw({ ...PREVIEW, worktrees: [{ ...PREVIEW.worktrees[0], pr: 7 }, { ...PREVIEW.worktrees[1], pr: 8 }] } as unknown as GitCleanup);
+    expect(screen.getByText(/clean, pull request #7 merged · its branch is kept; removing the worktree also drops its own reflog/)).toBeInTheDocument();
+    expect(screen.getByText(/clean, pull request #8 merged · its branch is deleted with it/)).toBeInTheDocument();
+    expect(screen.queryByText(/idle for/)).not.toBeInTheDocument();
+  });
 });

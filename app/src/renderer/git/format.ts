@@ -346,7 +346,8 @@ export function normalizeWorktreePath(path: string): string {
 const CLEANUP_REASONS: ReadonlySet<string> = new Set([
   'merged', 'pr_merged', 'prunable', 'stale', 'no_integration', 'prs_unavailable', 'integration_unavailable', 'pr_list_truncated',
   'open_pr_base', 'recent_activity', 'filters_present', 'unsafe_name', 'activity_unknown', 'open_prs_unavailable', 'not_absolute',
-  'git_failed', 'timeout',
+  'git_failed', 'timeout', 'protected', 'protection_unknown', 'autopilot_run_active', 'sprint_run_active', 'session_active',
+  'use_unknown',
 ]);
 
 /** The reason the CLI gave, in words; a code the app has no words for is shown as the CLI sent it. */
@@ -373,6 +374,13 @@ const BLOCKED_LABELS: Readonly<Record<string, MessageKey>> = {
   docker_unchecked: 'git.cleanup.blocked.docker_unchecked',
   locked: 'git.cleanup.blocked.locked',
   no_branch: 'git.cleanup.blocked.no_branch',
+  protected: 'git.cleanup.blocked.protected',
+  protection_unknown: 'git.cleanup.blocked.protection_unknown',
+  unsafe_name: 'git.cleanup.blocked.unsafe_name',
+  autopilot_run_active: 'git.cleanup.blocked.autopilot_run_active',
+  sprint_run_active: 'git.cleanup.blocked.sprint_run_active',
+  session_active: 'git.cleanup.blocked.session_active',
+  use_unknown: 'git.cleanup.blocked.use_unknown',
 };
 
 /**
