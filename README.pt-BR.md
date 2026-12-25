@@ -33,7 +33,7 @@ Nas configurações de um projeto, as integrações abrem a partir de cartões e
 
 **Ferramentas** (o botão ao lado de **New project**) roda o Logo Kit, o guia de SEO e o Design system por conta própria, sem criar um projeto novo. Escolha uma ferramenta e um destino: uma pasta nova neste computador, de onde você salva o resultado como `.zip` ou em uma pasta de sua escolha, ou um projeto já vinculado aqui, onde os arquivos são gravados mas não commitados. Antes de uma ferramenta rodar, o app faz as perguntas dela em **Dúvidas da ferramenta**: uma lista numerada, com um campo por pergunta e a recomendação a um clique em **Usar a recomendação**. Ele verifica de novo com as suas respostas, até três rodadas, e depois roda com elas. **Executar sem verificar** está sempre disponível. A verificação não grava nada em um projeto.
 
-**Execuções** (Runs) continuam em segundo plano. Uma execução de ferramenta ou de site estático pode ser minimizada com **Minimizar** e segue rodando, e várias execuções podem rodar ao mesmo tempo, inclusive duas da mesma ferramenta; um nome repetido recebe o sufixo " (2)". O segmento **Execuções** da barra de status (`Cmd+J` no macOS, `Ctrl+J` nos demais) abre um painel no canto inferior direito com as execuções ativas, e no Quadro ele aparece como uma pílula flutuante. Uma execução para um projeto já ocupado entra na fila desse projeto e começa sozinha quando o projeto fica livre; a fila é esvaziada ao fechar o app. A tela **Execuções** lista as execuções em andamento e o histórico de todas as execuções deste computador, inclusive as iniciadas pela CLI, marcadas como "via CLI". A aba **Biblioteca** de um projeto lista os arquivos que as execuções de ferramentas e de site estático produziram, e só aparece quando há esses arquivos.
+**Execuções** (Runs) continuam em segundo plano. Uma execução de ferramenta ou de site estático pode ser minimizada com **Minimizar** e segue rodando, e várias execuções podem rodar ao mesmo tempo, inclusive duas da mesma ferramenta; um nome repetido recebe o sufixo " (2)". O segmento **Execuções** da barra de status (`Cmd+J` no macOS, `Ctrl+J` nos demais) abre um painel no canto inferior direito com as execuções ativas. A seção **Execuções**, no rodapé da barra lateral, também as lista. Uma execução para um projeto já ocupado entra na fila desse projeto e começa sozinha quando o projeto fica livre; a fila é esvaziada ao fechar o app. A seção **Execuções** lista as execuções em andamento e o histórico de todas as execuções deste computador, inclusive as iniciadas pela CLI, marcadas como "via CLI". A seção **Biblioteca** de um projeto, no grupo **Project** da barra lateral, está sempre listada. Ela mostra os arquivos que as execuções de ferramentas e de site estático produziram.
 
 ### Atualizações integradas
 
@@ -525,8 +525,8 @@ Claude Code e Codex mostram a dica de reparo ou de sobreposição logo após a c
 
 ## Plugins
 
-Integrações opcionais declaradas por manifests. A aba global **Plugins**, ao lado de **Integrations**,
-gerencia **RTK** e **Context Mode**. Instalar baixa a ferramenta gerenciada uma vez; ativar ou
+Integrações opcionais declaradas por manifests. A seção **Plugins**, no grupo **Extensions** da barra
+lateral ao lado de **Integrations** (escopo All projects), gerencia **RTK** e **Context Mode**. Instalar baixa a ferramenta gerenciada uma vez; ativar ou
 configurar vale para todos os projetos vinculados nesta máquina, incluindo vínculos futuros.
 **CodeGraph** permanece na aba **Plugins** de cada projeto. Instalação e ativação continuam separadas.
 

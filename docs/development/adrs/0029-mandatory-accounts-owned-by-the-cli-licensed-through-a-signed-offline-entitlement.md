@@ -683,6 +683,12 @@ speaks the user's language. It stays static and inert; item 6 is amended accordi
 - security-specialist reviewed the change with no blocking findings.
 - Provider-neutral: the page is served by the CLI, the same for every provider.
 
+### 2026-12-24 — Account moves to the sidebar (ADR-0124)
+
+**Decision.** The Account area is a section at the foot of the desktop app's sidebar, in both the All projects and project scopes. The notification bell is in the tab strip. Neither lives in a top-level bar or menu any more.
+
+**What changed.** The account gate and entitlement rules in this ADR are unchanged. Only the place where the account is shown moved.
+
 ### 2026-12-03 — the avatar comes from the sign-in provider (ADR-0091)
 
 **Decision.** § 2 rendered the avatar from the initials only, so `img-src` would never widen. ADR-0091

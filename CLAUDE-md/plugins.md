@@ -4,7 +4,7 @@
 
 ## Plugins
 
-The global desktop Plugins tab reads global manifests from the store's current core; project
+The global desktop Plugins section (sidebar Extensions group, All projects scope) reads global manifests from the store's current core; project
 Plugins reads the project's selected core. `DEVTEAM_CLI_PATH` selects only the executable.
 RTK and Context Mode use machine-local global settings, applied to current and future bound
 projects after explicit enablement; CodeGraph remains project-scoped. Global mutation reports

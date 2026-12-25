@@ -4,7 +4,7 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Amends:** [ADR-0029](0029-mandatory-accounts-owned-by-the-cli-licensed-through-a-signed-offline-entitlement.md) § 2 — the avatar is no longer initials only  
-**Applies to:** `scripts/lib/devteam/auth_avatar*.py`, `app/src/main/accountAvatar*.ts`, `app/src/renderer/account/AccountMenu.tsx`, `app/src/renderer/account/IdentityHeader.tsx`  
+**Applies to:** `scripts/lib/devteam/auth_avatar*.py`, `app/src/main/accountAvatar*.ts`, `app/src/renderer/account/IdentityHeader.tsx`  
 
 ## Context
 

@@ -33,7 +33,7 @@ In a project's settings, integrations open from cards in a grid. The Git tab can
 
 **Tools** (the button beside **New project**) runs the Logo Kit, the SEO guide and the Design system on their own, without a new project. Pick a tool and a destination: a new folder on this computer, where you save the results as a `.zip` or to a folder of your choice, or a project already bound here, where the files are written but not committed. Before a tool runs, the app asks the tool's questions: a numbered list with one field per question and the recommendation one click away. It checks again with your answers, up to three rounds, then runs with them. **Run without checking** is always there. The check writes nothing in a project.
 
-**Runs** keep going in the background. A tool run or a Static site run can be minimized with **Minimize** while it continues, and several runs can go at once, including two of the same tool; a repeated label gets a " (2)" suffix. The status bar's **Runs** segment (`Cmd+J` on macOS, `Ctrl+J` elsewhere) opens a panel at the bottom right with the live runs, and on the Board tab it appears as a floating pill. A run for a project that is already busy joins that project's queue and starts by itself when the project is free; the queue is cleared when the app quits. The **Runs** screen lists the runs in progress and a history of every run on this computer, including runs started from the CLI, marked "via CLI". A project's **Library** tab lists the files its tool and Static site runs produced, and it appears only when there are such files.
+**Runs** keep going in the background. A tool run or a Static site run can be minimized with **Minimize** while it continues, and several runs can go at once, including two of the same tool; a repeated label gets a " (2)" suffix. The status bar's **Runs** segment (`Cmd+J` on macOS, `Ctrl+J` elsewhere) opens a panel at the bottom right with the live runs. The **Runs** section at the foot of the sidebar lists them too. A run for a project that is already busy joins that project's queue and starts by itself when the project is free; the queue is cleared when the app quits. The **Runs** section lists the runs in progress and a history of every run on this computer, including runs started from the CLI, marked "via CLI". A project's **Library** section, in the sidebar's **Project** group, is always listed. It shows the files its tool and Static site runs produced.
 
 ### Integrated updates
 
@@ -522,8 +522,8 @@ Claude Code and Codex show a repair or overlap hint right after the tool call. o
 
 ## Plugins
 
-Optional integrations declared by manifests. The top-level **Plugins** tab, beside **Integrations**,
-manages **RTK** and **Context Mode** globally. Installing downloads the managed tool once; enabling
+Optional integrations declared by manifests. The **Plugins** section, in the sidebar's **Extensions**
+group beside **Integrations** (All projects scope), manages **RTK** and **Context Mode** globally. Installing downloads the managed tool once; enabling
 or configuring applies across this machine's bound projects, including future binds. **CodeGraph**
 stays in each project's **Plugins** tab. Installation and enablement remain separate actions.
 

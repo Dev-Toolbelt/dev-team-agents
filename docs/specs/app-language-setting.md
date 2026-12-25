@@ -22,7 +22,7 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 
 **Scenario S1: Selector in the app's Settings screen**
 - Given Portuguese has been enabled for the app, with or without any project added
-- When the user opens "Settings" from the navigation menu, next to Catalog and Global Skills
+- When the user opens "Settings" from the sidebar foot, beside Runs and Account (ADR-0124; defined in `app/src/renderer/navigation/sections.ts`)
 - Then an "App" group shows an "App language" setting with exactly three choices, Auto, English and Português (Brasil), saved as soon as it is chosen, with help text that says it changes the app's screens, not the agents' replies; the setting no longer appears in a project's Preferences tab
 
 **Scenario S2: First run defaults to Auto**
@@ -99,3 +99,4 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 ### Amendment Log
 - 2026-12-04 | product-analyst | S1: the App language setting moves to an app-level Settings screen opened from the navigation menu, reachable with no project, saved immediately, and leaves the project Preferences tab; S11: each setting's help text names the other; S12: the Settings item is also hidden while locked | User decision D-020: a machine-wide setting inside a project tab is unreachable without a project
 - 2026-12-04 | product-analyst | S10, S12 and Out of Scope: the agent catalog is dropped; only the Account area follows the setting | User decision D-021: no screen shows the app's own agent names, and the Catalog screen shows command-line tool content (D5)
+- 2026-12-24 | technical-writer | S1: Settings is a sidebar-foot section (footer group of `SECTIONS` in `app/src/renderer/navigation/sections.ts`), beside Runs and Account, per ADR-0124 | Navigation redesign; no behavior change
