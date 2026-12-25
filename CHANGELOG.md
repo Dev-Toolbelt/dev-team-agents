@@ -9,10 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **`scripts/tree-state.sh` printed `unavailable` on Windows Git Bash.** The object store path written to the temporary `alternates` file is now converted with `cygpath -m`, so native `git.exe` can read it. macOS and Linux are unchanged.
-
-## [2.60.0] - 2026-12-24
+## [2.60.0] - 2026-12-25
 
 ### Added
 - **`scripts/tree-state.sh`.** Prints one git tree hash of the working tree content (tracked changes and untracked non-ignored files), or `unavailable`, without touching the index, HEAD or the working tree.
@@ -29,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The desktop app's Library tab lists the specs and backlog folders.**
 
 ### Fixed
+- **`scripts/tree-state.sh` printed `unavailable` on Windows Git Bash.** The object store path written to the temporary `alternates` file is now converted with `cygpath -m`, so native `git.exe` can read it. macOS and Linux are unchanged.
 
 - **A workflow step that ends without its result says what the tool answered.** "The step finished without writing docs/product/briefing.md." now ends with an excerpt of the tool's final answer, also when the session ends without a result marker or fails. The excerpt is one line of at most 1000 characters, with secrets redacted, and it is kept in the run record. It is not shown when the answer is the provider's own error text, when the step is stopped or runs out of time, or after a sign-in failure. It applies to Claude Code, opencode and Codex (ADR-0073, amendment of 2026-12-23).
 - **Commands that watch stdin no longer hand its pipe to child processes.** Reported on Windows 11: `devteam workflow run static-site` stayed at "Project setup" while `git rev-parse --show-toplevel` hung with no CPU. `workflow run`, `workflow clarify`, `tasks watch` and `notifications watch` now read stdin from a private descriptor and leave the null device in its place, for Claude Code, opencode and Codex alike. The hang was not reproduced locally.
