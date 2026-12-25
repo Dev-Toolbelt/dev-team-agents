@@ -102,7 +102,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    ROUTING_MARKER = "<!-- devteam:routing v7 -->"
+    ROUTING_MARKER = "<!-- devteam:routing v8 -->"
     PLAIN_LANGUAGE = "Replies use plain words:"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
@@ -212,6 +212,7 @@ class CompactRoutingTest(unittest.TestCase):
         5: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START),
         6: lambda line: "spawn the agent whose scope matches" in line,
         7: lambda line: CompactRoutingTest.PLAIN_LANGUAGE in line,
+        8: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START) and "question 6" in line,
     }
 
     def test_block_carries_the_plain_language_core(self):
@@ -390,12 +391,17 @@ class CompactRoutingTest(unittest.TestCase):
             self.assertEqual(self._run_routing_check(Path(d), None, {"CLAUDE.md": 3}),
                              ["UNKNOWN: routing template version"])
 
-    def test_block_suggests_autopilot_for_autonomous_requests(self):
+    def test_block_asks_a_question_for_autonomous_requests(self):
         line = next((l for l in _template_block().splitlines() if l.startswith(self.AUTONOMOUS_LINE_START)), "")
-        for needle in ("/devteam:autopilot", "$devteam-autopilot", "starts nothing by itself",
-                       "without being asked", "`autopilot` skill § When It Applies"):
+        for needle in ("starts nothing by itself", "without being asked",
+                       "question 6 of `autopilot` skill § Next-step Questions",
+                       "typed command or a chosen `Autopilot…` option", "§ When It Applies"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, line)
+        for command in ("/devteam:", "$devteam-"):
+            self.assertNotIn(command, line)
+        skill = (REPO_ROOT / "skills/shared/autopilot/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("**6. Natural-language request to work alone.**", skill)
         self.assertTrue((REPO_ROOT / "commands/autopilot.md").is_file())
 
     def test_unedited_is_judged_against_the_shipped_legacy_block(self):

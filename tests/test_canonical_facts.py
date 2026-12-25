@@ -131,7 +131,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "The meta description is 150-160 characters.",
             "og:description has no 160 character limit.",
             "Keep og:description at 80-125 characters; the meta description keeps 150-160.",
-            'A request to "work autonomously" or "don\'t ask me" gets a suggestion to run `/devteam:autopilot`.',
+            'A request to "work autonomously" or "don\'t ask me" gets question 6 of § Next-step Questions; it never starts a run.',
             "Runs while an autopilot run is active; a natural-language request activates nothing.",
             'gh api "repos/{owner}/{repo}/milestones?state=all&per_page=100" --paginate',
             "Open each state at index.html?screen=<screen>&state=<state>.",

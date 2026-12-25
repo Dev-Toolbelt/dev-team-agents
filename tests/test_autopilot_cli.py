@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import hashlib
+import re
 import subprocess
 import sys
 import time
@@ -433,6 +434,18 @@ class ResumeTest(AutopilotCase):
     def resume(self, **kwargs):
         return autopilot.resume(self.root, now=self.t0 + self.LATER, **kwargs)["run"]
 
+    def test_resume_refusals_ask_for_the_chosen_option_and_name_no_command(self):
+        self.paused()
+        for session in (None, "stranger"):
+            with self.subTest(session=session):
+                if session:
+                    self.arm_resume(session=session)
+                reason, error = self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)
+                self.assertEqual(reason, "not_armed")
+                self.assertIn("`Autopilot — resume it`", error.hint)
+                for command in ("/devteam:", "$devteam-"):
+                    self.assertNotIn(command, error.hint)
+
     def test_resume_needs_a_fresh_arming_from_the_user(self):
         self.paused()
         reason, error = self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)
@@ -762,17 +775,49 @@ class StopCheckTest(AutopilotCase):
         autopilot.set_step(self.root, "only" and "1", "done", now=self.t0 + 1)
         self.assertIn("devteam autopilot end", self.stop()["reason"])
 
-    def test_the_budget_ends_the_run_and_does_not_block(self):
+    def assertClosing(self, result, run, end_reason):
+        """The one closing turn: a single marked line that names the run and no command."""
+        reason = result["reason"]
+        self.assertTrue(result["block"])
+        self.assertTrue(reason.startswith("[DEVTEAM:AUTOPILOT]"), reason)
+        self.assertEqual(reason.splitlines(), [reason])
+        for needle in (run["run_id"], "ended ({})".format(end_reason), "Start no new work", "§ Next-step Questions"):
+            self.assertIn(needle, reason)
+        for command in ("/devteam:", "$devteam-"):
+            self.assertNotIn(command, reason)
+
+    def finished(self):
+        queue = notifications.read_queue(Path(project.state_dir(self.root)) / "notifications.jsonl")
+        return [r for r in queue if r["code"] == autopilot.NOTIFY_CODE]
+
+    def test_the_budget_ends_the_run_and_blocks_once_to_close(self):
         run = self.started(hours=1)
-        result = self.stop(offset=3601)
-        self.assertEqual(result, {"block": False, "reason": ""})
+        self.assertClosing(self.stop(offset=3601), run, "budget-exhausted")
         self.assertEqual((self.stored(run)["status"], self.stored(run)["end_reason"]), ("ended", "budget-exhausted"))
-        self.assertEqual(len(notifications.read_queue(Path(project.state_dir(self.root)) / "notifications.jsonl")), 1)
+        self.assertEqual(self.stop(offset=3601), {"block": False, "reason": ""})
+        self.assertEqual(self.stop(offset=3602), {"block": False, "reason": ""})
+        self.assertEqual(len(self.finished()), 1)
+
+    def test_a_run_of_an_orchestration_ends_without_a_closing_block(self):
+        run = self.started(hours=1)
+        stored = self.stored(run)
+        stored["orchestration_id"] = "orch-1"
+        jsonio.write_json_atomic(self.run_dir(run) / "run.json", stored)
+        self.assertEqual(self.stop(offset=3601), {"block": False, "reason": ""})
+        self.assertEqual(self.stored(run)["end_reason"], "budget-exhausted")
+        self.assertEqual(len(self.finished()), 1)
+
+    def test_another_session_or_no_session_id_gets_no_closing_block(self):
+        self.started(hours=1)
+        for session in ("stranger", None):
+            with self.subTest(session=session):
+                self.assertEqual(self.stop(offset=3601, session_id=session), {"block": False, "reason": ""})
 
     def test_the_hard_maximum_ends_the_run_expired(self):
         run = self.started(hours=1)
         self.edit_run(run, hard_max_hours=0.5)
-        self.assertFalse(self.stop(offset=1801)["block"])
+        self.assertClosing(self.stop(offset=1801), run, "expired")
+        self.assertFalse(self.stop(offset=1802)["block"])
         self.assertEqual(self.stored(run)["end_reason"], "expired")
 
     def test_the_continuation_cap_ends_the_run(self):
@@ -780,14 +825,16 @@ class StopCheckTest(AutopilotCase):
         self.edit_run(run, max_continuations=2, no_progress_stops=99)
         self.assertTrue(self.stop(1)["block"])
         self.assertTrue(self.stop(2)["block"])
-        self.assertFalse(self.stop(3)["block"])
+        self.assertClosing(self.stop(3), run, "stalled")
+        self.assertFalse(self.stop(4)["block"])
         self.assertEqual(self.stored(run)["end_reason"], "stalled")
 
     def test_three_stops_without_progress_end_stalled(self):
         run = self.started()
         self.assertTrue(self.stop(1)["block"])
         self.assertTrue(self.stop(2)["block"])
-        self.assertEqual(self.stop(3), {"block": False, "reason": ""})
+        self.assertClosing(self.stop(3), run, "stalled")
+        self.assertEqual(self.stop(4), {"block": False, "reason": ""})
         self.assertEqual((self.stored(run)["status"], self.stored(run)["end_reason"]), ("ended", "stalled"))
 
     def test_a_new_commit_a_decision_or_a_settled_step_is_progress(self):
@@ -1226,7 +1273,8 @@ class EndAndReportTest(AutopilotCase):
         self.assertIn("# Autopilot report — " + run["run_id"], text)
         self.assertIn("| 1 | alpha | done |", text)
         self.assertIn("class C", text)
-        self.assertIn("devteam autopilot resolve", text)
+        for command in ("devteam autopilot resolve", "/devteam:", "$devteam-", "## Review"):
+            self.assertNotIn(command, text)
         self.assertLess(text.index("D-001"), text.index("D-002"))
 
     def test_the_cli_report_list_show_and_resolve(self):
@@ -1270,6 +1318,27 @@ class PrimeTest(AutopilotCase):
         self.assertFalse(autopilot.prime(self.root, {"session_id": "stranger"})["active"])
         autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hello"))
         self.assertFalse(autopilot.prime(self.root)["active"])
+
+
+class NextStepQuestionsTest(unittest.TestCase):
+    """The skill's questions can only offer labels that arm, and fit the question tool."""
+
+    def section(self):
+        text = (Path(__file__).resolve().parents[1] / "skills/shared/autopilot/SKILL.md").read_text(encoding="utf-8")
+        return text.split("\n## Next-step Questions\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_every_autopilot_label_is_a_chosen_label(self):
+        labels = set(re.findall(r"`(Autopilot — [^`]*)`", self.section()))
+        self.assertIn("Autopilot — resume it", labels)
+        self.assertLessEqual(labels, set(autopilot.CHOSEN_LABELS))
+
+    def test_each_question_table_offers_at_most_four_options(self):
+        tables = re.findall(r"(?:^\|.*\n)+", self.section() + "\n", re.M)
+        self.assertTrue(tables)
+        for table in tables:
+            rows = table.strip().splitlines()[2:]
+            with self.subTest(first=rows[0]):
+                self.assertLessEqual(len(rows), 4)
 
 
 class ConsentTest(AutopilotCase):
@@ -1491,7 +1560,10 @@ class ProgressTest(AutopilotCase):
         self.assertTrue(self.stop(4)["block"])
         autopilot.defer_from_hook(self.root, dict(question, tool_input={"questions": [{"question": "second"}]}), now=self.t0 + 20)
         autopilot.set_step(self.root, "1", "pending", now=self.t0 + 21)
-        self.assertFalse(self.stop(22)["block"])
+        closing = self.stop(22)
+        self.assertTrue(closing["block"])
+        self.assertIn("ended (stalled)", closing["reason"])
+        self.assertFalse(self.stop(23)["block"])
         self.assertEqual(self.stored(run)["end_reason"], "stalled")
 
     def test_a_step_settled_again_is_not_new_progress(self):

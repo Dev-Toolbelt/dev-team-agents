@@ -725,6 +725,20 @@ test("without a prompt API the continuation is only logged, and any other Stop m
   assert.equal(prompts.length, 0)
 })
 
+test("the closing reason of an ended run is forwarded once, and the next idle sends nothing", async () => {
+  const dir = makeProject()
+  const reason = "[DEVTEAM:AUTOPILOT] Autopilot run ap-1 ended (stalled) and takes no further steps."
+  control(dir, "stop", { code: 2, err: reason })
+  const prompts = []
+  const { plugin } = await load(dir, undefined, undefined, { promptAsync: async (req) => void prompts.push(req) })
+  const idle = { event: { type: "session.idle", properties: { sessionID: "s1" } } }
+  await plugin.event(idle)
+  control(dir, "stop", {})
+  await plugin.event(idle)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(prompts.map((p) => p.body.parts[0].text), [reason])
+})
+
 test("a failing continuation prompt is logged, never thrown", async () => {
   const dir = makeProject()
   control(dir, "stop", { code: 2, err: "[DEVTEAM:AUTOPILOT] go on" })

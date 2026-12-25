@@ -212,9 +212,10 @@ class PauseHookTest(HookCase):
                 self.assertEqual(self.stored(run)["status"], "paused-by-user")
                 (line,) = result.stdout.splitlines()
                 self.assertTrue(line.startswith("[DEVTEAM:HINT] Autopilot paused"), line)
-                self.assertIn("/devteam:autopilot resume", line)
-                self.assertIn("/devteam:autopilot review", line)
-                self.assertLessEqual(len(line), 400)
+                for command in ("/devteam:", "$devteam-"):
+                    self.assertNotIn(command, line)
+                self.assertTrue(line.endswith("skills/shared/autopilot/SKILL.md § Next-step Questions."), line)
+                self.assertLessEqual(len(line[len("[DEVTEAM:HINT] "):]), 300)
 
     def test_automation_activation_and_other_session_prompts_do_not_pause(self):
         run = self.started()
@@ -466,24 +467,37 @@ class StopHookTest(HookCase):
         stranger = dict(self.stop_payload("codex"), session_id="someone-else")
         self.assertEqual(self.run_hook(self.SCRIPT, stranger, "codex", as_file=True).returncode, 0)
 
-    def test_the_caps_end_the_run_and_stop_the_blocking(self):
+    def test_the_caps_end_the_run_block_once_to_close_and_then_stop_blocking(self):
         run = self.started()
         stored = self.stored(run)
         stored["caps"]["max_continuations"] = 2
         (self.run_dir(run) / "run.json").write_text(json.dumps(stored), encoding="utf-8")
         results = [self.run_hook(self.SCRIPT, self.stop_payload("codex"), "codex", as_file=True).returncode for _ in range(3)]
-        self.assertEqual(results, [2, 2, 0])
+        self.assertEqual(results, [2, 2, 2])
         ended = self.stored(run)
         self.assertEqual((ended["status"], ended["end_reason"]), ("ended", "stalled"))
         self.assertEqual(self.run_hook(self.SCRIPT, self.stop_payload("codex"), "codex", as_file=True).returncode, 0)
 
-    def test_the_budget_ends_the_run(self):
-        run = self.started(hours=1)
-        stored = self.stored(run)
-        stored["until"] = int(time.time()) - 5
-        (self.run_dir(run) / "run.json").write_text(json.dumps(stored), encoding="utf-8")
-        self.assertEqual(self.run_hook(self.SCRIPT, self.stop_payload("codex"), "codex", as_file=True).returncode, 0)
-        self.assertEqual(self.stored(run)["end_reason"], "budget-exhausted")
+    def test_the_budget_ends_the_run_and_blocks_exactly_once_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                run = self.started(hours=1)
+                stored = self.stored(run)
+                stored["until"] = int(time.time()) - 5
+                (self.run_dir(run) / "run.json").write_text(json.dumps(stored), encoding="utf-8")
+                payload = self.stop_payload(provider)
+                closing = self.run_hook(self.SCRIPT, payload, provider, as_file=True)
+                self.assertEqual(closing.returncode, 2, closing.stderr)
+                (line,) = closing.stderr.splitlines()
+                self.assertTrue(line.startswith("[DEVTEAM:AUTOPILOT] "), line)
+                self.assertIn("ended (budget-exhausted)", line)
+                for command in ("/devteam:", "$devteam-"):
+                    self.assertNotIn(command, line)
+                self.assertEqual(self.stored(run)["end_reason"], "budget-exhausted")
+                # The same delivery again, then the Stop that follows the closing turn.
+                for stop in (payload, self.stop_payload(provider, "report printed")):
+                    after = self.run_hook(self.SCRIPT, stop, provider, as_file=True)
+                    self.assertEqual((after.returncode, after.stderr), (0, ""))
 
     def test_the_stop_dispatcher_keeps_the_continuation_when_stop_hook_active_is_set(self):
         run = self.started()
