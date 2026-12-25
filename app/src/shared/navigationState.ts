@@ -81,12 +81,28 @@ export interface SectionNavigationTab {
 
 export type NavigationTab = ProjectNavigationTab | SectionNavigationTab;
 
+/** The canvas outline panel, one value for the whole app; only what differs from the defaults is held. */
+export interface OutlineView {
+  readonly collapsed?: true;
+  readonly width?: number;
+}
+
+export interface OutlinePatch {
+  readonly collapsed?: boolean;
+  readonly width?: number;
+}
+
+/** The minimum is also the default width. */
+export const OUTLINE_MIN_WIDTH = 288;
+export const OUTLINE_MAX_WIDTH = 2000;
+
 export interface NavigationState {
   /** The tabs after the fixed All projects tab, in strip order: pinned ones first. */
   readonly tabs: readonly NavigationTab[];
   /** The id of the tab on show; `null` is the All projects tab, which shows Projects. */
   readonly activeTabId: string | null;
   readonly sidebarCollapsed: boolean;
+  readonly outline?: OutlineView;
 }
 
 /** `state` is what was written. */
@@ -135,6 +151,17 @@ function normalizeTab(value: unknown): NavigationTab | null {
   };
 }
 
+export function normalizeOutline(value: unknown): OutlineView | undefined {
+  if (!isRecord(value)) return undefined;
+  const { collapsed, width } = value;
+  const kept =
+    typeof width === 'number' && Number.isFinite(width)
+      ? Math.round(Math.min(OUTLINE_MAX_WIDTH, Math.max(OUTLINE_MIN_WIDTH, width)))
+      : OUTLINE_MIN_WIDTH;
+  if (collapsed !== true && kept === OUTLINE_MIN_WIDTH) return undefined;
+  return { ...(collapsed === true ? { collapsed: true as const } : {}), ...(kept > OUTLINE_MIN_WIDTH ? { width: kept } : {}) };
+}
+
 /**
  * A valid state for any input, without throwing. A tab with no usable id or project is dropped,
  * as are a repeated tab id (the first wins) and project tabs past the limit. An unknown section or
@@ -146,7 +173,8 @@ function normalizeTab(value: unknown): NavigationTab | null {
  */
 export function normalizeNavigationState(value: unknown): NavigationState {
   if (!isRecord(value)) return DEFAULT_NAVIGATION_STATE;
-  const { allProjectsSection, tabs: rawTabs, activeTabId, sidebarCollapsed } = value;
+  const { allProjectsSection, tabs: rawTabs, activeTabId, sidebarCollapsed, outline: rawOutline } = value;
+  const outline = normalizeOutline(rawOutline);
   const tabs: NavigationTab[] = [];
   const seen = new Set<string>();
   let projectTabs = 0;
@@ -170,5 +198,6 @@ export function normalizeNavigationState(value: unknown): NavigationState {
     tabs: [...tabs.filter((tab) => tab.pinned === true), ...tabs.filter((tab) => tab.pinned !== true)],
     activeTabId: shown,
     sidebarCollapsed: sidebarCollapsed === true,
+    ...(outline !== undefined ? { outline } : {}),
   };
 }

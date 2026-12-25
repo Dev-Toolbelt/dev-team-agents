@@ -19,6 +19,7 @@ import {
   pruneTabs,
   retargetTab,
   setBoardView,
+  setOutline,
   setSection,
   setSidebarCollapsed,
 } from '../src/renderer/navigation/workspaceTabs.js';
@@ -41,6 +42,23 @@ const state = (tabs: NavigationTab[], activeTabId: string | null): NavigationSta
 const ids = (value: NavigationState) => value.tabs.map((each) => each.id);
 
 const full = () => state(Array.from({ length: MAX_NAVIGATION_TABS }, (_, index) => tab(`t${index}`)), null);
+
+describe('setOutline', () => {
+  const empty = state([tab('a')], 'a');
+
+  it('merges a change into what is there, and drops the field at the defaults', () => {
+    const wide = setOutline(empty, { width: 400 });
+    const folded = setOutline(wide, { collapsed: true });
+    expect(folded.outline).toEqual({ collapsed: true, width: 400 });
+    expect(setOutline(setOutline(folded, { collapsed: false }), { width: 288 })).not.toHaveProperty('outline');
+  });
+
+  it('returns the same state when nothing changes', () => {
+    expect(setOutline(empty, { collapsed: false })).toBe(empty);
+    const wide = setOutline(empty, { width: 400 });
+    expect(setOutline(wide, { width: 400 })).toBe(wide);
+  });
+});
 
 describe('openTab', () => {
   it('appends a tab on Metrics and shows it', () => {

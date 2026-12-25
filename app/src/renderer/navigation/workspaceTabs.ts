@@ -9,11 +9,13 @@ import {
   DEFAULT_PROJECT_SECTION,
   MAX_NAVIGATION_TABS,
   isProjectSection,
+  normalizeOutline,
   sectionTabId,
   type BoardView,
   type GlobalSectionId,
   type NavigationState,
   type NavigationTab,
+  type OutlinePatch,
   type ProjectNavigationTab,
   type SectionId,
 } from '../../shared/navigationState.js';
@@ -117,6 +119,15 @@ export function setBoardView(state: NavigationState, tabId: string, boardView: B
 
 export function setSidebarCollapsed(state: NavigationState, sidebarCollapsed: boolean): NavigationState {
   return sidebarCollapsed === state.sidebarCollapsed ? state : { ...state, sidebarCollapsed };
+}
+
+export function setOutline(state: NavigationState, patch: OutlinePatch): NavigationState {
+  const outline = normalizeOutline({ ...state.outline, ...patch });
+  if (outline?.collapsed === state.outline?.collapsed && outline?.width === state.outline?.width) return state;
+  const next: { -readonly [Key in keyof NavigationState]: NavigationState[Key] } = { ...state };
+  delete next.outline;
+  if (outline !== undefined) next.outline = outline;
+  return next;
 }
 
 /** Pinning moves a project tab to the end of the pinned ones; unpinning, to the start of the rest. */

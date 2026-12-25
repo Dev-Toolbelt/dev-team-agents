@@ -131,3 +131,28 @@ describe('normalizeNavigationState', () => {
     expect(state.tabs).toEqual([tab('a')]);
   });
 });
+
+describe('the outline panel', () => {
+  const read = (outline: unknown) => normalizeNavigationState({ ...STATE, outline }).outline;
+
+  it('is absent from state saved before it, and at the defaults', () => {
+    expect(normalizeNavigationState(STATE)).not.toHaveProperty('outline');
+    for (const value of [null, 'wide', {}, { collapsed: false, width: 288 }]) expect(read(value)).toBeUndefined();
+  });
+
+  it('keeps a collapsed flag and a width through a round trip', () => {
+    const state = { ...STATE, outline: { collapsed: true as const, width: 432 } };
+    expect(normalizeNavigationState(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it.each([
+    [Number.NaN, undefined],
+    [Number.POSITIVE_INFINITY, undefined],
+    ['500', undefined],
+    [10, undefined],
+    [99_999, { width: 2000 }],
+    [400.6, { width: 401 }],
+  ])('reads a width of %s', (width, expected) => {
+    expect(read({ width })).toEqual(expected);
+  });
+});

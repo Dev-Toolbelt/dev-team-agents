@@ -10,6 +10,7 @@ import {
   type BoardView,
   type GlobalSectionId,
   type NavigationState,
+  type OutlinePatch,
   type ProjectNavigationTab,
   type SectionId,
 } from '../../shared/navigationState.js';
@@ -49,6 +50,7 @@ export interface Workspace {
   readonly closeOthers: (tabId: string) => void;
   readonly setBoardView: (tabId: string, view: BoardView) => void;
   readonly setSidebarCollapsed: (collapsed: boolean) => void;
+  readonly setOutline: (patch: OutlinePatch) => void;
   readonly retarget: (tabId: string, projectId: string) => void;
   readonly close: (tabId: string) => void;
   readonly move: (tabId: string, toIndex: number) => void;
@@ -188,6 +190,7 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
       closeOthers: (tabId: string) => apply((previous) => tabsModel.closeOtherTabs(previous, tabId)),
       setBoardView: (tabId: string, view: BoardView) => apply((previous) => tabsModel.setBoardView(previous, tabId, view)),
       setSidebarCollapsed: (collapsed: boolean) => apply((previous) => tabsModel.setSidebarCollapsed(previous, collapsed)),
+      setOutline: (patch: OutlinePatch) => apply((previous) => tabsModel.setOutline(previous, patch)),
       retarget: (tabId: string, projectId: string) => apply((previous) => tabsModel.retargetTab(previous, tabId, projectId)),
       close: (tabId: string) => apply((previous) => tabsModel.closeTab(previous, tabId)),
       move: (tabId: string, toIndex: number) => apply((previous) => tabsModel.moveTab(previous, tabId, toIndex)),

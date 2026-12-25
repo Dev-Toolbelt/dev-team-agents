@@ -55,6 +55,13 @@ describe('navigation channels', () => {
     expect(await invoke(CHANNELS.navigationState)).toEqual(expected);
   });
 
+  it('keeps the outline panel across a write and a read', async () => {
+    const expected = { ...DEFAULT_NAVIGATION_STATE, outline: { collapsed: true, width: 432 } };
+
+    expect(await invoke(CHANNELS.saveNavigationState, expected)).toEqual({ ok: true, state: expected });
+    expect(await invoke(CHANNELS.navigationState)).toEqual(expected);
+  });
+
   it('refuses to write over a damaged file and still answers reads', async () => {
     await writeFile(file(), 'not json', 'utf8');
 
