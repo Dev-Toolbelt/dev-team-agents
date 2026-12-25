@@ -66,8 +66,8 @@ Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` for the quiz
 ## Autonomous Sprint Protocol
 
 Runs while an autopilot run is active (`.dev-team-agents/skills/shared/autopilot/SKILL.md`). A natural-language request
-to work autonomously, overnight or without being asked activates nothing: answer it with the
-suggestion in that skill's § When It Applies. Steps 1 and 2 apply only when no strategy step already
+to work autonomously, overnight or without being asked activates nothing: ask question 6 of that
+skill's § Next-step Questions. Steps 1 and 2 apply only when no strategy step already
 created the worktree or branch.
 
 1. **Auto-resolve the worktree** — read `preferences.json` (same command as above) without asking:

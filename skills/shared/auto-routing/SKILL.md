@@ -11,7 +11,7 @@ The block is loaded on **every turn** of every session, so it carries only what 
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v7 -->
+<!-- devteam:routing v8 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -57,7 +57,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 All generated documents are in English unless a document says otherwise. Replies use plain words: the answer or result first, one idea per sentence, no restated request, no narration of visible steps, no closing recap; code, paths, commands, errors and required formats stay exact.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
-A request to work autonomously, overnight or without being asked starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex) — `autopilot` skill § When It Applies.
+A request to work autonomously, overnight or without being asked starts nothing by itself: ask question 6 of `autopilot` skill § Next-step Questions. Only the user's typed command or a chosen `Autopilot…` option arms a run (§ When It Applies).
 ```
 
 ## Gated Layout
@@ -66,7 +66,7 @@ A new system in the `gated` docs layout follows `.dev-team-agents/skills/shared/
 
 ## Autonomous Requests
 
-The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `.dev-team-agents/skills/shared/autopilot/SKILL.md` § When It Applies.
+The routing block above carries the autonomous-request line; the question it asks and its options are `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Next-step Questions, and why only the user's own typed command or chosen option arms a run is its § When It Applies.
 
 ## Test Gate
 
