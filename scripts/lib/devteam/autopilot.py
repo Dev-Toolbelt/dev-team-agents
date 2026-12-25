@@ -1531,6 +1531,11 @@ def claim_start(root, payload, path, now=None):
     return result
 
 
+#: What a refused resume asks for: the chosen option, in the owning session. It names no command (ADR-0089).
+RESUME_CHOICE = ("Resuming needs the user's choice of `Autopilot — resume it`, asked in the session that owns the run "
+                 "(skills/shared/autopilot/SKILL.md § Next-step Questions)")
+
+
 @_explain_not_armed
 def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
     """A ``paused-by-user`` run becomes ``active`` again, on a fresh arming from the user. Returns ``{"run": …}``.
@@ -1548,8 +1553,7 @@ def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
         armings = _load_armings(root, now)
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
-                          hint="Resuming needs the user's own typed `/devteam:autopilot resume` (or a chosen "
-                               "`Autopilot…` option); it cannot be done from a file or a tool output.")
+                          hint=RESUME_CHOICE + "; it cannot be done from a file or a tool output.")
         armed_sessions = {a["session_id"] for _p, a in armings}
         paused = [item for item in _live_runs(root, now, every=True) if item[1]["status"] == "paused-by-user"]
         if run_id:
@@ -1567,7 +1571,7 @@ def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
         mine = [(path, data) for path, data in armings if data["session_id"] == run.get("session_id")]
         if not mine:
             raise _refuse(EnvError, "the run's session was not armed for autopilot", "not_armed",
-                          hint="The user types `/devteam:autopilot resume` in the session that runs it.")
+                          hint=RESUME_CHOICE + ".")
         limit = run["started_at"] + run["caps"].get("hard_max_hours", HARD_MAX_HOURS) * 3600
         if now >= limit:
             _finish(root, run_dir, run, "expired", now)
@@ -1801,7 +1805,7 @@ def _from_payload(payload):
 
 #: What the entry of a deferred tracker write says was taken (ADR-0116): the guard refused the remote write and the
 #: sprint's attended Step 2 offers it.
-TRACKER_DEFERRED_TAKEN = "refused by the guard; the remote write is offered at the next attended /devteam:sprint Step 2"
+TRACKER_DEFERRED_TAKEN = "refused by the guard; the remote write is offered at the start of the next attended sprint"
 
 
 def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT, deferred=None, deferred_detail=""):
@@ -2435,8 +2439,26 @@ def _stop_check_unlocked(root, payload, now):
     return {"block": False, "reason": ""}
 
 
+def _closing_reason(run):
+    """One line: the opencode plugin forwards only the lines that start ``[DEVTEAM:AUTOPILOT]``."""
+    return ("[DEVTEAM:AUTOPILOT] Autopilot run {0} ended ({1}) and takes no further steps. Start no new work. Print the "
+            "morning report (`devteam autopilot report {0}`), then ask question 5 of § Next-step Questions in "
+            "skills/shared/autopilot/SKILL.md.".format(run["run_id"], run["end_reason"]))
+
+
+def _end_from_stop(root, run_dir, run, payload, reason, now):
+    """End ``run`` from a Stop and give its own session one closing turn (ADR-0089). The record is ``ended``
+    before the block is returned, so a later or repeated delivery finds no live run and never blocks again. A
+    run of an orchestration is not blocked (its root session asks), nor is a Stop that names no session."""
+    _finish(root, run_dir, run, reason, now)
+    if run.get("orchestration_id") or run.get("session_id") not in _session_ids(payload):
+        return {"block": False, "reason": ""}
+    return {"block": True, "reason": _closing_reason(run)}
+
+
 def stop_check(root, payload, now=None):
-    """Hook-only: whether a Stop must become "continue". Returns ``{"block": bool, "reason": str}``."""
+    """Hook-only: whether a Stop must give the session one more turn: to continue the run or, once, to close a
+    run this Stop ended. Returns ``{"block": bool, "reason": str}``."""
     result = {"block": False, "reason": ""}
     try:
         if not isinstance(payload, dict) or not _bound(root):
@@ -2453,8 +2475,7 @@ def stop_check(root, payload, now=None):
                 return result
             caps, counters = run["caps"], run["counters"]
             if gate in ("expired", "budget-exhausted"):
-                _finish(root, run_dir, run, gate, now)
-                return result
+                return _end_from_stop(root, run_dir, run, payload, gate, now)
             if gate == "repeat":
                 counters["last_waiting_fp"] = ""
                 _write_run(run_dir, run)
@@ -2465,15 +2486,13 @@ def stop_check(root, payload, now=None):
                 _write_run(run_dir, run)
                 return result
             if gate == "stalled":
-                _finish(root, run_dir, run, "stalled", now)
-                return result
+                return _end_from_stop(root, run_dir, run, payload, "stalled", now)
             if _progressed(run_dir, run, _run_cwd(run, root)):
                 _progress(run, now)
             else:
                 counters["no_progress_stops"] += 1
                 if counters["no_progress_stops"] >= caps["no_progress_stops"]:
-                    _finish(root, run_dir, run, "stalled", now)
-                    return result
+                    return _end_from_stop(root, run_dir, run, payload, "stalled", now)
             counters["continuations"] += 1
             counters["last_stop"] = "continued"
             _write_run(run_dir, run)
@@ -2652,6 +2671,4 @@ def render_report(body):
         if entry.get("resolution"):
             lines.append("- Resolution: {}".format(s(entry["resolution"])))
         lines.append("")
-    lines += ["## Review", "",
-              "Run `devteam autopilot resolve {} <D-id> --status accepted|changed|reverted|later` for each entry.".format(s(run["run_id"]))]
     return "\n".join(lines)

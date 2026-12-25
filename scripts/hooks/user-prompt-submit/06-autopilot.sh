@@ -46,7 +46,7 @@ esac
 SESSION="$(devteam_hints_session_id "$INPUT")"
 [ -n "$SESSION" ] || exit 0
 # The time keeps a later pause of the same session from being swallowed by the once-per-session rule.
-devteam_hints_enqueue "$SESSION" "Autopilot paused at $(date +%H:%M:%S): the user is back, so questions are allowed again. /devteam:autopilot resume (Codex: \$devteam-autopilot resume) continues the run; /devteam:autopilot review lists what it decided."
+devteam_hints_enqueue "$SESSION" "Autopilot paused at $(date +%H:%M:%S): the user is back. Carry out any real instruction in the message first, then ask the paused-run question of skills/shared/autopilot/SKILL.md § Next-step Questions."
 devteam_hints_drain "$SESSION" 1 | while IFS= read -r hint; do
     printf '[DEVTEAM:HINT] %s\n' "$hint"
 done
