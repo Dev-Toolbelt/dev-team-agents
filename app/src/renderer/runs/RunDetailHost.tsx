@@ -14,7 +14,7 @@ import { useRunRecord } from './useRunRecord.js';
  * The run's detail on the Execuções screen: a run of this session is drawn from its live snapshot, any other from
  * its kept record, read-only (S42). A record that cannot be read says so and offers to try again; it is never a blank page.
  */
-export function RunDetailHost({ target, tabId = null }: { target: RunDetailTarget; tabId?: string | null }) {
+export function RunDetailHost({ target }: { target: RunDetailTarget }) {
   const t = useT();
   const runs = useRuns();
   const names = useRunNames();
@@ -40,7 +40,7 @@ export function RunDetailHost({ target, tabId = null }: { target: RunDetailTarge
     [live, record, target.path, definition],
   );
   const snapshot = live ?? (replay === null ? null : { ...replay, ...(standalone ? { destination: 'standalone' as const } : {}), ...(record?.label != null ? { label: record.label } : {}) });
-  const back = () => runs.closeDetail(tabId);
+  const back = () => runs.closeDetail();
   // The states with no run to draw yet keep the list's name as their heading, with the way back beside it.
   const page = (children: ReactNode) => (
     <PageLayout back={{ to: t('runs.detail.back'), onBack: back }} trail={[{ label: t('runs.screen.heading') }]} className="gap-3">
@@ -89,7 +89,7 @@ export function RunDetailHost({ target, tabId = null }: { target: RunDetailTarge
       record={record}
       folderGone={folderGone}
       provider={runs.cards.find((card) => card.path === snapshot.projectPath)?.provider ?? null}
-      onMinimize={live !== undefined && live.state !== 'ended' || live?.end?.reason === 'needs-input' ? () => runs.minimize(tabId) : undefined}
+      onMinimize={live !== undefined && live.state !== 'ended' || live?.end?.reason === 'needs-input' ? () => runs.minimize() : undefined}
       onBack={back}
       onResumed={(next) => runs.adoptRun(next)}
       onRunAgain={ref.runId === '' ? undefined : () => void runs.runAgain(ref)}

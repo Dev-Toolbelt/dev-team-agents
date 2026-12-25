@@ -18,7 +18,6 @@ import { Problem } from '../Problem.js';
 import { toastInfo, toastRefusal } from '../toasts.js';
 import { toolIcon } from '../tools/toolIcons.js';
 import { STATUS_TONES, type RunStatus } from './runTones.js';
-import { RunsStartCards } from './RunsStartCards.js';
 import { useRunNames, useRuns } from './RunsProvider.js';
 import { dayRelation, groupByDay, type HistoryFilters, type HistoryTone, type PeriodFilter } from './runsModel.js';
 import { clockTime, shortDate } from './runsText.js';
@@ -256,7 +255,7 @@ function Filters({ history }: { history: History }) {
 }
 
 /** The Histórico: filters, the day-grouped table, the footer count and Carregar mais. */
-export function RunsHistory({ history, inProgressCount }: { history: History; inProgressCount: number }) {
+export function RunsHistory({ history }: { history: History }) {
   const t = useT();
   const runs = useRuns();
   const names = useRunNames();
@@ -299,8 +298,6 @@ export function RunsHistory({ history, inProgressCount }: { history: History; in
               {t('runs.history.clear')}
             </Button>
           </div>
-        ) : inProgressCount === 0 ? (
-          <RunsStartCards />
         ) : (
           <p className="text-sm text-muted-foreground">{t('runs.screen.nothing')}</p>
         )

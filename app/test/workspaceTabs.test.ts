@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   activeTab,
+  closeOtherTabs,
   closeTab,
+  duplicateTab,
+  openSectionTab,
+  openTabBeside,
+  setPinned,
   focusTab,
   moveTab,
   openOrFocusTab,
@@ -25,7 +30,7 @@ import {
   type NavigationTab,
 } from '../src/shared/navigationState.js';
 
-const tab = (id: string, projectId = `p-${id}`): NavigationTab => ({ id, projectId, section: 'board', boardView: 'board' });
+const tab = (id: string, projectId = `p-${id}`): NavigationTab => ({ id, projectId, section: 'metrics', boardView: 'board' });
 
 const state = (tabs: NavigationTab[], activeTabId: string | null): NavigationState => ({
   ...DEFAULT_NAVIGATION_STATE,
@@ -38,7 +43,7 @@ const ids = (value: NavigationState) => value.tabs.map((each) => each.id);
 const full = () => state(Array.from({ length: MAX_NAVIGATION_TABS }, (_, index) => tab(`t${index}`)), null);
 
 describe('openTab', () => {
-  it('appends a tab on the Board and shows it', () => {
+  it('appends a tab on Metrics and shows it', () => {
     expect(openTab(state([tab('a')], 'a'), { id: 'b', projectId: 'p-b' })).toEqual({
       ok: true,
       tabId: 'b',
@@ -99,10 +104,10 @@ describe('focusTab and activeTab', () => {
 });
 
 describe('retargetTab', () => {
-  it('changes only that tab’s project, keeping the section and view', () => {
+  it('changes only that tab’s project, which lands on Metrics and keeps the view', () => {
     const before = setBoardView(setSection(state([tab('a', 'x'), tab('b', 'x')], 'a'), 'a', 'git'), 'a', 'canvas');
     expect(retargetTab(before, 'a', 'y').tabs).toEqual([
-      { id: 'a', projectId: 'y', section: 'git', boardView: 'canvas' },
+      { id: 'a', projectId: 'y', section: 'metrics', boardView: 'canvas' },
       tab('b', 'x'),
     ]);
   });
@@ -115,25 +120,22 @@ describe('retargetTab', () => {
 });
 
 describe('setSection', () => {
-  it('sets the section of a project tab or of All projects', () => {
-    const before = state([tab('a')], 'a');
-    expect(setSection(before, 'a', 'runs').tabs[0]?.section).toBe('runs');
-    expect(setSection(before, null, 'catalog').allProjectsSection).toBe('catalog');
+  it('sets the section of a project tab', () => {
+    expect(setSection(state([tab('a')], 'a'), 'a', 'git').tabs[0]?.section).toBe('git');
   });
 
-  it('ignores a section the tab’s scope does not have', () => {
-    const before = state([tab('a')], 'a');
+  it('ignores a section a project tab does not have, and any change to a section tab', () => {
+    const before = openSectionTab(state([tab('a')], 'a'), 'runs');
     expect(setSection(before, 'a', 'catalog')).toBe(before);
-    expect(setSection(before, null, 'git')).toBe(before);
+    expect(setSection(before, 'a', 'runs')).toBe(before);
+    expect(setSection(before, 'section-runs', 'git')).toBe(before);
   });
 
   it('returns the same value when nothing changes', () => {
     const before = state([tab('a')], 'a');
-    expect(setSection(before, 'a', 'board')).toBe(before);
-    expect(setSection(before, null, 'projects')).toBe(before);
+    expect(setSection(before, 'a', 'metrics')).toBe(before);
     expect(setBoardView(before, 'a', 'board')).toBe(before);
     expect(setSidebarCollapsed(before, false)).toBe(before);
-    expect(setSidebarCollapsed(before, true).sidebarCollapsed).toBe(true);
   });
 });
 
@@ -194,5 +196,77 @@ describe('pruneTabs', () => {
     const pruned = pruneTabs(before, new Set(['x', 'y', 'z']));
     expect(pruned.state).toBe(before);
     expect(pruned.closed).toEqual([]);
+  });
+});
+
+describe('section tabs', () => {
+  it('opens one tab per section at the end, and focuses it the next time', () => {
+    const once = openSectionTab(state([tab('a')], 'a'), 'settings');
+    expect(ids(once)).toEqual(['a', 'section-settings']);
+    expect(once.activeTabId).toBe('section-settings');
+    const again = openSectionTab(focusTab(once, 'a'), 'settings');
+    expect(again).toEqual(once);
+  });
+
+  it('stays open when its projects are pruned', () => {
+    const before = openSectionTab(state([tab('a')], null), 'runs');
+    expect(ids(pruneTabs(before, new Set()).state)).toEqual(['section-runs']);
+  });
+
+  it('opens at the limit of project tabs', () => {
+    expect(openSectionTab(full(), 'account').tabs).toHaveLength(MAX_NAVIGATION_TABS + 1);
+  });
+});
+
+describe('the tab menu', () => {
+  const three = () => state([tab('a'), tab('b'), tab('c')], 'a');
+  const opened = (result: ReturnType<typeof openTab>) => (result.ok ? result.state : null);
+
+  it('opens a new tab to the left or right of another', () => {
+    expect(opened(openTabBeside(three(), { id: 'n', projectId: 'p' }, 'b', 'right'))?.tabs.map((each) => each.id)).toEqual(['a', 'b', 'n', 'c']);
+    expect(opened(openTabBeside(three(), { id: 'n', projectId: 'p' }, 'b', 'left'))?.tabs.map((each) => each.id)).toEqual(['a', 'n', 'b', 'c']);
+    expect(opened(openTabBeside(three(), { id: 'n', projectId: 'p' }, 'b', 'left'))?.activeTabId).toBe('n');
+  });
+
+  it('never puts a new tab or a copy among the pinned ones', () => {
+    const pinned = setPinned(setPinned(three(), 'a', true), 'b', true);
+    expect(ids(opened(openTabBeside(pinned, { id: 'n', projectId: 'p' }, 'a', 'left'))!)).toEqual(['a', 'b', 'n', 'c']);
+    const copy = opened(duplicateTab(pinned, 'a', 'd'))!;
+    expect(ids(copy)).toEqual(['a', 'b', 'd', 'c']);
+    expect(copy.tabs[2]).not.toHaveProperty('pinned');
+  });
+
+  it('duplicates the project, section and Board view to the right', () => {
+    const before = setBoardView(setSection(three(), 'b', 'git'), 'b', 'canvas');
+    expect(opened(duplicateTab(before, 'b', 'd'))?.tabs[2]).toEqual({ id: 'd', projectId: 'p-b', section: 'git', boardView: 'canvas' });
+  });
+
+  it('refuses a new tab or a copy past the limit', () => {
+    expect(openTabBeside(full(), { id: 'n', projectId: 'p' }, 't1', 'right')).toEqual({ ok: false, reason: 'tab-limit' });
+    expect(duplicateTab(full(), 't1', 'n')).toEqual({ ok: false, reason: 'tab-limit' });
+  });
+
+  it('pins to the end of the pinned tabs and unpins to the start of the rest', () => {
+    const pinned = setPinned(setPinned(three(), 'c', true), 'b', true);
+    expect(ids(pinned)).toEqual(['c', 'b', 'a']);
+    const unpinned = setPinned(pinned, 'c', false);
+    expect(ids(unpinned)).toEqual(['b', 'c', 'a']);
+    expect(unpinned.tabs[1]).not.toHaveProperty('pinned');
+    expect(setPinned(unpinned, 'c', false)).toBe(unpinned);
+  });
+
+  it('never moves a tab across the pinned ones', () => {
+    const pinned = setPinned(setPinned(three(), 'a', true), 'b', true);
+    expect(ids(moveTab(pinned, 'c', 0))).toEqual(['a', 'b', 'c']);
+    expect(ids(moveTab(pinned, 'a', 2))).toEqual(['b', 'a', 'c']);
+  });
+
+  it('closes every other unpinned tab, section tabs too, and shows the kept tab if needed', () => {
+    const before = focusTab(openSectionTab(setPinned(three(), 'c', true), 'runs'), 'a');
+    const after = closeOtherTabs(before, 'b');
+    expect(ids(after)).toEqual(['c', 'b']);
+    expect(after.activeTabId).toBe('b');
+    expect(closeOtherTabs(focusTab(before, 'c'), 'b').activeTabId).toBe('c');
+    expect(closeOtherTabs(after, 'b')).toBe(after);
   });
 });

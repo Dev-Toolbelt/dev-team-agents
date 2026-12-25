@@ -286,7 +286,6 @@ describe('preload bridge — project icons and navigation (ADR-0124)', () => {
 
   it('sends a navigation state the reader returns unchanged', async () => {
     const state: NavigationState = {
-      allProjectsSection: 'runs',
       tabs: [{ id: 'tab-1', projectId: 'proj-1', section: 'git', boardView: 'canvas' }],
       activeTabId: 'tab-1',
       sidebarCollapsed: true,

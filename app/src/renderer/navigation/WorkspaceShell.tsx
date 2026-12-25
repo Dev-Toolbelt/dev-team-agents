@@ -6,18 +6,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useAccount } from '../account/AccountContext.js';
-import { BoardFeedProvider } from '../boardFeed.js';
+import { BoardFeedProvider, useBoardFeed } from '../boardFeed.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { MAIN_AREA_CLASS } from '../mainAreaClass.js';
 import { NotificationBell } from '../NotificationBell.js';
 import { RunsProvider, useRuns } from '../runs/RunsProvider.js';
 import { ProjectHealthChecks } from '../screens/ProjectHealthCheck.js';
 import type { ProjectsCommand } from '../screens/Projects.js';
-import type { WorkspaceStatus } from '../screens/ProjectWorkspace.js';
 import { toastInfo } from '../toasts.js';
 import type { AppIntent, EnvironmentReport } from '../../shared/api.js';
 import { hostPlatformFrom } from '../../shared/directoryPaths.js';
-import type { NavigationTab, SectionId } from '../../shared/navigationState.js';
+import { isGlobalSection, isProjectSection, type NavigationTab, type SectionId } from '../../shared/navigationState.js';
 import { LeaveTabDialog, type LeaveRequest } from './LeaveTabDialog.js';
 import { ProjectMenu } from './ProjectMenu.js';
 import { useProjectEntries } from './ProjectPicker.js';
@@ -28,8 +27,9 @@ import { stripTabId, TabStrip } from './TabStrip.js';
 import { useSidebarCollapse } from './useSidebarCollapse.js';
 import { useTabShortcuts } from './useTabShortcuts.js';
 import { useWorkspace } from './WorkspaceProvider.js';
-import { AllProjectsTab, ProjectTab, workspacePanelId, type WorkspaceShared } from './WorkspaceTab.js';
-import { activeTab } from './workspaceTabs.js';
+import { AllProjectsTab, ProjectTab, SectionTab, workspacePanelId, type TabStatus, type WorkspaceShared } from './WorkspaceTab.js';
+import { sectionById } from './sections.js';
+import { activeTab, otherTabs } from './workspaceTabs.js';
 
 /** A notification, the tray or the bell asked for a project. A new `nonce` asks again. */
 export interface ProjectRequest {
@@ -54,10 +54,15 @@ export function WorkspaceRuns({ onOpenProject, children }: { onOpenProject: (pro
   const { state } = workspace;
   return (
     <RunsProvider
-      place={{ tabId: state.activeTabId, section: activeTab(state)?.section ?? state.allProjectsSection }}
+      place={{ tabId: state.activeTabId, section: activeTab(state)?.section ?? 'projects' }}
       onNavigate={(place) => {
+        // A global section is found by its id, not by the tab the place was taken in.
+        if (isGlobalSection(place.section)) {
+          workspace.openSection(place.section, place.opening === true);
+          return;
+        }
         workspace.focus(place.tabId);
-        workspace.setSection(place.tabId, place.section);
+        if (place.tabId !== null) workspace.setSection(place.tabId, place.section);
       }}
       onOpenProject={onOpenProject}
     >
@@ -81,7 +86,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
 const modalOpen = () => document.querySelector('[data-slot="dialog-content"]') !== null;
 
 type Guard =
-  | { readonly kind: 'close'; readonly tabId: string }
+  | { readonly kind: 'close' | 'reload' | 'closeOthers'; readonly tabId: string }
   | { readonly kind: 'switch'; readonly tabId: string; readonly projectId: string };
 
 function Shell({ environment, banners, request, onRequestTaken, onOpenProject, onIntent }: WorkspaceShellProps) {
@@ -93,11 +98,12 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   const { view } = useAccount();
   const { state } = workspace;
   const tab = activeTab(state);
-  const section: SectionId = tab?.section ?? state.allProjectsSection;
+  const section: SectionId = tab?.section ?? 'projects';
+  const { refresh: refreshBoard } = useBoardFeed();
   const onMac = hostPlatformFrom(typeof navigator === 'undefined' ? undefined : navigator.platform) === 'darwin';
 
-  const [statuses, setStatuses] = useState<Readonly<Record<string, WorkspaceStatus>>>({});
-  const onStatusChange = useCallback((tabId: string, status: WorkspaceStatus) => setStatuses((each) => ({ ...each, [tabId]: status })), []);
+  const [statuses, setStatuses] = useState<Readonly<Record<string, TabStatus>>>({});
+  const onStatusChange = useCallback((tabId: string, status: TabStatus) => setStatuses((each) => ({ ...each, [tabId]: status })), []);
   const forgetStatus = (tabId: string) => setStatuses((each) => Object.fromEntries(Object.entries(each).filter(([id]) => id !== tabId)));
   const needsAsking = (tabId: string) => {
     const status = statuses[tabId];
@@ -116,22 +122,26 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
 
   function showSection(next: SectionId) {
     setAccountGroup(undefined);
-    workspace.setSection(workspace.read().activeTabId, next);
+    const shown = activeTab(workspace.read());
+    if (isGlobalSection(next)) {
+      // From a project tab, Runs is its list, filtered by the project, not the run left open there.
+      if (next === 'runs' && shown !== null && shown.projectId !== null) runs.closeDetail();
+      workspace.openSection(next, true);
+    } else if (!isProjectSection(next)) workspace.focus(null);
+    else if (shown !== null) workspace.setSection(shown.id, next);
   }
 
   function openAccountPreferences() {
     setAccountGroup('account-prefs');
-    workspace.setSection(workspace.read().activeTabId, 'account');
+    workspace.openSection('account');
   }
 
   function openIntegrations() {
-    workspace.focus(null);
-    workspace.setSection(null, 'globalIntegrations');
+    workspace.openSection('globalIntegrations');
   }
 
   function openOnProjects(kind: ProjectsCommand['kind']) {
     workspace.focus(null);
-    workspace.setSection(null, 'projects');
     commandNonce.current += 1;
     setCommand({ kind, nonce: commandNonce.current });
   }
@@ -168,27 +178,55 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   }
 
   function switchNow(tabId: string, projectId: string) {
-    runs.closeDetail(tabId);
     forgetStatus(tabId);
     workspace.retarget(tabId, projectId);
   }
 
-  function requestClose(tabId: string) {
-    if (!needsAsking(tabId)) {
-      closeNow(tabId);
-      return;
-    }
+  function ask(next: Guard) {
     heldBeforeGuard.current = document.activeElement as HTMLElement | null;
-    setGuard({ kind: 'close', tabId });
+    setGuard(next);
+  }
+
+  function requestClose(tabId: string) {
+    if (needsAsking(tabId)) ask({ kind: 'close', tabId });
+    else closeNow(tabId);
+  }
+
+  const [generations, setGenerations] = useState<Readonly<Record<string, number>>>({});
+
+  /** Mounts the tab's sections again and reads the data they share again. */
+  function reloadNow(tabId: string) {
+    forgetStatus(tabId);
+    setGenerations((each) => ({ ...each, [tabId]: (each[tabId] ?? 0) + 1 }));
+    directory.reload();
+    void refreshBoard();
+  }
+
+  function requestReload(tabId: string) {
+    if (needsAsking(tabId)) ask({ kind: 'reload', tabId });
+    else reloadNow(tabId);
+  }
+
+  function closeOthersNow(tabId: string) {
+    for (const each of otherTabs(workspace.read(), tabId)) {
+      runs.dropTab(each.id);
+      forgetStatus(each.id);
+    }
+    workspace.closeOthers(tabId);
+  }
+
+  function requestCloseOthers(tabId: string) {
+    if (otherTabs(workspace.read(), tabId).some((each) => needsAsking(each.id))) ask({ kind: 'closeOthers', tabId });
+    else closeOthersNow(tabId);
   }
 
   function pickProject(projectId: string) {
-    if (tab === null) {
+    if (tab === null || tab.projectId === null) {
       workspace.openOrFocus(projectId);
       return;
     }
     if (projectId === tab.projectId) return;
-    if (needsAsking(tab.id)) setGuard({ kind: 'switch', tabId: tab.id, projectId });
+    if (needsAsking(tab.id)) ask({ kind: 'switch', tabId: tab.id, projectId });
     else switchNow(tab.id, projectId);
   }
 
@@ -198,6 +236,12 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
     if (guard.kind === 'switch') {
       switchNow(guard.tabId, guard.projectId);
       focusAfterGuard.current = switcherButton;
+      return;
+    }
+    if (guard.kind !== 'close') {
+      if (guard.kind === 'reload') reloadNow(guard.tabId);
+      else closeOthersNow(guard.tabId);
+      focusAfterGuard.current = () => document.getElementById(stripTabId(guard.tabId));
       return;
     }
     const before = workspace.read();
@@ -210,7 +254,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
 
   function cancelGuard() {
     if (guard?.kind === 'switch') focusAfterGuard.current = switcherButton;
-    else if (guard?.kind === 'close') {
+    else if (guard !== null) {
       // The dialog has no trigger to give the focus back to.
       const held = heldBeforeGuard.current;
       focusAfterGuard.current = () =>
@@ -229,7 +273,8 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
     },
     onCloseTab: () => {
       const { tabs, activeTabId } = workspace.read();
-      if (activeTabId === null) return;
+      // A pinned tab is closed from its menu only.
+      if (activeTabId === null || tabs.find((each) => each.id === activeTabId)?.pinned === true) return;
       // Focus on the tab itself moves to its neighbor before the tab goes; anywhere else it stays,
       // or follows the page.
       const onItsTab = document.getElementById(stripTabId(activeTabId))?.parentElement?.contains(document.activeElement) === true;
@@ -247,16 +292,20 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   });
 
   const unnamed = useUnnamedProject();
-  const nameOfTab = (each: NavigationTab) => entries.find((entry) => entry.id === each.projectId)?.name ?? directory.projectNames[each.projectId] ?? unnamed;
+  const nameOfTab = (each: NavigationTab) =>
+    each.projectId === null
+      ? t(sectionById(each.section).labelKey)
+      : (entries.find((entry) => entry.id === each.projectId)?.name ?? directory.projectNames[each.projectId] ?? unnamed);
   const guarded = guard === null ? undefined : state.tabs.find((each) => each.id === guard.tabId);
+  const leaving = guard === null || guarded === undefined ? [] : guard.kind === 'closeOthers' ? otherTabs(state, guard.tabId) : [guarded];
   const leaveRequest: LeaveRequest | null =
     guard === null || guarded === undefined
       ? null
       : {
           kind: guard.kind,
-          name: nameOfTab(guarded),
-          unsaved: statuses[guard.tabId]?.unsavedTotal ?? 0,
-          running: statuses[guard.tabId]?.runningTotal ?? 0,
+          name: guard.kind === 'closeOthers' ? '' : nameOfTab(guarded),
+          unsaved: leaving.reduce((sum, each) => sum + (statuses[each.id]?.unsavedTotal ?? 0), 0),
+          running: leaving.reduce((sum, each) => sum + (statuses[each.id]?.runningTotal ?? 0), 0),
         };
 
   // ── projects that are no longer bound ──────────────────────────────────────
@@ -341,7 +390,7 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
     accountGroup,
     dialogOpen: guard !== null,
   };
-  const record = tab === null ? undefined : directory.projects?.find((each) => each.project_id === tab.projectId);
+  const record = tab === null || tab.projectId === null ? undefined : directory.projects?.find((each) => each.project_id === tab.projectId);
   const unsavedTabIds = new Set(state.tabs.filter((each) => (statuses[each.id]?.unsavedTotal ?? 0) > 0).map((each) => each.id));
   const bell = useRef<HTMLDivElement>(null);
   const { collapsed, setCollapsed } = useSidebarCollapse(tab, state.sidebarCollapsed, workspace.setSidebarCollapsed);
@@ -349,13 +398,13 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
   return (
     <div className="flex min-h-0 flex-1">
       <Sidebar
-        scope={tab === null ? 'all' : 'project'}
+        scope={tab === null || tab.projectId === null ? 'all' : 'project'}
         current={section}
         onSelect={showSection}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
         windowButtons={onMac}
-        {...(tab !== null ? { unsaved: statuses[tab.id]?.unsaved ?? {} } : {})}
+        {...(tab !== null && tab.projectId !== null ? { unsaved: statuses[tab.id]?.unsaved ?? {} } : {})}
         switcher={
           <div ref={switcher}>
             <ProjectSwitcher
@@ -390,6 +439,13 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
           onClose={requestClose}
           onMove={workspace.move}
           onOpenProject={workspace.open}
+          menu={{
+            onNewTabBeside: workspace.openBeside,
+            onReload: requestReload,
+            onDuplicate: workspace.duplicate,
+            onSetPinned: workspace.setPinned,
+            onCloseOthers: requestCloseOthers,
+          }}
           newTabRef={newTabButton}
           onNewProject={() => openOnProjects('new')}
           onBindProject={() => openOnProjects('bind')}
@@ -414,18 +470,22 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
               onOpenProject={openFromProjects}
             />
           ) : null}
-          {state.tabs.map((each) =>
-            visited.has(each.id) ? (
+          {state.tabs.map((each) => {
+            if (!visited.has(each.id)) return null;
+            const shown = each.id === state.activeTabId;
+            return each.projectId === null ? (
+              <SectionTab key={each.id} tab={each} active={shown} shared={shared} onStatusChange={onStatusChange} />
+            ) : (
               <ProjectTab
-                // Keyed by project: a tab that changes project starts over.
-                key={`${each.id}:${each.projectId}`}
+                // Keyed by project and reload: a tab that changes project, or reloads, starts over.
+                key={`${each.id}:${each.projectId}:${generations[each.id] ?? 0}`}
                 tab={each}
-                active={each.id === state.activeTabId}
+                active={shown}
                 shared={shared}
                 onStatusChange={onStatusChange}
               />
-            ) : null,
-          )}
+            );
+          })}
         </main>
       </div>
       <LeaveTabDialog

@@ -13,7 +13,7 @@ import { WorkspaceProvider } from '../../src/renderer/navigation/WorkspaceProvid
 import { WorkspaceRuns, WorkspaceShell, type ProjectRequest } from '../../src/renderer/navigation/WorkspaceShell.js';
 import { RunsToaster } from '../../src/renderer/runs/RunSurface.js';
 import type { EnvironmentReport, ProjectRecord } from '../../src/shared/api.js';
-import { DEFAULT_NAVIGATION_STATE, type NavigationState, type ProjectSectionId } from '../../src/shared/navigationState.js';
+import { DEFAULT_NAVIGATION_STATE, type GlobalSectionId, type NavigationState, type ProjectSectionId } from '../../src/shared/navigationState.js';
 import { environment as environmentReport, fakeBridge, installBridge, ok, project as projectRecord } from './support.js';
 
 export const TAB_ID = 'tab-1';
@@ -51,11 +51,21 @@ export function Shell({
   );
 }
 
-export function projectState(section: ProjectSectionId | 'runs' | 'settings' | 'account', projectId = 'proj-1'): NavigationState {
+export function projectState(section: ProjectSectionId, projectId = 'proj-1'): NavigationState {
   return {
     ...DEFAULT_NAVIGATION_STATE,
     tabs: [{ id: TAB_ID, projectId, section, boardView: 'board' }],
     activeTabId: TAB_ID,
+  };
+}
+
+/** A global section's own tab, on show, after a tab of the project when one is given. */
+export function sectionState(section: GlobalSectionId, projectId?: string): NavigationState {
+  const project = projectId === undefined ? [] : projectState('metrics', projectId).tabs;
+  return {
+    ...DEFAULT_NAVIGATION_STATE,
+    tabs: [...project, { id: `section-${section}`, projectId: null, section, boardView: 'board' }],
+    activeTabId: `section-${section}`,
   };
 }
 

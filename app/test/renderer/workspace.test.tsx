@@ -16,7 +16,7 @@ import type { WorkflowHistoryEntry, WorkflowStartAnswer } from '../../src/shared
 import type { NavigationState } from '../../src/shared/navigationState.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
 import { boardProject, boardSession, tasksOf } from '../fixtures/board.js';
-import { closeButton, projectState, projectTab, renderProject, sectionButton, Shell, TAB_ID, tabStrip } from './projectShell.js';
+import { closeButton, projectState, projectTab, renderProject, sectionButton, sectionState, Shell, TAB_ID, tabStrip } from './projectShell.js';
 import {
   boardFeed,
   cliResolutionFound,
@@ -109,17 +109,14 @@ describe('sections', () => {
     expect((await chips())[0]).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('keeps the run history search when the section changes and comes back', async () => {
-    const { user } = renderShell(
-      { ...DEFAULT_NAVIGATION_STATE, tabs: [{ id: TAB_ID, projectId: 'proj-1', section: 'runs', boardView: 'board' }], activeTabId: TAB_ID },
-      {
-        workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [], features: ['history'] }))),
-        workflowHistory: vi.fn(() => Promise.resolve(ok({ runs: [], next_cursor: null, total: 0, facets: { projects: [], standalone: false } }))),
-      },
-    );
+  it('keeps the run history search when the tab changes and comes back', async () => {
+    const { user } = renderShell(sectionState('runs', 'proj-1'), {
+      workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [], features: ['history'] }))),
+      workflowHistory: vi.fn(() => Promise.resolve(ok({ runs: [], next_cursor: null, total: 0, facets: { projects: [], standalone: false } }))),
+    });
     await user.type(await screen.findByRole('searchbox', { name: 'Search by name' }), 'acme');
-    await user.click(sectionButton('Preferences'));
-    await user.click(sectionButton('Runs'));
+    await user.click(projectTab('project-1')!);
+    await user.click(screen.getByRole('tab', { name: 'Runs' }));
     expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('acme');
   });
 
@@ -199,19 +196,29 @@ describe('closing and switching', () => {
     expect(projectTab()).toBeInTheDocument();
   });
 
-  it('reads the run history of the new project after a tab changes project', async () => {
+  it('filters Runs by the project of the tab it is opened from', async () => {
     const history = vi.fn(() => Promise.resolve(ok({ runs: [], next_cursor: null, total: 0, facets: { projects: [], standalone: false } })));
-    const { user } = renderShell(
-      { ...DEFAULT_NAVIGATION_STATE, tabs: [{ id: TAB_ID, projectId: 'proj-1', section: 'runs', boardView: 'board' }], activeTabId: TAB_ID },
-      {
-        workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [], features: ['history'] }))),
-        workflowHistory: history,
-      },
-    );
-    await waitFor(() => expect(JSON.stringify(history.mock.calls)).toContain('proj-1'));
+    const { user } = renderShell(projectState('metrics'), {
+      workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [], features: ['history'] }))),
+      workflowHistory: history,
+    });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    await user.click(sectionButton('Runs'));
+    const filter = await screen.findByRole('combobox', { name: 'Project' });
+    expect(filter).toHaveValue('proj-1');
+    expect(projectTab('project-1')).toHaveAccessibleName(/Metrics/);
+
+    await user.click(projectTab('project-1')!);
     await user.click(screen.getByRole('button', { name: 'project-1, switch project' }));
     await user.click(await screen.findByRole('option', { name: /project-2/ }));
-    await waitFor(() => expect(JSON.stringify(history.mock.calls)).toContain('proj-2'));
+    await user.click(sectionButton('Runs'));
+    expect(filter).toHaveValue('proj-2');
+    await waitFor(() => expect(JSON.stringify(history.mock.lastCall)).toContain('proj-2'));
+
+    await user.click(screen.getByRole('tab', { name: 'All projects' }));
+    await user.click(sectionButton('Runs'));
+    expect(filter).toHaveValue('all');
+    expect(screen.getAllByRole('tab', { name: 'Runs' })).toHaveLength(1);
   });
 
   it('asks before closing a tab with unsaved edits, and focuses the neighbor after', async () => {
@@ -247,7 +254,7 @@ describe('closing and switching', () => {
     expect(projectTab()).not.toBeInTheDocument();
   });
 
-  it('asks before the switcher changes the project of a tab with unsaved edits, keeping the section', async () => {
+  it('asks before the switcher changes the project of a tab with unsaved edits, landing on Metrics', async () => {
     const { user } = renderShell(projectState('preferences'));
     await edit(user);
     await user.click(screen.getByRole('button', { name: 'project-1, switch project' }));
@@ -257,7 +264,7 @@ describe('closing and switching', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Discard and switch' }));
     expect(projectTab('project-2')).toHaveAttribute('aria-selected', 'true');
     expect(projectTab('project-1')).not.toBeInTheDocument();
-    expect(sectionButton('Preferences')).toHaveAttribute('aria-current', 'page');
+    expect(sectionButton('Metrics')).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByText('1 unsaved change')).not.toBeInTheDocument();
   });
 });
@@ -330,11 +337,7 @@ const waitingRun: WorkflowHistoryEntry = {
   workspace: false,
 };
 
-const runsTab: NavigationState = {
-  ...DEFAULT_NAVIGATION_STATE,
-  tabs: [{ id: TAB_ID, projectId: 'proj-1', section: 'runs', boardView: 'board' }],
-  activeTabId: TAB_ID,
-};
+const runsTab: NavigationState = sectionState('runs', 'proj-1');
 
 const withHistory = (overrides: Parameters<typeof fakeBridge>[0] = {}) => ({
   workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [workflowDefinition()], features: ['history', 'run-ref'] }))),
@@ -357,40 +360,52 @@ async function resumeFromTheTab(overrides: Parameters<typeof fakeBridge>[0] = {}
 }
 
 describe('run details', () => {
-  it('sends a run started from a tab that has since closed to All projects', async () => {
+  const runsStripTab = () => screen.getByRole('tab', { name: 'Runs' });
+
+  it('opens the Runs tab again for a run started from it after it was closed', async () => {
     const { user, answer } = await resumeFromTheTab();
-    await user.click(closeButton());
-    expect(projectTab('project-1')).not.toBeInTheDocument();
+    await user.click(closeButton('Runs'));
+    expect(screen.queryByRole('tab', { name: 'Runs' })).not.toBeInTheDocument();
     await answer();
 
-    expect(screen.getByRole('tab', { name: 'All projects' })).toHaveAttribute('aria-selected', 'true');
+    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
     await user.click(await screen.findByRole('button', { name: 'Minimize' }));
     expect(sectionButton('Projects')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('does the same when the tab was closed because its project was unbound', async () => {
+  it('keeps the detail in the Runs tab when the project’s tab is closed because it was unbound', async () => {
     const listProjects = list();
     const { user, answer } = await resumeFromTheTab({ listProjects });
     // The list is read again each time All projects comes back on show.
     await user.click(screen.getByRole('tab', { name: 'All projects' }));
-    await user.click(projectTab('project-1')!);
+    await user.click(runsStripTab());
     listProjects.mockImplementation(() => Promise.resolve(ok({ current: '2.48.0', projects: [two()[1]!] })));
     await user.click(screen.getByRole('tab', { name: 'All projects' }));
     await waitFor(() => expect(projectTab('project-1')).not.toBeInTheDocument());
     await answer();
 
-    await user.click(await screen.findByRole('button', { name: 'Minimize' }));
-    expect(sectionButton('Projects')).toHaveAttribute('aria-current', 'page');
+    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
   });
 
-  it('closes the detail when the switcher changes the tab’s project', async () => {
+  it('leaves the history unfiltered when a run’s detail opens over a project tab', async () => {
+    const workflowHistory = vi.fn(() => Promise.resolve(ok({ runs: [waitingRun], next_cursor: null, total: 1, facets: { projects: [], standalone: false } })));
+    const { user, answer } = await resumeFromTheTab({ workflowHistory });
+    await user.click(projectTab('project-1')!);
+    await answer();
+
+    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
+    expect(JSON.stringify(workflowHistory.mock.calls)).not.toContain('projectIds');
+  });
+
+  it('shows the filtered list, not the detail left open, when Runs is opened from a project tab', async () => {
     const { user, answer } = await resumeFromTheTab();
     await answer();
     expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'project-1, switch project' }));
-    await user.click(await screen.findByRole('option', { name: /project-2/ }));
-    expect(projectTab('project-2')).toHaveAttribute('aria-selected', 'true');
+    await user.click(projectTab('project-1')!);
+    await user.click(sectionButton('Runs'));
     expect(await screen.findByRole('searchbox', { name: 'Search by name' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Minimize' })).not.toBeInTheDocument();
   });

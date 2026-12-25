@@ -12,7 +12,18 @@ import { PluginCard } from '../plugins/PluginCard.js';
 import { PluginCatalogCard } from '../plugins/PluginCatalogCard.js';
 
 /** Machine-wide plugins are installed, configured and enabled once for every bound project. */
-export function GlobalPlugins({ environment, active = true }: { environment: EnvironmentReport | null; active?: boolean }) {
+export function GlobalPlugins({
+  environment,
+  active = true,
+  onDirtyChange,
+  onRunningChange,
+}: {
+  environment: EnvironmentReport | null;
+  active?: boolean;
+  /** How many edits are unsaved and how many actions run, across the cards. */
+  onDirtyChange?: ((count: number) => void) | undefined;
+  onRunningChange?: ((count: number) => void) | undefined;
+}) {
   const t = useT();
   const { state, refreshing, reload } = useOperation(() => window.devteam.globalPlugins?.() ?? Promise.resolve(unreachable('Global plugins require an updated app and CLI.')), []);
   const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
@@ -24,6 +35,10 @@ export function GlobalPlugins({ environment, active = true }: { environment: Env
   const setCardOpen = useCallback((name: string, open: boolean) => setOpenCards((previous) => ({ ...previous, [name]: open })), []);
   const setCardRunning = useCallback((name: string, count: number) => setRunning((previous) => previous[name] === count ? previous : ({ ...previous, [name]: count })), []);
   const setCardDirty = useCallback((name: string, count: number) => setDirty((previous) => previous[name] === count ? previous : ({ ...previous, [name]: count })), []);
+  const dirtyTotal = Object.values(dirty).reduce((sum, count) => sum + count, 0);
+  const runningTotal = Object.values(running).reduce((sum, count) => sum + count, 0);
+  useEffect(() => onDirtyChange?.(dirtyTotal), [dirtyTotal]);
+  useEffect(() => onRunningChange?.(runningTotal), [runningTotal]);
   const lastState = useRef(state);
   if (lastState.current !== state) { lastState.current = state; if (state.phase === 'done') listVersion.current += 1; }
   const reloadRef = useRef(reload);

@@ -5,18 +5,23 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
-  DEFAULT_ALL_PROJECTS_SECTION,
-  DEFAULT_PROJECT_SECTION,
   MAX_NAVIGATION_TABS,
+  sectionTabId,
   type BoardView,
+  type GlobalSectionId,
   type NavigationState,
-  type NavigationTab,
+  type ProjectNavigationTab,
   type SectionId,
 } from '../../shared/navigationState.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { toastRefusal } from '../toasts.js';
 import { useRestoredNavigation, useSaveNavigation } from './navigationStorage.js';
 import * as tabsModel from './workspaceTabs.js';
+
+export interface RunsFilter {
+  readonly project: string;
+  readonly nonce: number;
+}
 
 export interface Workspace {
   readonly state: NavigationState;
@@ -26,17 +31,38 @@ export interface Workspace {
   readonly open: (projectId: string) => string | null;
   /** The project's tab, in whatever section it is on, else a new one. */
   readonly openOrFocus: (projectId: string) => string | null;
+  /** A new tab for the project beside another tab. `null` when the tab limit refused it. */
+  readonly openBeside: (projectId: string, anchorId: string, side: 'left' | 'right') => string | null;
+  /** A copy of a project tab to its right. `null` when the tab limit refused it. */
+  readonly duplicate: (tabId: string) => string | null;
+  /**
+   * The section's own tab, opened when there is none. `fresh` is a new visit from another tab, which
+   * decides what the Runs history starts filtered by.
+   */
+  readonly openSection: (section: GlobalSectionId, fresh?: boolean) => void;
+  /** The project the Runs history was last asked to show (`all` for every one); `nonce` is new each time. */
+  readonly runsFilter: RunsFilter | null;
   readonly focus: (tabId: string | null) => void;
-  readonly setSection: (tabId: string | null, section: SectionId) => void;
+  readonly setSection: (tabId: string, section: SectionId) => void;
+  readonly setPinned: (tabId: string, pinned: boolean) => void;
+  /** Closes every other unpinned tab. */
+  readonly closeOthers: (tabId: string) => void;
   readonly setBoardView: (tabId: string, view: BoardView) => void;
   readonly setSidebarCollapsed: (collapsed: boolean) => void;
   readonly retarget: (tabId: string, projectId: string) => void;
   readonly close: (tabId: string) => void;
   readonly move: (tabId: string, toIndex: number) => void;
   /** Only with the ids of a project list that was read successfully. */
-  readonly prune: (present: ReadonlySet<string>) => { readonly closed: readonly NavigationTab[]; readonly closedActive: boolean };
+  readonly prune: (present: ReadonlySet<string>) => { readonly closed: readonly ProjectNavigationTab[]; readonly closedActive: boolean };
   /** No tab stays on Account once the account is locked. */
   readonly leaveAccount: () => void;
+  /**
+   * The Docker warnings dismissed, by project: the list that was dismissed. Held only while a tab of
+   * the project is open, and never saved.
+   */
+  readonly dismissedWarnings: Readonly<Record<string, string>>;
+  /** `null` forgets the dismissal. */
+  readonly dismissWarnings: (projectId: string, warnings: string | null) => void;
   /** How many times each project's preferences were saved from this window. */
   readonly savedPreferences: Readonly<Record<string, number>>;
   /** Returns the new count, so the tab that saved does not reload twice. */
@@ -44,6 +70,11 @@ export interface Workspace {
 }
 
 const WorkspaceContext = createContext<Workspace | null>(null);
+
+/** For a screen that also renders on its own, outside the workspace. */
+export function useWorkspaceOptional(): Workspace | null {
+  return useContext(WorkspaceContext);
+}
 
 export function useWorkspace(): Workspace {
   const value = useContext(WorkspaceContext);
@@ -68,6 +99,15 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
   const current = useRef(state);
   const save = useSaveNavigation();
 
+  const [dismissedWarnings, setDismissedWarnings] = useState<Readonly<Record<string, string>>>({});
+  const dismissWarnings = useCallback((projectId: string, warnings: string | null) => {
+    setDismissedWarnings((previous) => {
+      if (warnings !== null) return { ...previous, [projectId]: warnings };
+      if (!Object.hasOwn(previous, projectId)) return previous;
+      return Object.fromEntries(Object.entries(previous).filter(([id]) => id !== projectId));
+    });
+  }, []);
+
   const apply = useCallback(
     (change: (previous: NavigationState) => NavigationState) => {
       const next = change(current.current);
@@ -75,8 +115,25 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
       current.current = next;
       setState(next);
       save(next);
+      // A dismissal ends with the last tab of its project.
+      setDismissedWarnings((dismissed) => {
+        const kept = Object.entries(dismissed).filter(([id]) => next.tabs.some((tab) => tab.projectId === id));
+        return kept.length === Object.keys(dismissed).length ? dismissed : Object.fromEntries(kept);
+      });
     },
     [save],
+  );
+
+  const [runsFilter, setRunsFilter] = useState<RunsFilter | null>(null);
+  const openSection = useCallback(
+    (section: GlobalSectionId, fresh = false) => {
+      const shown = tabsModel.activeTab(current.current);
+      if (fresh && section === 'runs' && shown?.section !== 'runs') {
+        setRunsFilter((previous) => ({ project: shown?.projectId ?? 'all', nonce: (previous?.nonce ?? 0) + 1 }));
+      }
+      apply((previous) => tabsModel.openSectionTab(previous, section));
+    },
+    [apply],
   );
 
   const read = useCallback(() => current.current, []);
@@ -99,6 +156,12 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
     [opened],
   );
 
+  const openBeside = useCallback<Workspace['openBeside']>(
+    (projectId, anchorId, side) => opened(tabsModel.openTabBeside(current.current, { id: crypto.randomUUID(), projectId }, anchorId, side)),
+    [opened],
+  );
+  const duplicate = useCallback((tabId: string) => opened(tabsModel.duplicateTab(current.current, tabId, crypto.randomUUID())), [opened]);
+
   const prune = useCallback<Workspace['prune']>(
     (present) => {
       const { state: next, closed, closedActive } = tabsModel.pruneTabs(current.current, present);
@@ -120,28 +183,37 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
   const actions = useMemo(
     () => ({
       focus: (tabId: string | null) => apply((previous) => tabsModel.focusTab(previous, tabId)),
-      setSection: (tabId: string | null, section: SectionId) => apply((previous) => tabsModel.setSection(previous, tabId, section)),
+      setSection: (tabId: string, section: SectionId) => apply((previous) => tabsModel.setSection(previous, tabId, section)),
+      setPinned: (tabId: string, pinned: boolean) => apply((previous) => tabsModel.setPinned(previous, tabId, pinned)),
+      closeOthers: (tabId: string) => apply((previous) => tabsModel.closeOtherTabs(previous, tabId)),
       setBoardView: (tabId: string, view: BoardView) => apply((previous) => tabsModel.setBoardView(previous, tabId, view)),
       setSidebarCollapsed: (collapsed: boolean) => apply((previous) => tabsModel.setSidebarCollapsed(previous, collapsed)),
       retarget: (tabId: string, projectId: string) => apply((previous) => tabsModel.retargetTab(previous, tabId, projectId)),
       close: (tabId: string) => apply((previous) => tabsModel.closeTab(previous, tabId)),
       move: (tabId: string, toIndex: number) => apply((previous) => tabsModel.moveTab(previous, tabId, toIndex)),
-      leaveAccount: () =>
-        apply((previous) => {
-          let next = previous;
-          if (next.allProjectsSection === 'account') next = tabsModel.setSection(next, null, DEFAULT_ALL_PROJECTS_SECTION);
-          for (const tab of next.tabs) {
-            if (tab.section === 'account') next = tabsModel.setSection(next, tab.id, DEFAULT_PROJECT_SECTION);
-          }
-          return next;
-        }),
+      leaveAccount: () => apply((previous) => tabsModel.closeTab(previous, sectionTabId('account'))),
     }),
     [apply],
   );
 
   const value = useMemo<Workspace>(
-    () => ({ state, read, open, openOrFocus, prune, savedPreferences, notePreferencesSaved, ...actions }),
-    [state, read, open, openOrFocus, prune, savedPreferences, notePreferencesSaved, actions],
+    () => ({
+      state,
+      read,
+      open,
+      openOrFocus,
+      openBeside,
+      duplicate,
+      openSection,
+      runsFilter,
+      prune,
+      dismissedWarnings,
+      dismissWarnings,
+      savedPreferences,
+      notePreferencesSaved,
+      ...actions,
+    }),
+    [state, read, open, openOrFocus, openBeside, duplicate, openSection, runsFilter, prune, dismissedWarnings, dismissWarnings, savedPreferences, notePreferencesSaved, actions],
   );
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

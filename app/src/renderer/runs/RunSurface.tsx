@@ -7,7 +7,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
 import { useT } from '../i18n/LanguageProvider.js';
 import { RunCard } from './RunCard.js';
-import { useRunAnnouncement, useRunsOptional, useRuns } from './RunsProvider.js';
+import { useRunAnnouncement, useRunsOptional, useRuns, RUNS_PLACE } from './RunsProvider.js';
 
 export const RUN_DOCK_ID = 'run-dock';
 
@@ -99,7 +99,7 @@ export function RunDock() {
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element | null>(null);
-  const { dockOpen, setDockOpen, cards, navigate, closeDetail, place } = runs;
+  const { dockOpen, setDockOpen, cards, navigate, closeDetail } = runs;
 
   // Cmd/Ctrl+J, from anywhere but a text field.
   useEffect(() => {
@@ -190,7 +190,7 @@ export function RunDock() {
           className="h-auto p-0"
           onClick={() => {
             closeDetail();
-            navigate({ tabId: place.tabId, section: 'runs' });
+            navigate({ ...RUNS_PLACE, opening: true });
             setDockOpen(false);
           }}
         >

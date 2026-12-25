@@ -426,7 +426,7 @@ describe('several runs of the same tool', () => {
     const second = screen.getByText('Design System · a.png (2)').closest('li') as HTMLElement;
     await user.click(within(second).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Design System · a.png (2)' })).toBeInTheDocument();
-    expect(api.detailOf(null)?.path).toBe('/runs/2');
+    expect(api.detail?.path).toBe('/runs/2');
   });
 });
 

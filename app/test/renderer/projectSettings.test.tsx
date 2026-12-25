@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import type { OperationResult, PreferenceChange, PreferenceUpdateReport } from '../../src/shared/api.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
-import { projectTab, renderProject, Shell } from './projectShell.js';
+import { projectTab, renderProject, Shell, sectionButton } from './projectShell.js';
 import { deferred, environment, fakeBridge, installBridge, ok, project, projectPreferences } from './support.js';
 
 afterEach(() => {
@@ -120,6 +120,8 @@ describe('ProjectSettings — opening another project does not carry the previou
 
     // Project 1's form is gone the moment project 2 is asked for.
     expect(screen.queryByLabelText('Conversation language')).not.toBeInTheDocument();
+    // The tab lands on Metrics after the switch (ADR-0124).
+    await user.click(sectionButton('Preferences'));
 
     second.resolve(ok(projectPreferences({ project_id: 'proj-2', values: { ...projectPreferences().values, language: 'es' } })));
     expect(await screen.findByLabelText('Conversation language')).toHaveValue('es');

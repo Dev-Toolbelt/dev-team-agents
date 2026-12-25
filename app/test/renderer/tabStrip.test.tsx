@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsDirectoryProvider } from '../../src/renderer/navigation/ProjectsDirectory.js';
 import { TabStrip, stripTabId, type TabStripProps } from '../../src/renderer/navigation/TabStrip.js';
 import { closeTab, focusTab, moveTab } from '../../src/renderer/navigation/workspaceTabs.js';
-import { DEFAULT_NAVIGATION_STATE, type NavigationState, type NavigationTab } from '../../src/shared/navigationState.js';
+import { DEFAULT_NAVIGATION_STATE, type NavigationState, type NavigationTab, type ProjectSectionId } from '../../src/shared/navigationState.js';
 import { fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -24,7 +24,7 @@ afterEach(() => {
 
 const PATHS: Readonly<Record<string, string>> = { alpha: '/work/alpha', shop: '/acme/store', other: '/globex/store' };
 
-const tab = (id: string, projectId: string, section: NavigationTab['section'] = 'board'): NavigationTab => ({
+const tab = (id: string, projectId: string, section: ProjectSectionId = 'board'): NavigationTab => ({
   id,
   projectId,
   section,

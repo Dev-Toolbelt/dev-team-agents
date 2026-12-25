@@ -7,7 +7,7 @@ import { useToolsCopy } from '../tools/copy.js';
 import { toolIcon } from '../tools/toolIcons.js';
 import { useRuns } from './RunsProvider.js';
 
-/** "Nenhuma execução ainda": one card per tool and the Static site, each saying what the user gets (S29, S50). */
+/** One card per tool and the Static site, each saying what the user gets (S29, S50). Always on the Runs screen. */
 export function RunsStartCards() {
   const t = useT();
   const TOOLS = useToolsCopy();
@@ -16,9 +16,9 @@ export function RunsStartCards() {
   const tools = runs.tools !== null && runs.tools.ok ? runs.tools.data.workflows : [];
   const sites = runs.workflows !== null && runs.workflows.ok ? runs.workflows.data.workflows : [];
   const site = sites[0];
+  if (tools.length === 0 && site === undefined) return null;
   return (
     <section aria-labelledby={scopedId('runs-start-heading')} className="space-y-3">
-      <p className="text-sm">{t('runs.screen.nothing')}</p>
       <h4 id={scopedId('runs-start-heading')} className="text-sm font-medium">
         {t('runs.screen.startHere')}
       </h4>

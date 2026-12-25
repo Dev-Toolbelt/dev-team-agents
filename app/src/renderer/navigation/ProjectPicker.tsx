@@ -63,11 +63,31 @@ export interface ProjectPickerProps {
   readonly onBindProject?: () => void;
   readonly side?: 'top' | 'right' | 'bottom' | 'left';
   readonly align?: 'start' | 'center' | 'end';
+  /** Controls the list when given; otherwise the trigger does. */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  /** Takes the focus on close, when the trigger is not something to focus. */
+  readonly onCloseFocus?: () => void;
 }
 
-export function ProjectPicker({ trigger, hint, hintSide = 'bottom', side = 'bottom', align = 'start', ...body }: ProjectPickerProps) {
+export function ProjectPicker({
+  trigger,
+  hint,
+  hintSide = 'bottom',
+  side = 'bottom',
+  align = 'start',
+  open: controlled,
+  onOpenChange,
+  onCloseFocus,
+  ...body
+}: ProjectPickerProps) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [inner, setInner] = useState(false);
+  const open = controlled ?? inner;
+  const setOpen = (next: boolean) => {
+    setInner(next);
+    onOpenChange?.(next);
+  };
   const [hinting, setHinting] = useState(false);
   // New project and Bind project open a dialog: they run once focus is back on the trigger, so the
   // dialog returns it there when it closes.
@@ -91,7 +111,11 @@ export function ProjectPicker({ trigger, hint, hintSide = 'bottom', side = 'bott
         align={align}
         className="no-drag w-72 p-2"
         aria-label={t('nav.picker.search')}
-        onCloseAutoFocus={() => {
+        onCloseAutoFocus={(event) => {
+          if (onCloseFocus !== undefined) {
+            event.preventDefault();
+            onCloseFocus();
+          }
           const action = afterClose.current;
           afterClose.current = null;
           if (action !== null) setTimeout(action);
@@ -118,7 +142,7 @@ function PickerBody({
   onNewProject,
   onBindProject,
   close,
-}: Omit<ProjectPickerProps, 'trigger' | 'hint' | 'hintSide' | 'side' | 'align'> & { close: (then?: () => void) => void }) {
+}: Omit<ProjectPickerProps, 'trigger' | 'hint' | 'hintSide' | 'side' | 'align' | 'open' | 'onOpenChange' | 'onCloseFocus'> & { close: (then?: () => void) => void }) {
   const t = useT();
   const { list, reload, refreshing } = useProjectsDirectory();
   const entries = useProjectEntries();

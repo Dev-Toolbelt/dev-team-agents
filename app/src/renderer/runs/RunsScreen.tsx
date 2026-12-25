@@ -5,22 +5,21 @@ import { PageLayout } from '../PageLayout.js';
 import { RunCard } from './RunCard.js';
 import { RunDetailHost } from './RunDetailHost.js';
 import { RunsHistory } from './RunsHistory.js';
+import { RunsStartCards } from './RunsStartCards.js';
 import { useRuns } from './RunsProvider.js';
-import { useRunHistory } from './useRunHistory.js';
+import { useRunHistory, type ProjectFilterRequest } from './useRunHistory.js';
 
 /**
  * The Execuções screen: what is running now, then everything that ran on this computer. A run's detail replaces
  * the lists; Minimize or the way back returns to them or to the screen the user came from. The screen stays mounted, so
- * the history is read when it becomes the visible one. `tabId` is the workspace tab it is in (`null` is All projects);
- * `initialProjectId` is read on mount, so a host that changes project remounts it.
+ * the history is read when it becomes the visible one. A new `projectRequest` sets the history's project filter.
  */
-export function RunsScreen({ active, tabId = null, initialProjectId }: { active: boolean; tabId?: string | null; initialProjectId?: string | undefined }) {
+export function RunsScreen({ active, projectRequest = null }: { active: boolean; projectRequest?: ProjectFilterRequest | null }) {
   const t = useT();
   const runs = useRuns();
   const scopedId = useScopedId();
-  const history = useRunHistory(active, initialProjectId);
-  const detail = runs.detailOf(tabId);
-  if (detail !== null) return <RunDetailHost target={detail} tabId={tabId} />;
+  const history = useRunHistory(active, projectRequest);
+  if (runs.detail !== null) return <RunDetailHost target={runs.detail} />;
   const inProgress = runs.cards.filter((card) => card.state !== 'unseen');
   return (
     <PageLayout
@@ -41,11 +40,12 @@ export function RunsScreen({ active, tabId = null, initialProjectId }: { active:
           </ul>
         </section>
       ) : null}
+      <RunsStartCards />
       <section aria-labelledby={scopedId('runs-history-heading')} className="space-y-3">
         <h3 id={scopedId('runs-history-heading')} className="text-sm font-semibold">
           {t('runs.screen.history')}
         </h3>
-        <RunsHistory history={history} inProgressCount={inProgress.length} />
+        <RunsHistory history={history} />
       </section>
     </PageLayout>
   );

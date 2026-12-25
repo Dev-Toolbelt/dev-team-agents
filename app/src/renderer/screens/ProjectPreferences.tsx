@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useId } from 'react';
 import {
   Bell,
   BookText,
@@ -30,6 +30,8 @@ import { SaveBar } from '../SaveBar.js';
 import { ProjectIconField } from '../navigation/ProjectIconField.js';
 import { useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { useScopedId } from '../navigation/tabScope.js';
+import { EditableProjectTitle } from './EditableProjectTitle.js';
+import { basename } from './ProjectRow.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { LINE_TAB_CLASS } from '../lineTabs.js';
 import { Loading, Problem } from '../Problem.js';
@@ -239,9 +241,12 @@ export function ProjectPreferences({
   const dirtyCount = changes.length + invalid;
   const dirty = dirtyCount > 0;
 
+  // The name saves on its own, so the save bar leaves it out; leaving the form would still lose it.
+  const [nameUnsaved, setNameUnsaved] = useState(false);
+  const unsavedCount = dirtyCount + (nameUnsaved ? 1 : 0);
   useEffect(() => {
-    onDirtyChange(dirtyCount);
-  }, [dirtyCount, onDirtyChange]);
+    onDirtyChange(unsavedCount);
+  }, [unsavedCount, onDirtyChange]);
 
   const gate: Withheld =
     environment === null
@@ -350,7 +355,7 @@ export function ProjectPreferences({
   return (
     <PageLayout trail={[{ label: t('nav.section.preferences') }]} className="gap-5">
       {/* Heads the first tab; on its own until there are tabs to hold it. */}
-      {loaded === null ? <IconOfProject projectId={projectId} /> : null}
+      {loaded === null ? <IdentityOfProject projectId={projectId} onUnsavedNameChange={setNameUnsaved} /> : null}
 
       {/* Mounted for the screen's whole life, so a change of text is announced; a region
           created together with its text is often missed by screen readers. */}
@@ -430,8 +435,8 @@ export function ProjectPreferences({
 
             {groups.map(({ group, fields }, index) => (
               <TabsContent key={group.id} value={group.id} forceMount className="space-y-5 data-[state=inactive]:hidden">
-                {/* Outside the fieldset: the icon saves on its own, so a form save does not lock it. */}
-                {index === 0 ? <IconOfProject projectId={projectId} /> : null}
+                {/* Outside the fieldset: name and icon save on their own, so a form save does not lock them. */}
+                {index === 0 ? <IdentityOfProject projectId={projectId} onUnsavedNameChange={setNameUnsaved} /> : null}
                 {/* Disabled while a save is in flight and until its reload lands — see `busy`. */}
                 <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
                   <section
@@ -521,12 +526,33 @@ export function ProjectPreferences({
   );
 }
 
-/** Nothing until the project is listed: the field is named after it. */
-function IconOfProject({ projectId }: { projectId: string }) {
-  const { projects, nameOf } = useProjectsDirectory();
+/** The project's name and icon. Nothing until the project is listed: both are named after it. */
+function IdentityOfProject({ projectId, onUnsavedNameChange }: { projectId: string; onUnsavedNameChange: (unsaved: boolean) => void }) {
+  const t = useT();
+  const { projects, nameOf, projectNames, renamed } = useProjectsDirectory();
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const project = projects?.find((entry) => entry.project_id === projectId);
   if (project === undefined) return null;
-  return <ProjectIconField projectId={projectId} name={nameOf(project.path, projectId)} />;
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label={t('nav.name.title')} className="max-w-md space-y-1">
+        <p className="text-sm font-medium">{t('nav.name.title')}</p>
+        <EditableProjectTitle
+          // Keyed: a name being typed for one project must not carry over to another.
+          key={projectId}
+          projectId={projectId}
+          folderName={basename(project.path)}
+          storedName={projectNames[projectId]}
+          onRenamed={renamed}
+          headingId={headingId}
+          headingRef={heading}
+          onUnsavedChange={onUnsavedNameChange}
+        />
+      </div>
+      <ProjectIconField projectId={projectId} name={nameOf(project.path, projectId)} />
+    </div>
+  );
 }
 
 // ── a field ──────────────────────────────────────────────────────────────────────

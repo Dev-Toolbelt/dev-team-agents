@@ -25,6 +25,7 @@ export function EditableProjectTitle({
   onRenamed,
   headingId,
   headingRef,
+  onUnsavedChange,
 }: {
   projectId: string;
   folderName: string;
@@ -34,6 +35,8 @@ export function EditableProjectTitle({
   onRenamed: (projectId: string, name: string | undefined) => void;
   headingId: string;
   headingRef: Ref<HTMLHeadingElement>;
+  /** Told while a typed name differs from the stored one, for a host that guards leaving. */
+  onUnsavedChange?: ((unsaved: boolean) => void) | undefined;
 }) {
   const t = useT();
   const inputId = useId();
@@ -62,6 +65,13 @@ export function EditableProjectTitle({
   const trimmed = draft.trim();
   const invalid = trimmed !== '' ? projectNameProblem(draft, t) : null;
   const shownError = error ?? invalid;
+
+  const unsaved = editing && trimmed !== (storedName ?? '');
+  useEffect(() => {
+    if (!unsaved) return;
+    onUnsavedChange?.(true);
+    return () => onUnsavedChange?.(false);
+  }, [unsaved, onUnsavedChange]);
 
   function open() {
     setDraft(storedName ?? '');

@@ -10,16 +10,19 @@
 
 import { PROJECT_ID_MAX_LENGTH } from './projectFolders.js';
 
-/** Which workspaces show a section: the All projects tab, a project tab, or both. */
-export type SectionScope = 'all' | 'project' | 'both';
+/**
+ * Where a section lives: in the fixed All projects tab, in a tab of its own (one per section), or
+ * inside a project tab.
+ */
+export type SectionScope = 'all' | 'global' | 'project';
 
 /** Every section of the sidebar. Icon, text key and menu order belong to the renderer. */
 export const SECTION_SCOPES = {
   projects: 'all',
-  catalog: 'all',
-  skills: 'all',
-  globalIntegrations: 'all',
-  globalPlugins: 'all',
+  catalog: 'global',
+  skills: 'global',
+  globalIntegrations: 'global',
+  globalPlugins: 'global',
   board: 'project',
   metrics: 'project',
   library: 'project',
@@ -29,9 +32,9 @@ export const SECTION_SCOPES = {
   integrations: 'project',
   credentials: 'project',
   preferences: 'project',
-  runs: 'both',
-  settings: 'both',
-  account: 'both',
+  runs: 'global',
+  settings: 'global',
+  account: 'global',
 } as const satisfies Readonly<Record<string, SectionScope>>;
 
 export type SectionId = keyof typeof SECTION_SCOPES;
@@ -40,33 +43,48 @@ type SectionIdIn<Scope extends SectionScope> = {
   [Id in SectionId]: (typeof SECTION_SCOPES)[Id] extends Scope ? Id : never;
 }[SectionId];
 
-export type AllProjectsSectionId = SectionIdIn<'all' | 'both'>;
-export type ProjectSectionId = SectionIdIn<'project' | 'both'>;
+export type GlobalSectionId = SectionIdIn<'global'>;
+export type ProjectSectionId = SectionIdIn<'project'>;
 
-export const DEFAULT_ALL_PROJECTS_SECTION: AllProjectsSectionId = 'projects';
-export const DEFAULT_PROJECT_SECTION: ProjectSectionId = 'board';
+export const DEFAULT_PROJECT_SECTION: ProjectSectionId = 'metrics';
+
+/** The id of a section's own tab. It is fixed, so there is at most one tab per section. */
+export function sectionTabId(section: GlobalSectionId): string {
+  return `section-${section}`;
+}
 
 export type BoardView = 'board' | 'canvas';
 
-/** Project tabs, the fixed All projects tab not counted. */
+/** Project tabs; the fixed All projects tab and the section tabs are not counted. */
 export const MAX_NAVIGATION_TABS = 50;
 
 const TAB_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
-export interface NavigationTab {
-  /** The tab's own id: the same project may be open in several tabs. */
+/** A tab of one project: the same project may be open in several. */
+export interface ProjectNavigationTab {
   readonly id: string;
   readonly projectId: string;
   readonly section: ProjectSectionId;
   readonly boardView: BoardView;
+  /** Pinned tabs sit first in the strip. Absent when not pinned. */
+  readonly pinned?: true;
 }
 
+/** The tab of one global section. Its id is {@link sectionTabId}. */
+export interface SectionNavigationTab {
+  readonly id: string;
+  readonly projectId: null;
+  readonly section: GlobalSectionId;
+  readonly boardView: 'board';
+  readonly pinned?: never;
+}
+
+export type NavigationTab = ProjectNavigationTab | SectionNavigationTab;
+
 export interface NavigationState {
-  /** The fixed All projects tab. It is not an entry of `tabs`, so it cannot be missing. */
-  readonly allProjectsSection: AllProjectsSectionId;
-  /** Project tabs, in strip order. */
+  /** The tabs after the fixed All projects tab, in strip order: pinned ones first. */
   readonly tabs: readonly NavigationTab[];
-  /** The id of the tab on show; `null` is the All projects tab. */
+  /** The id of the tab on show; `null` is the All projects tab, which shows Projects. */
   readonly activeTabId: string | null;
   readonly sidebarCollapsed: boolean;
 }
@@ -77,7 +95,6 @@ export type NavigationStateAnswer =
   | { readonly ok: false; readonly message: string };
 
 export const DEFAULT_NAVIGATION_STATE: NavigationState = Object.freeze({
-  allProjectsSection: DEFAULT_ALL_PROJECTS_SECTION,
   tabs: Object.freeze([]),
   activeTabId: null,
   sidebarCollapsed: false,
@@ -91,19 +108,22 @@ function scopeOf(value: unknown): SectionScope | null {
   return typeof value === 'string' && Object.hasOwn(SECTION_SCOPES, value) ? SECTION_SCOPES[value as SectionId] : null;
 }
 
-export function isAllProjectsSection(value: unknown): value is AllProjectsSectionId {
-  const scope = scopeOf(value);
-  return scope === 'all' || scope === 'both';
+export function isGlobalSection(value: unknown): value is GlobalSectionId {
+  return scopeOf(value) === 'global';
 }
 
 export function isProjectSection(value: unknown): value is ProjectSectionId {
-  const scope = scopeOf(value);
-  return scope === 'project' || scope === 'both';
+  return scopeOf(value) === 'project';
+}
+
+function sectionTab(section: GlobalSectionId): SectionNavigationTab {
+  return { id: sectionTabId(section), projectId: null, section, boardView: 'board' };
 }
 
 function normalizeTab(value: unknown): NavigationTab | null {
   if (!isRecord(value)) return null;
-  const { id, projectId, section, boardView } = value;
+  const { id, projectId, section, boardView, pinned } = value;
+  if (projectId === null) return isGlobalSection(section) ? sectionTab(section) : null;
   if (typeof id !== 'string' || !TAB_ID_PATTERN.test(id)) return null;
   if (typeof projectId !== 'string' || projectId === '' || projectId.length > PROJECT_ID_MAX_LENGTH) return null;
   return {
@@ -111,30 +131,44 @@ function normalizeTab(value: unknown): NavigationTab | null {
     projectId,
     section: isProjectSection(section) ? section : DEFAULT_PROJECT_SECTION,
     boardView: boardView === 'canvas' ? 'canvas' : 'board',
+    ...(pinned === true ? { pinned: true as const } : {}),
   };
 }
 
 /**
  * A valid state for any input, without throwing. A tab with no usable id or project is dropped,
- * as are a repeated tab id (the first wins) and tabs past the limit. An unknown section or view
- * falls back to the default, and a tab on show that is not there falls back to All projects.
+ * as are a repeated tab id (the first wins) and project tabs past the limit. An unknown section or
+ * view falls back to the default, and a tab on show that is not there falls back to All projects.
+ *
+ * State saved before section tabs (`allProjectsSection`): the section the All projects tab was on
+ * show with becomes a tab of its own, on show. A project tab saved on Runs, Settings or Account
+ * falls back to the default section.
  */
 export function normalizeNavigationState(value: unknown): NavigationState {
   if (!isRecord(value)) return DEFAULT_NAVIGATION_STATE;
   const { allProjectsSection, tabs: rawTabs, activeTabId, sidebarCollapsed } = value;
   const tabs: NavigationTab[] = [];
   const seen = new Set<string>();
+  let projectTabs = 0;
   for (const raw of Array.isArray(rawTabs) ? (rawTabs as unknown[]) : []) {
-    if (tabs.length === MAX_NAVIGATION_TABS) break;
     const tab = normalizeTab(raw);
     if (tab === null || seen.has(tab.id)) continue;
+    if (tab.projectId !== null) {
+      if (projectTabs === MAX_NAVIGATION_TABS) continue;
+      projectTabs += 1;
+    }
     seen.add(tab.id);
     tabs.push(tab);
   }
+  let shown = typeof activeTabId === 'string' && seen.has(activeTabId) ? activeTabId : null;
+  if (shown === null && isGlobalSection(allProjectsSection)) {
+    const tab = sectionTab(allProjectsSection);
+    if (!seen.has(tab.id)) tabs.push(tab);
+    shown = tab.id;
+  }
   return {
-    allProjectsSection: isAllProjectsSection(allProjectsSection) ? allProjectsSection : DEFAULT_ALL_PROJECTS_SECTION,
-    tabs,
-    activeTabId: typeof activeTabId === 'string' && seen.has(activeTabId) ? activeTabId : null,
+    tabs: [...tabs.filter((tab) => tab.pinned === true), ...tabs.filter((tab) => tab.pinned !== true)],
+    activeTabId: shown,
     sidebarCollapsed: sidebarCollapsed === true,
   };
 }

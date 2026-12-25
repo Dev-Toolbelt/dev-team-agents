@@ -14,17 +14,30 @@ export interface HistoryRow {
   readonly tone: HistoryTone;
 }
 
+/** A project to filter the history by, `all` for none; a new `nonce` asks again. */
+export interface ProjectFilterRequest {
+  readonly project: string;
+  readonly nonce: number;
+}
+
 type Phase = 'loading' | 'ready' | 'error';
 
 /**
  * The Histórico: search and filters go to the CLI, so they cover the whole history and not only the pages loaded (S34).
  * A CLI that keeps no history lists this session's ended runs instead (contract fallback, S59).
  */
-export function useRunHistory(active: boolean, initialProjectId?: string) {
+export function useRunHistory(active: boolean, projectRequest: ProjectFilterRequest | null = null) {
   const t = useT();
   const runs = useRuns();
-  // A project tab starts on its project. Clearing the filters shows every project.
-  const [filters, setFilters] = useState<HistoryFilters>(() => (initialProjectId === undefined ? NO_FILTERS : { ...NO_FILTERS, project: initialProjectId }));
+  // A visit from a project tab starts on its project. Clearing the filters shows every project.
+  const requested = (): HistoryFilters => (projectRequest === null ? NO_FILTERS : { ...NO_FILTERS, project: projectRequest.project });
+  const [filters, setFilters] = useState<HistoryFilters>(requested);
+  // Adjusted during render, so the old filter is never read for the new visit.
+  const [seenRequest, setSeenRequest] = useState(projectRequest?.nonce);
+  if (projectRequest !== null && projectRequest.nonce !== seenRequest) {
+    setSeenRequest(projectRequest.nonce);
+    setFilters(requested());
+  }
   const [phase, setPhase] = useState<Phase>('loading');
   const [message, setMessage] = useState('');
   const [entries, setEntries] = useState<readonly WorkflowHistoryEntry[]>([]);

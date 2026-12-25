@@ -1,14 +1,15 @@
 /**
- * The page of one workspace tab (ADR-0124). A section mounts on its first visit and stays mounted
- * until the tab closes or changes project; hidden sections get `active={false}`. Settings, Account,
- * Catalog and Global Skills mount only while shown.
+ * The pages of the tabs (ADR-0124): All projects, a global section's own tab, and a project tab. A
+ * project section mounts on its first visit and stays mounted until the tab closes, reloads or
+ * changes project; hidden ones get `active={false}`. Settings, Account, Catalog and Global Skills
+ * mount only while shown.
  */
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { EnvironmentReport, ProjectRecord } from '../../shared/api.js';
-import type { NavigationTab, SectionId } from '../../shared/navigationState.js';
+import type { ProjectNavigationTab, SectionId, SectionNavigationTab } from '../../shared/navigationState.js';
 import { Profile } from '../account/Profile.js';
 import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { useT } from '../i18n/LanguageProvider.js';
@@ -43,7 +44,7 @@ export interface WorkspaceShared {
   /** Bumped by an account-level integration write. */
   readonly integrationsNonce: number;
   readonly onIntegrationsChanged: () => void;
-  /** The All projects tab's Integrations section. */
+  /** The Integrations tab. */
   readonly onOpenIntegrations: () => void;
   /** The group Account was asked to land on. */
   readonly accountGroup: string | undefined;
@@ -84,21 +85,6 @@ function SectionSlot({ shown, fill = false, label, children }: { shown: boolean;
   );
 }
 
-/** Settings and Account belong to both scopes and hold nothing between visits. */
-function SharedSections({ section, active, accountGroup }: { section: SectionId; active: boolean; accountGroup: string | undefined }) {
-  const t = useT();
-  if (!active) return null;
-  if (section === 'settings') {
-    return (
-      <ErrorBoundary label={t('shell.screen.settings')}>
-        <Settings />
-      </ErrorBoundary>
-    );
-  }
-  if (section === 'account') return <AccountSection group={accountGroup} />;
-  return null;
-}
-
 function AccountSection({ group }: { group: string | undefined }) {
   const t = useT();
   // Opening Account puts the focus on the person's name, unless they are only passing tabs.
@@ -129,55 +115,99 @@ export function AllProjectsTab({
   onOpenProject: (projectId: string) => void;
 }) {
   const t = useT();
-  const section = useWorkspace().state.allProjectsSection;
-  const mounted = useVisited(section, active);
-  const shown = (id: SectionId) => section === id;
-  const onShow = (id: SectionId) => active && section === id;
-
   return (
     <Panel tabId={null} active={active}>
-      {mounted('projects') ? (
-        <SectionSlot shown={shown('projects')} label={t('shell.screen.projects')}>
-          <Projects
-            environment={shared.environment}
-            active={onShow('projects')}
-            onOpenIntegrations={shared.onOpenIntegrations}
-            onOpenProject={onOpenProject}
-            command={command}
-            onCommandTaken={onCommandTaken}
-          />
-        </SectionSlot>
-      ) : null}
-      {mounted('runs') ? (
-        <SectionSlot shown={shown('runs')} label={t('runs.tab.label')}>
-          <RunsScreen active={onShow('runs')} />
-        </SectionSlot>
-      ) : null}
-      {mounted('globalIntegrations') ? (
-        <SectionSlot shown={shown('globalIntegrations')} label={t('shell.screen.integrations')}>
-          <Integrations environment={shared.environment} active={onShow('globalIntegrations')} onAccountChanged={shared.onIntegrationsChanged} />
-        </SectionSlot>
-      ) : null}
-      {mounted('globalPlugins') ? (
-        <SectionSlot shown={shown('globalPlugins')} label={t('shell.screen.plugins')}>
-          <GlobalPlugins environment={shared.environment} active={onShow('globalPlugins')} />
-        </SectionSlot>
-      ) : null}
-      {onShow('catalog') ? (
-        <ErrorBoundary label={t('shell.screen.catalog')}>
-          <Suspense fallback={<LoadingScreen what={t('shell.loading.catalog')} />}>
-            <Catalog />
-          </Suspense>
-        </ErrorBoundary>
-      ) : null}
-      {onShow('skills') ? (
-        <ErrorBoundary label={t('shell.screen.skills')}>
-          <Suspense fallback={<LoadingScreen what={t('shell.loading.skills')} />}>
-            <Skills environment={shared.environment} />
-          </Suspense>
-        </ErrorBoundary>
-      ) : null}
-      <SharedSections section={section} active={active} accountGroup={shared.accountGroup} />
+      <ErrorBoundary label={t('shell.screen.projects')}>
+        <Projects
+          environment={shared.environment}
+          active={active}
+          onOpenIntegrations={shared.onOpenIntegrations}
+          onOpenProject={onOpenProject}
+          command={command}
+          onCommandTaken={onCommandTaken}
+        />
+      </ErrorBoundary>
+    </Panel>
+  );
+}
+
+/** What a tab reports about work that closing or reloading it would lose. */
+export type TabStatus = Pick<WorkspaceStatus, 'unsavedTotal' | 'runningTotal'> & Partial<Pick<WorkspaceStatus, 'unsaved'>>;
+
+export function SectionTab({
+  tab,
+  active,
+  shared,
+  onStatusChange,
+}: {
+  tab: SectionNavigationTab;
+  active: boolean;
+  shared: WorkspaceShared;
+  onStatusChange: (tabId: string, status: TabStatus) => void;
+}) {
+  const t = useT();
+  const { runsFilter } = useWorkspace();
+  const section = tab.section;
+  const [unsavedTotal, setUnsaved] = useState(0);
+  const [runningTotal, setRunning] = useState(0);
+  useEffect(() => onStatusChange(tab.id, { unsavedTotal, runningTotal }), [unsavedTotal, runningTotal]);
+
+  let page: ReactNode = null;
+  if (section === 'runs') {
+    page = (
+      <ErrorBoundary label={t('runs.tab.label')}>
+        <RunsScreen active={active} projectRequest={runsFilter} />
+      </ErrorBoundary>
+    );
+  } else if (section === 'globalIntegrations') {
+    page = (
+      <ErrorBoundary label={t('shell.screen.integrations')}>
+        <Integrations
+          environment={shared.environment}
+          active={active}
+          onAccountChanged={shared.onIntegrationsChanged}
+          onDirtyChange={setUnsaved}
+          onRunningChange={setRunning}
+        />
+      </ErrorBoundary>
+    );
+  } else if (section === 'globalPlugins') {
+    page = (
+      <ErrorBoundary label={t('shell.screen.plugins')}>
+        <GlobalPlugins environment={shared.environment} active={active} onDirtyChange={setUnsaved} onRunningChange={setRunning} />
+      </ErrorBoundary>
+    );
+  } else if (!active) {
+    // The rest hold nothing between visits.
+  } else if (section === 'catalog') {
+    page = (
+      <ErrorBoundary label={t('shell.screen.catalog')}>
+        <Suspense fallback={<LoadingScreen what={t('shell.loading.catalog')} />}>
+          <Catalog />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  } else if (section === 'skills') {
+    page = (
+      <ErrorBoundary label={t('shell.screen.skills')}>
+        <Suspense fallback={<LoadingScreen what={t('shell.loading.skills')} />}>
+          <Skills environment={shared.environment} />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  } else if (section === 'settings') {
+    page = (
+      <ErrorBoundary label={t('shell.screen.settings')}>
+        <Settings />
+      </ErrorBoundary>
+    );
+  } else {
+    page = <AccountSection group={shared.accountGroup} />;
+  }
+
+  return (
+    <Panel tabId={tab.id} active={active}>
+      {page}
     </Panel>
   );
 }
@@ -188,10 +218,10 @@ export function ProjectTab({
   shared,
   onStatusChange,
 }: {
-  tab: NavigationTab;
+  tab: ProjectNavigationTab;
   active: boolean;
   shared: WorkspaceShared;
-  onStatusChange: (tabId: string, status: WorkspaceStatus) => void;
+  onStatusChange: (tabId: string, status: TabStatus) => void;
 }) {
   const t = useT();
   const workspace = useWorkspace();
@@ -254,12 +284,6 @@ export function ProjectTab({
             </ErrorBoundary>
           </>
         )}
-        {mounted('runs') ? (
-          <SectionSlot shown={section === 'runs'} label={t('runs.tab.label')}>
-            <RunsScreen active={active && section === 'runs'} tabId={tab.id} initialProjectId={tab.projectId} />
-          </SectionSlot>
-        ) : null}
-        <SharedSections section={section} active={active} accountGroup={shared.accountGroup} />
       </TabScope>
     </Panel>
   );

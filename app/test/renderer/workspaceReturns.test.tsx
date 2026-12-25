@@ -34,7 +34,7 @@ afterEach(() => {
 
 const two = () => [project(), project({ project_id: 'proj-2', path: '/repo/project-2' })];
 
-const twoTabs = (section: ProjectSectionId | 'runs', second = 'proj-2'): NavigationState => ({
+const twoTabs = (section: ProjectSectionId, second = 'proj-2'): NavigationState => ({
   ...DEFAULT_NAVIGATION_STATE,
   tabs: [
     { id: TAB_ID, projectId: 'proj-1', section, boardView: 'board' },
@@ -65,8 +65,8 @@ describe('an intake asked for before Projects mounts', () => {
     await screen.findByRole('navigation', { name: 'Sections' });
     await user.click(sectionButton('Runs'));
 
-    // The tab's history starts filtered by its project; the start cards show once that is cleared.
-    await user.click((await screen.findAllByRole('button', { name: 'Clear filters' }))[0]!);
+    // The history starts filtered by the project, and the start cards show all the same.
+    expect((await screen.findAllByRole('button', { name: 'Clear filters' })).length).toBeGreaterThan(0);
     await user.click(await screen.findByRole('button', { name: 'Start Logo Kit' }));
 
     expect(await screen.findByRole('heading', { level: 2, name: /Logo Kit/ })).toBeInTheDocument();

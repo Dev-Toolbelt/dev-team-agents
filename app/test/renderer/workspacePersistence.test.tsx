@@ -16,7 +16,7 @@ import { useWorkspace, WorkspaceProvider, type Workspace } from '../../src/rende
 import { workspacePanelId } from '../../src/renderer/navigation/WorkspaceTab.js';
 import type { DevteamBridge } from '../../src/shared/api.js';
 import { DEFAULT_NAVIGATION_STATE, type NavigationState, type NavigationStateAnswer } from '../../src/shared/navigationState.js';
-import { projectState, projectTab, sectionButton, Shell, TAB_ID } from './projectShell.js';
+import { projectState, projectTab, sectionButton, Shell, TAB_ID, sectionState } from './projectShell.js';
 import { authState, blockedState, deferred, environment, fail, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -31,7 +31,6 @@ const listed = (...ids: string[]) =>
   );
 
 const saved: NavigationState = {
-  allProjectsSection: 'settings',
   tabs: [
     { id: TAB_ID, projectId: 'proj-1', section: 'preferences', boardView: 'board' },
     { id: 'tab-2', projectId: 'proj-2', section: 'git', boardView: 'canvas' },
@@ -96,7 +95,7 @@ describe('restoring', () => {
 
     await user.click(sectionButton('Settings'));
     await waitFor(() =>
-      expect(bridge.saveNavigationState).toHaveBeenCalledWith({ ...DEFAULT_NAVIGATION_STATE, allProjectsSection: 'settings' }),
+      expect(bridge.saveNavigationState).toHaveBeenCalledWith(sectionState('settings')),
     );
   });
 });
@@ -197,7 +196,7 @@ describe('saving', () => {
 });
 
 describe('a restored Account section', () => {
-  const onAccount: NavigationState = { ...DEFAULT_NAVIGATION_STATE, allProjectsSection: 'account' };
+  const onAccount: NavigationState = sectionState('account');
 
   it('survives the account check at start-up', async () => {
     const check = deferred<ReturnType<typeof ok<ReturnType<typeof authState>>>>();

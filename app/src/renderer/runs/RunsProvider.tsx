@@ -10,7 +10,7 @@ import type {
   WorkflowRunRef,
   WorkflowSnapshot,
 } from '../../shared/api.js';
-import { DEFAULT_ALL_PROJECTS_SECTION, DEFAULT_PROJECT_SECTION, type SectionId } from '../../shared/navigationState.js';
+import { sectionTabId, type SectionId } from '../../shared/navigationState.js';
 import type { Provider } from '../../shared/providers.js';
 import { basename } from '../screens/ProjectRow.js';
 import { useT } from '../i18n/LanguageProvider.js';
@@ -30,16 +30,19 @@ import {
   type UnseenRun,
 } from './runsModel.js';
 
-/** A position in the shell (ADR-0124): a workspace tab, `null` being All projects, and its section. */
+/** A position in the shell (ADR-0124): a tab, `null` being All projects, and its section. */
 export interface ShellPlace {
   readonly tabId: string | null;
   readonly section: SectionId;
+  /** A new visit to the section, not a way back to it. */
+  readonly opening?: true;
 }
 
 /** Where the shell starts, and where a way back to a closed tab leads. */
-export const HOME_PLACE: ShellPlace = { tabId: null, section: DEFAULT_ALL_PROJECTS_SECTION };
+export const HOME_PLACE: ShellPlace = { tabId: null, section: 'projects' };
 
-const tabHome = (tabId: string | null): ShellPlace => (tabId === null ? HOME_PLACE : { tabId, section: DEFAULT_PROJECT_SECTION });
+/** The Runs tab, which holds every run detail. */
+export const RUNS_PLACE: ShellPlace = { tabId: sectionTabId('runs'), section: 'runs' };
 
 /** A run's detail: a live one by folder, a past one by its reference. */
 export interface RunDetailTarget {
@@ -48,7 +51,7 @@ export interface RunDetailTarget {
   readonly runId: string | null;
   /** The history row the detail was opened from, when there was one: it knows the folder, the project and whether the run is resumable. */
   readonly entry: WorkflowHistoryEntry | null;
-  /** Where the user came from, in the tab that holds the detail, so Minimize can return there. */
+  /** Where the user came from, so Minimize can return there. */
   readonly from: ShellPlace;
 }
 
@@ -92,14 +95,13 @@ export interface RunsContextValue {
   readonly dismiss: (card: RunCardModel) => void;
   readonly removeFromQueue: (id: string) => Promise<void>;
   readonly retryQueued: (id: string) => Promise<void>;
-  /** The detail a tab holds; each tab has its own. */
-  readonly detailOf: (tabId: string | null) => RunDetailTarget | null;
-  /** Opens in the tab on show and takes it to its Runs section. */
+  /** The detail the Runs tab holds. */
+  readonly detail: RunDetailTarget | null;
+  /** Shows the run in the Runs tab. */
   readonly openDetail: (target: { readonly path: string; readonly workflow?: string | null; readonly runId?: string | null; readonly entry?: WorkflowHistoryEntry | null }) => void;
-  /** Without a tab, the one on show. */
-  readonly closeDetail: (tabId?: string | null) => void;
-  readonly minimize: (tabId?: string | null) => void;
-  /** The shell closed this tab: its detail goes, and any way back to it leads to All projects. */
+  readonly closeDetail: () => void;
+  readonly minimize: () => void;
+  /** The shell closed this tab: the Runs tab takes its detail; a way back to another leads to All projects. */
   readonly dropTab: (tabId: string) => void;
   readonly resumeRun: (path: string, workflow?: string) => Promise<void>;
   readonly runAgain: (ref: WorkflowRunRef) => Promise<void>;
@@ -251,16 +253,16 @@ export function RunsProvider({
   const [released, setReleased] = useState<ReadonlySet<string>>(new Set());
   const [seenAt, setSeenAt] = useState<Readonly<Record<string, number>>>({});
   const [providers, setProviders] = useState<Readonly<Record<string, string>>>({});
-  const [details, setDetails] = useState<ReadonlyMap<string | null, RunDetailTarget>>(new Map());
+  const [detail, setDetail] = useState<RunDetailTarget | null>(null);
   const [intakeRequest, setIntakeRequest] = useState<IntakeRequest | null>(null);
   const [drafts, setDrafts] = useState<Readonly<Record<string, unknown>>>({});
   const [directory, setDirectory] = useState<readonly DirectoryEntry[]>([]);
   const [dockOpen, setDockOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<RunAnnouncement>([]);
-  const detailsRef = useRef(details);
+  const detailRef = useRef(detail);
   const definitionsRef = useRef(definitions);
   useLayoutEffect(() => {
-    detailsRef.current = details;
+    detailRef.current = detail;
     definitionsRef.current = definitions;
   });
   const fallbackLabel = t('runs.unnamed');
@@ -329,33 +331,23 @@ export function RunsProvider({
   const openDetailAt = useCallback(
     (origin: ShellPlace, target: Parameters<RunsContextValue['openDetail']>[0]) => {
       const at = reachable(origin);
-      const from = at.section === 'runs' ? (detailsRef.current.get(at.tabId)?.from ?? tabHome(at.tabId)) : at;
+      const from = at.section === 'runs' ? (detailRef.current?.from ?? HOME_PLACE) : { tabId: at.tabId, section: at.section };
       const runId = target.runId ?? null;
-      setDetails((previous) => new Map(previous).set(at.tabId, { path: target.path, workflow: target.workflow ?? null, runId, entry: target.entry ?? null, from }));
+      setDetail({ path: target.path, workflow: target.workflow ?? null, runId, entry: target.entry ?? null, from });
       setUnseen((previous) => previous.filter((entry) => entry.snapshot.projectPath !== target.path || (runId !== null && entry.key !== runId && entry.snapshot.run_id !== runId)));
-      navigate({ tabId: at.tabId, section: 'runs' });
+      // Not `opening`: showing a run is no visit to the list, so the history keeps its filter.
+      navigate(RUNS_PLACE);
     },
     [navigate, reachable],
   );
   const openDetail = useCallback<RunsContextValue['openDetail']>((target) => openDetailAt(placeRef.current, target), [openDetailAt]);
 
-  const removeDetail = useCallback((tabId: string | null) => {
-    setDetails((previous) => {
-      if (!previous.has(tabId)) return previous;
-      const next = new Map(previous);
-      next.delete(tabId);
-      return next;
-    });
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const dropTab = useCallback((tabId: string) => {
+    // A section tab's id comes back when the section is opened again, so it is never remembered as closed.
+    if (tabId === RUNS_PLACE.tabId) setDetail(null);
+    else if (!tabId.startsWith('section-')) closedTabs.current.add(tabId);
   }, []);
-  const closeDetail = useCallback((tabId: string | null = placeRef.current.tabId) => removeDetail(tabId), [removeDetail]);
-  const dropTab = useCallback(
-    (tabId: string) => {
-      closedTabs.current.add(tabId);
-      removeDetail(tabId);
-    },
-    [removeDetail],
-  );
-  const detailOf = useCallback((tabId: string | null) => details.get(tabId) ?? null, [details]);
   const autoOpened = useRef(new Set<string>());
   const autoOpenDock = useCallback((key: string) => {
     if (autoOpened.current.has(key)) return;
@@ -363,18 +355,15 @@ export function RunsProvider({
     setDockOpen(true);
   }, []);
 
-  const minimize = useCallback(
-    (tabId: string | null = placeRef.current.tabId) => {
-      const target = detailsRef.current.get(tabId);
-      removeDetail(tabId);
-      navigate(target?.from ?? tabHome(tabId));
-      if (target !== undefined) {
-        const snapshot = runsRef.current[target.path];
-        autoOpenDock(snapshot === undefined ? target.path : runKey(snapshot));
-      }
-    },
-    [autoOpenDock, navigate, removeDetail],
-  );
+  const minimize = useCallback(() => {
+    const target = detailRef.current;
+    setDetail(null);
+    navigate(target?.from ?? HOME_PLACE);
+    if (target !== null) {
+      const snapshot = runsRef.current[target.path];
+      autoOpenDock(snapshot === undefined ? target.path : runKey(snapshot));
+    }
+  }, [autoOpenDock, navigate]);
 
   // Ends and waits: one toast and one announcement each, an unseen card when its detail was not on screen.
   useEffect(() => {
@@ -386,7 +375,7 @@ export function RunsProvider({
       handled.current.add(id);
       const label = labelOf(snapshot, definitionsRef.current, fallbackLabel);
       // Only the detail on show counts as seen: one held by another tab or section does not.
-      const shown = placeRef.current.section === 'runs' && detailsRef.current.get(placeRef.current.tabId)?.path === snapshot.projectPath;
+      const shown = placeRef.current.section === 'runs' && detailRef.current?.path === snapshot.projectPath;
       const tr = tRef.current;
       const open = () => openDetail({ path: snapshot.projectPath, workflow: snapshot.workflow, runId: snapshot.run_id });
       if (waiting) {
@@ -584,7 +573,7 @@ export function RunsProvider({
       dismiss,
       removeFromQueue,
       retryQueued,
-      detailOf,
+      detail,
       openDetail,
       closeDetail,
       minimize,
@@ -605,7 +594,7 @@ export function RunsProvider({
       setDockOpen,
       autoOpenDock,
     }),
-    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, detailOf, openDetail, closeDetail, minimize, dropTab, resumeRun, runAgain, intakeRequest, requestIntake, clearIntakeRequest, navigate,shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
+    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, detail, openDetail, closeDetail, minimize, dropTab, resumeRun, runAgain, intakeRequest, requestIntake, clearIntakeRequest, navigate,shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
   );
 
   const draftsValue = useMemo(() => ({ drafts, setDraft, clearDraft }), [drafts, setDraft, clearDraft]);

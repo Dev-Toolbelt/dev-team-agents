@@ -41,7 +41,7 @@ describe('navigation channels', () => {
 
   it('writes only the model fields, keeps the other settings and keeps a tab of an unlisted project', async () => {
     await writeFile(file(), JSON.stringify({ cliPath: '/opt/devteam', projectNames: { p1: 'Shop' }, fromANewerBuild: 1 }), 'utf8');
-    const expected = { allProjectsSection: 'runs', tabs: [TAB], activeTabId: 't1', sidebarCollapsed: true };
+    const expected = { tabs: [TAB], activeTabId: 't1', sidebarCollapsed: true };
 
     const answer = await invoke(CHANNELS.saveNavigationState, { ...expected, tabs: [{ ...TAB, secret: 'x' }], extra: true });
 

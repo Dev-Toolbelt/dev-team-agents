@@ -175,16 +175,16 @@ for. Each figure is clamped to the work area, so a small display still gets a wi
 ## Navigation (ADR-0124)
 
 The window has a sidebar on the left and one strip of tabs on top. There is no menu button and
-no tab bar inside a project. Each tab is either **All projects** or one project.
+no tab bar inside a project. A tab is **All projects**, one project, or one global section.
 
 ### Sidebar and scopes
 
-- The sidebar lists the sections of the tab on show. The list depends on the tab's scope.
+- The sidebar lists the sections of the tab on show.
 - A project tab shows the **Project** group (Metrics, Board, Library, Git, Docker) and the
   **Configure** group (Preferences, Plugins, Integrations, Credentials).
-- The **All projects** tab shows **Projects** and **Extensions** (Integrations, Plugins, Catalog,
-  Global Skills).
-- **Runs**, **Settings** and **Account** sit at the foot of the sidebar in both scopes.
+- The **All projects** tab and the global section tabs show **Projects** and **Extensions**
+  (Integrations, Plugins, Catalog, Global Skills).
+- **Runs**, **Settings** and **Account** sit at the foot of the sidebar in both menus.
 - The sidebar collapses to icons. Its state is kept across restarts.
 - A visit to **Board** collapses the sidebar, and leaving it brings back the saved state. A visit is
   one tab on the Board, so changing tabs starts or ends one. Expanding it there holds until the visit
@@ -192,28 +192,51 @@ no tab bar inside a project. Each tab is either **All projects** or one project.
 
 ### Tabs
 
-- **All projects** is always the first tab. It cannot be closed.
-- Each other tab holds one project and one section. The same project may be open in several tabs.
+- **All projects** is always the first tab. It cannot be closed, and it shows only **Projects**.
+- A project tab holds one project and one section. The same project may be open in several tabs.
   Each tab keeps its own section, Board or Canvas view and unsaved edits.
-- A new tab opens on **Board** of the project the picker selects. The **+** button opens the project
-  picker. The bell sits at the right end of the strip.
-- The app keeps at most 50 project tabs. A new tab past that limit is refused with a message.
-- A dot marks a tab with unsaved edits. Changing section keeps the edits. Closing the tab, or
-  changing its project, asks first. A running action in the tab also makes the app ask first. Leaving
-  does not stop the action; it keeps running in the background.
+- **Integrations**, **Plugins**, **Catalog**, **Global Skills**, **Runs**, **Settings** and
+  **Account** each open in their own tab, at most one per section. Selecting one again shows that
+  tab. Selecting **Runs**, **Settings** or **Account** from a project tab leaves that tab as it was.
+  These tabs close, move and are restored like project tabs.
+- A new project tab opens on **Metrics**. The same applies to a tab that changes project. Showing a
+  tab that is already open keeps its section.
+- The **+** button opens the project picker. The bell sits at the right end of the strip.
+- The app keeps at most 50 project tabs; section tabs do not count. A new tab past that limit is
+  refused with a message.
+- A dot marks a tab with unsaved edits. Changing section keeps the edits. Closing or reloading the
+  tab, or changing its project, asks first. A running action in the tab also makes the app ask
+  first. Leaving does not stop the action; it keeps running in the background.
 - When a project is unbound, its tabs close and a message says so. If one of them was on show,
   **All projects** opens. A failed project list closes no tab. A bound project whose folder is missing
   keeps its tab.
 
+### Tab menu and pinned tabs
+
+Right-click a project tab, or press Shift+F10 or the menu key on it:
+
+| Entry | What it does |
+|---|---|
+| New tab to the right / left | Opens the project picker and puts the chosen project on that side |
+| Reload | Mounts the tab's sections again and reads the data again |
+| Duplicate | Copies the tab (project, section, Board view) to the right; the copy is not pinned |
+| Pin / Unpin | A pinned tab shows its icon only and sits right after **All projects** |
+| Close other tabs | Closes every other tab that is not pinned, section tabs included |
+| Close | Closes the tab, pinned or not |
+
+A pinned tab has no close button, and Cmd/Ctrl+W, Delete and a middle click do not close it. Pinned
+and unpinned tabs cannot be moved past each other. The pin is kept across restarts.
+
 ### Project switcher and project menu
 
 - The switcher at the top of the sidebar shows the project of the tab on show. Choosing another project
-  changes that tab's project and keeps its section.
-- In the **All projects** tab, the switcher focuses the project's tab if one is open, or opens one.
+  changes that tab's project.
+- In the **All projects** tab and in a section tab, the switcher focuses the project's tab if one is
+  open, or opens one.
 - The project picker lists the bound projects. It has a search field. Its keyboard keys are arrows and
   Enter.
 - The project menu sits beside the project's name. It shows the folder, the bind mode and the harness
-  version. It also has **Rename**, **Health check**, **Pin…** and **Unbind…**.
+  version. It also has **Rename**, **Health check**, **Pin…** (the harness version) and **Unbind…**.
 
 ### Project icon
 
@@ -224,7 +247,8 @@ no tab bar inside a project. Each tab is either **All projects** or one project.
   its first two letters (`nuvicms` gives NU).
 - An image is PNG or JPEG, up to 1 MB. Click the icon, or drop an image on it, to upload. The app
   re-encodes it to a square 128 px PNG. **Remove image** returns the icon to its initials.
-- The field sits at the top of the first tab of **Preferences**.
+- The field sits at the top of the first tab of **Preferences**, below the **Project name** field
+  (the same rename as in the project menu).
 - The icon is app-local. The color is stored in `settings.json`, and the image in the app's data
   folder. Teammates do not see it. It is kept after an unbind, so binding the project again restores it.
 
@@ -239,8 +263,9 @@ no tab bar inside a project. Each tab is either **All projects** or one project.
 
 ### Restored after a restart
 
-- The app restores the open tabs and their order, the tab on show, each tab's section, each Board or
-  Canvas view, and the sidebar state.
+- The app restores the open tabs, their order and pins, the tab on show, each tab's section, each
+  Board or Canvas view, and the sidebar state. State saved by an earlier version is converted: a
+  project tab saved on Runs, Settings or Account opens on Metrics.
 - Drafts and unsaved edits are not restored.
 - Only the tab on show loads at start. Another tab loads its section when the user first opens it.
 - Tabs of projects that are no longer bound are dropped once the project list has been read. A failed
@@ -263,12 +288,13 @@ Inside the tab strip:
 
 - Left and Right arrows move the focus. Home and End go to the first and last tab.
 - Enter or Space opens the focused tab.
-- Delete or a middle click closes it.
+- Delete or a middle click closes it, unless it is pinned.
+- Shift+F10 or the menu key opens the menu of a project tab.
 - Ctrl or Cmd with Shift and the arrow keys moves the tab.
 
 ## The Integrations screens
 
-The **Integrations** section (All projects scope, Extensions group) lists every integration the CLI knows about (GitHub, Jira) in
+The **Integrations** tab (Extensions group) lists every integration the CLI knows about (GitHub, Jira) in
 account mode. You see the token status (stored in the OS keychain), the account fields (API URL,
 site, email, etc.), and buttons to test the connection and disconnect. Each card is rendered
 generically from the adapter's descriptor in the CLI, so adding a new integration means adding
@@ -309,7 +335,7 @@ the main process hands over as a `data:` URL, or the person's initials when ther
   screen: "Your account could not be checked", "Try again in a moment.", with **Check again** and
   **Sign out**. A failed background check keeps an entitled view as it is. The sidebar's **Account**
   item shows only its icon and label.
-- **Account screen** (the Account item at the foot of the sidebar, in both scopes; it is a section, not a tab) — display name, email change (a code to
+- **Account screen** (the Account item at the foot of the sidebar; it opens in its own tab) — display name, email change (a code to
   the new address, optionally one to the old), linked providers (link and unlink, which asks for a
   second click; the last one cannot be removed), password change, sign out, and account deletion, which needs the typed word
   "delete" and a fresh emailed code before anything is sent.
@@ -526,7 +552,7 @@ Unbind are in the project menu beside the project's name in the sidebar; Unbind 
 The Projects screen groups bound projects into folders (ADR-0021). Like a project's display name
 (ADR-0016), folders are the app's own record — `projectFolders` in `settings.json` — and never
 reach the CLI, `project.json` or the store. They are per machine. A project's display name is the
-name is edited from the project menu beside the project's name in the sidebar (**Rename**), in place: click the name (a text cursor shows on
+name is edited in **Preferences** or from the project menu beside the project's name in the sidebar (**Rename**), in place: click the name (a text cursor shows on
 hover), type, then **Enter** or ✓ saves and **Esc** or ✕ cancels. Saving an empty name goes back to the
 folder's basename. Display names are stored app-locally in `settings.json` and never reach the CLI or
 `project.json`.

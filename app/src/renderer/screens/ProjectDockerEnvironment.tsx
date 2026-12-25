@@ -34,6 +34,7 @@ import { StackRunLog } from '../docker/StackRunLog.js';
 import { useRunLog } from '../docker/useRunLog.js';
 import { WorktreeGroup } from '../docker/WorktreeGroup.js';
 import { useScopedId } from '../navigation/tabScope.js';
+import { useWorkspaceOptional } from '../navigation/WorkspaceProvider.js';
 import { PageLayout } from '../PageLayout.js';
 import { pathUnderRoot } from '../pathDisplay.js';
 import { Loading, Problem } from '../Problem.js';
@@ -194,6 +195,19 @@ export function ProjectDockerEnvironment({
     const timer = window.setTimeout(() => setHighlighted(null), 2500);
     return () => window.clearTimeout(timer);
   }, [highlighted]);
+
+  // Dismissed warnings are held by the workspace while a tab of the project is open (ADR-0124);
+  // a screen drawn on its own holds them itself. Another list of warnings shows the alert again.
+  const workspace = useWorkspaceOptional();
+  const [ownDismissal, setOwnDismissal] = useState<string | null>(null);
+  const dismissed = workspace !== null ? workspace.dismissedWarnings[projectId] : (ownDismissal ?? undefined);
+  const dismiss = (warnings: string | null) => (workspace !== null ? workspace.dismissWarnings(projectId, warnings) : setOwnDismissal(warnings));
+  const readStatus = state.phase === 'done' && state.result.ok ? state.result.data.status : null;
+  const warningsKey = readStatus !== null && readStatus.engine.available ? JSON.stringify(readStatus.warnings) : null;
+  // Only a read by the screen on show forgets a dismissal: a hidden tab may hold an older list.
+  useEffect(() => {
+    if (active && warningsKey !== null && dismissed !== undefined && dismissed !== warningsKey) dismiss(null);
+  }, [warningsKey]);
 
   const pending = [stop, clean, up, down].some((action) => action.state.phase === 'pending');
   useEffect(() => {
@@ -492,7 +506,7 @@ export function ProjectDockerEnvironment({
         </Alert>
       ) : null}
 
-      {!noDocker && engine.available && (engine.remote || status.warnings.length > 0) ? (
+      {!noDocker && engine.available && (engine.remote || (status.warnings.length > 0 && dismissed !== JSON.stringify(status.warnings))) ? (
         <Alert className="border-warning text-foreground" role="status">
           <TriangleAlert />
           <AlertTitle>{engine.remote ? t('git.docker.screen.remoteTitle') : t('git.docker.screen.warningsTitle')}</AlertTitle>
@@ -507,6 +521,22 @@ export function ProjectDockerEnvironment({
                 ))}
               </ul>
             ) : null}
+            {/* The remote engine notice stays: only plain warnings can be dismissed. */}
+            {engine.remote ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-1"
+                aria-label={t('git.docker.screen.dismissLabel')}
+                onClick={() => {
+                  dismiss(JSON.stringify(status.warnings));
+                  // The button goes with the alert.
+                  requestAnimationFrame(() => document.getElementById(scoped('docker-stacks-heading'))?.focus());
+                }}
+              >
+                {t('git.docker.screen.dismiss')}
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}

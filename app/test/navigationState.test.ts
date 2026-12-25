@@ -8,7 +8,7 @@ import {
   DEFAULT_NAVIGATION_STATE,
   MAX_NAVIGATION_TABS,
   SECTION_SCOPES,
-  isAllProjectsSection,
+  isGlobalSection,
   isProjectSection,
   normalizeNavigationState,
   type NavigationState,
@@ -18,28 +18,64 @@ import {
 import { PROJECT_ID_MAX_LENGTH } from '../src/shared/projectFolders.js';
 
 function tab(id: string, overrides: Partial<NavigationTab> = {}): NavigationTab {
-  return { id, projectId: 'proj-1', section: 'board', boardView: 'board', ...overrides };
+  return { id, projectId: 'proj-1', section: 'board', boardView: 'board', ...overrides } as NavigationTab;
 }
 
 const STATE: NavigationState = {
-  allProjectsSection: 'catalog',
   tabs: [tab('a'), tab('b', { section: 'git', boardView: 'canvas' })],
   activeTabId: 'b',
   sidebarCollapsed: true,
 };
 
+const RUNS_TAB: NavigationTab = { id: 'section-runs', projectId: null, section: 'runs', boardView: 'board' };
+
 describe('sections', () => {
-  it('puts Runs, Settings and Account in both scopes, and nothing else', () => {
-    const both = (Object.keys(SECTION_SCOPES) as SectionId[]).filter((id) => SECTION_SCOPES[id] === 'both');
-    expect(both).toEqual(['runs', 'settings', 'account']);
-    for (const id of both) expect([isAllProjectsSection(id), isProjectSection(id)]).toEqual([true, true]);
+  it('gives the seven global sections a tab of their own, and only Projects to All projects', () => {
+    const scoped = (scope: string) => (Object.keys(SECTION_SCOPES) as SectionId[]).filter((id) => SECTION_SCOPES[id] === scope);
+    expect(scoped('all')).toEqual(['projects']);
+    expect(scoped('global')).toEqual(['catalog', 'skills', 'globalIntegrations', 'globalPlugins', 'runs', 'settings', 'account']);
+    for (const id of scoped('global')) expect([isGlobalSection(id), isProjectSection(id)]).toEqual([true, false]);
   });
 
-  it('refuses a section of the other scope and names no section by prototype', () => {
-    expect(isAllProjectsSection('board')).toBe(false);
+  it('refuses a section of another scope and names no section by prototype', () => {
+    expect(isGlobalSection('board')).toBe(false);
     expect(isProjectSection('projects')).toBe(false);
     expect(isProjectSection('toString')).toBe(false);
     expect(isProjectSection('__proto__')).toBe(false);
+  });
+});
+
+describe('section and pinned tabs', () => {
+  it('gives a section tab its fixed id, so there is one per section', () => {
+    const tabs = [{ ...RUNS_TAB, id: 'x' }, RUNS_TAB, { ...RUNS_TAB, section: 'board' }, { ...RUNS_TAB, section: 'projects' }];
+    expect(normalizeNavigationState({ tabs }).tabs).toEqual([RUNS_TAB]);
+  });
+
+  it('puts pinned tabs first and keeps the pin only when it is true', () => {
+    const tabs = [tab('a'), tab('b', { pinned: true }), { ...tab('c'), pinned: 'yes' }, RUNS_TAB];
+    expect(normalizeNavigationState({ tabs }).tabs).toEqual([tab('b', { pinned: true }), tab('a'), tab('c'), RUNS_TAB]);
+  });
+
+  it('counts only project tabs against the limit', () => {
+    const tabs = [...Array.from({ length: MAX_NAVIGATION_TABS }, (_, index) => tab(`t${index}`)), RUNS_TAB];
+    expect(normalizeNavigationState({ tabs }).tabs).toHaveLength(MAX_NAVIGATION_TABS + 1);
+  });
+});
+
+describe('state saved before section tabs', () => {
+  it('opens the section All projects was on show with in its own tab', () => {
+    const state = normalizeNavigationState({ allProjectsSection: 'runs', tabs: [tab('a')], activeTabId: null, sidebarCollapsed: true });
+    expect(state).toEqual({ tabs: [tab('a'), RUNS_TAB], activeTabId: 'section-runs', sidebarCollapsed: true });
+    expect(normalizeNavigationState(state)).toEqual(state);
+  });
+
+  it('adds no tab when a project tab was on show, or All projects showed Projects', () => {
+    expect(normalizeNavigationState({ allProjectsSection: 'catalog', tabs: [tab('a')], activeTabId: 'a' }).tabs).toEqual([tab('a')]);
+    expect(normalizeNavigationState({ allProjectsSection: 'projects', tabs: [], activeTabId: null }).tabs).toEqual([]);
+  });
+
+  it.each(['runs', 'settings', 'account'])('moves a project tab saved on %s to Metrics', (section) => {
+    expect(normalizeNavigationState({ tabs: [{ ...tab('a'), section }], activeTabId: 'a' }).tabs).toEqual([tab('a', { section: 'metrics' })]);
   });
 });
 
@@ -70,13 +106,11 @@ describe('normalizeNavigationState', () => {
     expect(state.tabs).toEqual([tab('a')]);
   });
 
-  it('falls back on a section or view it does not know or that the scope does not have', () => {
+  it('falls back on a section or view it does not know or that a project tab does not have', () => {
     const state = normalizeNavigationState({
-      allProjectsSection: 'board',
       tabs: [{ id: 'a', projectId: 'proj-1', section: 'projects', boardView: 'timeline' }, { id: 'b', projectId: 'proj-1' }],
     });
-    expect(state.allProjectsSection).toBe('projects');
-    expect(state.tabs).toEqual([tab('a'), tab('b')]);
+    expect(state.tabs).toEqual([tab('a', { section: 'metrics' }), tab('b', { section: 'metrics' })]);
   });
 
   it('shows All projects when the tab on show is not there', () => {
@@ -93,7 +127,7 @@ describe('normalizeNavigationState', () => {
 
   it('drops fields the model does not have', () => {
     const state = normalizeNavigationState({ ...STATE, path: '/x', tabs: [{ ...tab('a'), draft: 'y' }], activeTabId: 'a' });
-    expect(Object.keys(state)).toEqual(['allProjectsSection', 'tabs', 'activeTabId', 'sidebarCollapsed']);
+    expect(Object.keys(state)).toEqual(['tabs', 'activeTabId', 'sidebarCollapsed']);
     expect(state.tabs).toEqual([tab('a')]);
   });
 });

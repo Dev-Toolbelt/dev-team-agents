@@ -77,7 +77,12 @@ export function sectionById(id: SectionId): Section {
   return BY_ID.get(id)!;
 }
 
-/** The menu of the All projects tab or of a project tab, in order. */
+/**
+ * The menu of the All projects and section tabs, or of a project tab, in order. A project tab also
+ * offers the footer sections, which open their own tab.
+ */
 export function sectionsFor(scope: 'all' | 'project'): readonly Section[] {
-  return SECTIONS.filter((each) => each.scope === scope || each.scope === 'both');
+  return SECTIONS.filter((each) =>
+    scope === 'all' ? each.scope !== 'project' : each.scope === 'project' || each.group === 'footer',
+  );
 }
