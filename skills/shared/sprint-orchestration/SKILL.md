@@ -47,17 +47,26 @@ scope and several scopes have unfinished sprints, ask which to run.
 
 ## 2. Choose the ready sprints
 
-1. Run the pre-flight of `/devteam:sprint` § Step 2 on each requested sprint, including its
-   committed planning documents check.
-2. On the base branch, run `devteam backlog graph --path <root> --json` without a scope, so
+1. **Active run.** Run `devteam autopilot status --json`. While this session has an active run,
+   start no attended fork: a fork has another session ID, so the run's guard would not cover it.
+   Say so and point to `/devteam:sprint` or to ending the run.
+2. **Eligible files.** The stem must match `^([a-z0-9]+(-[a-z0-9]+)*-)?sprint-[1-9][0-9]*$`.
+   Report other files and never put their names in a command. An unscoped `sprint-<n>` has no
+   sprint branch naming, so it is not eligible either: say so.
+3. Run the pre-flight of `/devteam:sprint` § Step 2 on each requested sprint, including its
+   committed planning documents check. A task dependency on another requested sprint's unfinished
+   task is no pre-flight failure: the sprint waits, and that check runs again when it becomes
+   ready. On an unfinished sprint outside the request, show the sprint as waiting for it.
+4. On the base branch, run `devteam backlog graph --path <root> --json` without a scope, so
    conflicts across scopes are visible. A non-empty `errors` starts nothing.
-3. A sprint is ready when all of these hold:
+5. A candidate is ready when all of these hold:
    - it is unfinished and `structurally_ready` is true;
    - each prerequisite's `sprint/<scope>-<n>` branch, when it still exists, is an ancestor of the base;
-   - none of its `conflicts` is chosen or running;
    - it is not running itself (on the base it still reads as pending, so track it here);
    - `devteam backlog ready <sprint file> --json` shows no live claim of another owner.
-4. Run at most `sprint_max_parallel` forks (`.dev-team-agents/resolved/preferences.json`, default
+6. Pick candidates in dependency order, then sprint order. A conflict blocks only when the other
+   sprint is running or already picked for this start: the later one waits.
+7. Run at most `sprint_max_parallel` forks (`.dev-team-agents/resolved/preferences.json`, default
    `3`, valid `1`–`16`); the rest queue.
 
 ## 3. Show the table
@@ -92,9 +101,11 @@ Snapshot the shared checkout (`HEAD`, `git status --porcelain`), then for each s
 
 ## 5. Fork
 
-Fill `references/child-brief.md`; with any field missing, do not fork. Create the fork and set its
-title as the provider section says. A surface that cannot set a title does not block the run:
-report it. Identify a child by session ID and branch, never by title, since titles can repeat.
+Fill `references/child-brief.md`; with any field missing, do not fork. Create the fork, set its
+title and fill how it reaches the parent as the provider section says. When the parent's own
+address is unknown, the brief says the child cannot send messages. A surface that cannot set a
+title does not block the run: report it. Identify a child by session ID and branch, never by
+title, since titles can repeat.
 
 Record each child ID in the session summary as soon as it is known (`devteam memory add`). When a
 tracker adapter applies, the parent runs the protocol events of `/devteam:sprint` § Step 4 and
@@ -105,13 +116,18 @@ child was created, then ask once. Never switch silently.
 
 | Option | Effect |
 |---|---|
-| Run the sprints in this session with worktrees (Recommended) | Follow `/devteam:sprint` from Step 3 with these sprints |
+| Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. Sprints that depend on or conflict with each other run one after another |
 | Give me the briefs and commands | Write each filled brief to a file and list the commands of the provider section |
 | Stop | Leave worktrees and commits as they are |
 
 ## 6. Supervise
 
-- Learn that a child ended as the provider section says. Never schedule an automation for it.
+- Child sessions are not sub-agents: the provider section, not the liveness checks of
+  orchestration § Spawn Integrity, says how to learn that one ended. Where that is unproven and
+  nothing has arrived, check the provider's session listing once at the user's next message, or
+  tell the user to ask for status. No polling and no scheduled automation.
+- A finished turn is not a finished sprint. A sprint is done only on the brief's report with a
+  head commit; then run the checks of § 7.
 - Answer a child's question only from an approved document, and cite it. Otherwise ask the user in
   this session and send the answer to the same child.
 - A child that ends with `## Open Decisions` is resumed with the answers.
@@ -134,7 +150,9 @@ Before asking to merge, verify for the sprint:
   reruns the affected checks first.
 - Run the learn nudge of `/devteam:sprint` § Step 6 from the sprint's worktree. When it commits
   documents, the new head is the one the user approves.
-- Ask before each merge. One yes covers one sprint at one head.
+- Ask before each merge. One yes covers one sprint at one commit ID.
+- After the yes, resolve the branch again. Merge that commit ID, not the branch name; when the
+  branch moved, check and ask again.
 - Merge and tear down by the worktree skill's finalization rule, keeping both sides' rows on
   shared index conflicts. Push nothing.
 

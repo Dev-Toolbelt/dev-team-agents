@@ -14,7 +14,7 @@ argument-hint: status [<scope-slug>] | <scope-slug> --all | --orchestrate (<scop
 3. `<scope-slug> --all` while `.dev-team-agents/resolved/preferences.json` has `sprint_execution_strategy=native-forks` (default `sprint_execution_strategy=worktree`).
 4. Plain language asking to orchestrate sprints, or to run them in forks of this session; `--orchestrate` alone counts here.
 
-For any of them, load `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md`, follow it as the root conversation, and stop — never fall through below. The request is attended: typing this command may arm autopilot, but this route never runs autopilot § Pre-flight or `devteam autopilot start`. Only words asking for an unattended or autopilot run take the skill's unattended route. A preference is never authorization.
+For any of them, load `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md`, follow it as the root conversation, and stop — never fall through below, with one exception: the user picks that skill's fallback that runs the sprints in this session. The request is attended: typing this command may arm autopilot, but this route never runs autopilot § Pre-flight or `devteam autopilot start`. Only words asking for an unattended or autopilot run take the skill's unattended route. A preference is never authorization.
 
 Any other use of `--orchestrate`: show `/devteam:sprint --orchestrate <scope-slug> --all` and `/devteam:sprint --orchestrate <scope-slug> <n> …`, then stop. `<scope-slug> --all` under the default `worktree` strategy does not silently execute every dependent sprint through the flow below: show the first command above and the sprint selection of Step 1, then stop.
 
