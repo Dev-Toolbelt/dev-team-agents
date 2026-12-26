@@ -19,7 +19,8 @@ Sub-agents have the opposite problem. `docker-dev` tells them to start stopped c
 ## Decision
 
 1. **An approval belongs to this machine and one checkout.** It lives in `environment-approvals.json` in
-   the project's machine-local state and is never committed. Start and stop are approved apart.
+   the project's machine-local state and is never committed. Start and stop are approved apart. Each entry
+   carries this machine's id, so a copied record approves nothing elsewhere.
 2. **It is bound to a digest of what would run**: the commands and folders, the scripts or Makefile they
    reach, and for compose the evaluated configuration, reused volumes, published ports and Dockerfiles.
    Any difference makes the approval stop matching. Commands whose reach cannot be read, such as a shell
@@ -53,6 +54,9 @@ The approval skips a question. It is not a permission system: an agent that igno
 command without it. The guard against writing the record directly is best effort, with the limits ADR-0089
 states: it does not stop a determined process of the same OS account.
 
+The hook's own route is best effort too. The guard does not refuse `post-tool-use.sh` fed a payload by a shell
+command, or a script file that imports the capture; autopilot consent has the same limit.
+
 ### What the approval does not bind
 
 Application code, its configuration files, the `.env` values a native command reads, installed
@@ -77,7 +81,8 @@ front of each run.
 
 ### Neutral
 - The opencode plugin must send `parent_id` with a question's answer; without it a sub-agent's answer could
-  not be told from the user's session.
+  not be told from the user's session. When the plugin cannot establish whether a session has a parent, it
+  sends `parent_unresolved` and nothing is remembered.
 - During an autopilot run a Docker start still meets the provider's prompt and is denied, so the pre-flight
   asks for the environment to be up first.
 

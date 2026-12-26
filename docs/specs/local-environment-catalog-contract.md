@@ -176,11 +176,11 @@ A lock timeout exits 4 as elsewhere.
 - `scripts/hooks/post-tool-use/06c-environment-approval.sh`, run by the existing PostToolUse dispatcher on every provider. It leaves on a bash test unless the tool is a question tool and the payload holds `and remember on this machine`. It always exits 0 and prints nothing.
 - It stores an approval only when all of these hold:
   1. the payload is a question tool's result with the user's final answer, read by the rules of `autopilot.chosen_consent_for`;
-  2. none of `agent_id`, `agentId` and `parent_id` is present;
+  2. none of `agent_id`, `agentId` and `parent_id` is present, and neither is `parent_unresolved`;
   3. the chosen label is exactly one of the two labels, after removing one trailing recommendation suffix;
   4. exactly one option of that question has that label, and its description (or the question's title, for bare-string options) equals the `option_text` of exactly one pending request that has not expired and whose label is the chosen one.
 - It stores the pending request's digest, never one computed again, and removes the request (S18). Any other answer to that question removes the pending request it showed and stores nothing.
-- **opencode**: the plugin sends `parent_id` with the question answer, as it does with other calls; today it does not.
+- **opencode**: the plugin sends `parent_id` with the question answer, as it does with other calls; today it does not. When neither a successful `client.session.get` nor a session event with a `parentID` field told whether the session has a parent, it sends `parent_unresolved: true` instead, and nothing is stored. Autopilot consent ignores that field.
 - **Guard**: the always-on rules of the autopilot guard also cover this record's file name and the hook's entry point, for shell and file tools. Best effort, as ADR-0089 states.
 - **Known gaps**, all ending in "ask again": no question tool in the session; a payload sent before the final answer (Codex Desktop's `request_user_input_async`); an answer that comes only as text while the option text holds a double quote.
 
@@ -211,7 +211,7 @@ In order, stopping and reporting back at the first that fails:
 
 ### Schema
 
-`environment-approvals.json` in the project's machine-local state directory (`project.state_dir` of the main checkout), shared by its worktrees. Its basename joins `paths.MACHINE_LOCAL_RECORDS`. Written atomically under a lock beside it.
+`environment-approvals.json` in the project's machine-local folder in the store, keyed by the main checkout's project, shared by its worktrees. Its basename joins `paths.MACHINE_LOCAL_RECORDS`. Written atomically under a lock beside it.
 
 ```json
 {
@@ -220,12 +220,12 @@ In order, stopping and reporting back at the first that fails:
     "/abs/checkout": [
       {"action": "start", "mode": "docker", "services": [], "plan_digest": "<64 hex>",
        "flags": [{"service": "app", "flag": "build", "detail": "."}],
-       "provider": "claude", "approved_at": "2026-12-25T12:00:00Z"}
+       "provider": "claude", "approved_at": "2026-12-25T12:00:00Z", "machine_id": "<uuid>"}
     ]
   },
   "pending": [
     {"checkout": "/abs/checkout", "action": "start", "mode": "docker", "services": [], "plan_digest": "<64 hex>",
-     "flags": [], "label": "Run and remember on this machine", "option_text": "…",
+     "flags": [], "machine_id": "<uuid>", "label": "Run and remember on this machine", "option_text": "…",
      "created_at": "2026-12-25T11:58:00Z", "expires_at": "2026-12-25T12:28:00Z"}
   ]
 }
@@ -233,6 +233,7 @@ In order, stopping and reporting back at the first that fails:
 
 - A checkout keeps at most 20 approvals; the oldest goes first. Approvals do not expire. Expired pending requests are dropped on the next write.
 - A record that is unreadable, or has a higher `schema`, approves nothing. Only `forget` replaces it.
+- `machine_id` is `paths.machine_id()` when the entry was written. An approval or a pending request whose value is missing, malformed or not this machine's current id approves nothing. Reading never creates a machine id, and an id recorded by another host does not count as current.
 
 ### Error Format
 The CLI envelope and exit codes in `CLAUDE-md/cli.md`: 2 usage, 3 environment, 4 conflict. `details.reason` is one of the values listed above for each leaf.
@@ -249,3 +250,6 @@ The CLI envelope and exit codes in `CLAUDE-md/cli.md`: 2 usage, 3 environment, 4
 ### Amendment Log
 - 2026-12-25 | backend-developer | § `environment show`: a `--service` subset narrows `commands` or gets `unsupported_form`; `form` is `null` for an unsupported command; `not_approved` is omitted when `plan_digest` is `null`; a make recipe may also hold a plain `stop`; `direct` excludes known runners, shells, inline code and programs given as a path | the user decided the five points step 2 found open
 - 2026-12-25 | backend-developer | § `ask`: a remote Docker context gives `preview_refused` with `remote_context` and no digest; `project_conflict` covers the wider name clashes; § Command forms: wrappers and arguments that name a runner are `unsupported_form` | the user chose to ask in both cases, since the digest does not name the engine and a name clash can act on another checkout; a wrapped script would be left unbound
+- 2026-12-25 | backend-developer | § Schema: the record lives in the store's machine-local project folder for every project layout | an older layout's state folder lies inside the checkout, where a clone could carry someone else's approval
+- 2026-12-26 | backend-developer | § Schema: approvals and pending requests carry `machine_id` and count only while it is this machine's id | user decision
+- 2026-12-26 | backend-developer | § The capture hook: opencode sends `parent_unresolved: true` when a session's parentage is unknown, and nothing is stored | review finding: a failed session lookup let a child session's answer pass as the user's
