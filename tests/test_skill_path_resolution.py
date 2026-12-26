@@ -61,6 +61,11 @@ class SourceFormTest(unittest.TestCase):
                             offenders.append("{}:{}: skills/{}".format(rel, n, target))
         self.assertEqual(offenders, [], "write these as .dev-team-agents/skills/...")
 
+    def test_cli_messages_to_the_agent_name_the_resolvable_path(self):
+        text = (REPO_ROOT / "scripts/lib/devteam/autopilot.py").read_text(encoding="utf-8")
+        self.assertIn(PREFIX + "skills/shared/", text)
+        self.assertEqual(BARE_REFERENCE.findall(text), [], "write these as .dev-team-agents/skills/...")
+
     def test_delegated_idiom_notes_point_at_the_runtime_tree(self):
         tool_map = json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8"))
         for provider in providers.ALL_PROVIDERS:
