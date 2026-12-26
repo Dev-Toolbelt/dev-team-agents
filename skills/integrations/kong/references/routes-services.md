@@ -62,7 +62,7 @@ To add a custom service (e.g., your own backend), append to `kong.yml`:
       - name: key-auth
 ```
 
-Restart Kong after changes: `docker compose restart kong`
+Restart Kong after changes: stopping and then starting that one local service follows `.dev-team-agents/skills/devops/local-environment/SKILL.md` (§ Stop, then § Start, with the service named).
 
 ## Admin API
 
