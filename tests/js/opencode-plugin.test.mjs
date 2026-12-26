@@ -786,6 +786,34 @@ test("the question tool's answer reaches the post-tool hook as AskUserQuestion, 
   assert.equal(sent.sessionID, "s1")
   assert.equal(sent.output, answer)
   assert.deepEqual(sent.tool_input, { questions })
+  assert.equal("parent_id" in sent, false)
+  assert.equal("parent_unresolved" in sent, false)
+  // A child session's answer carries its parent, so no hook takes it for the user's own session.
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "s1" } } } })
+  await plugin["tool.execute.after"]({ tool: "question", sessionID: "child", callID: "q3", args: { questions } }, { output: answer })
+  assert.equal(stdinOf(dir, "post-tool-use").parent_id, "s1")
+})
+
+test("a question of a session whose parentage is unknown is marked parent_unresolved", async () => {
+  const questions = [{ question: "Run it?", options: [{ label: "Run" }] }]
+  const ask = (plugin, sessionID) => plugin["tool.execute.after"]({ tool: "question", sessionID, callID: `q-${sessionID}`, args: { questions } }, { output: "x" })
+  const offline = async () => { throw new Error("offline") }
+  for (const get of [offline, async () => ({ error: { name: "NotFoundError" } })]) {
+    const dir = makeProject()
+    const { plugin } = await load(dir, undefined, get)
+    await ask(plugin, "s1")
+    assert.equal(stdinOf(dir, "post-tool-use").parent_unresolved, true)
+    // A title cached from an event without parent information says nothing about the parent.
+    await plugin.event({ event: { type: "session.updated", properties: { info: { id: "s2", title: "cached" } } } })
+    await ask(plugin, "s2")
+    assert.equal(stdinOf(dir, "post-tool-use").parent_unresolved, true)
+  }
+  // The same cached title, with a lookup that answers: known, a top session.
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "s1", title: "cached" } } } })
+  await ask(plugin, "s1")
+  assert.equal("parent_unresolved" in stdinOf(dir, "post-tool-use"), false)
 })
 
 test("the questions reach the post-tool hook from the before call when the after call carries no args", async () => {
