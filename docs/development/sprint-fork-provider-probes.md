@@ -35,7 +35,7 @@ A later reading of the same parent transcript on 2026-12-26 showed:
 - The parent's `SendMessage` answer to the child's `local_…` id was accepted as queued, to be read at the child's next step. Whether the child acted on it was not checked.
 - The app woke the parent with a note each time a child finished a turn, repeatedly, for all three.
 
-A finished sprint that the parent then merged is still unobserved. How the parent learns its own address was not observed; the `get_session` tool schema offers `session_id: "self"`.
+A finished sprint that the parent then merged is still unobserved. On Claude Desktop on 2026-12-26, `mcp__ccd_session_mgmt__get_session` with `session_id: "self"` returned the calling session's own `local_…` id as `sessionId`, which is how the parent learns its address.
 
 ## Not run
 

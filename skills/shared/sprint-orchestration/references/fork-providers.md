@@ -48,7 +48,7 @@ Use Desktop when `mcp__ccd_session__start_session` exists (it may be deferred: l
 | Create the fork | `mcp__ccd_session__start_session` with `initiation: "user_asked"`, `context: "fork"`, `title`, `name`, `prompt` (the brief) and `wake_when_done: true`. It returns the `local_…` session ID | Proven |
 | Set the title | `title`, the `session_title` value | Proven |
 | Message the child | `SendMessage` to the `local_…` ID. It is queued and read at the child's next step | Proven: accepted; whether the child acted on it was not checked |
-| Child reaches the parent | `SendMessage` to the parent's `local_…` ID. The parent reads its own with `mcp__ccd_session_mgmt__get_session` and `session_id: "self"` | Proven: a child's question arrived; the self lookup was not observed |
+| Child reaches the parent | `SendMessage` to the parent's `local_…` ID. The parent reads its own with `mcp__ccd_session_mgmt__get_session` and `session_id: "self"` | Proven: a child's question arrived, and the self lookup returned the caller's own ID as `sessionId` |
 | Learn that it ended | The app sends the parent a note each time a child finishes a turn: end the turn and never poll. `mcp__ccd_session_mgmt__list_sessions` with `linked: true` finds the children | Proven for turn ends; a finished sprint merged by the parent is unobserved |
 | Fall back | When the tool is missing or the call fails | Unproven |
 
