@@ -385,13 +385,13 @@ Model-tier resolution, provider rendering, and Codex-specific orchestration deta
 
 ### Execute a sprint dependency chain
 
-This route requires observed native hook delivery and trusted consent/identity receipts. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation, but did not observe the required local hooks on the tested Desktop surface; execution remains blocked there until those capabilities are verified.
+An orchestrated request (`/devteam:sprint <scope> --all --orchestrate`, or the same with chosen sprints, or plain language) makes this session the orchestrator. Each sprint runs in a fork of the session, titled `Sprint <n>: <sprint name>`. The request works on Claude, opencode and Codex; the fork needs a surface that can create one. The session shows one table, starts the forks, and answers their questions. The parent creates the worktrees and merges only with your yes; forks commit only locally.
 
-In Codex Desktop, `$devteam-sprint <scope> --all --orchestrate` runs an approved scope through native conversation forks. The parent checks the sprint graph and available host tools, then collects one bounded execution authorization. Each child gets its own branch, worktree and local-only Autopilot run; a preference or copied prompt cannot authorize it.
+Claude Desktop, the Claude CLI and opencode have been observed forking, titling and answering a fork. Codex Desktop is proven only for creating a fork, and the Codex CLI cannot run a sprint in a fork because its sandbox blocks the commit. When a fork cannot be made, the session asks how to continue. The procedure is in [sprint-orchestration](skills/shared/sprint-orchestration/SKILL.md).
 
-The parent integrates each reviewed sprint when local integration was authorized, then starts newly unblocked sprints without waiting for unrelated work. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was integrated. Push, PR and deployment permissions are separate.
+In an attended run, each merge needs its own yes from you. After a merge, the parent starts the newly ready sprints of your request and only offers the others. After a confirmed merge the parent archives that fork session, unless it shares a worktree with another session; the conversation is kept. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was merged. Push, PR and deployment permissions are separate. Existing worktree and subagent execution remains available on all providers.
 
-Conversations are named by sprint and grouped in the sidebar. Quiet mode updates native progress and reports decisions, actionable failures and completion in chat. Native plan rendering varies by Codex surface; detailed state remains in `devteam sprint-run status`. A missing native capability is reported before an alternative is chosen. Existing worktree/subagent execution remains available on all providers.
+Unattended runs (Autopilot) stay Codex-only. They need hook receipts that show each child was admitted and a consent answer the hooks can see; without them the run does not start. A local integration is authorized only in that unattended flow. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation but did not observe the required local hooks on the tested Desktop surface, so unattended execution stays blocked there.
 
 ## Agents
 

@@ -78,8 +78,8 @@ Existing preferences.json files keep the key forever; the backfill does not rein
 | `auto_learn_before_commit` | `true` | When `true`, `/devteam:commit` Step 2.7 runs `/devteam:learn --embedded` silently before grouping the commits — no plan, no approval — so the docs it writes land in the same commit run. Set to `false` to skip it by default (equivalent to always passing `--skip-learn`) | `commands/commit.md` (agent-executed) |
 | `worktree_path` | `".worktrees"` | Directory where worktrees are created (`<path>/<context>/<title>`) | `skills/shared/worktree/SKILL.md` (agent-executed) |
 | `worktree_docker_isolate` | `true` | When `worktree_active` and the project uses Docker Compose, spin up an isolated compose stack per worktree. Gated: no effect unless both conditions hold | `skills/shared/worktree/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md` (agent-executed) |
-| `sprint_execution_strategy` | `"worktree"` | Default environment for an explicitly requested dependency-driven sprint chain: `worktree` uses the existing provider-neutral flow; `native-forks` requests native Codex conversations only when supported | `commands/sprint.md`, `skills/shared/sprint-orchestration/SKILL.md` (agent-executed) |
-| `sprint_max_parallel` | `3` | Maximum concurrent ready, non-conflicting sprints in native orchestration; values are `1`–`16` and actual host/resource capacity can lower the result | `scripts/lib/devteam/sprint_orchestration.py` |
+| `sprint_execution_strategy` | `"worktree"` | Default environment for an explicitly requested dependency-driven sprint chain: `worktree` uses the existing provider-neutral flow; `native-forks` makes `/devteam:sprint <scope> --all` use session forks on every provider that can create them, and asks how to continue when one cannot; `--orchestrate` and plain-language requests use forks whatever the value says; the preference never starts an unattended run or authorizes a merge | `commands/sprint.md`, `skills/shared/sprint-orchestration/SKILL.md` (agent-executed) |
+| `sprint_max_parallel` | `3` | Maximum concurrent ready, non-conflicting sprints in native orchestration; values are `1`–`16` and actual host/resource capacity can lower the result | `skills/shared/sprint-orchestration/SKILL.md` (attended, agent-executed), `scripts/lib/devteam/sprint_orchestration.py` (unattended Codex) |
 | `sprint_progress_mode` | `"quiet"` | `quiet` keeps routine native orchestration progress out of root chat; `verbose` also reports routine transitions. Decisions, actionable failures and final results remain visible in both modes | `skills/shared/sprint-orchestration/SKILL.md` (agent-executed) |
 | `qa_browser` | `null` | Preferred browser when the in-app Claude browser is unavailable — used by `qa-specialist` browser testing and by the Visual Check Gate. `null` = ask on first use and offer to save the choice here | `skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice |
 | `review_gate_mode` | `"auto"` | What the Review Next-Step Gate does when a flow that changed code finishes: `ask` (show the gate), `auto` (run the recommended review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` (go straight to the commit/PR hand-off). Absent or unknown means `ask`. A review a command runs as a mandatory phase is not affected | `skills/shared/interaction-patterns/SKILL.md` § Review Next-Step Gate (agent-executed) |
@@ -130,12 +130,12 @@ On every session start, `scripts/hooks/session-start.sh` compares `preferences.j
 
 ### Sprint orchestration defaults
 
-The three `sprint_*` keys are behavior preferences, not consent. A native-fork orchestration still
-requires an explicit user request and a fresh scoped authorization; children receive only the
-admission that the trusted orchestration flow establishes. These settings do not start Autopilot,
-approve local integration, grant push or PR access, or bypass provider capability checks. `worktree`
-is the compatibility default. `native-forks` falls back only through the explicit runtime flow when
-a provider cannot create native conversations.
+The three `sprint_*` keys are behavior preferences, not consent. They do not start Autopilot,
+approve local integration, grant push or PR access, or bypass provider capability checks. An
+attended orchestrated request needs the user's request and a yes per merge. Only an unattended
+Codex run requires a fresh scoped authorization, and its children receive only the admission that
+flow establishes. `worktree` is the compatibility default. `native-forks` falls back only through
+the explicit runtime flow when a provider cannot create forks.
 
 ### Language Rule
 
