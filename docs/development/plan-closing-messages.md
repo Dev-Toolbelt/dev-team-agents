@@ -95,4 +95,4 @@ Rejected:
 - [ ] Real closes were seen on the four environments (seen in the Claude Code CLI only, print mode; the Claude app, opencode and Codex were not seen)
 - [x] Lints and scoped tests pass (`test_skill_path_resolution` still fails on `06-autopilot.sh:49`, as on `main`)
 - [x] READMEs in sync
-- [ ] Scoped review done
+- [x] Scoped review done

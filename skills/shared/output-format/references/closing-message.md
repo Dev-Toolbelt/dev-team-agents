@@ -24,7 +24,7 @@ The title names the target and, when known, the version, commit or tag: `## ✅ 
 
 A section with no content is left out. The order is fixed.
 
-Section headings, not just the title, follow the user's language. A language other than `en` and `pt-BR` uses the labels the per-prompt `[DEVTEAM:CLOSING]` line prints, and translates the English ones for the rest. 📌 is the only other section icon.
+Section headings, not just the title, follow the user's language. When the per-prompt `[DEVTEAM:CLOSING]` line prints labels in the user's language, use them; translate the English ones for any label it does not give in that language. 📌 is the only other section icon.
 
 | # | Section (en / pt-BR) | When | Shape and limit |
 |---|---|---|---|
@@ -67,7 +67,7 @@ Rules that apply across sections:
 
 A command's fixed or verbatim output keeps its wording, and the title goes above it. A report that a command owns keeps its body: health-check, up, spec, release-qa, the audit body, and the autopilot morning report.
 
-Review and QA findings keep their own format and get no title from this file: `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Presentation (a `# 🔍` first line, or no title on a clean review). Only a reply that is also a delivery opens with this title, above that layout, as that section says.
+A reply that only presents review or QA findings keeps their own format and gets no title from this file: `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Presentation (a `# 🔍` first line, or no title on a clean review). A reply that also closes a delivery or an implementation opens with this title, above that layout.
 
 ## Examples
 
