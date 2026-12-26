@@ -117,6 +117,8 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 | `engine_unavailable` | The engine did not answer; `detail` is `engine.reason` | No |
 | `not_approved` | No stored approval has this digest; omitted when `plan_digest` is `null`, because another reason is then present | Yes |
 
+A **start** whose command names a project this checkout does not own reports `preview_refused` with `unknown_project`, because the `up` preview refuses the name; the **stop** reports `project_conflict`. Both always ask and cannot be remembered.
+
 Checks only the skill can make are live and are not in `ask`: a port held by something else, and a native process this session did not start. They ask too (S27).
 
 **Command forms and what the digest binds**
@@ -253,3 +255,4 @@ The CLI envelope and exit codes in `CLAUDE-md/cli.md`: 2 usage, 3 environment, 4
 - 2026-12-25 | backend-developer | § Schema: the record lives in the store's machine-local project folder for every project layout | an older layout's state folder lies inside the checkout, where a clone could carry someone else's approval
 - 2026-12-26 | backend-developer | § Schema: approvals and pending requests carry `machine_id` and count only while it is this machine's id | user decision
 - 2026-12-26 | backend-developer | § The capture hook: opencode sends `parent_unresolved: true` when a session's parentage is unknown, and nothing is stored | review finding: a failed session lookup let a child session's answer pass as the user's
+- 2026-12-26 | backend-test-specialist | § `ask`: a start naming a project this checkout does not own reports `preview_refused` with `unknown_project`; the stop reports `project_conflict` | user decision
