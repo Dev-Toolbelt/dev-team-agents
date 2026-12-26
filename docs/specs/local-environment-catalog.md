@@ -60,7 +60,7 @@ As a developer who starts and stops the same project many times, I want the proj
 
 **Scenario S6: changes that do not matter keep the catalog fresh**
 - Given a fresh catalog
-- When README text outside code blocks, a `package.json` key other than `scripts`, the line endings of a Makefile, or the content of a compose file changes
+- When README text outside code blocks, a `package.json` key other than `scripts`, the line endings of a Makefile, the content of a compose file, or a block devteam itself manages in `CLAUDE.md` or `AGENTS.md` changes
 - Then the state is still `fresh`
 
 **Scenario S7: changes that matter are drift**
@@ -70,7 +70,7 @@ As a developer who starts and stops the same project many times, I want the proj
 
 **Scenario S8: a new root file is reported**
 - Given a fresh catalog
-- When a run file or instruction file that was absent appears at the checkout root
+- When a run file or instruction file that was absent appears at the checkout root (a Markdown file only when it holds a code block of the project's own)
 - Then the state is `drifted` and the file is listed as added; a new manifest in a nested folder is not detected
 
 **Scenario S9: drift re-reads only what changed**
@@ -96,7 +96,7 @@ As a developer who starts and stops the same project many times, I want the proj
 - Then it is not approved
 
 **Scenario S13: an unsupported command form always asks**
-- Given a catalogued command that is a shell script, `just`, `task` or `Procfile`, uses a shell operator or substitution, or is a `make` target whose Makefile has a dynamic include, `$(shell …)`, `!=`, a `+` recipe line or a recursive `make`
+- Given a catalogued command that is a shell script, `just`, `task` or `Procfile`, uses a shell operator or substitution, or is a `make` target whose Makefile has a dynamic include, `$(shell …)`, `!=`, a `+` recipe line, a recursive `make`, a computed or wildcard target or any Docker Compose call
 - When `show` or `request` reads it
 - Then `ask` holds `unsupported_form`, and `request` creates no pending request
 
@@ -319,3 +319,5 @@ As a developer who starts and stops the same project many times, I want the proj
 ### Amendment Log
 - 2026-12-25 | orchestrator | S22: an approved start skips the setup steps and names them in the report; S39: "no question" covers the start, and the offer to open the web UI stays | the user decided both after step 3 found S22 and S39 in tension
 - 2026-12-26 | backend-developer | S39 ending: the open-page offer and the question about documenting an inferred command go in one question-tool call, open-page first | user decision
+- 2026-12-26 | backend-developer | S6 and S8: blocks devteam manages in `CLAUDE.md`/`AGENTS.md` are not drift, and a new Markdown file with no command block is not added | user decision in the final review
+- 2026-12-26 | backend-developer | S13: a `make` command that reaches Docker Compose, and a computed or wildcard make target, are unsupported | user decision and re-review

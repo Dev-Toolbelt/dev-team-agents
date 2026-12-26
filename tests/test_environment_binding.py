@@ -57,7 +57,7 @@ class ComposeBindingTest(BindingCase):
     def setUp(self):
         super().setUp()
         self.config = service(ports=[{"host_ip": "127.0.0.1", "published": "5432", "target": 5432}],
-                              build={"context": "."})
+                              build={"context": str(self.app)})
         self.compose_file(self.app)
         self.write("Dockerfile", "FROM postgres:16\n")
         self.save(config=self.config, volumes=[{"name": "app_data", "project": "app"}])
@@ -228,8 +228,8 @@ class UnsupportedFormTest(support.EnvCase):
                 self.assertIsNone(environment.read_command(str(self.app), folder, "make go")[0])
 
     def test_the_accepted_forms(self):
-        for run, expected in (("npm run dev", "package_script"), ("make up", "make_target"),
-                              ("docker compose up -d", "compose"), ("docker compose -p app down", "compose"),
+        for run, expected in (("npm run dev", "package_script"), ("docker compose up -d", "compose"),
+                              ("docker compose -p app down", "compose"),
                               ("python manage.py runserver", "direct"), ("uvicorn app:app --reload", "direct"),
                               ("php artisan serve", "direct"), ("node server.js", "direct")):
             with self.subTest(run=run):
@@ -351,20 +351,20 @@ class AlwaysAskTest(support.EnvCase):
 
     def test_the_three_coverable_flags_can_be_remembered_once_shown(self):  # [spec:local-environment-catalog#S25]
         self.write("Dockerfile", "FROM scratch\n")
-        self.save(config=service(build={"context": "."}, ports=[{"published": "5432", "target": 5432}]),
+        self.save(config=service(build={"context": str(self.app)}, ports=[{"published": "5432", "target": 5432}]),
                   volumes=[{"name": "app_data", "project": "app"}])
         offered = self.approve()
         shown = self.show()
         self.assertEqual((shown["approved"], shown["ask"]), (True, []))
         for flag in COVERABLE:
             self.assertIn(flag, offered["option_text"])
-        self.save(config=service(build={"context": "."}, ports=[{"published": "5432", "target": 5432},
+        self.save(config=service(build={"context": str(self.app)}, ports=[{"published": "5432", "target": 5432},
                                                                   {"published": "81", "target": 81}]))
         self.assertFalse(self.show()["approved"])
 
     def test_unreadable_dockerfile(self):  # [spec:local-environment-catalog#S14]
-        for name, build in (("missing", {"context": "."}), ("remote", {"context": "https://example.com/r.git"}),
-                            ("outside", {"context": ".."})):
+        for name, build in (("missing", {"context": str(self.app)}), ("remote", {"context": "https://example.com/r.git"}),
+                            ("outside", {"context": str(self.tmp)})):
             with self.subTest(case=name):
                 self.save(config=service(build=build))
                 shown = self.assert_asks_even_when_approved("unreadable_dockerfile")
@@ -419,6 +419,277 @@ class AlwaysAskTest(support.EnvCase):
         self.assertEqual(self.writes(), [])
 
 
+class ReviewFindingsTest(support.EnvCase):
+    """Forms the final review found the approval did not cover (ADR-0126, ADR-0127)."""
+
+    def read(self, run, cwd=None):
+        return environment.read_command(str(self.app), cwd, run)
+
+    def assert_unsupported(self, run, cwd=None):
+        form, _, _, reach = self.read(run, cwd)
+        self.assertIsNone(form, run)
+        self.assertTrue(reach.unsupported, run)
+
+    def make(self, makefile, run="make up"):
+        self.write("Makefile", makefile)
+        return self.read(run)
+
+    def stack(self, **extra):
+        self.compose_project()
+        self.save(config=service(**extra))
+
+    def test_a_package_manager_option_outside_the_harmless_list_is_unsupported(self):
+        self.write("package.json", json.dumps({"scripts": {"dev": "vite"}}))
+        for option in ("--ws", "--ws=true", "-ws", "--w", "--workspaces", "--include-workspace-root", "--shell=x"):
+            with self.subTest(option=option):
+                self.assert_unsupported("npm run dev " + option)
+        for run in ("npm run dev --silent", "npm run dev --if-present", "npm run dev -- --ws"):
+            with self.subTest(run=run):
+                self.assertEqual(self.read(run)[0], "package_script")
+
+    def test_a_stop_asks_again_after_any_compose_change(self):  # [spec:local-environment-catalog#S12]
+        self.stack()
+        for recorded in ((), [step("docker compose down", phase=None)]):
+            with self.subTest(stop=bool(recorded)):
+                self.write("README.md", "```\ndocker compose up -d\n```\n")
+                self.save(config=service())
+                self.record({"docker": mode(step("docker compose up -d"), stop=recorded)})
+                self.env("forget")
+                self.approve("stop")
+                self.assertTrue(self.show("stop")["approved"])
+                self.save(config=service(image="postgres:17"))
+                self.assertFalse(self.show("stop")["approved"])
+                for flag, extra in (("provider", {"provider": {"type": "x"}}),
+                                    ("privileged_hook", {"pre_stop": [{"command": "x", "privileged": True}]})):
+                    self.save(config=service(**extra))
+                    self.assertIn({"reason": "risk_flag", "detail": flag}, self.show("stop")["ask"])
+
+    def test_a_stop_without_a_readable_configuration_asks(self):
+        self.stack()
+        self.approve("stop")
+        self.write("compose.yaml", "include:\n  - https://example.com/c.yml\nservices: {}\n")
+        shown = self.show("stop")
+        self.assertEqual((shown["approved"], shown["plan_digest"]), (False, None))
+        self.assertIn("preview_refused", self.reasons(shown))
+
+    def test_a_variable_before_a_direct_compose_command_is_unsupported(self):
+        for run in ("X=1 docker compose up -d", "env X=1 docker compose up -d"):
+            with self.subTest(run=run):
+                self.assert_unsupported(run)
+
+    def test_an_earlier_start_step_that_is_not_read_only_asks(self):
+        self.stack()
+        self.write("README.md", "```\ncp other.env .env\nnpm run prep\ndocker compose up -d\n```\n")
+        self.write("package.json", json.dumps({"scripts": {"prep": "A=1 node x.js"}}))
+        for first in ("cp other.env .env", "npm run prep"):
+            with self.subTest(first=first):
+                self.record({"docker": mode(step(first), step("docker compose up -d"))})
+                self.assertIn("unsupported_form", self.reasons(self.show()))
+        self.record({"docker": mode(step("echo ready"), step("docker compose up -d"))})
+        self.assertEqual(self.reasons(self.show()), ["not_approved"])
+
+    def test_a_named_service_outside_the_previewed_configuration_asks(self):
+        self.stack()
+        for run, config, asked in (
+                ("docker compose up -d db", service(), False),
+                ("docker compose up -d worker", service(), True),
+                ("docker compose up -d db", service(depends_on={"worker": {"condition": "service_started"}}), True)):
+            with self.subTest(run=run, config=config):
+                self.save(config=config)
+                self.write("README.md", "```\n{}\n```\n".format(run))
+                self.record({"docker": mode(step(run))})
+                self.assertEqual("unsupported_form" in self.reasons(self.show()), asked, self.show()["ask"])
+
+    def test_the_four_added_compose_risks_always_ask(self):
+        self.stack()
+        (self.tmp / "outside.txt").write_text("x", encoding="utf-8")
+        cases = {
+            "provider": service(provider={"type": "x"}),
+            "use_api_socket": service(use_api_socket=True),
+            "secret_outside_checkout": dict(service(), secrets={"s": {"file": str(self.tmp / "outside.txt")}}),
+            "config_outside_checkout": dict(service(), configs={"c": {"file": str(self.app / "link.txt")}}),
+        }
+        try:
+            os.symlink(str(self.tmp / "outside.txt"), str(self.app / "link.txt"))
+        except OSError:
+            cases["config_outside_checkout"]["configs"]["c"]["file"] = str(self.tmp / "outside.txt")
+        for flag, config in cases.items():
+            with self.subTest(flag=flag):
+                self.save(config=config)
+                self.assertIn({"reason": "risk_flag", "detail": flag}, self.show()["ask"])
+        self.write("inside.txt", "x")
+        self.save(config=dict(service(), secrets={"s": {"file": str(self.app / "inside.txt")}}))
+        self.assertEqual(self.reasons(self.show()), ["not_approved"])
+
+    def test_more_commands_that_remove_data_are_detected(self):
+        for run, what in (("supabase db reset", "database"), ("dotnet ef database drop -f", "database"),
+                          ("git clean -fdx", "env"), ("django-admin flush", "database"),
+                          ("mongosh app --eval db.dropDatabase", "database"), ("rails db:reset", "database"),
+                          ("php artisan db:wipe", "database"), ("npx prisma migrate reset", "database")):
+            with self.subTest(run=run):
+                self.assertIn(what, self.read(run)[3].removes)
+
+    def test_a_changed_folder_carries_across_the_lines_of_a_script(self):
+        self.write("package.json", json.dumps({"scripts": {"dev": "cd sub\nnpm run other", "other": "node x.js"}}))
+        self.assert_unsupported("npm run dev")
+        self.assertIsNone(self.make(".ONESHELL:\nup:\n\tcd sub\n\tnode x.js\n")[0])
+
+    def test_a_makefile_the_scan_could_misread_is_unsupported(self):
+        cases = {
+            "remade makefile": "Makefile: gen\n\tnode gen.js\nup:\n\tnode s.js\n",
+            "remade include": "include a.mk\na.mk:\n\tnode gen.js\nup:\n\tnode s.js\n",
+            "match anything": "%:\n\tnode gen.js\nup:\n\tnode s.js\n",
+            "even backslashes": "X = a\\\\\nSHELL = /tmp/x\nup:\n\tnode s.js\n",
+            "triple colon shell": "SHELL :::= /tmp/x\nup:\n\tnode s.js\n",
+            "shell flags": ".SHELLFLAGS = -c\nup:\n\tnode s.js\n",
+            "exported shell": "export SHELL := /tmp/x\nup:\n\tnode s.js\n",
+        }
+        self.write("a.mk", "X = 1\n")
+        for name, makefile in cases.items():
+            with self.subTest(case=name):
+                self.assertIsNone(self.make(makefile)[0])
+
+    def test_runner_configs_bind_in_every_folder_up_to_the_root(self):
+        self.write("apps/web/package.json", json.dumps({"scripts": {"dev": "vite"}}))
+        _, bound, _, _ = self.read("npm run dev", "apps/web")
+        for folder in ("", "apps/", "apps/web/"):
+            for name in (".npmrc", ".yarnrc.yml", "pnpm-workspace.yaml", "bunfig.toml"):
+                with self.subTest(file=folder + name):
+                    self.assertIn(folder + name, bound["files"])
+
+    def test_a_context_that_is_not_an_absolute_local_path_is_remote(self):
+        self.stack()
+        self.write("Dockerfile", "FROM scratch\n")
+        self.write("repo.git/Dockerfile", "FROM scratch\n")
+        for build in ({"context": "."}, {"context": "repo.git"}, {"context": "github.com/o/r.git"},
+                      {"context": str(self.app), "additional_contexts": {"x": "docker-image://alpine"}}):
+            with self.subTest(build=build):
+                self.save(config=service(build=build))
+                self.assertIn("unreadable_dockerfile", self.reasons(self.show()))
+
+    def test_a_launch_entry_name_used_twice_asks(self):
+        self.native_project("node server.js", {"dev": "vite"})
+        entry = {"name": "web", "runtimeExecutable": "node", "runtimeArgs": ["server.js"]}
+        other = {"name": "web", "runtimeExecutable": "node", "runtimeArgs": ["other.js"]}
+        self.write(".claude/launch.json", json.dumps({"configurations": [other, entry]}))
+        self.assertIn("unsupported_form", self.reasons(self.show()))
+
+    def test_a_setup_step_carries_its_risks(self):
+        self.compose_project()
+        self.record({"docker": mode(step("rm -rf data", "setup"), step("docker compose up -d"))})
+        (setup,) = self.show()["setup"]
+        self.assertEqual(setup["risks"], [{"reason": "risky_shape", "detail": "rm"},
+                                          {"reason": "removes_data", "detail": "database"}])
+
+    def test_the_stop_names_the_compose_project_it_binds(self):
+        self.compose_project()
+        shown = self.show("stop")
+        self.assertEqual(shown["preview"]["project"], "app")
+        self.assertIn("compose project app", self.request("stop")["option_text"])
+
+
+class FinalRoundTest(support.EnvCase):
+    """What the re-review still found covered by an approval, or asked for without reason (ADR-0127)."""
+
+    read = ReviewFindingsTest.read
+    make = ReviewFindingsTest.make
+    stack = ReviewFindingsTest.stack
+    assert_unsupported = ReviewFindingsTest.assert_unsupported
+
+    def test_a_make_command_that_reaches_compose_is_never_remembered(self):
+        self.stack()
+        self.write("Makefile", "up:\n\tdocker compose up -d\ndown:\n\tdocker compose down\n")
+        self.write("README.md", "```\nmake up\n```\n")
+        self.record({"docker": mode(step("make up"), stop=[step("make down", phase=None)])})
+        for action in ("start", "stop"):
+            with self.subTest(action=action):
+                shown = self.show(action)
+                self.assertEqual((shown["plan_digest"], shown["commands"][0]["form"]), (None, None))
+                self.assertIn("never remembered", json.dumps(shown["ask"]))
+                self.request(action, expect=4)
+        self.write("Makefile", "up:\n\tnode server.js\n")
+        self.write("package.json", json.dumps({"scripts": {"dev": "vite"}}))
+        for run, form in (("make up", "make_target"), ("docker compose up -d", "compose"),
+                          ("npm run dev", "package_script")):
+            with self.subTest(run=run):
+                self.assertEqual(self.read(run)[0], form)
+
+    def test_a_computed_target_makes_the_makefile_unsupported(self):
+        swap = "swap:\n\tdocker compose up -d\n"
+        for head in ("$(T): swap\n" + swap, "$(M): FORCE\n\tnode gen.js\nFORCE:\n",
+                     "Makefil[e]: FORCE\n\tnode gen.js\nFORCE:\n", "a*.mk:\n\tnode gen.js\n",
+                     "x?: y\ny:\n\tnode y.js\n", "$(N) := /tmp/x\n"):
+            with self.subTest(head=head):
+                self.assertIsNone(self.make(head + "up:\n\tnode s.js\n")[0])
+
+    def test_a_trivial_match_anything_rule_is_accepted(self):
+        self.assertEqual(self.make("%:\n\t@:\nup:\n\tnode s.js\n")[0], "make_target")
+
+    def test_a_compose_command_outside_the_folder_of_its_file_asks(self):
+        self.stack()
+        (self.app / "sub").mkdir()
+        self.record({"docker": mode(step("docker compose up -d", cwd="sub"))})
+        shown = self.show()
+        self.assertEqual(shown["plan_digest"], None)
+        self.assertIn("compose_files_differ", self.reasons(shown))
+        for option in ("--env-file x.env", "--project-directory sub"):
+            with self.subTest(option=option):
+                self.assert_unsupported("docker compose {} up -d".format(option))
+
+    def test_a_script_folder_reached_through_a_symlink_is_unsupported(self):
+        self.write("apps/web/package.json", json.dumps({"scripts": {"dev": "vite"}}))
+        try:
+            os.symlink(str(self.app / "apps" / "web"), str(self.app / "web"), target_is_directory=True)
+        except OSError:
+            self.skipTest("no symlinks here")
+        self.assert_unsupported("npm run dev", "web")
+        self.assertEqual(self.read("npm run dev", "apps/web")[0], "package_script")
+
+    def test_an_env_file_outside_the_checkout_always_asks(self):
+        self.stack()
+        (self.tmp / "out.env").write_text("A=1\n", encoding="utf-8")
+        self.write("in.env", "A=1\n")
+        base = "services:\n  db:\n    image: postgres:16\n"
+        cases = {
+            "short": base + "    env_file: ../out.env\n",
+            "list": base + "    env_file:\n      - in.env\n      - ../out.env\n",
+            "flow": base + "    env_file: [../out.env]\n",
+            "long": base + "    env_file:\n      - path: ../out.env\n        required: false\n",
+            "interpolated": base + "    env_file: ${F}\n",
+            "alias": base + "    env_file: *files\n",
+            "flow map": "services:\n  db: {image: postgres:16, env_file: ../out.env}\n",
+            "json": '{"services": {"db": {"env_file": [{"path": "../out.env"}]}}}',
+            "included": "include:\n  - inc/more.yml\n" + base,
+            "extended": base + "    extends:\n      file: inc/more.yml\n      service: w\n",
+        }
+        self.write("inc/more.yml", "services:\n  w:\n    env_file: ../../out.env\n")
+        flag = {"reason": "risk_flag", "detail": "env_file_outside_checkout"}
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                self.write("compose.yaml", text)
+                self.assertIn(flag, self.show()["ask"])
+        try:
+            os.symlink(str(self.tmp / "out.env"), str(self.app / "link.env"))
+        except OSError:
+            pass
+        else:
+            self.write("compose.yaml", base + "    env_file: link.env\n")
+            self.assertIn(flag, self.show()["ask"])
+        self.write("inc/more.yml", "services:\n  w:\n    env_file: ../in.env\n")
+        for text in (base + "    env_file:\n      - in.env\n", cases["included"]):
+            with self.subTest(inside=text):
+                self.write("compose.yaml", text)
+                self.assertNotIn(flag, self.show()["ask"])
+
+    def test_a_redirect_to_the_null_device_and_git_global_options(self):
+        self.write("package.json", json.dumps({"scripts": {"dev": "vite > /dev/null 2> NUL"}}))
+        self.assertEqual(self.read("npm run dev")[0], "package_script")
+        self.assertEqual(self.read("npm run dev")[3].risks, set())
+        for run in ("git -C .. clean -fdx", "git --git-dir x clean -f", "git -c a.b=c --no-pager clean -f"):
+            with self.subTest(run=run):
+                self.assertIn("env", self.read(run)[3].removes)
+
+
 class SubAgentStartTest(support.EnvCase):
     """What `show` tells a sub-agent, and the lock `up --apply` takes for it."""
 
@@ -426,7 +697,7 @@ class SubAgentStartTest(support.EnvCase):
         super().setUp()
         self.compose_project()
         self.write("Dockerfile", "FROM scratch\n")
-        self.flagged = service(build={"context": "."},
+        self.flagged = service(build={"context": str(self.app)},
                                ports=[{"host_ip": "127.0.0.1", "published": "5432", "target": 5432}])
         self.save(config=self.flagged, volumes=[{"name": "app_data", "project": "app"}])
 
@@ -479,8 +750,8 @@ class SubAgentStartTest(support.EnvCase):
         owner = json.loads((folder / "owner.json").read_text(encoding="utf-8"))
         gone = subprocess.Popen([sys.executable, "-c", ""])
         gone.wait()
-        for age, code in ((5, 4), (31, 0)):
-            owner.update(pid=gone.pid, acquired_at=time.time() - age)
+        for pid, age, code in ((os.getpid(), 3600, 4), (gone.pid, 5, 4), (gone.pid, 31, 0)):
+            owner.update(pid=pid, acquired_at=time.time() - age)
             (folder / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
             with self.subTest(age=age):
                 self.up(apply=True, project="app", expect=code)

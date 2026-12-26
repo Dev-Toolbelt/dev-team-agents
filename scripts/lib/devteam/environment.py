@@ -22,7 +22,7 @@ import stat
 import sys
 import unicodedata
 
-from . import docker, environment_approval, paths, project, tasks
+from . import docker, environment_approval, instruction_setup, paths, plugin_instructions, plugins, project, tasks
 from .errors import DevteamError, EnvError, UsageError
 
 MODES = ("docker", "local")
@@ -52,7 +52,8 @@ WATCHED_NAMES = (
     ".justfile", "Taskfile.yml", "Taskfile.yaml", "Procfile",
 ) + docker.COMPOSE_FILES + (docker.OVERRIDE_FILE,)
 WATCHED_PATHS = ("docs/project.md",)
-RUNNER_CONFIGS = (".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml")
+RUNNER_CONFIGS = (".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml", ".pnpmfile.cjs", "bunfig.toml",
+                  ".bunfig.toml")
 ENV_TEMPLATES = (".env.example", ".env.sample", ".env.template", ".env.dist", "example.env")
 LAUNCH_FILE = ".claude/launch.json"
 LAUNCH_MINIMAL = frozenset({"name", "runtimeExecutable", "runtimeArgs", "port"})
@@ -60,6 +61,8 @@ COMPOSE_OVERRIDES = ("compose.override.yaml", "compose.override.yml", "docker-co
                      docker.OVERRIDE_FILE)
 
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}\Z")
+#: A ``README*`` that is a text document: no extension, a language suffix, or a text one.
+_README = re.compile(r"README(?:[^/]*\.(?:md|markdown|rst|txt|adoc)|(?:\.[a-z]{2}[-_][a-z]{2})?)\Z", re.I)
 
 
 def _sha(data):
@@ -139,24 +142,54 @@ _FENCE = re.compile(r"^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~
 
 def _fenced_blocks(data):
     """The fenced code blocks of a Markdown file, fence lines included; an unclosed one runs to the end."""
-    out, fence = [], None
+    out, fence, column = [], None, 0
     for line in _lf(data).decode("latin-1").split("\n"):
         match = _FENCE.match(line)
         if fence is None:
             if match:
-                fence = match.group(1)
+                fence, column = match.group(1), match.start(1)
                 out.append(line)
             continue
         out.append(line)
-        if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+        if (match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence)
+                and match.start(1) <= column + 3 and not match.group(2).strip()):
             fence = None
     return "\n".join(out).encode("latin-1")
+
+
+def _without_devteam_blocks(data):
+    """``data`` without what devteam itself writes into an instruction file, so a sync is not drift.
+
+    That is a shipped plugin's block between its two markers and a rule block exactly as shipped. A marker that
+    is unterminated, repeated, altered or inside a code fence removes nothing.
+    """
+    lines = _lf(data).decode("latin-1").split("\n")
+    for name in sorted(plugins.discover(instruction_setup.CORE_ROOT)[0]):
+        try:
+            span = plugin_instructions._find_block(lines, name)
+        except ValueError:
+            continue
+        if span:
+            del lines[span[0]:span[1] + 1]
+    for rule in instruction_setup.RULE_BLOCKS:
+        try:
+            block = instruction_setup.block_template(rule).encode("utf-8").decode("latin-1").split("\n")
+        except DevteamError:
+            continue
+        code = plugin_instructions.code_flags(lines)
+        for index in range(len(lines) - len(block) + 1):
+            if not code[index] and lines[index:index + len(block)] == block:
+                del lines[index:index + len(block)]
+                break
+    return "\n".join(lines).encode("latin-1")
 
 
 def fingerprint(rel, data):
     """``sha256:<hex>`` of what matters in ``rel``; ``None`` when a ``package.json`` cannot be parsed."""
     name = posixpath.basename(rel)
     if name.lower().endswith(".md"):
+        if name in ("CLAUDE.md", "AGENTS.md"):
+            data = _without_devteam_blocks(data)
         return "sha256:" + _sha(_fenced_blocks(data))
     if name == "package.json":
         try:
@@ -176,10 +209,15 @@ def _is_compose_source(root, rel):
 
 
 def _watched(root):
-    """The watched files that exist, relative to ``root``."""
-    found = [name for name in _listing(root) if name.startswith("README") or name in WATCHED_NAMES]
+    """The watched files that exist, relative to ``root``.
+
+    One that resolves outside the checkout, or a ``README*`` that is no text document, is not watched.
+    """
+    found = [name for name in _listing(root)
+             if (name.startswith("README") and _README.match(name)) or name in WATCHED_NAMES]
     found += WATCHED_PATHS
-    return sorted(rel for rel in found if os.path.isfile(os.path.join(str(root), rel)))
+    return sorted(rel for rel in found if os.path.isfile(os.path.join(str(root), rel))
+                  and _inside(root, rel) is not None)
 
 
 # ── catalog validation ───────────────────────────────────────────────────────
@@ -192,6 +230,7 @@ class _Invalid(Exception):
 
 _SECRET_WORDS = frozenset({
     "password", "passwd", "pass", "pwd", "senha", "token", "secret", "key", "apikey", "credential", "credentials",
+    "passphrase", "dbpass", "dbpwd",
 })
 _VARIABLE = re.compile(r"\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)")
 #: Stands for a bare variable reference during the secret check: no redaction pattern takes it as a value.
@@ -199,7 +238,8 @@ _NO_VALUE = ";"
 
 
 def _secret_name(name):
-    return bool(_SECRET_WORDS.intersection(re.split(r"[-_.]+", name.lstrip("-").lower())))
+    words = re.split(r"[-_.]+", name.lstrip("-").lower())
+    return any(w in _SECRET_WORDS or w.endswith(("password", "passwd", "passphrase")) for w in words)
 
 
 def _has_secret(text):
@@ -248,7 +288,9 @@ def _path(root, value, field):
             or paths.is_absolute_on_any_platform(value)):
         raise _Invalid("invalid_path", field, "must be a relative path with forward slashes, without `~` or `..`")
     if _inside(root, value) is None:
-        raise _Invalid("invalid_path", field, "resolves outside the checkout")
+        # A cited file is named, so the user can tell which one; its text already passed the secret check.
+        named = docker._safe(value, MAX_RUN) + " " if field.startswith("sources[") else ""
+        raise _Invalid("invalid_path", field, named + "resolves outside the checkout")
     return posixpath.normpath(value)
 
 
@@ -360,17 +402,26 @@ def build_catalog(root, request):
     for rel, field in wanted.items():
         state, data = _read(root, rel)
         if state == "outside":
-            raise _Invalid("invalid_path", field, "resolves outside the checkout")
+            raise _Invalid("invalid_path", field, "{} resolves outside the checkout".format(docker._safe(rel, MAX_RUN)))
         print_ = None
         if state == "ok" and not _is_compose_source(root, rel):
             print_ = fingerprint(rel, data)
             if print_ is None:
                 state = "unreadable"
         if state != "ok":
-            raise _Invalid("source_unreadable", field, "is missing, too large or unreadable")
+            raise _Invalid("source_unreadable", field,
+                           "{} is missing, too large or unreadable".format(docker._safe(rel, MAX_RUN)))
         sources[rel] = print_
     _require_sources(modes, sources)
     return {"modes": modes, "sources": sources}
+
+
+def _says_something(root, rel):
+    """Whether a new watched file is drift: a Markdown file with no command block of the project's is not."""
+    if not rel.lower().endswith(".md"):
+        return True
+    state, data = _read(root, rel)
+    return state != "ok" or fingerprint(rel, data) != "sha256:" + _sha(b"")
 
 
 def catalog_state(root):
@@ -391,7 +442,7 @@ def catalog_state(root):
             out["removed"].append(rel)
         elif state != "ok" or (print_ is not None and fingerprint(rel, content) != print_):
             out["changed"].append(rel)
-    out["added"] = [rel for rel in _watched(root) if rel not in sources]
+    out["added"] = [rel for rel in _watched(root) if rel not in sources and _says_something(root, rel)]
     for key in ("changed", "added", "removed"):
         out[key] = sorted(docker._safe(rel, MAX_RUN) for rel in out[key])
     drifted = out["changed"] or out["added"] or out["removed"]
@@ -447,9 +498,9 @@ _REMOVERS = frozenset({"rm", "rimraf", "rmdir", "del", "erase", "rd", "unlink", 
 _WRITERS = frozenset({"cp", "mv", "ln", "mkdir", "touch", "dd", "chmod", "chown", "install", "rsync", "tee",
                       "truncate", "sed", "copy", "move"}) | _REMOVERS
 _DOWNLOADERS = frozenset({"curl", "wget", "invoke-webrequest", "iwr", "irm", "invoke-restmethod", "scp", "sftp"})
-_PM_SELECTORS = ("--prefix", "--cwd", "--dir", "--filter", "--workspace", "--workspaces", "--recursive", "--global",
-                 "--script-shell", "--userconfig", "--globalconfig", "--node-options", "--use-yarnrc")
-_PM_SHORT_SELECTORS = ("-C", "-F", "-w", "-r", "-g")
+#: The only options a package script run may carry before ``--``: a manager reads others as its own, in
+#: spellings and abbreviations a deny list does not keep up with.
+_PM_HARMLESS = frozenset({"--silent", "-s", "--quiet", "--if-present"})
 _PM_BUILTINS = frozenset({
     "add", "audit", "bin", "cache", "ci", "config", "create", "dedupe", "dlx", "exec", "global", "import", "info",
     "init", "install", "i", "link", "list", "ls", "login", "logout", "outdated", "pack", "patch", "plugin",
@@ -462,7 +513,11 @@ _DATA_PATTERNS = (
     ("images", r"--rmi\b|\brmi\b|\bimage\s+(?:rm|remove|prune)\b|\bsystem\s+prune\b"),
     ("database", r"\bdropdb\b|\bflush(?:all|db)\b|\bdrop\s+(?:database|schema|table)\b|\bdb:(?:drop|reset|wipe|fresh)\b"
                  r"|\bmigrate:(?:fresh|reset|refresh)\b|\bmigrate\s+reset\b|\bmanage\.py\s+(?:flush|reset_db)\b"
-                 r"|--force-reset\b|\bschema:drop\b|\bdatabase:drop\b"),
+                 r"|--force-reset\b|\bschema:drop\b|\bdatabase:drop\b|\bdb\s+reset\b|\bdatabase\s+drop\b"
+                 r"|\bdrop_?database\b|\bdjango-admin\s+(?:flush|reset_db)\b"),
+    # git's global options may come before the subcommand (`git -C .. clean`).
+    ("env", r"\bgit\s+(?:(?:-C|--git-dir|--work-tree|--namespace)\s+(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)\s+"
+            r"|-[^\s;&|]+\s+)*clean\b"),
     ("cache", r"\bcache[: ](?:clean|clear|flush|purge)\b|\bbuilder\s+prune\b"),
 )
 _REMOVE_TARGETS = (
@@ -476,6 +531,8 @@ _UNSAFE_VARIABLES = re.compile(
     r"(?:PATH|SHELL|BASH_ENV|ENV|IFS|NODE_OPTIONS|LD_\w+|DYLD_\w+|MAKEFLAGS|MAKEFILES|MFLAGS|MAKE|npm_config_\w+"
     r"|COMPOSE_(?:FILE|PROJECT_NAME|PROFILES|ENV_FILES|PROJECT_DIRECTORY|PATH_SEPARATOR)"
     r"|DOCKER_(?:HOST|CONTEXT|CONFIG|CERT_PATH|TLS\w*))\Z", re.I)
+#: Steps that change nothing a later compose step reads.
+_READ_ONLY = frozenset({"echo", "printf", "true", ":", "pwd", "ls"})
 #: What a catalogued command line may not contain: operators, substitutions, globs, expansions and escapes.
 _SHELL_SYNTAX = re.compile(r"[;&|<>`$()\\*?\[\]{}~#!^]|%[A-Za-z_][A-Za-z0-9_]*%")
 
@@ -574,8 +631,11 @@ def _segments(tokens):
     return [s for s in out if s[0] or s[1]]
 
 
-def _scan_body(root, cwd, text, kind, reach):
-    """Read one shell line of a catalogued command (``kind`` ``run``), a package script or a make recipe."""
+def _scan_body(root, cwd, text, kind, reach, moved=False):
+    """Read one shell line of a catalogued command (``kind`` ``run``), a package script or a make recipe.
+
+    ``moved``: an earlier line of the same shell changed folder. Returns whether it has by the end of this one.
+    """
     for label, pattern in _DATA_PATTERNS:
         if re.search(pattern, text, re.I):
             reach.removes.add(label)
@@ -586,11 +646,11 @@ def _scan_body(root, cwd, text, kind, reach):
     except ValueError:
         reach.unsupported.add("unbalanced quotes")
         segments = _segments(re.findall(r"[();<>|&]+|[^\s();<>|&\"']+", text))
-    moved = False
     for words, targets, piped in segments:
         if any(_outside(root, cwd, t) for t in targets):
             reach.risks.add("writes_outside")
         moved = _scan_segment(root, cwd, words, piped, kind, moved, reach)
+    return moved
 
 
 def _scan_segment(root, cwd, words, piped, kind, moved, reach):
@@ -726,14 +786,19 @@ def _script_call(words):
     for arg in rest[1:]:
         if arg == "--":
             break
-        if arg.startswith(_PM_SHORT_SELECTORS):
+        if arg.startswith("-") and arg not in _PM_HARMLESS:
             return None
-        if arg.startswith("-"):
-            # npm reads any unambiguous abbreviation of a long option, with one dash or two.
-            option = "--" + arg.split("=", 1)[0].lstrip("-")
-            if len(option) > 3 and any(selector.startswith(option) for selector in _PM_SELECTORS):
-                return None
     return rest[0]
+
+
+def _up_to_root(cwd):
+    """``cwd`` and every folder above it, up to the checkout root (``None``)."""
+    folder = posixpath.normpath(cwd) if cwd else "."
+    out = []
+    while folder not in (".", "", "/"):
+        out.append(folder)
+        folder = posixpath.dirname(folder)
+    return out + [None]
 
 
 # ── package scripts ──────────────────────────────────────────────────────────
@@ -754,12 +819,17 @@ def _bind_package(root, cwd, script, reach):
         for name in ("pre" + current, current, "post" + current):
             body = scripts.get(name)
             if isinstance(body, str):
+                moved = False
                 for line in body.splitlines():
-                    _scan_body(root, cwd, line, "script", reach)
+                    moved = _scan_body(root, cwd, line, "script", reach, moved)
         queue.extend(reach.scripts)
         reach.scripts = []
+    # The runner reads configs above where the folder really is; a symlink would be walked from the wrong place.
+    if os.path.normcase(os.path.realpath(os.path.join(str(root), cwd or "."))) \
+            != os.path.normcase(os.path.normpath(os.path.join(os.path.realpath(str(root)), cwd or "."))):
+        reach.unsupported.add("the folder of the command is reached through a symlink")
     files, bound_files = {}, [_join(cwd, "package.json")]
-    for rel in sorted({_join(folder, name) for folder in (cwd, None) for name in RUNNER_CONFIGS}):
+    for rel in sorted({_join(folder, name) for folder in _up_to_root(cwd) for name in RUNNER_CONFIGS}):
         state, content = _read(root, rel)
         if state == "ok":
             files[rel] = _sha(content)
@@ -774,7 +844,9 @@ def _bind_package(root, cwd, script, reach):
 # ── Makefiles ────────────────────────────────────────────────────────────────
 
 _MAKE_NAMES = ("GNUmakefile", "makefile", "Makefile")
-_MAKE_ASSIGN = re.compile(r"^(?:(?:export|override|private)\s+)*([^\s:#=?+!]+)\s*(::?=|\?=|\+=|=)\s*(.*)$")
+_MAKE_ASSIGN = re.compile(r"^(?:(?:export|override|private)\s+)*([^\s:#=?+!]+)\s*(:{1,3}=|\?=|\+=|=)\s*(.*)$")
+#: A backslash joins two lines only when it is not itself escaped.
+_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 _MAKE_FORBIDDEN = (
     (r"\$[({]\s*(?:shell|eval|call|file|guile)\b", "a $(shell ...) or generated rule in the Makefile"),
     (r"\$[({]\s*MAKE\b", "a recursive make"),
@@ -801,7 +873,7 @@ class _Makefile:
             self.reach.unsupported.add("an included file cannot be read inside the checkout")
             return
         self.files[rel] = _sha(_lf(data))
-        self._parse(_lf(data).decode("utf-8", "replace").replace("\\\n", " "), depth)
+        self._parse(_CONTINUATION.sub(r"\1 ", _lf(data).decode("utf-8", "replace")), depth)
 
     def _parse(self, text, depth):
         current = []
@@ -860,11 +932,16 @@ class _Makefile:
                 self.reach.unsupported.add("a Makefile line that cannot be read")
             return []
         tail, semicolon, inline = tail.lstrip(":").partition(";")
+        # A target make computes or globs could name any prerequisite, and so hide any recipe from `follow`.
+        if re.search(r"[$*?\[]", head):
+            self.reach.unsupported.add("a computed or wildcard target in the Makefile")
         if _MAKE_ASSIGN.match(tail.strip()):
             self._assign(_MAKE_ASSIGN.match(tail.strip()))
             return []
         targets = head.split()
-        if any("%" in t or "$" in t for t in targets):
+        if ".ONESHELL" in targets:
+            self.reach.unsupported.add("`.ONESHELL` in the Makefile")
+        if any("%" in t for t in targets):
             self.patterns = True
         if ".DEFAULT" in targets or (".SUFFIXES" in targets and tail.strip()):
             self.reach.unsupported.add("a default or suffix rule in the Makefile")
@@ -880,6 +957,8 @@ class _Makefile:
         # `ENV=dev` is an ordinary make variable; only an exported shell `ENV` changes a shell.
         if name in ("SHELL", ".SHELLFLAGS", ".RECIPEPREFIX") or (name != "ENV" and _UNSAFE_VARIABLES.match(name)):
             self.reach.unsupported.add("a Makefile variable that changes what runs")
+        if "$" in name:
+            self.reach.unsupported.add("a computed variable name in the Makefile")
         values = self.variables.setdefault(name, [])
         if operator == "+=" and values:
             values[:] = ["{} {}".format(v, value).strip() for v in values]
@@ -929,6 +1008,20 @@ class _Makefile:
             for line in rule["recipe"]:
                 _scan_body(self.root, self.cwd, self.expand(line, automatic), "recipe", self.reach)
 
+    def check_remade(self):
+        """A rule that could rebuild a file make reads would run before any recipe, and change what follows."""
+        read = {posixpath.normpath(f) for f in self.files}
+        for target, rule in self.rules.items():
+            if "%" in target:
+                shape = re.compile(".*".join(re.escape(part) for part in target.split("%", 1)) + r"\Z")
+                # A recipe of bare `:` writes nothing.
+                hit = any(line != ":" for line in rule["recipe"]) \
+                    and any(shape.match(posixpath.basename(f)) for f in read)
+            else:
+                hit = _join(self.cwd, target) in read
+            if hit:
+                self.reach.unsupported.add("a rule that rebuilds a file make reads")
+
 
 def _bind_make(root, cwd, words, reach):
     """``(bound, bound_files)`` of ``make <target> [VAR=value]...``."""
@@ -951,10 +1044,12 @@ def _bind_make(root, cwd, words, reach):
         return None, []
     makefile = _Makefile(root, cwd, reach)
     makefile.load(_join(cwd, main))
+    makefile.check_remade()
     makefile.variables.update(overrides)
     makefile.follow(targets[0])
-    if len(reach.compose) > 1:
-        reach.unsupported.add("more than one compose call")
+    # make gives compose an environment of its own (exports, variables, earlier lines) that no preview shows.
+    if reach.compose:
+        reach.unsupported.add("a make command that reaches Docker Compose is never remembered")
     return {"files": makefile.files}, [rel for rel, digest in makefile.files.items() if digest]
 
 
@@ -1071,6 +1166,10 @@ def _refused(exc):
     return "preview_refused", docker._safe(str(exc.details.get("reason") or "refused"), 80)
 
 
+def _local_context(value):
+    return isinstance(value, str) and "://" not in value and os.path.isabs(value)
+
+
 def _dockerfiles(root, config, asks):
     """``{service: [path, digest]}`` of every ``build`` service; one that cannot be read asks."""
     out = {}
@@ -1079,14 +1178,18 @@ def _dockerfiles(root, config, asks):
         if not build:
             continue
         build = build if isinstance(build, dict) else {"context": build}
+        # Compose resolves a local context to an absolute path; anything else is fetched from elsewhere.
+        context, extra = build.get("context"), build.get("additional_contexts") or {}
+        others = list(extra.values()) if isinstance(extra, dict) else [str(e).partition("=")[2] for e in extra]
+        if not _local_context(context) or not all(
+                str(o).startswith("service:") or _local_context(o) for o in others):
+            asks.append(("unreadable_dockerfile", docker._safe(str(name), 80)))
+            continue
         if build.get("dockerfile_inline"):
             out[name] = None  # the text is part of the configuration, so `config_digest` holds it
             continue
-        context, dockerfile = build.get("context") or ".", build.get("dockerfile") or "Dockerfile"
-        state, data, path = "remote", None, None
-        if "://" not in context and not context.startswith("git@"):
-            path = os.path.join(str(root), context, dockerfile)
-            state, data = _read(root, path)
+        path = os.path.join(context, build.get("dockerfile") or "Dockerfile")
+        state, data = _read(root, path)
         if state != "ok":
             asks.append(("unreadable_dockerfile", docker._safe(str(name), 80)))
             continue
@@ -1126,7 +1229,15 @@ def _bind_compose(compose, cwd, call, default_stop, asks):
                 asks.append(("project_conflict", "another checkout uses this project name"))
             if call["project"] and call["project"] not in [name] + own:
                 asks.append(("project_conflict", "the command names a project this checkout does not own"))
-            name, config, digest, flags = command_name, None, None, []
+            name = command_name
+            # A stop reads the configuration too: a provider or a `pre_stop` hook in it runs on `down`.
+            own_files = docker.discovery_files(root, isolated=True)
+            docker._guard_references(own_files + [f for f in files if f not in own_files])
+            config, digest = docker.compose_config_digest(files, wd, name, engine.pin)
+            if config is None:
+                raise EnvError("unreadable", details={"reason": "config_unreadable"})
+            flags = [r for r in docker.compose_risks(config, docker.norm(root))
+                     if r["flag"] in ("provider", "privileged_hook")]
     except DevteamError as exc:
         asks.append(_refused(exc))
         return None, [], None, []
@@ -1136,19 +1247,42 @@ def _bind_compose(compose, cwd, call, default_stop, asks):
             asks.append(("compose_files_differ", None))
         elif _command_project(root, cwd, call, own_files) != name:
             asks.append(("project_conflict", "the command would use another project name"))
+    # Without `-f`, compose run from another folder may read that folder's `.env`, which no preview read.
+    if not call["files"] and files and os.path.normcase(os.path.realpath(os.path.join(root, cwd or "."))) \
+            != os.path.normcase(os.path.dirname(os.path.realpath(files[0]))):
+        asks.append(("compose_files_differ", "the command runs outside the folder of the compose file"))
+    if not _all_previewed(config, call["services"]):
+        asks.append(("unsupported_form", "a named service is not in the previewed configuration"))
     relative = [_relative(root, f) for f in files]
-    bound = {"project": name, "files": relative}
+    bound = {"project": name, "files": relative, "config_digest": digest}
+    preview = {"project": name, "config_digest": digest}
     if call["verb"] != "up":
-        return bound, [], None, []
+        return bound, relative, preview, flags
     published = sorted(
         [str(service), str(port.get("host_ip") or ""), str(port.get("published") or ""), str(port.get("target") or ""),
          str(port.get("protocol") or "")]
         for service, body in (config.get("services") or {}).items() if isinstance(body, dict)
         for port in body.get("ports") or [] if isinstance(port, dict))
     dockerfiles = _dockerfiles(root, config, asks)
-    bound.update(config_digest=digest, reused=sorted(target["reused"]), ports=published, dockerfiles=dockerfiles)
+    bound.update(reused=sorted(target["reused"]), ports=published, dockerfiles=dockerfiles)
     bound_files = relative + [entry[0] for entry in dockerfiles.values() if entry]
-    return bound, bound_files, {"project": name, "config_digest": digest}, flags
+    return bound, bound_files, preview, flags
+
+
+def _all_previewed(config, services):
+    """Whether every named service, and what it depends on, is in ``config``: one behind a profile is not."""
+    known = config.get("services") or {}
+    queue, seen = list(services), set()
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        service = known.get(name)
+        if not isinstance(service, dict):
+            return False
+        queue.extend(service.get("depends_on") or ())
+    return True
 
 
 # ── launch.json ──────────────────────────────────────────────────────────────
@@ -1166,6 +1300,9 @@ def _bind_launch(root, step, reach):
         words = shlex.split(step["run"])
         matching = [e for e in entries
                     if isinstance(e, dict) and [e.get("runtimeExecutable")] + list(e.get("runtimeArgs") or []) == words]
+        names = [e.get("name") for e in entries if isinstance(e, dict)]
+        if any(names.count(e.get("name")) > 1 for e in matching):
+            reach.unsupported.add("two entries of launch.json share a name")
     except (ValueError, TypeError, KeyError, RecursionError):
         return {"file": _sha(data)}  # it cannot be read, so any change to it ends the approval
     extra = [e for e in matching
@@ -1212,6 +1349,7 @@ def _plan(compose, catalog, action, mode, services):
     else:
         entries = _narrow(starts if action == "start" else block["stop"], services, asks)
 
+    touched = False  # an earlier step may have written what compose reads
     for step in entries:
         run, cwd = step["run"], step.get("cwd")
         if run is None:
@@ -1228,6 +1366,11 @@ def _plan(compose, catalog, action, mode, services):
             elif launch is not None:
                 bound = dict(bound, launch=launch)
                 files = files + [LAUNCH_FILE]
+        if form and reach.compose and touched:
+            reach.unsupported.add("an earlier step that is not read-only, before compose")
+            form = None
+        if run is not None:
+            touched = touched or (form != "compose" and run.split()[0] not in _READ_ONLY)
         for call in reach.compose if form else []:
             compose_bound, compose_files, seen, risks = _bind_compose(compose, cwd, call, default_stop, asks)
             bound = dict(bound, compose=compose_bound)
@@ -1253,7 +1396,15 @@ def _plan(compose, catalog, action, mode, services):
         digest = _sha(_canonical({"v": 1, "checkout": os.path.realpath(root), "action": action, "mode": mode,
                                   "services": services, "commands": bound_list}))
     return {"commands": commands, "flags": flags, "preview": preview, "plan_digest": digest, "asks": asks,
-            "setup": [{"run": s["run"], "cwd": s.get("cwd"), "source": s["source"]} for s in setup]}
+            "setup": [{"run": s["run"], "cwd": s.get("cwd"), "source": s["source"], "risks": _setup_risks(root, s)}
+                      for s in setup]}
+
+
+def _setup_risks(root, step):
+    """What reading a setup step found, in the shape of ``ask``: no approval covers it, so the user sees it."""
+    reach = read_command(root, step.get("cwd"), step["run"])[3]
+    return ([{"reason": "risky_shape", "detail": shape} for shape in sorted(reach.risks)]
+            + [{"reason": "removes_data", "detail": what} for what in sorted(reach.removes)])
 
 
 def _unknown(reason, message, valid):

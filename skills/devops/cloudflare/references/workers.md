@@ -28,6 +28,8 @@ vars = { APP_ENV = "staging" }
 
 ## Deploy Commands
 
+Starting a project's local environment follows `.dev-team-agents/skills/devops/local-environment/SKILL.md`.
+
 ```bash
 wrangler deploy                    # deploy to production
 wrangler deploy --env staging      # deploy to named environment

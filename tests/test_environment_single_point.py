@@ -30,13 +30,17 @@ RAW_START_STOP = re.compile("|".join((
     r"\b(?:sail|vagrant) (?:up|down|halt)\b",
     r"\bartisan serve\b|\bmanage\.py runserver\b|\brails (?:s|server)\b|\bflask run\b|\bphp -S\b|\bng serve\b",
     r"\buvicorn \S+:\S+",
+    r"\bwrangler dev\b",
 )))
 
 #: `(file, line pattern, why that line may stay)`. An entry that matches nothing fails the scan.
 ALLOWLIST = (
     (SKILL, r"", "the owner of local start and stop"),
     ("skills/devops/docker-dev/SKILL.md", r"Never a raw `docker compose", "a prohibition"),
-    ("skills/devops/docker-dev/SKILL.md", r"^docker compose up -d --build app$", "rebuild of a running service"),
+    ("skills/devops/docker-dev/SKILL.md", r"^docker compose -p <project> -f <config_file> up -d --build app$",
+     "rebuild of a running service"),
+    ("skills/devops/cloudflare/references/workers.md", r"^wrangler dev +# local dev server$",
+     "CLI reference; the section points at local-environment"),
     ("skills/devops/cicd-github/SKILL.md", r"IMAGE_TAG=.* docker compose up -d", "deploy on a server"),
     ("skills/devops/cicd-gitlab/SKILL.md", r"IMAGE_TAG=.* docker compose up -d", "deploy on a server"),
     ("skills/devops/cicd-jenkins/SKILL.md", r"IMAGE_TAG=.* docker compose up -d", "deploy on a server"),

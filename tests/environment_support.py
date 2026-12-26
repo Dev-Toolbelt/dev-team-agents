@@ -40,7 +40,7 @@ def _codex(label, options):
 
 def _opencode(label, options):
     questions = [{"question": QUESTION, "options": options}]
-    return {"sessionID": "s1", "tool": "question", "tool_name": "AskUserQuestion",
+    return {"sessionID": "s1", "tool": "question", "tool_name": "AskUserQuestion", "parent_known": True,
             "tool_input": {"questions": questions},
             "output": 'User has answered your questions: "{}"="{}". You can now continue.'.format(QUESTION, label)}
 

@@ -150,8 +150,10 @@ def _option_text(body):
         run = command["run"]
         run = "stop the process this session started" if run is None else _one_line(run)
         commands.append("{} (in {})".format(run, _one_line(command["cwd"] or ".")))
-    text = "{} {} in {} mode{}: {}".format(
+    preview = body["preview"]
+    text = "{} {} in {} mode{}{}: {}".format(
         "Start" if body["action"] == "start" else "Stop", _one_line(body["path"]), body["mode"],
+        ", compose project {}".format(_one_line(preview["project"])) if preview else "",
         ", services {}".format(", ".join(body["services"])) if body["services"] else "", "; then ".join(commands))
     flags = ["{} {}{}".format(_one_line(f["service"] or "project"), f["flag"],
                               " ({})".format(_one_line(f["detail"])) if f["detail"] else "")
@@ -341,6 +343,10 @@ def capture(payload, roots, provider="auto", now=None):
         return 0
     # The opencode plugin could not tell whether the session has a parent.
     if "parent_unresolved" in payload:
+        return 0
+    # An opencode payload (the dispatcher's marker, or its camel-case `sessionID`) must state that the session
+    # has no parent: silence is what a plugin that never looked, an older one included, sends for a child.
+    if (provider == "opencode" or "sessionID" in payload) and payload.get("parent_known") is not True:
         return 0
     questions = autopilot._questions_asked(payload)
     if not questions:

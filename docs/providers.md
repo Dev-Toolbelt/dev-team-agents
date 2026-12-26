@@ -136,6 +136,12 @@ Checked 2026-12-05. The gate reads the live tool list on each run, so a stale ro
 
 ---
 
+## Remembered environment approvals
+
+`/devteam:up` and `/devteam:down` remember an answer only when the PostToolUse hook can tie it to the user. Claude Code is read from `AskUserQuestion` and Codex from `request_user_input`; an answer from a sub-agent stores nothing, and Codex Desktop's asynchronous question is not captured when it returns before the answer. opencode is read from its `question` tool through the plugin, which must state that the session has no parent (`parent_known`), so an older plugin's answers are not stored. Where nothing is captured, every run asks. The rules are in the [catalog contract](specs/local-environment-catalog-contract.md) § The capture hook.
+
+---
+
 ## Native sprint conversations
 
 The sprint graph is shared by all providers. An unattended Codex run additionally uses durable

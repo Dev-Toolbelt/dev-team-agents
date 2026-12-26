@@ -809,7 +809,8 @@ const server: Plugin = async ({ client, directory }) => {
         const answer = typeof output.output === "string" ? output.output : JSON.stringify(output.output ?? "")
         // A sub-agent's answer is marked with `parent_id` (ADR-0127): it never stores an environment approval.
         // The lookup is what records a session's parent when no `session.updated` did. A title may be cached
-        // without it; when parentage stays unknown the payload says so, and no approval is stored.
+        // without it; when parentage stays unknown the payload says so, and no approval is stored. A session with
+        // no parent is stated as `parent_known`: the capture stores nothing for a payload that says neither.
         await sessionTitle(input.sessionID)
         if (!parentageKnown(input.sessionID) && !lookupFailedRecently(input.sessionID)) await lookupSession(input.sessionID)
         const payload = JSON.stringify({
@@ -819,6 +820,7 @@ const server: Plugin = async ({ client, directory }) => {
           cwd: directory,
           parent_id: parentBySession.get(input.sessionID),
           ...(parentageKnown(input.sessionID) ? {} : { parent_unresolved: true }),
+          ...(topSessions.has(input.sessionID) && !parentBySession.has(input.sessionID) ? { parent_known: true } : {}),
           ...(known && typeof known === "object" ? { tool_input: known } : {}),
           output: answer.slice(-OUTPUT_KEPT),
         })

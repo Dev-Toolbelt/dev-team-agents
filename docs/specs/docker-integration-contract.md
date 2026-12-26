@@ -321,6 +321,12 @@ per published port instead of one per address family). Entries are sorted by `ho
   - `shared_namespace` (`detail`: the value) — a `container:` or `service:` value of `network_mode`, `pid` or `ipc`;
   - `build_ssh`, `build_network_host`, `build_entitlements` (`detail`: the entitlements);
   - `privileged_hook` — a `post_start` or `pre_stop` hook with `privileged: true`;
+  - `provider` (`detail`: the provider type) — Compose runs a host program for the service; `use_api_socket`;
+  - `env_file_outside_checkout` (`service: null`, `detail`: the path, or `<file>: env_file could not be read`) — an
+    `env_file` of a compose file, or of one it includes or extends, that resolves outside the checkout or cannot be
+    placed; read from the source files, since Compose drops the key from the resolved configuration (added 2026-12-26);
+  - `secret_outside_checkout`, `config_outside_checkout` (`service: null`, `detail`: `<name>: <file>`) — a top-level
+    `secrets` or `configs` `file:` that resolves, symlinks followed, outside the working directory (added 2026-12-26);
   - `root_file_ignored` (added 2026-12-01, S101) — `service: null`, when `files_source` is `mapped` and a root compose file
     exists; `detail` `project.json maps <files>; <root_file> at the root is not used`.
 - **One start at a time** (added 2026-12-25, ADR-0127): once the target is resolved, `--apply` takes a store lock keyed by the
@@ -574,3 +580,5 @@ the 2026-12-01 amendments `apply_required` (2), `file_or_clear` (2), `invalid_ma
 - 2026-12-01 | software-architect | Scoped-review fix round: `down` refuses `files_changed` (4, `started_with`, `current`) and `stop` skips with it when a stack's `config_files` label differs from the Discovery files (label read for comparison only, never as `-f`); `clean` unaffected (removes by ID); `root_file_ignored` risk on `up`; the streamed pre-Compose error line carries `event: "error"` and `exit_code`; output redaction is best-effort; `down`'s `stopped` comes from a container list read after `compose down`; the app falls back to the non-stream call when a CLI rejects `--stream` | User decisions R1 and R2 (2026-12-01); scoped-review findings
 - 2026-12-25 | backend-developer | `status --volumes` and `down --volumes --expect` for isolated worktree stacks (`not_isolated`, `volumes_changed`, `volumes_removed`); `down --if-idle` (`stack_not_idle`); `unsafe_name` in `status --volumes` and the `clean` preview | ADR-0125, docs/specs/teardown.md § B
 - 2026-12-25 | software-architect | `up --apply` takes a lock per compose project name and refuses a second simultaneous start with `up_in_progress` (4, `details.project`); no response field changes | ADR-0127 lets sub-agents start a stack, and parallel ones could otherwise run `compose up` for the same project at once
+- 2026-12-26 | backend-developer | `risks` gains `provider`, `use_api_socket`, `secret_outside_checkout` and `config_outside_checkout` | user decision in the environment catalog review (ADR-0127)
+- 2026-12-26 | backend-developer | `risks` gains `env_file_outside_checkout` | user decision in the environment catalog re-review (ADR-0127)

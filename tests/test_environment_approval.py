@@ -176,6 +176,27 @@ class CaptureTest(support.EnvCase):
         self.assertFalse(self.record_file().exists())
 
 
+class OpencodeParentageTest(support.EnvCase):
+    """An opencode answer counts only when the plugin states that the session has no parent."""
+
+    def setUp(self):
+        super().setUp()
+        self.native_project()
+
+    def test_an_answer_without_a_statement_of_parentage_stores_nothing(self):  # [spec:local-environment-catalog#S20]
+        offered = self.request()
+        stated = support.answer("opencode", offered["label"], offered["option_text"])
+        silent = {k: v for k, v in stated.items() if k != "parent_known"}
+        # An old plugin's payload is known by the dispatcher's marker, and by `sessionID` without it.
+        for name, provider, payload in (("old plugin", "opencode", silent), ("no marker", "claude", silent),
+                                        ("not true", "opencode", dict(silent, parent_known="true"))):
+            with self.subTest(case=name):
+                self.hook(provider, payload)
+                self.assertEqual(self.approvals(), [])
+        self.hook("opencode", stated)
+        self.assertEqual(len(self.approvals()), 1)
+
+
 class MachineBindingTest(support.EnvCase):
     def setUp(self):
         super().setUp()

@@ -62,11 +62,11 @@ An unknown key anywhere in the block is refused. The key is additive: `project.S
 
 | Source | Bytes hashed |
 |---|---|
-| Markdown (`.md`) | The fenced code blocks, fence lines included, in order, with LF line endings |
+| Markdown (`.md`) | The fenced code blocks, fence lines included, in order, with LF line endings. A closing fence is indented at most 3 columns past its opening one. In `CLAUDE.md` and `AGENTS.md`, what devteam manages is left out first: a `<!-- devteam:plugin <name> -->` block with its end marker, and a shipped rule block copied exactly. An unterminated, repeated, altered or fenced marker excludes nothing |
 | `package.json` | Canonical JSON (sorted keys, no spaces) of `scripts` |
 | Any other run file | The whole file with LF line endings |
 
-**Watched root files.** `record` adds to `sources` every one of these that exists at the root, used or not, so one that appears later is `added`: `README*`, `CLAUDE.md`, `AGENTS.md`, `package.json`, `Makefile`, `makefile`, `GNUmakefile`, `justfile`, `Justfile`, `.justfile`, `Taskfile.yml`, `Taskfile.yaml`, `Procfile`, and the compose files and override of `docker.py` (`COMPOSE_FILES`, `OVERRIDE_FILE`). `docs/project.md` is watched the same way. A source is read up to 1 MiB; a larger or unreadable one refuses `record` and is drift for `show`.
+**Watched root files.** `record` adds to `sources` every one of these that exists at the root, used or not, so one that appears later is `added`: `README*`, `CLAUDE.md`, `AGENTS.md`, `package.json`, `Makefile`, `makefile`, `GNUmakefile`, `justfile`, `Justfile`, `.justfile`, `Taskfile.yml`, `Taskfile.yaml`, `Procfile`, and the compose files and override of `docker.py` (`COMPOSE_FILES`, `OVERRIDE_FILE`). `docs/project.md` is watched the same way. A file that is only watched is skipped when it resolves outside the checkout, and so is a `README*` that is no text document (accepted: no extension, a language suffix such as `README.pt-BR`, or `.md`, `.markdown`, `.rst`, `.txt`, `.adoc`). A new watched Markdown file with no code block of the project's own is not `added`. A source is read up to 1 MiB; a larger or unreadable one refuses `record` and is drift for `show`.
 
 #### `devteam environment show --path P [--action start|stop] [--mode docker|local] [--service S]…` — covers S6–S8, S11–S15, S21–S28, S33, S39, S40 — new, read-only
 
@@ -84,9 +84,9 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 | `action`, `mode` | string \| null | As requested or resolved |
 | `services` | string[] | The requested subset, sorted; `[]` means all |
 | `commands` | `[{run, cwd, source, service, port, form, bound_files}]` | What would run, in order. `form` is `null` for an unsupported command. `bound_files` lists the paths whose contents are in the digest |
-| `setup` | `[{run, cwd, source}]` | Setup steps of the mode. Never part of `commands` or of an approval |
-| `flags` | `[{service, flag, detail}]` | The preview's `risks` for a compose start; else `[]` |
-| `preview` | `{project, config_digest}` \| null | From the `devteam docker up` preview |
+| `setup` | `[{run, cwd, source, risks}]` | Setup steps of the mode. Never part of `commands` or of an approval. `risks` is `[{reason, detail}]` with the `risky_shape` and `removes_data` found in the step |
+| `flags` | `[{service, flag, detail}]` | The preview's `risks` for a compose start; for a compose stop only `provider` and `privileged_hook`; else `[]` |
+| `preview` | `{project, config_digest}` \| null | The compose project the digest binds and the sha256 of its configuration: from the `devteam docker up` preview for a start, read with `compose config` for a stop |
 | `plan_digest` | string \| null | 64 hex; `null` when `ask` holds a reason that prevents binding |
 | `approved` | bool | A stored approval has this `plan_digest` for this checkout, action, mode and services |
 | `approved_at` | string \| null | ISO-8601 UTC |
@@ -110,10 +110,10 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 | `risky_shape` | A command, script or recipe pipes into a shell, uses `sudo`, downloads, writes outside the checkout or runs `rm`; `detail` names which | No |
 | `removes_data` | It removes volumes, images, databases, caches or `.env` | No |
 | `risk_flag` | A compose flag other than the three coverable ones; `detail` is the flag. One entry per flag | No |
-| `unreadable_dockerfile` | A `build` service's Dockerfile cannot be read inside the checkout; `detail` is the service | No |
-| `compose_files_differ` | The command's own `-f` files are not the Discovery files the CLI would use | No |
+| `unreadable_dockerfile` | A `build` service's Dockerfile cannot be read inside the checkout, or its context or an additional context is not an absolute local path once Compose resolved it (it is then remote); `detail` is the service | No |
+| `compose_files_differ` | The command's own `-f` files are not the Discovery files the CLI would use, or a command without `-f` runs in another folder than that of the first compose file, whose `.env` the preview read | No |
 | `project_conflict` | `devteam docker project` reports a `conflict`; the command's own project name differs from that project's, or names one this checkout does not own; or a stop targets a name another checkout uses | No |
-| `preview_refused` | The `up` preview was refused; `detail` is its `details.reason`. A compose command under a remote Docker context always carries `remote_context`, and has no `plan_digest` | No |
+| `preview_refused` | The `up` preview, or the reading of a stop's configuration (`config_unreadable`, `remote_include`), was refused; `detail` is its `details.reason`. A compose command under a remote Docker context always carries `remote_context`, and has no `plan_digest` | No |
 | `engine_unavailable` | The engine did not answer; `detail` is `engine.reason` | No |
 | `not_approved` | No stored approval has this digest; omitted when `plan_digest` is `null`, because another reason is then present | Yes |
 
@@ -125,15 +125,17 @@ Checks only the skill can make are live and are not in `ask`: a port held by som
 
 | `form` | Accepted shape | Bound |
 |---|---|---|
-| `package_script` | `npm run <s>`, `npm start`, `pnpm [run] <s>`, `yarn [run] <s>`, `bun run <s>`, with literal arguments; no option that selects another package or folder | The `scripts` block and `packageManager` of the `package.json` in `cwd`, and `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `pnpm-workspace.yaml` in `cwd` and at the root, absent ones included |
-| `make_target` | `make <target>` with literal `VAR=value` arguments | The Makefile and every literal local `include`. A recipe whose only compose call is a plain `up`, `down` or `stop` also binds the `compose` row |
-| `compose` | `docker compose [-p <n>] [-f <f>]… up -d [<service>…]` or `down`, or `stop [<service>…]`; no other option | Project name and compose file paths. For a start also: `config_digest`, every volume and network name behind `reuses_volumes` in full, the published ports, and the contents of each `build` service's Dockerfile |
+| `package_script` | `npm run <s>`, `npm start`, `pnpm [run] <s>`, `yarn [run] <s>`, `bun run <s>`, with literal arguments; before `--` the only options are `--silent`, `-s`, `--quiet` and `--if-present` | The `scripts` block and `packageManager` of the `package.json` in `cwd`, and `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `pnpm-workspace.yaml`, `.pnpmfile.cjs`, `bunfig.toml` and `.bunfig.toml` in every folder from `cwd` up to the root, absent ones included |
+| `make_target` | `make <target>` with literal `VAR=value` arguments, reaching no Docker Compose call | The Makefile and every literal local `include` |
+| `compose` | `docker compose [-p <n>] [-f <f>]… up -d [<service>…]` or `down`, or `stop [<service>…]`; no other option. Every named service, and what it depends on, is in the previewed configuration (one behind a profile is not) | Project name, compose file paths and `config_digest`, for a start and for a stop. For a start also: every volume and network name behind `reuses_volumes` in full, the published ports, and the contents of each `build` service's Dockerfile |
 | `direct` | One program with literal arguments that is not a known runner (`poetry`, `composer`, `npx`, `uv run` and similar) or a shell, takes no inline code and is not given as a path. A wrapper around another program (`doppler`, `dotenv`, `strace` and similar) is not accepted, nor is an argument that names a runner, shell, package manager, `make` or `docker` | The text itself |
 | `session_process` | The default local stop | The mode's start commands |
 
-- Everything else is `unsupported_form`: a shell script file, a known runner, a shell, a wrapper around another program, a program named in the arguments, inline code, a program given as a path, `just`, `task`, `Procfile`; a shell operator or substitution in `run`; in a Makefile, a dynamic include, `$(shell …)`, `!=`, a `+` recipe line or a recursive `make`; and a package script or recipe that runs a shell script file, another runner or compose in any other form. Operators inside a package script's own body are allowed, because the body is bound.
-- `risky_shape` and `removes_data` are looked for in `run` and in every bound script and recipe the command reaches.
-- **`launch.json`.** When an entry of `.claude/launch.json` runs the same command, its full content is bound too. An entry holding only `name`, `runtimeExecutable`, `runtimeArgs` and `port`, all matching the catalogued step, binds nothing more, because that is the entry § Start creates.
+- Everything else is `unsupported_form`: a shell script file, a known runner, a shell, a wrapper around another program, a program named in the arguments, inline code, a program given as a path, `just`, `task`, `Procfile`; a shell operator or substitution in `run`; in a Makefile, a dynamic include, `$(shell …)`, `!=`, a `+` recipe line, a recursive `make` or any Docker Compose call; and a package script or recipe that runs a shell script file, another runner or compose. Operators inside a package script's own body are allowed, because the body is bound.
+- **A `make` command that reaches Docker Compose is `unsupported_form`, for a start and a stop, whatever the recipe:** make gives compose an environment of its own that no preview shows. A step that reaches compose after a command that is not `echo`, `printf`, `true`, `:`, `pwd`, `ls` or `docker compose` is `unsupported_form` too.
+- **Also unsupported:** `.ONESHELL`; a target that holds `$`, `*`, `?` or `[`, or a variable name that holds `$`; a rule whose target is a Makefile or include that make reads (a `%` rule whose recipe is only `:` is accepted); `SHELL` or `.SHELLFLAGS` assigned in any form; a package script whose folder is reached through a symlink; in a package script body, a package manager after a `cd` on an earlier line.
+- `risky_shape` and `removes_data` are looked for in `run` and in every bound script and recipe the command reaches. `removes_data` includes `git clean` (global options before `clean` included), `supabase db reset`, `database drop` and `dropDatabase`.
+- **`launch.json`.** When an entry of `.claude/launch.json` runs the same command, its full content is bound too. An entry holding only `name`, `runtimeExecutable`, `runtimeArgs` and `port`, all matching the catalogued step, binds nothing more, because that is the entry § Start creates. A matching entry whose `name` another entry also has is `unsupported_form`.
 - **`plan_digest`** is the sha256 hex of the canonical JSON of `{v: 1, checkout, action, mode, services, commands}`, where `checkout` is the realpath and each command is `{run, cwd, form, bound}`.
 
 #### `devteam environment record --path P --from <file|->` — covers S1–S3, S5, S49 — new, write
@@ -152,7 +154,7 @@ Checks only the skill can make are live and are not in `ask`: a port held by som
 | `invalid_text` | A line break, control or invisible character |
 | `secret_value` | A secret-looking value. Stricter than `tasks.redact`: any non-empty value attached to a password, token, secret or key option or variable, however short, and any `-p<value>`. A bare variable reference (`$DB_PASSWORD`) is not a secret, but makes the form unsupported |
 | `invalid_path` | A path rule is broken |
-| `source_unreadable` | A listed source is missing, too large or unreadable |
+| `source_unreadable` | A listed source is missing, too large or unreadable. The message names the file, as `invalid_path` does for a source that resolves outside the checkout |
 | `not_bound` (3) | See above |
 
 A lock timeout exits 4 as elsewhere.
@@ -162,7 +164,7 @@ A lock timeout exits 4 as elsewhere.
 - Rebuilds the plan exactly as `show` does. It takes no command text from the caller.
 - **Response**: `{path, action, mode, services, plan_digest, already_approved, label, option_text, expires_at}`.
   - `label`: `Run and remember on this machine` for `start`, `Stop and remember on this machine` for `stop`.
-  - `option_text`: one line in English, at most 600 characters: the checkout, action, mode, every command in order with its folder, every flag with its detail, and `ref <first 12 hex of plan_digest>`.
+  - `option_text`: one line in English, at most 600 characters: the checkout, action, mode, the compose project name when compose is reached, every command in order with its folder, every flag with its detail, and `ref <first 12 hex of plan_digest>`.
   - With `already_approved: true`, nothing is written and `label`, `option_text` and `expires_at` are `null`.
 - **Use**: the option's label is `label` and its description is `option_text`, both word for word. Where a provider's options are bare strings, `option_text` is the question's title. The plain choice next to it is `Run once` (or `Stop once`).
 - A pending request expires after 30 minutes. A new one for the same checkout, action, mode and services replaces the old.
@@ -182,7 +184,7 @@ A lock timeout exits 4 as elsewhere.
   3. the chosen label is exactly one of the two labels, after removing one trailing recommendation suffix;
   4. exactly one option of that question has that label, and its description (or the question's title, for bare-string options) equals the `option_text` of exactly one pending request that has not expired and whose label is the chosen one.
 - It stores the pending request's digest, never one computed again, and removes the request (S18). Any other answer to that question removes the pending request it showed and stores nothing.
-- **opencode**: the plugin sends `parent_id` with the question answer, as it does with other calls; today it does not. When neither a successful `client.session.get` nor a session event with a `parentID` field told whether the session has a parent, it sends `parent_unresolved: true` instead, and nothing is stored. Autopilot consent ignores that field. On opencode 2.x (ADR-0129) a lookup that returns anything but the asked session counts as failed.
+- **opencode**: the plugin sends `parent_id` with the question answer, as it does with other calls. When neither a successful `client.session.get` nor a session event with a `parentID` field told whether the session has a parent, it sends `parent_unresolved: true` instead, and nothing is stored. Autopilot consent ignores that field. On opencode 2.x (ADR-0129) a lookup that returns anything but the asked session counts as failed. For a session known to have no parent it sends `parent_known: true`. The capture treats a payload as opencode's when the dispatcher's `DEVTEAM_PROVIDER` says so or the payload has `sessionID`, and stores nothing from one without `parent_known: true`, so an older plugin's answers are never stored. Claude and Codex payloads need no statement.
 - **Guard**: the always-on rules of the autopilot guard also cover this record's file name and the hook's entry point, for shell and file tools. Best effort, as ADR-0089 states.
 - **Known gaps**, all ending in "ask again": no question tool in the session; a payload sent before the final answer (Codex Desktop's `request_user_input_async`); an answer that comes only as text while the option text holds a double quote.
 
@@ -257,3 +259,9 @@ The CLI envelope and exit codes in `CLAUDE-md/cli.md`: 2 usage, 3 environment, 4
 - 2026-12-26 | backend-developer | § The capture hook: opencode sends `parent_unresolved: true` when a session's parentage is unknown, and nothing is stored | review finding: a failed session lookup let a child session's answer pass as the user's
 - 2026-12-26 | backend-developer | § The capture hook: the opencode 2.x adapter reports a lookup that returns no session, or another one, as failed; the routing marker is v10, since `main` took v9 | merge of `main`: the adapter read an empty lookup as a top session
 - 2026-12-26 | backend-test-specialist | § `ask`: a start naming a project this checkout does not own reports `preview_refused` with `unknown_project`; the stop reports `project_conflict` | user decision
+- 2026-12-26 | backend-developer | § `environment show`: a compose stop reads the configuration and binds `config_digest`, returns `preview` and the `provider`/`privileged_hook` flags; `option_text` names the compose project | user decision: any compose change asks again before a stop
+- 2026-12-26 | backend-developer | § The capture hook: an opencode payload must say `parent_known: true` | user decision: the plugin states parentage
+- 2026-12-26 | backend-developer | § Fingerprints and watched files: devteam's own blocks are not drift | user decision
+- 2026-12-26 | backend-developer | § `environment show` and § Command forms: allowlist of package manager options; environment differences, `.ONESHELL`, remade makefiles, profiled services, remote build contexts and duplicate launch names ask; runner configs bind up to the root; setup steps carry `risks` | final review: each let a stored approval cover something else than what runs
+- 2026-12-26 | backend-developer | § Command forms: a `make` command that reaches compose is never remembered; computed or wildcard targets, symlinked script folders and compose run outside its file's folder ask | user decision and re-review
+- 2026-12-26 | backend-developer | § `environment show`: `env_file_outside_checkout` is a flag that always asks | user decision

@@ -23,7 +23,9 @@ Sub-agents have the opposite problem. `docker-dev` tells them to start stopped c
    carries this machine's id, so a copied record approves nothing elsewhere.
 2. **It is bound to a digest of what would run**: the commands and folders, the scripts or Makefile they
    reach, and for compose the evaluated configuration, reused volumes, published ports and Dockerfiles.
-   Any difference makes the approval stop matching. Commands whose reach cannot be read, such as a shell
+   A compose stop binds the configuration as a start does, since a provider or a `pre_stop` hook in it runs
+   on `down`. Any difference makes the approval stop matching. A `make` command that reaches Docker Compose is
+   never remembered: make gives compose an environment of its own. Commands whose reach cannot be read, such as a shell
    script or a Makefile with `$(shell …)`, always ask.
 3. **Only a PostToolUse hook stores it, from the user's own answer.** The CLI writes the option text and a
    pending request that lasts 30 minutes; the hook accepts an answer whose label and text match it exactly,
@@ -60,8 +62,8 @@ command, or a script file that imports the capture; autopilot consent has the sa
 ### What the approval does not bind
 
 Application code, its configuration files, the `.env` values a native command reads, installed
-dependencies, and the files a Dockerfile copies in. A pull that changes only those runs without a new
-question. The question asked before this decision did not show them either, but it did put a person in
+dependencies, the files a Dockerfile copies in, and what a mutable image tag points to. A change in only
+those runs without a new question. The question asked before this decision did not show them either, but it did put a person in
 front of each run.
 
 ## Consequences
@@ -82,7 +84,8 @@ front of each run.
 ### Neutral
 - The opencode plugin must send `parent_id` with a question's answer; without it a sub-agent's answer could
   not be told from the user's session. When the plugin cannot establish whether a session has a parent, it
-  sends `parent_unresolved` and nothing is remembered.
+  sends `parent_unresolved`; when it knows there is none, `parent_known`. An opencode answer without
+  `parent_known` is not remembered, which covers a plugin older than this decision.
 - During an autopilot run a Docker start still meets the provider's prompt and is denied, so the pre-flight
   asks for the environment to be up first.
 

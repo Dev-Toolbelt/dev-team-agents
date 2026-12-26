@@ -7,7 +7,7 @@ import os
 import subprocess
 import unittest
 
-import devteam_support  # noqa: F401  (puts scripts/lib on the path)
+from devteam_support import REPO_ROOT  # puts scripts/lib on the path
 
 import environment_support as support
 from devteam import compat, project
@@ -177,8 +177,8 @@ class DriftTest(support.EnvCase):
             "script": ("package.json", json.dumps({"scripts": {"dev": "vite --host"}}), "changed"),
             "run file": ("Makefile", "dev:\n\tnpm run other\n", "changed"),
             "new root file": ("justfile", "dev:\n  npm run dev\n", "added"),
-            "new README": ("README.pt-BR.md", "x\n", "added"),
-            "new docs/project.md": ("docs/project.md", "x\n", "added"),
+            "new README": ("README.pt-BR.md", "```\nx\n```\n", "added"),
+            "new docs/project.md": ("docs/project.md", "```\nx\n```\n", "added"),
             "removed": ("Makefile", None, "removed"),
         }
         for name, (rel, text, bucket) in cases.items():
@@ -214,6 +214,64 @@ class DriftTest(support.EnvCase):
         self.assertEqual(self.reasons(shown), ["catalog_invalid"])
         self.assertIn("modes.local.steps[0].run", shown["invalid_reason"])
         self.assertNotIn("zz9", json.dumps(shown))
+
+
+class WatchedFileTest(support.EnvCase):
+    """What `record` fingerprints, what it skips and what drifts afterwards."""
+
+    MODES = {"local": mode(step("node server.js"))}
+    PLUGIN = "<!-- devteam:plugin rtk -->\n```bash\nrtk init\n```\n<!-- /devteam:plugin rtk -->\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("README.md", "```\nnode server.js\n```\n")
+
+    def summary(self):
+        shown = self.show(None)
+        return shown["state"], shown["changed"], shown["added"]
+
+    def test_a_watched_only_file_that_cannot_count_is_skipped(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("```\nx\n```\n", encoding="utf-8")
+        os.symlink(str(outside), str(self.app / "CLAUDE.md"))
+        self.write("README.png", b"\x89PNG")
+        self.write("README.pt-BR.md", "x\n")
+        self.record(self.MODES)
+        self.assertEqual(sorted(self.project_data()["environment"]["sources"]), ["README.md", "README.pt-BR.md"])
+        self.assertEqual(self.summary()[0], "fresh")
+        refused = self.record(self.MODES, sources=("README.md", "CLAUDE.md"), expect=2)
+        self.assertIn("CLAUDE.md", json.dumps(refused))
+
+    def test_devteam_blocks_do_not_drift_the_catalog(self):
+        self.write("CLAUDE.md", "# P\n")
+        self.record(self.MODES)
+        self.write("CLAUDE.md", "# P\n\n" + self.PLUGIN)
+        rule = (REPO_ROOT / "templates" / "instruction-blocks" / "pre-compact-auto-summary.md").read_text("utf-8")
+        self.write("AGENTS.md", "# P\n\n" + self.PLUGIN + "\n" + rule)
+        self.assertEqual(self.summary(), ("fresh", [], []))
+        for text in (self.PLUGIN.replace("<!-- /devteam:plugin rtk -->\n", ""), "```\nmake up\n```\n",
+                     self.PLUGIN + "```\nmake up\n```\n", self.PLUGIN.replace("rtk", "mine")):
+            with self.subTest(text=text):
+                self.write("CLAUDE.md", "# P\n\n" + text)
+                self.assertEqual(self.summary()[1], ["CLAUDE.md"])
+
+    def test_an_indented_fence_does_not_close_a_block(self):
+        self.write("README.md", "```\nnode server.js\n    ```\nold\n```\n")
+        self.record(self.MODES)
+        self.write("README.md", "```\nnode server.js\n    ```\nnew\n```\n")
+        self.assertEqual(self.summary()[0], "drifted")
+
+    def test_more_secret_spellings_are_refused(self):
+        for run in ("DBPASS=zz9 node x.js", "node x.js --dbpassword zz9", "node x.js --passphrase=zz9"):
+            with self.subTest(run=run):
+                self.record({"local": mode(step(run))}, expect=2)
+
+    def test_another_writer_of_project_json_keeps_the_environment(self):  # [spec:local-environment-catalog#S5]
+        self.record(self.MODES)
+        before = self.project_data()["environment"]
+        self.write("compose.yaml", "services: {}\n")
+        project.set_compose_files(str(self.app), ["compose.yaml"])
+        self.assertEqual(self.project_data()["environment"], before)
 
 
 if __name__ == "__main__":

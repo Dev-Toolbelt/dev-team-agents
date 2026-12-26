@@ -146,8 +146,9 @@ services:
 
 ### Useful Commands
 ```bash
-# Rebuild after a Dockerfile change (main conversation only)
-docker compose up -d --build app
+# Rebuild after a Dockerfile change (main conversation only), with the project and config files of
+# .dev-team-agents/skills/devops/local-environment/SKILL.md § Compose Project Identity
+docker compose -p <project> -f <config_file> up -d --build app
 
 # Run one-off command
 docker compose exec app bash

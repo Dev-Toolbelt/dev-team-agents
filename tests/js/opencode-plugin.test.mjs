@@ -841,6 +841,7 @@ test("the question tool's answer reaches the post-tool hook as AskUserQuestion, 
   assert.deepEqual(sent.tool_input, { questions })
   assert.equal("parent_id" in sent, false)
   assert.equal("parent_unresolved" in sent, false)
+  assert.equal(sent.parent_known, true)
   // A child session's answer carries its parent, so no hook takes it for the user's own session.
   await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "s1" } } } })
   await plugin["tool.execute.after"]({ tool: "question", sessionID: "child", callID: "q3", args: { questions } }, { output: answer })
@@ -1021,6 +1022,7 @@ test("2.x: a question's answer carries the session's parent, or says it is unkno
   const top = await ask("s1")
   assert.deepEqual([top.tool_name, top.tool_input, top.output], ["AskUserQuestion", { questions }, content])
   assert.equal("parent_id" in top || "parent_unresolved" in top, false)
+  assert.equal(top.parent_known, true)
   assert.equal((await ask("child")).parent_id, "s1")
   // A lookup that answers with something else than the session.
   assert.equal((await ask("odd")).parent_unresolved, true)
