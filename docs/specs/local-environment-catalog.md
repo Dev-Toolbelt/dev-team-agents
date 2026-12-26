@@ -147,7 +147,7 @@ As a developer who starts and stops the same project many times, I want the proj
 **Scenario S22: setup steps ask**
 - Given a mode with setup steps
 - When a start is approved
-- Then no setup step runs without its own question, and a missing `.env` with a template present puts `setup_needed` in `ask`
+- Then no setup step runs without its own question, and a missing `.env` with a template present puts `setup_needed` in `ask`; an approved start with an empty `ask` skips the setup steps without asking and names them in the report
 
 **Scenario S23: risky shapes ask**
 - Given a command, script or recipe that pipes into a shell, uses `sudo`, downloads, writes outside the checkout or runs `rm`
@@ -238,7 +238,7 @@ As a developer who starts and stops the same project many times, I want the proj
 **Scenario S39: a cached, approved run reads no docs**
 - Given a fresh catalog and an approved start
 - When `/devteam:up` runs
-- Then no doc is read and no question of ours is asked; the exact commands, their source and "approved on this machine on `<date>`" are printed before anything runs
+- Then no doc is read and no question of ours is asked about the start; the exact commands, their source and "approved on this machine on `<date>`" are printed before anything runs. The offer to open the running web UI at the end stays
 
 **Scenario S40: a cached run that is not approved asks once**
 - Given a fresh catalog with no approval
@@ -317,3 +317,4 @@ As a developer who starts and stops the same project many times, I want the proj
 - **Blocks**: none
 
 ### Amendment Log
+- 2026-12-25 | orchestrator | S22: an approved start skips the setup steps and names them in the report; S39: "no question" covers the start, and the offer to open the web UI stays | the user decided both after step 3 found S22 and S39 in tension
