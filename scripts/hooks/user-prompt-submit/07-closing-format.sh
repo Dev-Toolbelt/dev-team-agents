@@ -14,10 +14,9 @@ set -uo pipefail
 
 FILE=".dev-team-agents/skills/shared/output-format/references/closing-message.md"
 WHERE=""
-if [ -d "${PWD}/.dev-team-agents" ]; then
-    [ -f "${PWD}/${FILE}" ] || exit 0
-else
-    # A linked worktree has no core of its own: it lives in the MAIN checkout.
+# Decided by the file, never by the directory: a linked worktree of a bound project has a
+# `.dev-team-agents/` holding only `project.json`, and its core lives in the MAIN checkout.
+if [ ! -f "${PWD}/${FILE}" ]; then
     COMMON="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 0
     [ -n "$COMMON" ] || exit 0
     ROOT="$(cd "${COMMON}/.." 2>/dev/null && pwd)" || exit 0
