@@ -68,9 +68,9 @@ class LanguageHookTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
 
-    def _run(self, script=SCRIPT):
+    def _run(self, script=SCRIPT, cwd=None):
         result = subprocess.run(
-            ["bash", str(script)], cwd=str(self.root), input=b'{"prompt":"oi"}',
+            ["bash", str(script)], cwd=str(cwd or self.root), input=b'{"prompt":"oi"}',
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
@@ -131,6 +131,47 @@ class LanguageHookTest(unittest.TestCase):
         self.assertEqual(self._run(), "")
         self._prefs("resolved", {"language": "pt-BR\"; rm -rf /"})
         self.assertEqual(self._run(), "")
+
+    def _linked_worktree(self):
+        # As a bound project has it: the worktree's `.dev-team-agents/` holds only `project.json`.
+        def git(*args):
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "-c", "commit.gpgsign=false"] + list(args),
+                cwd=str(self.root), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            )
+
+        (self.root / ".dev-team-agents" / "project.json").write_text("{}", encoding="utf-8")
+        git("init", "-q")
+        git("add", ".dev-team-agents/project.json")
+        git("commit", "-q", "-m", "init")
+        git("worktree", "add", "-q", "wt")
+        worktree = self.root / "wt"
+        self.assertEqual(
+            [p.name for p in (worktree / ".dev-team-agents").iterdir()], ["project.json"])
+        return worktree
+
+    def test_a_linked_worktree_reads_the_main_checkout(self):
+        worktree = self._linked_worktree()
+        subfolder = worktree / "src"
+        subfolder.mkdir()
+        for folder in ("user-data", "resolved"):
+            self._prefs(folder, {"language": "pt-BR"})
+            for cwd in (worktree, subfolder):
+                with self.subTest(folder=folder, cwd=cwd.name):
+                    self.assertIn("in pt-BR ", self._run(cwd=cwd))
+        self.assertIn(MARKER, self._run(DISPATCHER, cwd=worktree))
+
+    def test_a_linked_worktree_with_its_own_preferences_keeps_them(self):
+        worktree = self._linked_worktree()
+        self._prefs("resolved", {"language": "pt-BR"})
+        own = worktree / ".dev-team-agents" / "user-data" / "preferences.json"
+        own.parent.mkdir()
+        own.write_text('{"language": "es"}', encoding="utf-8")
+        self.assertIn("in es ", self._run(cwd=worktree))
+
+    def test_a_linked_worktree_without_preferences_anywhere_prints_nothing(self):
+        self.assertEqual(self._run(cwd=self._linked_worktree()), "")
 
     def test_the_dispatcher_passes_the_line_through(self):
         self._prefs("resolved", {"language": "pt-BR"})

@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Running rows spin in the canvas outline**, and each outline icon has a tooltip.
 - **"Show on board" in canvas full screen no longer leaves the app stuck.** Full screen now ends whenever the canvas is no longer shown.
 - **The sprint status handles hostile or malformed sprint data.** A backslash can no longer turn sprint text into a live link or tag, and a sprint number longer than 9 digits no longer crashes the command: that sprint is still listed (its name can show as `[redacted]`) and is never suggested.
+- **Replies keep the project's language in a linked git worktree.** The reminder sent with each prompt was missing when the worktree's `.dev-team-agents/` held only `project.json`. It now reads the main checkout's preferences whenever the worktree has none, on Claude Code, Codex and opencode.
+- **Messages that send the agent to a skill name its installed path,** `.dev-team-agents/skills/...`, like every other shipped text. It applies to the autopilot hint, refusals and closing texts, the insights suggestion on unneeded agents, and the `hint` of the `worktree_not_started` refusal of `devteam docker up`.
 
 ## [2.60.1] - 2026-12-25
 

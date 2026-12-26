@@ -701,7 +701,7 @@ describe.skipIf(skip)('up', () => {
   it('[spec:docker-integration#S81] [spec:docker-integration#S83] hands the CLI refusals, with their details, to the page', async () => {
     const cases: readonly { readonly reason: string; readonly details: Record<string, unknown> }[] = [
       { reason: 'shared_project_name', details: { reason: 'shared_project_name', cause: 'checkout' } },
-      { reason: 'worktree_not_started', details: { reason: 'worktree_not_started', hint: 'skills/shared/worktree/references/docker-isolation.md' } },
+      { reason: 'worktree_not_started', details: { reason: 'worktree_not_started', hint: '.dev-team-agents/skills/shared/worktree/references/docker-isolation.md' } },
       { reason: 'remote_include', details: { reason: 'remote_include', references: ['git+https://x/y'] } },
     ];
     for (const { reason, details } of cases) {
