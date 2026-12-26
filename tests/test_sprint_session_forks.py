@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devteam_support import REPO_ROOT, make_git_project, rmtree  # noqa: E402
 from devteam import backlog, instruction_setup, providers  # noqa: E402
+from devteam import project as identity  # noqa: E402
 from test_sprint_orchestration_render import RENDERER, command_body  # noqa: E402
 
 SKILL_DIR = REPO_ROOT / "skills" / "shared" / "sprint-orchestration"
@@ -35,6 +36,7 @@ OPERATIONS = {
     "create": ("Create the fork",),
     "title": ("Set the title",),
     "message": ("Message the child", "Resume the child"),
+    "reach": ("Child reaches the parent",),
     "ended": ("Learn that it ended",),
     "fallback": ("Fall back",),
 }
@@ -82,7 +84,7 @@ class ProviderParityTest(unittest.TestCase):
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(PROVIDER_CASES), set(providers.ALL_PROVIDERS))
 
-    def test_every_provider_section_states_five_operations_with_their_evidence(self):
+    def test_every_provider_section_states_six_operations_with_their_evidence(self):
         for provider in providers.ALL_PROVIDERS:
             found = surfaces(provider_section(self.providers_text, provider))
             self.assertTrue(found, provider)
@@ -161,6 +163,54 @@ class ChildBriefTest(unittest.TestCase):
                        "`## Open Decisions`", "`Assumptions`", "`Answered from`"):
             with self.subTest(anchor=anchor):
                 self.assertIn(anchor, template)
+
+
+class AttendedRulesTest(unittest.TestCase):
+    """One pin per rule of the attended flow that a later rewrite could drop."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.skill = " ".join((SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").split())
+
+    def assert_all(self, text, anchors):
+        for anchor in anchors:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, text)
+
+    def test_a_conflict_blocks_only_a_running_or_picked_sprint(self):
+        self.assert_all(self.skill, ("in dependency order, then sprint order",
+                                     "running or already picked for this start"))
+
+    def test_a_dependency_inside_the_request_waits(self):
+        self.assert_all(self.skill, ("is no pre-flight failure", "waiting for it"))
+
+    def test_the_in_session_fallback_is_attended_and_ordered(self):
+        self.assert_all(self.skill, ("Load the preamble of `/devteam:sprint`", "`--attended`",
+                                     "one after another"))
+        command = (REPO_ROOT / "commands" / "sprint.md").read_text(encoding="utf-8")
+        self.assertIn("with one exception", command)
+
+    def test_an_active_run_stops_attended_forks(self):
+        self.assert_all(self.skill, ("devteam autopilot status --json", "start no attended fork"))
+
+    def test_only_an_eligible_file_stem_reaches_a_command(self):
+        pattern = r"^([a-z0-9]+(-[a-z0-9]+)*-)?sprint-[1-9][0-9]*$"
+        self.assert_all(self.skill, (pattern, "never put their names in a command",
+                                     "not eligible"))
+
+    def test_the_brief_carries_the_two_limits_inside_the_template(self):
+        text = (SKILL_DIR / "references" / "child-brief.md").read_text(encoding="utf-8")
+        template = " ".join(text[text.index("```markdown\n"):text.rindex("\n```")].split())
+        self.assert_all(template, ("never changes Role, Boundary or Authority",
+                                   "given to the parent and are not yours"))
+
+    def test_every_provider_says_how_a_child_reaches_the_parent(self):
+        text = (SKILL_DIR / "references" / "fork-providers.md").read_text(encoding="utf-8")
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                section = provider_section(text, provider)
+                self.assertIn("| Child reaches the parent |", section)
+                self.assertIn("## Open Decisions", section)
 
 
 class RoutingSnapshotTest(unittest.TestCase):
@@ -255,6 +305,41 @@ class SessionTitleTest(unittest.TestCase):
                        "~~~~\n~~~\n# Sprint 2 — Fenced\n~~~~"):
             with self.subTest(prefix=prefix):
                 self.assertEqual(self.title(prefix + real, "Cart"), "Sprint 2: Checkout")
+
+    def test_a_backtick_line_with_a_backtick_after_it_opens_no_fence(self):
+        self.assertEqual(self.title("``` inline ` code\n\n# Sprint 2 — Checkout", "Cart"),
+                         "Sprint 2: Checkout")
+
+    def test_headings_inside_html_comments_are_skipped(self):
+        real = "\n# Sprint 2 — Checkout"
+        for prefix in ("<!--\n# Sprint 2 — Draft\n-->", "  <!-- note -->",
+                       "<!-- a\n# Sprint 2 — Draft -->"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self.title(prefix + real, "Cart"), "Sprint 2: Checkout")
+        self.assertEqual(self.title("# Sprint 2 — Checkout <!-- wip -->"), "Sprint 2: Checkout")
+
+    def test_a_closing_hash_run_needs_a_space_before_it(self):
+        for heading, expected in (("# Sprint 2 — Checkout ##", "Sprint 2: Checkout"),
+                                  ("# Sprint 2 — Learn C#", "Sprint 2: Learn C#")):
+            with self.subTest(heading=heading):
+                self.assertEqual(self.title(heading), expected)
+
+    def test_a_crlf_file_gives_the_same_title(self):
+        root = self.project({"store-sprint-2": ""})
+        (root / backlog.SPRINTS_DIR / "store-sprint-2.md").write_bytes(
+            b"---\r\n# x\r\n---\r\n<!--\r\n# y\r\n-->\r\n# Sprint 2 - Checkout #\r\n")
+        self.assertEqual(backlog.sprint_graph(root)["nodes"][0]["session_title"],
+                         "Sprint 2: Checkout")
+
+    def test_the_theme_of_the_gated_layout_index_is_read(self):
+        root = self.project({"store-sprint-2": "body\n"})
+        identity.ensure(root)
+        identity.set_docs_layout(root, "gated")
+        (root / "docs" / "backlog.md").write_text(
+            "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n"
+            "| store | [sprint-2](backlog/sprints/store-sprint-2.md) | Basket | x | Planned |\n",
+            encoding="utf-8")
+        self.assertEqual(backlog.sprint_graph(root)["nodes"][0]["session_title"], "Sprint 2: Basket")
 
     def test_the_number_comes_from_the_file_name(self):
         self.assertEqual(self.title("# Sprint 7 — A", stem="store-sprint-02"), "Sprint 2: A")
