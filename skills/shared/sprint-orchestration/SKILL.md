@@ -116,7 +116,7 @@ child was created, then ask once. Never switch silently.
 
 | Option | Effect |
 |---|---|
-| Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. Sprints that depend on or conflict with each other run one after another |
+| Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. Sprints that conflict run one after another. A dependent sprint starts only after its predecessor is in the base through § 7, with the user's yes; its worktree is created then, and until that point it is reported as waiting |
 | Give me the briefs and commands | Write each filled brief to a file and list the commands of the provider section |
 | Stop | Leave worktrees and commits as they are |
 

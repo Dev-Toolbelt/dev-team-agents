@@ -184,7 +184,11 @@ Then it asks once whether to run the sprints in this session with worktrees, han
 
 Given the user chose to run the sprints in this session\
 When the worktree flow runs\
-Then it runs attended with no Autopilot run, and sprints that depend on or conflict with each other run one after another
+Then it runs attended with no Autopilot run, and sprints that conflict run one after another
+
+Given one of those sprints depends on another\
+When the worktree flow runs\
+Then the dependent sprint starts only after its predecessor is in the base branch with the user's yes, its worktree is created then, and until that point it is reported as waiting
 
 Given this session has an active Autopilot run\
 When an attended orchestrated request arrives\

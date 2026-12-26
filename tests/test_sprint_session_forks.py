@@ -186,7 +186,9 @@ class AttendedRulesTest(unittest.TestCase):
 
     def test_the_in_session_fallback_is_attended_and_ordered(self):
         self.assert_all(self.skill, ("Load the preamble of `/devteam:sprint`", "`--attended`",
-                                     "one after another"))
+                                     "one after another",
+                                     "starts only after its predecessor is in the base through § 7",
+                                     "its worktree is created then", "reported as waiting"))
         command = (REPO_ROOT / "commands" / "sprint.md").read_text(encoding="utf-8")
         self.assertIn("with one exception", command)
 
