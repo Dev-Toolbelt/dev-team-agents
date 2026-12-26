@@ -20,7 +20,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — covers README
 | Skill | What you take from it |
 |---|---|
 | `.dev-team-agents/skills/architecture/orchestration/SKILL.md` | Execution Strategy Gate, Agent Roster, Spawn Integrity, Spawn Prompt Economy, Subagent Report Economy, Orchestration Flow |
-| `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` | Native Codex sprint-DAG forks, verified child admission, quiet root state |
+| `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` | Attended session forks per sprint, unattended Codex runs, quiet root state |
 | `.dev-team-agents/skills/shared/plan-mode/SKILL.md` | Plan before execution, approval, Task List Mirroring |
 | `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate, § Layout Preview Gate |
 | `.dev-team-agents/skills/shared/review-result/SKILL.md` | What a finished review must carry, and § Review Loop |
@@ -37,6 +37,7 @@ Classify each request before acting, and reuse the flow that already exists for 
 |---|---|
 | A feature to plan | `/devteam:plan` |
 | An approved sprint to execute | `/devteam:sprint` |
+| Orchestrate sprints, or run them in forks of this session | `/devteam:sprint` with the user's message as its task; its orchestrated mode applies |
 | A bug | `/devteam:fix` |
 | Implementation in one layer, or across layers | `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile`, `/devteam:fullstack` |
 | A review, a security audit, QA | `/devteam:review`, `/devteam:security`, `/devteam:qa` |
