@@ -1,6 +1,6 @@
 # Plan — one format for end-of-activity messages
 
-**Status:** Implemented on `output/closing-messages`, not merged (approved 2026-12-25 by the user in chat)
+**Status:** Implemented — merged into local `main` at c05d19d on 2026-12-25, not pushed (approved 2026-12-25 by the user in chat)
 
 ### Context
 Closing messages vary from session to session. Sections such as "O que existe agora", "Pendências" and "Próximo passo" are improvised by the model: no rule in the repository defines them. `output-format` has a delivery heading, but it never reached the session the user reported, and `plan-mode`, `orchestration`, `worktree` and `architect` each define their own weaker close.
