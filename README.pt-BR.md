@@ -135,6 +135,8 @@ Com o `gitleaks` instalado, um `git commit` feito por um agente é varrido antes
 
 Execute o comando a partir da **raiz do seu projeto**. O instalador Claude pergunta o idioma preferido. opencode e Codex CLI **não são empacotados** no slim install do Claude — eles são inicializados sob demanda via `install-provider.sh`.
 
+O opencode precisa ser a versão **1.18.29 ou posterior** na linha 1.x, ou **2.3.0 ou posterior** na linha 2.x. O plugin roda nas duas. Veja [versões suportadas do opencode](docs/providers.md#opencode-versions).
+
 > Mapa tier → modelo completo, limitações conhecidas e como adicionar um novo provider: [docs/providers.md](docs/providers.md)
 
 Cada tier agora tem uma lista ordenada de prioridade de modelos, resolvida para o primeiro modelo que o provider indica como disponível nesta máquina (com fallback para a entrada primária quando nada corresponde).

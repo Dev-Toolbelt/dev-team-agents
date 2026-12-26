@@ -89,7 +89,7 @@ Rejected:
 - **Depends on:** a published version and `devteam update` to reach bound projects.
 
 ### Definition of Done
-- [x] The line reaches the model on Claude, opencode and Codex, with a test (opencode 2.x cannot load the plugin, see ADR-0128)
+- [x] The line reaches the model on Claude, opencode and Codex, with a test (opencode 2.x could not load the plugin, see ADR-0128; resolved by ADR-0129)
 - [x] One definition of the close exists, and the old formats point to it
 - [x] A small task closes with no sections
 - [ ] Real closes were seen on the four environments (seen in the Claude Code CLI only, print mode; the Claude app, opencode and Codex were not seen)

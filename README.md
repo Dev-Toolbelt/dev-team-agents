@@ -132,6 +132,8 @@ With `gitleaks` installed, a `git commit` an agent runs is scanned first and ref
 
 Run the command from your **project root**. The Claude installer asks for your preferred conversation language. opencode and Codex CLI are **not bundled** in the Claude slim install — they bootstrap on demand via `install-provider.sh`.
 
+opencode needs **1.18.29 or later** on the 1.x line, or **2.3.0 or later** on the 2.x line. The plugin runs on both. See [supported opencode versions](docs/providers.md#opencode-versions).
+
 > Full model-tier map, known limitations, and adding a new provider: [docs/providers.md](docs/providers.md)
 
 Each tier carries an ordered model priority list, resolved to the first model your provider reports as available on this machine (with fail-open to the primary entry when nothing matches).
