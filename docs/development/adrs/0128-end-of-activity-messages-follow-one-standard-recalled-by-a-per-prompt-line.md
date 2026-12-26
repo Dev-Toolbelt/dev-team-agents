@@ -44,7 +44,7 @@ routing block is missing or old, and it has to hold in long sessions.
 ## Fit with earlier decisions
 
 - **ADR-0115** delivered plain language without growing every prefix. This decision leaves the
-  instruction files unchanged but departs from that intent: it adds a line of about 530 characters,
+  instruction files unchanged but departs from that intent: it adds a line of about 550 characters,
   roughly 130 to 150 tokens (estimate, not measured), to every prompt, including prompts that end
   with no closing message. On claude and codex each line also stays in the history, so 50 prompts
   carry about 6,500 to 7,500 tokens until a compaction. We accept this because the model must recall
@@ -53,7 +53,10 @@ routing block is missing or old, and it has to hold in long sessions.
   exempt formats.
 - **Why the line is explicit about markup.** With a shorter line that only named the sections, real
   sessions wrote bold labels and no headings, and marked unverified work ✅. The explicit line fixed
-  both. The check was two tasks on Claude Code, not a benchmark.
+  both. The check was two tasks on Claude Code, not a benchmark. The section labels are printed in
+  the project's language (`en`, `pt-BR` or `es`, otherwise English), because a rerun in a pt-BR
+  project wrote English headings when the line only asked for the user's language next to English
+  names.
 - **ADR-0065** rejected a per-prompt line for the delivery heading, because the hook runs before
   the reply and spends tokens on prompts that need no heading. Both points remain true. The choice
   differs here because the standard covers the end of any task, not a few deliveries. ADR-0065's

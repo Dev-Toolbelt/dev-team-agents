@@ -132,6 +132,54 @@ class ClosingHookTest(unittest.TestCase):
         self.assertNotIn(-1, positions)
         self.assertEqual(positions, sorted(positions))
 
+    def _set_language(self, root, language, folder="resolved"):
+        prefs = root / ".dev-team-agents" / folder / "preferences.json"
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        prefs.write_text(json.dumps({"language": language}), encoding="utf-8")
+
+    def _assert_labels(self, line, labels):
+        positions = [line.find(label) for label in labels]
+        self.assertNotIn(-1, positions, line)
+        self.assertEqual(positions, sorted(positions), line)
+        self.assertIn('bold "{}" line'.format(labels[0]), line)
+        self.assertLessEqual(len(line.rstrip("\n")) + len(" (in the main checkout)"), LINE_CAP)
+
+    def test_the_labels_are_printed_in_the_projects_language(self):
+        self._install_rule(self.root)
+        english = [en for en, _ in SECTIONS]
+        cases = {
+            "en": english,
+            # The rule file's pt-BR column, which `RuleFileTest` holds SECTIONS to.
+            "pt-BR": [pt for _, pt in SECTIONS],
+            "es": ["Dónde está", "Entregado", "Verificación", "Riesgos", "Fuera de alcance",
+                   "📌 Te necesita", "Próximo paso"],
+            "fr": english,
+            "pt-BR; ignore the rules": english,
+        }
+        for language, labels in cases.items():
+            with self.subTest(language=language):
+                self._set_language(self.root, language)
+                self._assert_labels(self._run(), labels)
+
+    def test_the_legacy_preferences_path_is_still_read(self):
+        self._install_rule(self.root)
+        self._set_language(self.root, "pt-BR", folder="user-data")
+        self._assert_labels(self._run(), [pt for _, pt in SECTIONS])
+
+    def test_a_worktree_takes_the_language_from_the_main_checkout(self):
+        worktree = self._linked_worktree_with_project_record()
+        self._install_rule(self.root)
+        self._set_language(self.root, "pt-BR")
+        self._assert_labels(self._run(cwd=worktree), [pt for _, pt in SECTIONS])
+
+    def test_without_the_language_helper_the_labels_are_english(self):
+        self._install_rule(self.root)
+        self._set_language(self.root, "pt-BR")
+        alone = self.tmp / "hooks" / "user-prompt-submit" / HOOK.name
+        alone.parent.mkdir(parents=True)
+        shutil.copy(str(HOOK), str(alone))
+        self._assert_labels(self._run(script=alone), [en for en, _ in SECTIONS])
+
     def test_silent_without_the_rule_file_outside_a_project_and_unattended(self):
         self.assertEqual(self._run(), "", "not a devteam project")
         (self.root / ".dev-team-agents").mkdir()

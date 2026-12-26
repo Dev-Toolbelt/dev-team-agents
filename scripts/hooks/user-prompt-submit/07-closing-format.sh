@@ -4,6 +4,10 @@
 # .dev-team-agents/skills/shared/output-format/references/closing-message.md. Claude Code and Codex add this stdout
 # to the model context; the opencode plugin captures it from `chat.message` and adds it to the
 # system prompt.
+# The section labels are printed in the project's language: a model left to translate English names
+# wrote English headings in a pt-BR project. `en` and `pt-BR` are the labels of that file; `es` is not
+# part of its standard and comes from the hook's language helper (`devteam_msg`). Any other
+# language gets the English labels, which the line asks the model to translate.
 # Prints for every language, English included. Prints nothing when that file is not installed (not a
 # devteam project, or an older core) or in an unattended run. No python fork. Exits 0 always.
 set -uo pipefail
@@ -14,6 +18,7 @@ set -uo pipefail
 
 FILE=".dev-team-agents/skills/shared/output-format/references/closing-message.md"
 WHERE=""
+CORE_ROOT="$PWD"
 # Decided by the file, never by the directory: a linked worktree of a bound project has a
 # `.dev-team-agents/` holding only `project.json`, and its core lives in the MAIN checkout.
 if [ ! -f "${PWD}/${FILE}" ]; then
@@ -22,7 +27,31 @@ if [ ! -f "${PWD}/${FILE}" ]; then
     ROOT="$(cd "${COMMON}/.." 2>/dev/null && pwd)" || exit 0
     [ -f "${ROOT}/${FILE}" ] || exit 0
     WHERE=" (in the main checkout)"
+    CORE_ROOT="$ROOT"
 fi
 
-echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (anything unverified or pending) or \`## ❌\`, plus the result. One small change: 1-3 plain lines below, nothing else. Anything larger: Read ${FILE}${WHERE} before writing, then a bold \"Where it is\" line and \`###\` headings in the user's language: Delivered, Verification (table), Risks, Out of scope, 📌 Needs you (numbered), Next step; omit empty ones. Not for plans, progress or ordinary answers."
+# Read as `04-language.sh` does: same files, same strict tag shape and length limit.
+PREFS="${CORE_ROOT}/.dev-team-agents/resolved/preferences.json"
+[ -f "$PREFS" ] || PREFS="${CORE_ROOT}/.dev-team-agents/user-data/preferences.json"
+LANG_TAG=""
+if [ -f "$PREFS" ]; then
+    LANG_TAG="$(grep -m1 -oE '"language"[[:space:]]*:[[:space:]]*"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}"' "$PREFS" 2>/dev/null \
+        | head -n1 | sed -E 's/.*"([^"]+)"$/\1/')"
+    [ "${#LANG_TAG}" -le 20 ] || LANG_TAG=""
+fi
+
+WHERE_LABEL="Where it is"
+HEADINGS="Delivered, Verification (table), Risks, Out of scope, 📌 Needs you (numbered), Next step"
+HERE="${BASH_SOURCE[0]%/*}"
+[ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE="."
+NOTIFY_LIB="${HERE}/../lib/notify.sh"
+# shellcheck source=../lib/notify.sh
+if [ -f "$NOTIFY_LIB" ] && . "$NOTIFY_LIB"; then
+    WHERE_LABEL="$(devteam_msg "$LANG_TAG" "$WHERE_LABEL" "Onde está" "Dónde está")"
+    HEADINGS="$(devteam_msg "$LANG_TAG" "$HEADINGS" \
+        "Entregue, Verificação (tabela), Riscos, Fora do escopo, 📌 Precisa de você (numerado), Próximo passo" \
+        "Entregado, Verificación (tabla), Riesgos, Fuera de alcance, 📌 Te necesita (numerado), Próximo paso")"
+fi
+
+echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (anything unverified or pending) or \`## ❌\`, plus the result. One small change: 1-3 plain lines below, nothing else. Anything larger: Read ${FILE}${WHERE} before writing, then a bold \"${WHERE_LABEL}\" line and \`###\` headings in the user's language: ${HEADINGS}; omit empty ones. Not for plans, progress or ordinary answers."
 exit 0
