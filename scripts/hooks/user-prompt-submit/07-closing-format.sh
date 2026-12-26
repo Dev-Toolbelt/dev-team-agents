@@ -24,5 +24,5 @@ if [ ! -f "${PWD}/${FILE}" ]; then
     WHERE=" (in the main checkout)"
 fi
 
-echo "[DEVTEAM:CLOSING] Finishing an activity? Close as ${FILE}${WHERE} says: ✅/⚠️/❌ title, summary, Where it is, Delivered, Verification, Risks, Out of scope, 📌 Needs you, Next step; omit empty sections; small task: title + 1-3 lines. Not for plans, progress or ordinary answers."
+echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (anything unverified or pending) or \`## ❌\`, plus the result. One small change: 1-3 plain lines below, nothing else. Anything larger: Read ${FILE}${WHERE} before writing, then a bold \"Where it is\" line and \`###\` headings in the user's language: Delivered, Verification (table), Risks, Out of scope, 📌 Needs you (numbered), Next step; omit empty ones. Not for plans, progress or ordinary answers."
 exit 0

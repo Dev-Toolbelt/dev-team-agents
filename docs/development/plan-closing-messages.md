@@ -61,7 +61,7 @@ A section with no content is left out. The order is fixed.
 | Autopilot | A title above the CLI report, which stays intact |
 
 ### Approach
-The rule lives in `skills/shared/output-format/references/closing-message.md`, a small file that is cheap to read. A new `user-prompt-submit` hook prints one `[DEVTEAM:CLOSING]` line with the section order and the file path, about 90 tokens per prompt (estimate). Claude Code and Codex already add that stdout to the context; the opencode plugin has to relay the line.
+The rule lives in `skills/shared/output-format/references/closing-message.md`, a small file that is cheap to read. A new `user-prompt-submit` hook prints one `[DEVTEAM:CLOSING]` line with the section order and the file path, about 130 to 150 tokens per prompt (estimate). Claude Code and Codex already add that stdout to the context; the opencode plugin has to relay the line.
 
 Rejected:
 - **Routing block only:** many bound projects have no block or an older one.

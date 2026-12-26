@@ -44,12 +44,16 @@ routing block is missing or old, and it has to hold in long sessions.
 ## Fit with earlier decisions
 
 - **ADR-0115** delivered plain language without growing every prefix. This decision leaves the
-  instruction files unchanged but departs from that intent: it adds about 90 tokens (estimate, not
-  measured) to every prompt, including prompts that end with no closing message. On claude and
-  codex each line also stays in the history, so 50 prompts carry about 4,500 tokens until a
-  compaction. We accept this because the model must recall the order at the end of a turn, and the
-  routing line does not reach every project. The full rule stays in the file. Plain language still
-  governs the wording; the closing format becomes one of its exempt formats.
+  instruction files unchanged but departs from that intent: it adds a line of about 530 characters,
+  roughly 130 to 150 tokens (estimate, not measured), to every prompt, including prompts that end
+  with no closing message. On claude and codex each line also stays in the history, so 50 prompts
+  carry about 6,500 to 7,500 tokens until a compaction. We accept this because the model must recall
+  the order at the end of a turn, and the routing line does not reach every project. The full rule
+  stays in the file. Plain language still governs the wording; the closing format becomes one of its
+  exempt formats.
+- **Why the line is explicit about markup.** With a shorter line that only named the sections, real
+  sessions wrote bold labels and no headings, and marked unverified work ✅. The explicit line fixed
+  both. The check was two tasks on Claude Code, not a benchmark.
 - **ADR-0065** rejected a per-prompt line for the delivery heading, because the hook runs before
   the reply and spends tokens on prompts that need no heading. Both points remain true. The choice
   differs here because the standard covers the end of any task, not a few deliveries. ADR-0065's
@@ -70,6 +74,10 @@ describes only the delivery heading, which is narrower than the standard.
   prompt. opencode keeps it per session and adds it to the system prompt again.
 - Tests can prove that the line reaches each provider, not that the model follows it. Real closes
   are checked by hand.
+- opencode 2.x (seen on 2.5.1) refuses to load the devteam plugin at all ("Plugin must export a
+  default definition with an id and an effect or setup function"), so the line does not reach that
+  version until the plugin is ported. This predates this decision and affects every devteam hook
+  there.
 
 **Risks:** a host app may fold the text written before the question. Mitigation: the question
 repeats the result in a few words, and the manual check covers it.

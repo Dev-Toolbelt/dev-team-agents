@@ -27,7 +27,7 @@ RULE = OUTPUT_FORMAT / "references" / "closing-message.md"
 RULE_PATH = ".dev-team-agents/" + RULE.relative_to(REPO_ROOT).as_posix()
 MARKER = "[DEVTEAM:CLOSING]"
 #: The line is paid for on every prompt of every session.
-LINE_CAP = 420
+LINE_CAP = 620
 
 #: (en, pt-BR) labels of table rows 3 to 9, in order.
 SECTIONS = (
@@ -116,11 +116,21 @@ class ClosingHookTest(unittest.TestCase):
                 self.assertIn(RULE_PATH, lines[0])
                 self.assertLessEqual(len(lines[0]), LINE_CAP)
 
+    def test_the_line_spells_out_the_markup_and_the_file_to_read(self):
+        # What real sessions needed: with section names only, they wrote bold labels and no
+        # headings, and marked unverified work as done (ADR-0128).
+        self._install_rule(self.root)
+        line = self._run()
+        for part in ("`## ✅`", "`## ⚠️`", "`## ❌`", "`###`", "Read " + RULE_PATH, "in the user's language"):
+            with self.subTest(part=part):
+                self.assertIn(part, line)
+
     def test_the_line_names_the_sections_in_the_rule_files_order(self):
         self._install_rule(self.root)
         line = self._run()
-        listed = re.search(r" says: (.*?); omit empty sections", line).group(1).split(", ")
-        self.assertEqual(listed, ["✅/⚠️/❌ title", "summary"] + [en for en, _ in SECTIONS])
+        positions = [line.find(en) for en, _ in SECTIONS]
+        self.assertNotIn(-1, positions)
+        self.assertEqual(positions, sorted(positions))
 
     def test_silent_without_the_rule_file_outside_a_project_and_unattended(self):
         self.assertEqual(self._run(), "", "not a devteam project")
