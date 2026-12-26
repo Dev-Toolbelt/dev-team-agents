@@ -624,6 +624,10 @@ STORE_NEUTRAL = {
         "store shape"
         for leaf in ("push", "merge", "draft-pr")
     },
+    ("environment", "request"): "writes a pending question to the machine-local approval record, which is not a "
+    "declared store shape; it grants nothing (ADR-0127)",
+    ("environment", "forget"): "removes remembered approvals from the machine-local record; no declared store "
+    "shape (ADR-0127)",
     ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
     "it writes no declared store shape and never removes volumes (ADR-0081)",
     ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
@@ -716,6 +720,11 @@ NEEDS_MACHINE_LAYOUT = {
     },
     ("environment", "show"): "resolves the bound checkout through the registry — on a pre-split store it would "
     "answer that the checkout is not bound",
+    **{
+        ("environment", leaf): "resolves the bound checkout through the registry and the record under the "
+        "post-split machine folder"
+        for leaf in ("request", "forget")
+    },
     **{
         ("process", leaf): "attributes processes to the bound checkouts the registry lists — on a pre-split "
         "store it would find none and report nothing to stop, with exit 0"

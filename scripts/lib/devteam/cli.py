@@ -22,7 +22,7 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, local_process, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, temp_files, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
-from . import clarify, environment
+from . import clarify, environment, environment_approval
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
@@ -3789,6 +3789,15 @@ def build_parser():
     environment_record.add_argument("--from", dest="source_file", required=True, metavar="FILE",
                                     help="JSON file with modes and sources, or - for stdin")
     environment_record.set_defaults(func=environment.cmd_record)
+    environment_request = environment_leaf(
+        "request", help="write the question the user may answer to remember a start or stop; stores no approval")
+    environment_request.add_argument("--action", required=True, choices=environment.ACTIONS)
+    environment_request.add_argument("--mode", metavar="docker|local", help="the catalogued mode")
+    environment_request.add_argument("--service", action="append", default=[], metavar="NAME", help="only this service; repeatable")
+    environment_request.set_defaults(func=environment_approval.cmd_request)
+    environment_forget = environment_leaf("forget", help="remove this checkout's remembered approvals")
+    environment_forget.add_argument("--all", action="store_true", help="every checkout and worktree of the project")
+    environment_forget.set_defaults(func=environment_approval.cmd_forget)
 
     docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
     docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
@@ -4389,7 +4398,7 @@ def main(argv=None, stdout=None, stderr=None):
         if getattr(args, "command", None) == "docker":
             return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
         if getattr(args, "command", None) == "environment":
-            return emitter.fail(UsageError("environment needs a subcommand: show, record"))
+            return emitter.fail(UsageError("environment needs a subcommand: show, record, request, forget"))
         if getattr(args, "command", None) == "process":
             return emitter.fail(UsageError("process needs a subcommand: list, stop"))
         if getattr(args, "command", None) == "temp":

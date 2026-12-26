@@ -22,7 +22,7 @@ import stat
 import sys
 import unicodedata
 
-from . import docker, paths, project, tasks
+from . import docker, environment_approval, paths, project, tasks
 from .errors import DevteamError, EnvError, UsageError
 
 MODES = ("docker", "local")
@@ -1175,14 +1175,6 @@ def _bind_launch(root, step, reach):
 
 # ── the plan of one mode and action ──────────────────────────────────────────
 
-def approved_at(checkout, action, mode, services, plan_digest):
-    """When this machine approved that exact plan, or ``None``.
-
-    The one place the approval record is consulted. No record exists yet, so nothing is approved.
-    """
-    return None
-
-
 def _service_names(block):
     return sorted({s["service"] for key in ("steps", "stop") for s in block[key] if "service" in s})
 
@@ -1324,7 +1316,7 @@ def show_body(ctx, action, mode, services):
             for name in sorted(catalog["modes"]):
                 plans[name] = _plan(compose, catalog, action, name, services)
                 digest = plans[name]["plan_digest"]
-                approvals[name] = approved_at(root, action, name, services, digest) if digest else None
+                approvals[name] = environment_approval.approved_at(root, action, name, services, digest)
         body["modes"] = [{"mode": name, "inferred": block["inferred"], "services": _service_names(block),
                           "approved": bool(approvals[name]) if action else None}
                          for name, block in sorted(catalog["modes"].items())]

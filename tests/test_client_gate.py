@@ -1131,6 +1131,9 @@ class PreSplitStoreTest(ClientGateTestCase):
         ("process", "stop"),
         # So is `temp clean`, which deletes: the sweep must never run it.
         ("temp", "clean"),
+        # `environment request` and `forget` are store-neutral writes of the approval record.
+        ("environment", "request"),
+        ("environment", "forget"),
     }
 
     def setUp(self):
