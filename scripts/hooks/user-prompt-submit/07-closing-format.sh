@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit sub-script: points at the end-of-activity message format on EVERY prompt, so the
 # main conversation closes work the same way in long sessions too. The format itself lives only in
-# skills/shared/output-format/references/closing-message.md. Claude Code and Codex add this stdout
+# .dev-team-agents/skills/shared/output-format/references/closing-message.md. Claude Code and Codex add this stdout
 # to the model context; the opencode plugin captures it from `chat.message` and adds it to the
 # system prompt.
 # Prints for every language, English included. Prints nothing when that file is not installed (not a
