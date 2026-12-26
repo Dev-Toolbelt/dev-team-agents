@@ -82,10 +82,9 @@ describes only the delivery heading, which is narrower than the standard.
   prompt. opencode keeps it per session and adds it to the system prompt again.
 - Tests can prove that the line reaches each provider, not that the model follows it. Real closes
   are checked by hand.
-- opencode 2.x (seen on 2.5.1) refuses to load the devteam plugin at all ("Plugin must export a
-  default definition with an id and an effect or setup function"), so the line does not reach that
-  version until the plugin is ported. This predates this decision and affects every devteam hook
-  there.
+- opencode 2.x (seen on 2.5.1) refused to load the devteam plugin at all ("Plugin must export a
+  default definition with an id and an effect or setup function"), so the line did not reach that
+  version. Resolved by [ADR-0129](0129-one-opencode-plugin-file-serves-1x-and-2x-through-one-default-export.md): the plugin now exports a default object that 2.x loads.
 
 **Risks:** a host app may fold the text written before the question. Mitigation: the question
 repeats the result in a few words, as the reference file requires. The manual check on the Claude

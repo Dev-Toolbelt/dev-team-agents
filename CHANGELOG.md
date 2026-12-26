@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam docker down --if-idle`.** Refuses (`stack_not_idle`) a stack with a container in use.
 
 ### Changed
+- **The opencode plugin needs opencode 1.18.29 or later, or 2.3.0 or later.** Older 1.x versions are not supported. One plugin file serves both lines (ADR-0129). The version table is in `docs/providers.md`.
 - **An idle session counts as ended after 3 hours unseen, instead of 6.** It applies to the task board and the canvas on every provider. A session that is working, or has a task or agent still running, keeps 6 hours, and so does the worktree guard of `devteam git cleanup` and `devteam process list`. `--ended-after` still applies to every session, and `tasks list --json` gains `idle_ended_after`. By default `ended_after` no longer covers idle sessions with nothing running: read `status`.
 - **The worktree summary box is replaced.** Work in a worktree now shows a "Where it is" line in the closing message: worktree path, branch, base, commits, push state and Docker stack.
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
@@ -36,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam git cleanup` (also the desktop app's cleanup).** A pull request merged at the same SHA needs no idle wait; ancestry alone still waits 7 days. Protected and long-lived branches are never offered, and a worktree in use by a run, agent session or editor is skipped. The preview adds the `use` and `after_stack` fields, `worktrees[].head` and new skip reasons, among them `unsafe_name` for a branch or path that is unsafe in a shell line.
 
 ### Fixed
+- **The opencode plugin runs on opencode 2.x.** The plugin file exports one default object that both opencode 1.x and 2.x load. Before this change no devteam hook ran on 2.x, guards included. A successful turn on 2.0 to 2.2 still runs no Stop, which needs 2.3.0 or later (ADR-0129).
 - **A click in the canvas no longer leaves a thick focus ring** when a key is pressed afterwards. Keyboard navigation draws a thin one.
 - **Running rows spin in the canvas outline**, and each outline icon has a tooltip.
 - **"Show on board" in canvas full screen no longer leaves the app stuck.** Full screen now ends whenever the canvas is no longer shown.
