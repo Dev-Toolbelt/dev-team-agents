@@ -22,7 +22,7 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, local_process, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, temp_files, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
-from . import clarify
+from . import clarify, environment
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
@@ -3770,6 +3770,26 @@ def build_parser():
     docker_down.add_argument("--expect", metavar="DIGEST", help="with --volumes: the volumes digest of `docker status --volumes`")
     docker_down.add_argument("--if-idle", action="store_true", help="refuse when a container of the stack is running, paused or restarting")
     docker_down.set_defaults(func=docker_module.cmd_down)
+    environment_parser = leaf(
+        sub, "environment", help="how this project starts and stops: the catalog in project.json"
+    ).add_subparsers(dest="environment_cmd")
+
+    def environment_leaf(name, **kwargs):
+        leafp = leaf(environment_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        return leafp
+
+    environment_show = environment_leaf("show", help="catalog state, the commands it would run and why it would ask")
+    environment_show.add_argument("--action", choices=environment.ACTIONS, help="plan a start or a stop")
+    environment_show.add_argument("--mode", metavar="docker|local", help="the catalogued mode")
+    environment_show.add_argument("--service", action="append", default=[], metavar="NAME", help="only this service; repeatable")
+    environment_show.set_defaults(func=environment.cmd_show)
+    environment_record = environment_leaf(
+        "record", help="write the catalog to project.json; written as `environment record ...`, and not committed")
+    environment_record.add_argument("--from", dest="source_file", required=True, metavar="FILE",
+                                    help="JSON file with modes and sources, or - for stdin")
+    environment_record.set_defaults(func=environment.cmd_record)
+
     docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
     docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
     docker_clean.add_argument("--orphans", action="store_true", help="orphan worktree stacks (the only mode)")
@@ -4368,6 +4388,8 @@ def main(argv=None, stdout=None, stderr=None):
             )
         if getattr(args, "command", None) == "docker":
             return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
+        if getattr(args, "command", None) == "environment":
+            return emitter.fail(UsageError("environment needs a subcommand: show, record"))
         if getattr(args, "command", None) == "process":
             return emitter.fail(UsageError("process needs a subcommand: list, stop"))
         if getattr(args, "command", None) == "temp":

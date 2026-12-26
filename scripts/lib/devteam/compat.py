@@ -432,6 +432,8 @@ MUTATING = {
     "(graph output, caches). Classified per command, not per action",
     ("docker", "map"): "writes the additive `docker.compose_files` key of project.json, a declared schema (or removes it); "
     "every other key and the layout are untouched and the file is never committed (ADR-0085)",
+    ("environment", "record"): "writes the additive `environment` key of project.json, a declared schema; "
+    "every other key and the layout are untouched and the file is never committed (ADR-0126)",
     ("integration", "connect"): "writes data/integrations/<name>.json, a credential reference and "
     "its value, and the machine-local test result; then calls the integration's API",
     ("integration", "disconnect"): "removes the token's reference and value, and the test result",
@@ -518,6 +520,8 @@ READ_ONLY = {
     ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
     ("docker", "usage"): "reads the engine's container, image and volume sizes by compose label; writes nothing",
     ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
+    ("environment", "show"): "reads project.json, the project's run files and, for a compose command, the `docker up` "
+    "preview; writes nothing (ADR-0126)",
     ("process", "list"): "reads the registry, git and the local process table; writes nothing (ADR-0125)",
     ("temp", "list"): "reads the registry, git, the process table, session transcripts and temp folders; writes "
     "nothing (ADR-0125)",
@@ -710,6 +714,8 @@ NEEDS_MACHINE_LAYOUT = {
         "store it would find none and report an empty engine, with exit 0"
         for leaf in ("project", "status", "usage", "clean")
     },
+    ("environment", "show"): "resolves the bound checkout through the registry — on a pre-split store it would "
+    "answer that the checkout is not bound",
     **{
         ("process", leaf): "attributes processes to the bound checkouts the registry lists — on a pre-split "
         "store it would find none and report nothing to stop, with exit 0"

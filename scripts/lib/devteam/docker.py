@@ -2653,6 +2653,11 @@ def _reuse_risks(names):
     return [{"service": None, "flag": "reuses_volumes", "detail": _safe(", ".join(names[:50]), 500)}]
 
 
+def preview_risks(root, target, config):
+    """The ``risks`` of an ``up`` preview."""
+    return _reuse_risks(target["reused"]) + _root_file_risk(root) + compose_risks(config, target["root"])
+
+
 def _expect_digest(args):
     expect = getattr(args, "expect", None)
     if not isinstance(expect, str) or re.fullmatch(r"[0-9a-f]{64}", expect) is None:
@@ -2753,7 +2758,7 @@ def _cmd_up(args, emitter, sink):
                 working_dir=_safe(target["working_dir"], 500), worktree=target["worktree"],
                 config_files=[_safe(f, 500) for f in target["files"]], included_files=[_safe(f, 500) for f in included],
                 services=_up_services(config, target["rows"], target["project"], wd_norm),
-                risks=_reuse_risks(target["reused"]) + _root_file_risk(ctx.root) + compose_risks(config, target["root"]),
+                risks=preview_risks(ctx.root, target, config),
                 config_digest=digest)
     if not apply:
         return body, "{}: would start {} service(s) from {}".format(

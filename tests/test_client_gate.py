@@ -294,6 +294,8 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             ("workflow", "run"): ("static-site", "--path", str(self.tmp / "no-such-site")),
             ("workflow", "answer"): ("approval", "--choice", "a", "--path", str(self.tmp / "no-such-site")),
             ("workflow", "clarify"): ("design-system", "--standalone", "--provider", "claude"),
+            # No such request file: a gate that let it through fails before any write.
+            ("environment", "record"): ("--from", str(self.tmp / "no-such-request.json")),
         }
 
     def _sweep(self, seam, declaration):
