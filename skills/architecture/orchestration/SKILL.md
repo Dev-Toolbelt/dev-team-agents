@@ -279,7 +279,7 @@ scheduled when none was.
 
 ### 6. Periodic status table
 
-For a verified native fork run, follow `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+For a sprint fork run, attended or unattended, follow `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
 and native live state; it replaces this table, while the liveness checks still apply.
 
 While background sub-agents are working, load `.dev-team-agents/skills/shared/work-feedback/SKILL.md` and follow it

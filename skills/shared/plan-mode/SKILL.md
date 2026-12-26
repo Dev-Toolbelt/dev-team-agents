@@ -103,7 +103,7 @@ A spawned sub-agent never waits at this gate: it returns the plan and stops (`.d
 
 ## Progress Reporting
 
-**Native sprint orchestration exception.** A root run admitted through
+**Sprint orchestration exception.** A root session running sprint forks, attended or unattended, through
 `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` follows that skill's § Quiet root and native live
 state instead of the per-step messages below. Child sprint task lists still mirror normally.
 
