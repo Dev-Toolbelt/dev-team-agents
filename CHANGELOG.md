@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **The app's canvas can clear idle and ended sessions.** A button in the outline leaves only the sessions with something running. A cleared session returns when it has new activity, and the hide finished toggle shows them all. Nothing is deleted.
+- **Finished work closes in one format (ADR-0128).** The last message of an activity opens with a title marked ✅, ⚠️ or ❌, then a short summary, then only the sections it needs: Where it is, Delivered, Verification, Risks, Out of scope, Needs you, Next step. A small task gets a title and one to three lines. A per-prompt line keeps the format in long sessions on Claude Code, Codex and opencode. The rule is in `skills/shared/output-format/references/closing-message.md`. It reaches bound projects after `devteam update`.
 - **`/devteam:teardown` (ADR-0125).** Removes what finished work left behind: merged branches without a question, then worktrees, Docker stacks and processes after one confirmation, with volumes as a separate question (kept by default). An unattended or autopilot run only lists. `/devteam:merge` and `/devteam:sprint` name it at the end and do not run it.
 - **`devteam process list` and `devteam process stop` (ADR-0125).** Lists local processes by working directory and sends SIGTERM to the chosen ones, never SIGKILL. `process stop` carries an ask rule on every provider. Processes are not checked on Windows.
 - **`devteam temp list` and `devteam temp clean --apply` (ADR-0125).** `/devteam:teardown` also cleans the temporary folders Claude Code sessions leave behind: ended sessions' folders are removed, the current one is emptied, both only after confirmation and with their size shown. `temp clean --apply` carries an ask rule on every provider. Codex and opencode keep no such record and are reported as not checked.
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **An idle session counts as ended after 3 hours unseen, instead of 6.** It applies to the task board and the canvas on every provider. A session that is working, or has a task or agent still running, keeps 6 hours, and so does the worktree guard of `devteam git cleanup` and `devteam process list`. `--ended-after` still applies to every session, and `tasks list --json` gains `idle_ended_after`. By default `ended_after` no longer covers idle sessions with nothing running: read `status`.
+- **The worktree summary box is replaced.** Work in a worktree now shows a "Where it is" line in the closing message: worktree path, branch, base, commits, push state and Docker stack.
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
 - **Canvas full screen opens with the outline collapsed.** It can be reopened there, and leaving full screen brings back its previous state.

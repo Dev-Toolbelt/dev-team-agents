@@ -450,23 +450,15 @@ usual cause.
    - Tests run after their implementation agent completes
    - Log what each agent did as it completes; capture output for the summary
 
-4. **Consolidated summary** after all agents complete. The Agents table is an **evidence record,
-   not a recollection** — every row is filled from what the subagent actually returned, per
-   *Spawn Integrity* check 3:
+4. **Consolidated summary** after all agents complete, written in the closing message format
+   (`.dev-team-agents/skills/shared/output-format/references/closing-message.md`, stage or sprint variant).
+   Its `### Agents` table is an **evidence record, not a recollection**: every row is filled from what the
+   subagent actually returned, per *Spawn Integrity* check 3:
 
-   ```markdown
-   ## Implementation Complete
-
-   ### Agents spawned
    | Agent | Result |
    |---|---|
    | `backend-developer` | what it reported doing |
    | `frontend-test-specialist` | NOT RUN — no spawn result returned |
-
-   ### Documents produced / modified
-   [list]
-
-   ```
 
    Then run the **Review Next-Step Gate** (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`).
    If UI changed,

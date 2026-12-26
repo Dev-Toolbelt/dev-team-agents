@@ -24,7 +24,7 @@
  *     with the answer text in `output`, so a chosen `Autopilot…` option arms a run. Every other tool stays free.)
  *   `chat.message`                    → scripts/hooks/user-prompt-submit.sh
  *     (the user's prompt text, for review commands and requests and issue references on the task board;
- *     its `[DEVTEAM:LANGUAGE]`, `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` stdout lines are re-emitted by
+ *     its `[DEVTEAM:LANGUAGE]`, `[DEVTEAM:CLOSING]`, `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` stdout lines are re-emitted by
  *     `experimental.chat.system.transform`)
  *   `experimental.session.compacting` → scripts/hooks/pre-compact.sh, then
  *                                       scripts/hooks/backlog-prime.sh (active sprint work) and
@@ -555,6 +555,8 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
 
   // sessionID → the `[DEVTEAM:LANGUAGE]` line from the last prompt's UserPromptSubmit run.
   const languageDirective = new Map<string, string>()
+  // sessionID → the `[DEVTEAM:CLOSING]` line from that run. Kept for top sessions only.
+  const closingDirective = new Map<string, string>()
   // sessionID → the `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` lines from that run. Per prompt, so
   // each run replaces the last one rather than adding to it.
   const contextLines = new Map<string, string[]>()
@@ -856,6 +858,15 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         const directive = r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:LANGUAGE]"))
         if (directive) languageDirective.set(input.sessionID, directive.trim())
         else languageDirective.delete(input.sessionID)
+        // The closing format (user-prompt-submit/07-closing-format.sh) is for the session the user
+        // sees: a subagent's child session reports to its parent, as on Claude Code, which runs no
+        // prompt hook for a subagent. A child's first prompt can arrive before `session.updated`,
+        // so the parent is looked up first: cached per session, and a failed lookup never throws.
+        const line = r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:CLOSING]"))
+        if (line) await sessionTitle(input.sessionID)
+        const closing = parentBySession.has(input.sessionID) ? undefined : line
+        if (closing) closingDirective.set(input.sessionID, closing.trim())
+        else closingDirective.delete(input.sessionID)
         const lines = r.stdout
           .split("\n")
           .filter((l) => l.startsWith("[DEVTEAM:RECALL]") || l.startsWith("[DEVTEAM:HINT]"))
@@ -868,6 +879,8 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     "experimental.chat.system.transform": async (input, output) => {
       const directive = input.sessionID ? languageDirective.get(input.sessionID) : undefined
       if (directive) output.system.push(directive)
+      const closing = input.sessionID ? closingDirective.get(input.sessionID) : undefined
+      if (closing) output.system.push(closing)
       const lines = input.sessionID ? contextLines.get(input.sessionID) : undefined
       if (lines) output.system.push(CONTEXT_FRAMING, ...lines)
     },

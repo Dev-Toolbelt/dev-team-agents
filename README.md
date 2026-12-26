@@ -303,7 +303,7 @@ Curious how the agents and commands actually get used? See the latest anonymous 
 
 ## Slash Commands
 
-After installation, Claude Code and opencode expose slash commands under the `/devteam:` namespace. In Codex, the project-local default is the generated skill path `$devteam-<name>`. Each entrypoint spawns the appropriate agents and scopes work to the current git branch or worktree.
+After installation, Claude Code and opencode expose slash commands under the `/devteam:` namespace. In Codex, the project-local default is the generated skill path `$devteam-<name>`. Each entrypoint spawns the appropriate agents and scopes work to the current git branch or worktree. Finished work closes in one format: a title marked ✅, ⚠️ or ❌, then only the sections it needs (see [closing message](skills/shared/output-format/references/closing-message.md)).
 
 Implementation commands also take a sprint task (`/devteam:backend TASK-003`): they read its spec and the scenarios it covers, write failing tests from those scenarios first when your project requires tests, implement only what they cover, and mark the task done after review. Specs are checked at the end of each session for broken IDs, dependencies and task links ([ADR-0037](docs/development/adrs/0037-spec-status-scenario-ids-and-a-mechanical-spec-lint-close-the-spec-driven-loop.md)).
 

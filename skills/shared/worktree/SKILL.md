@@ -73,18 +73,13 @@ For the full naming table, see `references/branch-flow.md` → Naming quick-refe
 
 ## Task Completion Summary
 
-When work is declared done (before finalization/teardown), the agent **must** output a summary block showing the current state:
+When work is declared done (before finalization/teardown), the closing message carries a **Where it is** line in the format of `.dev-team-agents/skills/shared/output-format/references/closing-message.md`:
 
 ```
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  WORKTREE SUMMARY
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  Worktree:  <wt-path>/<context>/<brief-title>
-  Branch:    <context>/<brief-title>
-  Base:      <base-branch>
-  Docker:    <compose-project-name> (<n> containers: <svc1>, <svc2>, ...)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+**Where it is:** worktree `<wt-path>/<context>/<brief-title>`, branch `<context>/<brief-title>`, base `<base-branch>`, `<n>` commits, pushed or not pushed, Docker `<compose-project-name>` (<n> containers: <svc1>, <svc2>, ...)
 ```
+
+Use `Docker: none` in place of the Docker part when there is no Docker isolation (`worktree_docker_isolate` is `false` or compose is down).
 
 To gather the info:
 
@@ -98,8 +93,7 @@ BASE=<base-branch>
 docker compose -p "$COMPOSE_PROJECT_NAME" ps --format "table {{.Name}}\t{{.Status}}" 2>/dev/null
 ```
 
-- If there is no Docker isolation (`worktree_docker_isolate` is `false` or compose is down), show `Docker: none`.
-- The summary goes in a text block — present it directly, no quiz, no markdown tables.
+- The line is a plain line of the closing message: no quiz, no box-drawing characters, no table.
 
 ---
 

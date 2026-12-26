@@ -124,21 +124,14 @@ Pending {done_total}/{steps_total}:
   [] {not-yet-done step title}
 ```
 
-Closing format (after the last step):
-
-```
-✅ Plan complete
-⏱️ Total time: {sum of every step's time spent}
-
-All {step_total} steps done. Nothing pending.
-```
+Closing message (after the last step): the single closing format in `.dev-team-agents/skills/shared/output-format/references/closing-message.md`. Its summary line states the plan's total time: `Total time: {sum of every step's time spent}`.
 
 Rules:
 
 - Track each step's start time when execution begins and compute the duration when it finishes — do not guess or omit it.
 - The checklist under `Pending {done_total}/{steps_total}` always lists **every** step in plan order, not just what remains: `[x]` with its elapsed time for steps already done, `[]` for steps not yet done. `done_total` is the count of `[x]` lines; `steps_total` equals `step_total`.
 - Send this update immediately after each step completes, before starting the next one. Do not batch multiple steps into a single update.
-- When the last step finishes, send the closing format instead of the per-step format — never a checklist on the closing message.
+- When the last step finishes, send the closing message instead of the per-step format — never a checklist on the closing message.
 - In multi-agent execution, this reporting duty belongs to the orchestrating (main) agent, not each subagent — a subagent's own completion is one input to the main agent's update, not a separate message to the user. This is independent of, and does not replace, the periodic check-in on background subagents defined in `.dev-team-agents/skills/shared/work-feedback/SKILL.md`.
 - **Relationship to `work-feedback`**: the two do not compete — they report at different granularities. Progress Reporting fires **between** steps, once per step, when a step finishes. `work-feedback` fires **within** a step, on its own interval, only while that step's work is delegated to background subagents. A single background step can produce several `work-feedback` tables (one per poll tick) before it completes and produces exactly one Progress Reporting update. Never substitute one for the other, and never suppress a step's Progress Reporting update because `work-feedback` already reported on it — they are separate messages for separate audiences of the same work.
 
