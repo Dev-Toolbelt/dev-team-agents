@@ -138,7 +138,7 @@ O comportamento de worktree é guiado principalmente por cinco preferências:
 
 | Chave | Padrão | Efeito |
 |-----|---------|--------|
-| `sprint_execution_strategy` | `"worktree"` | Mantém o fluxo de worktrees independente do provedor, ou solicita forks nativos de conversa do Codex quando uma execução orquestrada explícita e o ambiente os suportam |
+| `sprint_execution_strategy` | `"worktree"` | Mantém o fluxo de worktrees independente do provedor, ou solicita forks nativos de conversa quando uma execução orquestrada explícita e o ambiente os suportam. Os forks de sessão no modo atendido funcionam em todos os provedores e não são controlados por este valor |
 | `sprint_max_parallel` | `3` | Limita sprints prontas executando em paralelo; a capacidade real do ambiente e dos recursos pode reduzir o valor |
 | `sprint_progress_mode` | `"quiet"` | Mantém o progresso rotineiro nas interfaces nativas, ou usa `"verbose"` para também mostrar atualizações rotineiras no chat principal |
 

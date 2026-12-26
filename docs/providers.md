@@ -105,6 +105,8 @@ requires a host that exposes conversation creation, metadata, messaging and wait
 Desktop can expose these while Codex CLI does not necessarily do so. Commands discover capabilities
 before offering the strategy. A subagent or a linked worktree is not reported as a native fork.
 
+An attended orchestrated request forks the session on every provider: each sprint runs in a fork titled `Sprint <n>: <sprint name>`. Claude Desktop is the only surface observed forking, titling and messaging. The CLI forks are unproven, and Codex Desktop is proven only for creating a fork. A fork that cannot be made is reported, and the user chooses how to continue. Unattended runs remain Codex-only. The procedure and per-provider operations are in [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md) and its `references/fork-providers.md`.
+
 Native identity is established through provider events and native conversation metadata, never from
 an agent-authored parent/session ID. A queued fork is reconciled before another is created. Worktree
 bootstrap checks the actual checkout because native forks can start detached from a branch.

@@ -388,11 +388,13 @@ Os detalhes de tier de modelo, renderização por provedor e orquestração espe
 
 Esse fluxo exige a entrega comprovada dos hooks nativos e registros confiáveis de consentimento e identidade. O [teste nativo](docs/development/sprint-fork-native-smoke.md) confirmou o isolamento dos forks, mas não observou os hooks locais necessários na interface Desktop testada; a execução permanece bloqueada nela até essas capacidades serem verificadas.
 
-No Codex Desktop, `$devteam-sprint <escopo> --all --orchestrate` executa um escopo aprovado usando forks nativos de conversa. A sessão principal verifica o grafo de sprints e as ferramentas do ambiente, depois coleta uma autorização limitada para a execução. Cada filha recebe branch, worktree e execução própria do Autopilot, restrita a trabalho local; uma preferência ou um prompt copiado não a autoriza.
+Uma requisição orquestrada (`/devteam:sprint <escopo> --all --orchestrate`, ou o mesmo com sprints escolhidas, ou em linguagem natural) torna esta sessão a orquestradora. Cada sprint roda em um fork da sessão, com o título `Sprint <n>: <nome da sprint>`, no Claude, no opencode e no Codex. A sessão mostra uma tabela, inicia os forks e responde às perguntas deles. A principal cria as worktrees e faz a integração somente com o seu sim; os forks fazem commits apenas localmente.
 
-A principal integra cada sprint revisada quando a integração local foi autorizada e inicia as sprints liberadas sem esperar trabalhos independentes. `Depends on sprints` registra os pré-requisitos; `Conflicts with` registra trabalhos que não podem executar juntos. Uma tarefa marcada como concluída não comprova a integração da sprint. Push, PR e deploy têm permissões separadas.
+Só o Claude Desktop foi observado criando forks, dando título e trocando mensagens. As execuções pela CLI ainda não foram testadas, e o Codex Desktop está comprovado apenas para criar um fork. Quando um fork não puder ser criado, a sessão pergunta como continuar. O procedimento está em [sprint-orchestration](skills/shared/sprint-orchestration/SKILL.md).
 
-As conversas recebem o nome da sprint e ficam agrupadas na barra lateral. O modo silencioso atualiza o progresso nativo e usa o chat para decisões, falhas que exigem ação e conclusão. A apresentação do plano varia conforme a interface do Codex; o estado detalhado permanece em `devteam sprint-run status`. Uma capacidade nativa ausente é informada antes da escolha de uma alternativa. A execução existente com worktrees e subagentes continua disponível em todos os provedores.
+Execuções sem supervisão (Autopilot) continuam restritas ao Codex e dependem das capacidades verificadas acima. Um fork nativo de worktree no Codex Desktop ainda precisa dos registros de hooks antes da execução; veja o [teste nativo](docs/development/sprint-fork-native-smoke.md).
+
+A principal integra cada sprint revisada quando a integração local foi autorizada e inicia as sprints liberadas sem esperar trabalhos independentes. `Depends on sprints` registra os pré-requisitos; `Conflicts with` registra trabalhos que não podem executar juntos. Uma tarefa marcada como concluída não comprova a integração da sprint. Push, PR e deploy têm permissões separadas. A execução existente com worktrees e subagentes continua disponível em todos os provedores.
 
 ## Agentes
 
