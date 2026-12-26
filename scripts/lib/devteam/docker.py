@@ -18,6 +18,7 @@ tab-separated, in this field order:
 from __future__ import annotations
 
 import calendar
+import contextlib
 import errno
 import hashlib
 import ipaddress
@@ -37,8 +38,9 @@ import time
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
-from . import prefs, project, registry, tasks, versions
+from . import paths, prefs, project, registry, tasks, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
+from .lock import Lock
 
 DEFAULT_TIMEOUT = 20
 HINT_DEADLINE = 2.0
@@ -46,6 +48,8 @@ DOWN_TIMEOUT = 180
 DF_TIMEOUT = 60
 USAGE_DEADLINE = 15.0
 UP_TIMEOUT = 900
+#: After this long, the start lock of a process that is gone is taken over.
+UP_LOCK_STALE = 30.0
 TAIL_DEFAULT = 200
 TAIL_MAX = 2000
 LINE_LIMIT = 2000
@@ -2734,6 +2738,30 @@ def cmd_down(args, emitter):
     return _streamed(args, emitter, _cmd_down)
 
 
+@contextlib.contextmanager
+def _up_lock(project_name):
+    """One ``up --apply`` at a time per compose project (ADR-0127): never waits for a live holder.
+
+    A lock left by a dead process is taken over 30 s after it was taken.
+    """
+    name = hashlib.sha256(project_name.encode("utf-8")).hexdigest()[:24]
+    held = Lock(paths.locks_dir() / "docker-up-{}.lock".format(name), timeout=0, stale_after=UP_LOCK_STALE)
+    try:
+        held.acquire()
+    except ConflictError as exc:
+        if exc.__cause__ is not None:  # the lock could not be created at all, not a second caller
+            raise
+        raise ConflictError(
+            "another `up` of this compose project is running; nothing was started",
+            hint="Wait for it, then check `devteam docker status`.",
+            details={"reason": "up_in_progress", "project": project_name},
+        ) from None
+    try:
+        yield
+    finally:
+        held.release()
+
+
 def _cmd_up(args, emitter, sink):
     apply = bool(args.apply)
     if apply:
@@ -2763,26 +2791,27 @@ def _cmd_up(args, emitter, sink):
     if not apply:
         return body, "{}: would start {} service(s) from {}".format(
             target["project"], len(body["services"]), target["working_dir"])
-    again, _, digest_again, _ = _prepare_up(ctx, engine, args)
-    if (again["project"], again["working_dir"]) != (target["project"], target["working_dir"]):
-        raise _unknown_project(target["project"], [again["project"]])
-    if digest_again != expect:
-        raise _config_changed()
-    done = _compose_call(sink, _compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
-                         timeout=UP_TIMEOUT, cwd=target["working_dir"])
-    if not done.ok:
-        body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
-                               "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
-    try:
-        fresh = list_containers(pin=engine.pin)
-    except EnvError:
-        if not body["failed"]:
-            raise
-        return body, "up failed; the engine could not be read afterwards"
-    body["services"] = _up_services(config, fresh, target["project"], wd_norm)
-    body["started"] = sorted({r["service"] for r in fresh if r["project"] == target["project"]
-                              and r["wd_norm"] == wd_norm and r["state"] == "running" and r["service"]})
-    return body, "started: {}".format(", ".join(body["started"]) or "nothing")
+    with _up_lock(target["project"]):
+        again, _, digest_again, _ = _prepare_up(ctx, engine, args)
+        if (again["project"], again["working_dir"]) != (target["project"], target["working_dir"]):
+            raise _unknown_project(target["project"], [again["project"]])
+        if digest_again != expect:
+            raise _config_changed()
+        done = _compose_call(sink, _compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
+                             timeout=UP_TIMEOUT, cwd=target["working_dir"])
+        if not done.ok:
+            body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
+                                   "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
+        try:
+            fresh = list_containers(pin=engine.pin)
+        except EnvError:
+            if not body["failed"]:
+                raise
+            return body, "up failed; the engine could not be read afterwards"
+        body["services"] = _up_services(config, fresh, target["project"], wd_norm)
+        body["started"] = sorted({r["service"] for r in fresh if r["project"] == target["project"]
+                                  and r["wd_norm"] == wd_norm and r["state"] == "running" and r["service"]})
+        return body, "started: {}".format(", ".join(body["started"]) or "nothing")
 
 
 def _cmd_down(args, emitter, sink):
