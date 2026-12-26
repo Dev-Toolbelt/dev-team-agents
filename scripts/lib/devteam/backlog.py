@@ -311,26 +311,38 @@ SESSION_TITLE_MAX = 59
 _FENCE = re.compile(r"^ {0,3}(?P<mark>`{3,}|~{3,})(?P<info>.*)$")
 _TITLE_HEAD = re.compile(r"^ {0,3}#(?:[ \t]+(?P<text>.*))?$")
 _TITLE_NAME = re.compile(r"^sprint [0-9]+ ?[—–:-](?P<name>.*)$", re.I)
+#: The optional closing ``#`` run of a heading, which needs a space before it.
+_HEADING_CLOSE = re.compile(r"(?:^|[ \t])#+[ \t]*$")
+_INLINE_COMMENT = re.compile(r"<!--.*?-->")
 
 
 def _first_heading(text):
-    """The text of the first level-1 heading outside frontmatter and code fences, or ``""``."""
+    """The first level-1 heading's text outside frontmatter, code fences and comments, or ``""``."""
     lines = text.lstrip("\ufeff").split("\n")
     if lines[0].rstrip() == "---":
         closing = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
         lines = lines[closing + 1:]
     fence = None
+    comment = False
     for line in lines:
+        line = line.rstrip("\r")
+        if comment:
+            comment = "-->" not in line
+            continue
         mark = _FENCE.match(line)
         if fence is not None:
             if mark and mark.group("mark").startswith(fence) and not mark.group("info").strip():
                 fence = None
-        elif mark:
+        # A backtick fence's info string holds no backtick: such a line is inline code.
+        elif mark and not (mark.group("mark")[0] == "`" and "`" in mark.group("info")):
             fence = mark.group("mark")
+        elif line.lstrip(" ").startswith("<!--") and len(line) - len(line.lstrip(" ")) <= 3:
+            comment = "-->" not in line
         else:
             heading = _TITLE_HEAD.match(line)
             if heading:
-                return heading.group("text") or ""
+                title = _INLINE_COMMENT.sub("", heading.group("text") or "")
+                return _HEADING_CLOSE.sub("", title.rstrip()).rstrip()
     return ""
 
 
