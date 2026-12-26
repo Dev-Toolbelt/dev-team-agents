@@ -22,8 +22,8 @@ orchestrated sprint request does on every provider, with forks titled `Sprint <n
 ## Decision
 
 1. **Attended is the default mode of an orchestrated request, on every provider.** The parent
-   prepares the worktrees, forks the session once per sprint, supervises, and merges. It needs no
-   hook receipt or admission record.
+   prepares the worktrees, forks the session once per sprint where the surface can fork (point 7),
+   supervises, and merges. It needs no hook receipt or admission record.
 2. **The admission machinery stays for unattended Codex runs only**, unchanged. An unattended fork
    still fails closed.
 3. **The user's presence replaces the machine checks.** Naming the sprints is the consent to start
@@ -36,7 +36,10 @@ orchestrated sprint request does on every provider, with forks titled `Sprint <n
    so they never identify a child.
 6. **No new state store.** Resume rebuilds from Git, claims, the graph and the session list.
 7. **A surface that cannot fork asks before falling back.** It never switches silently. Handing over
-   the commands stays within ADR-0058 because the user picks that option after a failed fork.
+   the commands stays within ADR-0058 because the user picks that option after a failed or unavailable fork.
+8. **A merged fork is archived, never deleted.** The parent archives the child session after its merge
+   is confirmed, with no second question: the merge question announces it. The conversation is kept. A
+   session whose folder is a worktree another session uses stays open, since archiving may delete it.
 
 Exact fields and rules are in the [contract](../../specs/sprint-orchestration-contract.md).
 
@@ -49,10 +52,11 @@ by surface and are kept in one reference file.
 |---|---|
 | Claude Desktop | Fork, title, nesting, messages both ways and a wake-up after each child turn observed. No finished sprint was seen merged |
 | Codex Desktop | Same-directory fork observed; the whole attended flow is not |
-| Claude CLI, opencode, Codex CLI | Unproven. Only parent sessions and the session ID variable names were observed |
+| Claude CLI, opencode | Fork from the agent's shell, title, commit in the worktree and answers to the same child observed. The Claude CLI commit came from a child in `auto`, not in the prompting mode now required. No finished sprint was seen merged |
+| Codex CLI | Unavailable. The launch fails inside the sandbox, and a headless child cannot commit because `.git` stays read-only. The session asks how to continue |
 
-The [probe record](../sprint-fork-provider-probes.md) is updated as surfaces are checked, not this
-table.
+The [probe record](../sprint-fork-provider-probes.md) is updated as surfaces are checked. This
+table changes only when what a surface supports changes.
 
 ## Consequences
 
@@ -70,10 +74,12 @@ is the same everywhere and can be tested.
 
 **Risks:**
 
-- The Codex agent shell has the network disabled under `workspace-write`, so a fork launched from it
-  may need the user's approval. This is inferred, not tested. No permission or sandbox bypass flag
-  is added; a refusal leads to the fallback question.
-- A CLI combination may not work as documented. It stays marked unproven until a probe records it.
+- The Codex CLI gets the same request, table and merge rules, but not the fork, until its sandbox lets
+  a child commit. No permission or sandbox bypass flag is added to get there.
+- A CLI fork may run in a broader permission mode than its parent. The Claude CLI launch states the
+  prompting mode explicitly, so a child waits at prompts the user answers by attaching to it. An
+  opencode child's permissions were never compared with its parent's; the user is told before the
+  first fork.
 
 ## Alternatives Considered
 

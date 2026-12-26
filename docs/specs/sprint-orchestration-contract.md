@@ -75,19 +75,21 @@ The child runs `/devteam:sprint` Steps 4 and 5 for its sprint, with the whole-sp
 
 ### Provider operations
 
-Covers S9, S10, S12, S15 and S16. `skills/shared/sprint-orchestration/references/fork-providers.md` owns the exact calls, with one section per provider in `ALL_PROVIDERS`. Each section states six operations (create the fork, set the title, message or resume the child, let the child reach the parent, learn that it ended, fall back) and marks each one proven or unproven from the [probe record](../development/sprint-fork-provider-probes.md).
+Covers S9, S10, S12, S15 and S16. `skills/shared/sprint-orchestration/references/fork-providers.md` owns the exact calls, with one section per provider in `ALL_PROVIDERS`. Each section states seven operations (create the fork, set the title, message or resume the child, let the child reach the parent, learn that it ended, archive it after its merge, fall back) and marks each one proven, unproven or unavailable from the [probe record](../development/sprint-fork-provider-probes.md).
 
 - No operation adds a flag that skips permissions or the sandbox.
-- A launch the provider's sandbox refuses is offered to the user for approval through that provider's normal prompt. When it is declined, the fallback of S15 applies.
+- Unless the operation is marked unavailable, a launch the provider's sandbox refuses is offered to the user for approval through that provider's normal prompt. When it is declined, the fallback of S15 applies.
 - A failed or unconfirmed launch is inspected before any retry, so a sprint never gets two forks.
-- A CLI fork's permission mode is unproven. A child seen with a broader mode than the parent's is stopped and the fallback applies.
+- A CLI fork does not reliably inherit the permission mode: a Claude CLI child is launched with the prompting mode stated explicitly. A child seen with a broader mode than the parent's is stopped and the fallback applies.
+- An idle Claude CLI child is stopped before it is resumed, with no added flag, because any other form starts a second child of the same sprint.
+- An operation marked unavailable is never attempted. Codex CLI cannot create a usable fork from the session, so S15 applies there before any worktree is prepared.
 - An answer passed to a shell comes from a file whose first words are `Answer: `.
 - A child session is not a sub-agent. Where learning that it ended is unproven and nothing arrived, the parent checks the listing once at the user's next message or tells the user to ask; it does not poll or schedule.
 - A finished turn is not a finished sprint: only the report of the brief with a head commit is.
 
 ### Finish and merge
 
-Covers S13. Before asking to merge, the parent verifies in Git that the branch head equals the reported commit, that the worktree is clean, and that the base is an ancestor of the branch. It also requires a returned review result and test result for that commit. The user's yes covers one sprint at that commit. After the yes the parent resolves the branch again, merges that commit ID, and asks again if the branch moved. The parent also checks that the shared checkout has no unexpected change; this detects a stray write and does not prevent it.
+Covers S13. Before asking to merge, the parent verifies in Git that the branch head equals the reported commit, that the worktree is clean, and that the base is an ancestor of the branch. It also requires a returned review result and test result for that commit. The user's yes covers one sprint at that commit. After the yes the parent resolves the branch again, merges that commit ID, and asks again if the branch moved. After the merge is in the base and the worktree is torn down, the parent archives that child's session, which the merge question announced. Only a session recorded for the merged sprint is archived, one whose session folder is a worktree another session uses stays open, none is ever deleted, and a failed archive is reported without undoing the merge. The parent also checks that the shared checkout has no unexpected change; this detects a stray write and does not prevent it.
 
 ### State
 
@@ -176,3 +178,4 @@ These points concern unattended runs only. The attended part has none: an unprov
 - 2026-12-12 | software-architect | Added scoped grants, native child identity, cancellation, and provider capability gating | Implements approved sprint fork orchestration plan
 - 2026-12-26 | software-architect | Added the attended interfaces (`session_title`, readiness, child brief, provider operations, merge checks) and limited the admission contract to unattended Codex runs | Implements the approved plan for orchestrated sprint forks (ADR-0130)
 - 2026-12-26 | backend-developer | Conflict picking, eligible file stems, waiting dependencies, active-run refusal, sixth provider operation, merge of the approved commit ID, heading parsing | Scoped review of the attended flow
+- 2026-12-26 | orchestrator | Explicit prompting mode and stop before resume on the Claude CLI, the unavailable status, and archiving a merged child as a seventh provider operation | [CLI fork run](../development/sprint-fork-provider-probes.md#cli-fork-run); the user chose automatic archiving after a confirmed merge

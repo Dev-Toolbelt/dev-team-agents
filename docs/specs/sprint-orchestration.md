@@ -170,6 +170,14 @@ Given the base branch moved after the review\
 When the sprint would be merged\
 Then the child updates its branch and the affected checks run again first
 
+Given the user approved the merge and the commit is in the base branch\
+When the worktree has been torn down\
+Then the parent archives that sprint's fork session without a second question, keeps its conversation, and reports it when archiving fails
+
+Given a fork is blocked, unmerged or still working, or its session folder is a worktree another session uses\
+When the parent closes the run\
+Then that session stays open and is named in the close
+
 ### Scenario S14: Next sprints
 
 Given a merge makes a waiting sprint of the request ready\
@@ -202,7 +210,7 @@ Then it rebuilds the run from the worktrees, branches, claims, sprint graph and 
 
 ## Attended capability evidence
 
-Only Claude Desktop was observed forking, titling and messaging children, and waking the parent after each child turn, in a real session. A finished sprint merged by the parent was not observed. No CLI fork has been run on any provider, so every CLI surface is unproven. The Codex agent shell has the network disabled under `workspace-write`, so launching a fork from it may need the user's approval. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
+Only Claude Desktop was observed exchanging live messages with children and waking the parent after each child turn. It also forked and titled them. A finished sprint merged by the parent was not observed. Forks launched from the agent's own shell on the Claude CLI and opencode kept the conversation, committed in their worktree, took the title and continued with an answer. The Claude CLI commit came from children in `auto`; a child in the prompting mode was seen stopping at a prompt, not committing. On the Codex CLI the launch fails inside the sandbox and a headless child cannot commit, so S15 applies there. Codex Desktop is proven only for creating a fork. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
 
 ## Native capability evidence
 
@@ -221,3 +229,4 @@ Native sidebar grouping and titles are a projection of durable state. Exact visu
 
 - 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior
 - 2026-12-26 | backend-developer | S8 lets the first of two conflicting requested sprints start; S12 separates a finished turn from a finished sprint; S15 covers the in-session fallback and an active Autopilot run | Scoped review of the attended flow
+- 2026-12-26 | orchestrator | S13 archives the fork session after a confirmed merge | The user asked for it and chose automatic archiving over asking each time or deleting

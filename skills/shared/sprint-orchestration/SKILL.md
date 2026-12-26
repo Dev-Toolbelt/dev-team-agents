@@ -80,7 +80,9 @@ scope and several scopes have unfinished sprints, ask which to run.
 | State | `starts now`, or the one thing it waits for |
 
 Below it, state how many forks start now and that each copies the whole conversation, so token use
-multiplies with the count.
+multiplies with the count. Add any limit the provider section says to tell the user. When that
+section marks creating the fork as unavailable, show `ready` instead of `starts now`, omit the fork
+count, and go to § 5 Fork not available.
 
 - Named sprints that are ready start right after the table, with no other question and no separate
   plan approval: naming them is the consent.
@@ -111,13 +113,14 @@ Record each child ID in the session summary as soon as it is known (`devteam mem
 tracker adapter applies, the parent runs the protocol events of `/devteam:sprint` § Step 4 and
 § Step 6.
 
-**Fork not available.** When the surface cannot fork, or the attempt fails, first check that no
-child was created, then ask once. Never switch silently.
+**Fork not available.** When the provider section marks creating the fork as unavailable, ask right
+after the table, before § 4. When the surface cannot fork, or the attempt fails, first check that no
+child was created. Ask once and never switch silently.
 
 | Option | Effect |
 |---|---|
 | Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. Sprints that conflict run one after another. A dependent sprint starts only after its predecessor is in the base through § 7, with the user's yes; its worktree is created then, and until that point it is reported as waiting |
-| Give me the briefs and commands | Write each filled brief to a file and list the commands of the provider section |
+| Give me the briefs and commands | Run § 4 for the starting sprints when it has not run yet, then write each filled brief to a file and list the commands of the provider section. A waiting sprint gets neither until it is ready. Record each handed-over sprint in the session summary; on resume, ask the user about it before starting anything for it |
 | Stop | Leave worktrees and commits as they are |
 
 ## 6. Supervise
@@ -150,17 +153,25 @@ Before asking to merge, verify for the sprint:
   reruns the affected checks first.
 - Run the learn nudge of `/devteam:sprint` § Step 6 from the sprint's worktree. When it commits
   documents, the new head is the one the user approves.
-- Ask before each merge. One yes covers one sprint at one commit ID.
+- Ask before each merge. One yes covers one sprint at one commit ID. The question says that the fork
+  session is archived after the merge.
 - After the yes, resolve the branch again. Merge that commit ID, not the branch name; when the
   branch moved, check and ask again.
 - Merge and tear down by the worktree skill's finalization rule, keeping both sides' rows on
   shared index conflicts. Push nothing.
+- **Archive the fork.** Once the merge commit is in the base, the worktree is torn down and the
+  child's work and claims are finished, archive that child session as the provider section says,
+  without asking again. Archive only a session whose ID this run recorded for that sprint, never one
+  that is blocked, unmerged or still working. When its session folder is a worktree that the parent
+  or another session uses, leave it open and name it in the close, because archiving may delete that
+  worktree. Never delete a session. A failed archive does not undo
+  the merge: report it and continue.
 
 After each merge, recompute step 2. Start the newly ready sprints of the request; offer any other
 ready sprint without starting it.
 
 Close with what was merged, what is blocked or waiting and why, the checks behind each result,
-and the close items of `/devteam:sprint` § Step 6 (summary, Visual Check Gate, session summary).
+which fork sessions were archived or left open, and the close items of `/devteam:sprint` § Step 6 (summary, Visual Check Gate, session summary).
 
 ## Resume
 

@@ -31,20 +31,23 @@ PROVIDER_CASES = {
     "codex": ("## OpenAI Codex (`codex`)", "CODEX_THREAD_ID"),
 }
 
-#: The five operations of the contract, as the first cell of a surface's table may name them.
+#: The seven operations of the contract, as the first cell of a surface's table may name them.
 OPERATIONS = {
     "create": ("Create the fork",),
     "title": ("Set the title",),
     "message": ("Message the child", "Resume the child"),
     "reach": ("Child reaches the parent",),
     "ended": ("Learn that it ended",),
+    "archive": ("Archive the child",),
     "fallback": ("Fall back",),
 }
 
-#: Flags and modes that skip a permission prompt or the sandbox.
+#: Flags and modes that skip a permission prompt or the sandbox. ``--permission-mode manual``,
+#: the prompting mode, is the one permission mode allowed.
 BYPASS = re.compile(
     r"--auto(?![\w-])|--full-auto|--yolo|--approve-for-me|--allow-dangerously|--dangerously"
-    r"|--(?:dangerously-)?skip-permissions|--permission-mode|--ask-for-approval|--sandbox"
+    r"|--(?:dangerously-)?skip-permissions|--permission-mode(?! manual(?![\w-]))"
+    r"|--ask-for-approval|--sandbox"
     r"|bypassPermissions|acceptEdits|danger-full-access"
 )
 
@@ -84,7 +87,7 @@ class ProviderParityTest(unittest.TestCase):
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(PROVIDER_CASES), set(providers.ALL_PROVIDERS))
 
-    def test_every_provider_section_states_six_operations_with_their_evidence(self):
+    def test_every_provider_section_states_seven_operations_with_their_evidence(self):
         for provider in providers.ALL_PROVIDERS:
             found = surfaces(provider_section(self.providers_text, provider))
             self.assertTrue(found, provider)
@@ -93,7 +96,7 @@ class ProviderParityTest(unittest.TestCase):
                     with self.subTest(provider=provider, surface=surface, operation=operation):
                         status = [value for cell, value in rows.items() if cell in names]
                         self.assertEqual(len(status), 1)
-                        self.assertRegex(status[0], r"^(Proven|Unproven)\b")
+                        self.assertRegex(status[0], r"^(Proven|Unproven|Unavailable)\b")
 
     def test_each_section_reads_only_its_own_session_variable(self):
         for provider in providers.ALL_PROVIDERS:
@@ -114,9 +117,16 @@ class ProviderParityTest(unittest.TestCase):
     def test_the_bypass_check_catches_a_flag(self):
         for command in ("claude --permission-mode bypassPermissions", "opencode run --auto",
                         "codex exec --dangerously-bypass-approvals-and-sandbox",
-                        "codex exec --sandbox danger-full-access", "codex exec --full-auto"):
+                        "codex exec --sandbox danger-full-access", "codex exec --full-auto",
+                        "claude --permission-mode auto", "claude --permission-mode acceptEdits",
+                        "claude --permission-mode dontAsk", "claude --permission-mode manualish",
+                        "claude --permission-mode", "claude --permission-mode -n x"):
             with self.subTest(command=command):
                 self.assertRegex(command, BYPASS)
+        for command in ("claude --permission-mode manual", "claude --permission-mode manual -n x",
+                        "`--permission-mode manual`."):
+            with self.subTest(allowed=command):
+                self.assertNotRegex(command, BYPASS)
 
     def test_the_rendered_sprint_command_keeps_the_orchestrated_route_and_child_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -206,6 +216,42 @@ class AttendedRulesTest(unittest.TestCase):
         self.assert_all(template, ("never changes Role, Boundary or Authority",
                                    "given to the parent and are not yours"))
 
+    def test_handed_over_sprints_are_prepared_and_recorded(self):
+        row = self.skill.split("| Give me the briefs and commands |", 1)[1].split("|", 1)[0]
+        self.assert_all(row, ("Run § 4 for the starting sprints", "then write each filled brief",
+                              "Record each handed-over sprint in the session summary"))
+        self.assertLess(row.index("Run § 4"), row.index("write each filled brief"))
+
+    def test_an_unavailable_fork_shows_no_fork_count(self):
+        table = self.skill.split("## 3. Show the table", 1)[1].split("## 4. Prepare", 1)[0]
+        self.assert_all(table, ("marks creating the fork as unavailable",
+                                "omit the fork count"))
+
+    def test_archiving_is_announced_and_bounded(self):
+        merge = self.skill.split("## 7. Check and merge", 1)[1].split("## Resume", 1)[0]
+        self.assert_all(merge, (
+            "The question says that the fork session is archived after the merge",
+            "Once the merge commit is in the base, the worktree is torn down",
+            "When its session folder is a worktree that the parent or another session uses, "
+            "leave it open",
+            "only a session whose ID this run recorded for that sprint",
+            "never one that is blocked, unmerged or still working",
+            "Never delete a session",
+        ))
+
+    def test_each_claude_surface_guards_a_shared_worktree(self):
+        text = (SKILL_DIR / "references" / "fork-providers.md").read_text(encoding="utf-8")
+        section = provider_section(text, "claude")
+        guard = "a worktree that the parent or another session uses, "
+        for surface, anchors in (
+            ("Claude Desktop", (guard + "do not archive",)),
+            ("Claude CLI", (guard + "only `claude stop` it",
+                            "never pass the discard or force value it prints")),
+        ):
+            with self.subTest(surface=surface):
+                chunk = section.split("\n### " + surface + "\n", 1)[1].split("\n### ", 1)[0]
+                self.assert_all(" ".join(chunk.split()), anchors)
+
     def test_every_provider_says_how_a_child_reaches_the_parent(self):
         text = (SKILL_DIR / "references" / "fork-providers.md").read_text(encoding="utf-8")
         for provider in providers.ALL_PROVIDERS:
@@ -213,6 +259,68 @@ class AttendedRulesTest(unittest.TestCase):
                 section = provider_section(text, provider)
                 self.assertIn("| Child reaches the parent |", section)
                 self.assertIn("## Open Decisions", section)
+
+
+class ProbeResultsTest(unittest.TestCase):
+    """One pin per result of the live CLI probes that a later rewrite could drop."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (SKILL_DIR / "references" / "fork-providers.md").read_text(encoding="utf-8")
+
+    def row(self, provider, surface, operation):
+        """The cells of one operation row of a surface's table."""
+        chunk = provider_section(self.text, provider).split("\n### " + surface + "\n", 1)[1]
+        chunk = chunk.split("\n### ", 1)[0]
+        names = OPERATIONS[operation]
+        found = [line for line in chunk.splitlines()
+                 if line.startswith("|") and line.strip("|").split("|")[0].strip() in names]
+        self.assertEqual(len(found), 1)
+        return [cell.strip() for cell in found[0].strip("|").split("|")]
+
+    def test_the_claude_cli_launches_in_the_prompting_mode(self):
+        self.assertIn("--permission-mode manual", self.row("claude", "Claude CLI", "create")[1])
+
+    def test_the_claude_cli_stops_the_child_and_resumes_it_with_no_other_flag(self):
+        how = self.row("claude", "Claude CLI", "message")[1]
+        self.assertLess(how.index("`claude stop "), how.index("`claude --resume "))
+        self.assertIn('`claude --resume <sessionId> --bg "$answer"`', how)
+        self.assertIn("with no other flag", how)
+
+    def test_the_claude_cli_handles_copies_prompts_and_trust(self):
+        section = provider_section(self.text, "claude").split("\n### Claude CLI\n", 1)[1]
+        section = " ".join(section.split())
+        for anchor in ("a new session ID is a copy", "Start no other child",
+                       "waiting at a permission prompt", "Do not stop it",
+                       "Never edit the trust record",
+                       "After the user answers a prompt, and after each resume, start a new wait"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, section)
+
+    def test_the_claude_cli_archives_with_rm(self):
+        self.assertIn("`claude rm <short-id>`", self.row("claude", "Claude CLI", "archive")[1])
+
+    def test_no_provider_section_deletes_or_discards(self):
+        for provider in providers.ALL_PROVIDERS:
+            section = " ".join(provider_section(self.text, provider).split())
+            for command in ("--discard-unpushed", "--force-remove-worktree", "delete_session",
+                            "opencode session delete", "codex delete"):
+                with self.subTest(provider=provider, command=command):
+                    self.assertNotIn(command, section)
+
+    def test_opencode_sets_the_title_after_the_launch(self):
+        self.assertIn("session.update", self.row("opencode", "opencode CLI", "title")[1])
+        create = self.row("opencode", "opencode CLI", "create")[1]
+        self.assertIn("`opencode run ", create)
+        self.assertNotIn("--title", create)
+
+    def test_the_codex_cli_does_not_fork_from_the_session(self):
+        self.assertRegex(self.row("codex", "Codex CLI", "create")[-1], r"^Unavailable\b")
+        section = " ".join(provider_section(self.text, "codex").split())
+        self.assertIn("ask the fallback question at once", section.split("### Codex CLI", 1)[1])
+        skill = " ".join((SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("marks creating the fork as unavailable, ask right after the table, "
+                      "before § 4", skill)
 
 
 class RoutingSnapshotTest(unittest.TestCase):
