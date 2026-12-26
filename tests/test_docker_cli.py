@@ -1671,7 +1671,7 @@ class UpTest(UpDownCase):
         for apply, project in ((False, None), (True, "app")):
             body = self.up(apply=apply, project=project, path=wt, expect=3)
             self.assertEqual(body["details"]["reason"], "worktree_not_started")
-            self.assertEqual(body["details"]["hint"], "skills/shared/worktree/references/docker-isolation.md")
+            self.assertEqual(body["details"]["hint"], ".dev-team-agents/skills/shared/worktree/references/docker-isolation.md")
         self.assertEqual(self.compose_up_calls(), [])
 
     def test_apply_needs_the_previewed_digest_and_a_changed_configuration_starts_nothing(self):

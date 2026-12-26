@@ -124,14 +124,14 @@ from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
 LOG = "[DEVTEAM:AUTOPILOT] Logged as {id}. "
 QUESTION_REASON = (
-    "Nobody is at the keyboard: apply skills/shared/autopilot/SKILL.md § Decision Policy "
+    "Nobody is at the keyboard: apply .dev-team-agents/skills/shared/autopilot/SKILL.md § Decision Policy "
     "(class A/B: decide and continue; class C: park this work with devteam autopilot park and "
     "continue with independent work)."
 )
 SHAPE_REASON = (
     "Class C, not run during autopilot: {what}. Push, merge and a draft PR go through `devteam autopilot "
     "push|merge|draft-pr`, which check what the run authorizes; anything else (publish, deploy, release) is "
-    "parked: devteam autopilot park, then continue with independent work (skills/shared/autopilot/SKILL.md "
+    "parked: devteam autopilot park, then continue with independent work (.dev-team-agents/skills/shared/autopilot/SKILL.md "
     "§ Decision Policy). If the word is only text (a commit message, a search), write the message to a file "
     "and use `git commit -F <file>`, or use the Grep and Read tools."
 )
@@ -153,11 +153,11 @@ TRACKER_MARK = "tracker"
 OWNER_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot {verb}` {why}. A run is driven only by the session it belongs to; "
     "a sub-agent reports its result instead and the main session records it, with `--run <id>` naming the run "
-    "(skills/shared/autopilot/SKILL.md § Parallel runs)."
+    "(.dev-team-agents/skills/shared/autopilot/SKILL.md § Parallel runs)."
 )
 START_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot start` {why}. A run starts from the armed session's own shell call, "
-    "which is what binds it to that session (skills/shared/autopilot/SKILL.md § Parallel runs)."
+    "which is what binds it to that session (.dev-team-agents/skills/shared/autopilot/SKILL.md § Parallel runs)."
 )
 #: Payload fields that mark a call as a sub-agent's: Claude Code and Codex ``agent_id`` (Codex keeps the parent's
 #: ``session_id``), opencode ``parent_id`` on a child session. ``agent_type`` alone is not a mark: a main session
@@ -172,7 +172,7 @@ _NAMES_OWNED = re.compile(
     re.I)
 GENERIC_REASON = (
     "Class C: this call could not be checked during the autopilot run, so it was denied. Park this work with "
-    "devteam autopilot park and continue with independent work (skills/shared/autopilot/SKILL.md § Decision Policy)."
+    "devteam autopilot park and continue with independent work (.dev-team-agents/skills/shared/autopilot/SKILL.md § Decision Policy)."
 )
 ALWAYS_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: {what}. `devteam autopilot arm|pause|stop-check|prime` and `defer --from-hook` "
@@ -199,7 +199,7 @@ UNREADABLE_REASON = (
 )
 PERMISSION_REASON = (
     "Nobody is at the keyboard: this approval was denied. Class C: park this work with devteam "
-    "autopilot park and continue with independent work (skills/shared/autopilot/SKILL.md § Decision Policy)."
+    "autopilot park and continue with independent work (.dev-team-agents/skills/shared/autopilot/SKILL.md § Decision Policy)."
 )
 
 #: Shell tools per provider; Codex ``write_stdin`` types into a running ``exec_command`` session, so its
