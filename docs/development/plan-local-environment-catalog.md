@@ -103,7 +103,7 @@ On drift, only the changed files are re-read, the difference is shown, and the c
 | Form | Bound content |
 |---|---|
 | `npm`, `pnpm`, `yarn` or `bun` script | The whole `scripts` block, so pre/post hooks and scripts called by name are included, plus `packageManager` and the runner config files (`.npmrc`, `.yarnrc*`, `pnpm-workspace.yaml`) |
-| `make` target | The Makefile and every literal local `include`. A recipe whose only compose call is a plain `up` or `down` also binds the compose content below |
+| `make` target | The Makefile and every literal local `include`. A recipe whose only compose call is a plain `up`, `down` or `stop` also binds the compose content below |
 | Compose | Project name, compose files, and for a start the preview's `config_digest`, every volume and network name behind `reuses_volumes` (the flag's `detail` is cut at 50 names and 500 characters, so the digest reads the full list), the published ports, and the contents of the Dockerfile of each `build` service |
 | `preview_start` | The full `.claude/launch.json` entry that runs the same command. An entry holding only `name`, `runtimeExecutable`, `runtimeArgs` and `port`, the shape § Start writes itself, adds nothing to the digest |
 | Direct command | Its literal text and arguments |

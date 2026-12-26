@@ -83,7 +83,7 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 | `modes` | `[{mode, inferred, services, approved}]` | Every catalogued mode; `approved` is `null` without `--action` |
 | `action`, `mode` | string \| null | As requested or resolved |
 | `services` | string[] | The requested subset, sorted; `[]` means all |
-| `commands` | `[{run, cwd, source, service, port, form, bound_files}]` | What would run, in order. `bound_files` lists the paths whose contents are in the digest |
+| `commands` | `[{run, cwd, source, service, port, form, bound_files}]` | What would run, in order. `form` is `null` for an unsupported command. `bound_files` lists the paths whose contents are in the digest |
 | `setup` | `[{run, cwd, source}]` | Setup steps of the mode. Never part of `commands` or of an approval |
 | `flags` | `[{service, flag, detail}]` | The preview's `risks` for a compose start; else `[]` |
 | `preview` | `{project, config_digest}` \| null | From the `devteam docker up` preview |
@@ -95,7 +95,7 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 - **The one rule for callers**: run without a question only when `approved` is true **and** `ask` is empty. A stored approval does not remove a reason from `ask` other than `not_approved`.
 - Exit 0 for every catalog state. Docker being unavailable is a reason in `ask`, not an error.
 - **Mode resolution**: `--mode`; else the only mode; else the only mode approved for this action; else `mode_required`.
-- **Services** are checked against the catalogued names, or the compose services of the preview.
+- **Services** are checked against the catalogued names, or the compose services of the preview. A subset narrows `commands`: the steps tagged with those services are kept, or the names are appended to a single plain `docker compose up -d` or `stop`. A command that cannot be narrowed gets `unsupported_form`.
 - **Default stop.** With an empty `stop`, `commands` holds one entry with `source: null`: in `docker` mode, `docker compose down` for this checkout's compose project; in `local` mode, `run: null` and `form: "session_process"`, which covers only a process this session started and is bound to the mode's start commands.
 - **Errors**: an unknown `--mode` or `--service` → 2, `unknown_mode` or `unknown_service`, with `details.valid`.
 
@@ -112,10 +112,10 @@ Without `--action` it reports only the catalog: `mode` to `preview` are `null` o
 | `risk_flag` | A compose flag other than the three coverable ones; `detail` is the flag. One entry per flag | No |
 | `unreadable_dockerfile` | A `build` service's Dockerfile cannot be read inside the checkout; `detail` is the service | No |
 | `compose_files_differ` | The command's own `-f` files are not the Discovery files the CLI would use | No |
-| `project_conflict` | `devteam docker project` reports a `conflict` | No |
-| `preview_refused` | The `up` preview was refused; `detail` is its `details.reason` | No |
+| `project_conflict` | `devteam docker project` reports a `conflict`; the command's own project name differs from that project's, or names one this checkout does not own; or a stop targets a name another checkout uses | No |
+| `preview_refused` | The `up` preview was refused; `detail` is its `details.reason`. A compose command under a remote Docker context always carries `remote_context`, and has no `plan_digest` | No |
 | `engine_unavailable` | The engine did not answer; `detail` is `engine.reason` | No |
-| `not_approved` | No stored approval has this digest | Yes |
+| `not_approved` | No stored approval has this digest; omitted when `plan_digest` is `null`, because another reason is then present | Yes |
 
 Checks only the skill can make are live and are not in `ask`: a port held by something else, and a native process this session did not start. They ask too (S27).
 
@@ -124,12 +124,12 @@ Checks only the skill can make are live and are not in `ask`: a port held by som
 | `form` | Accepted shape | Bound |
 |---|---|---|
 | `package_script` | `npm run <s>`, `npm start`, `pnpm [run] <s>`, `yarn [run] <s>`, `bun run <s>`, with literal arguments; no option that selects another package or folder | The `scripts` block and `packageManager` of the `package.json` in `cwd`, and `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `pnpm-workspace.yaml` in `cwd` and at the root, absent ones included |
-| `make_target` | `make <target>` with literal `VAR=value` arguments | The Makefile and every literal local `include`. A recipe whose only compose call is a plain `up` or `down` also binds the `compose` row |
+| `make_target` | `make <target>` with literal `VAR=value` arguments | The Makefile and every literal local `include`. A recipe whose only compose call is a plain `up`, `down` or `stop` also binds the `compose` row |
 | `compose` | `docker compose [-p <n>] [-f <f>]… up -d [<service>…]` or `down`, or `stop [<service>…]`; no other option | Project name and compose file paths. For a start also: `config_digest`, every volume and network name behind `reuses_volumes` in full, the published ports, and the contents of each `build` service's Dockerfile |
-| `direct` | One program with literal arguments | The text itself |
+| `direct` | One program with literal arguments that is not a known runner (`poetry`, `composer`, `npx`, `uv run` and similar) or a shell, takes no inline code and is not given as a path. A wrapper around another program (`doppler`, `dotenv`, `strace` and similar) is not accepted, nor is an argument that names a runner, shell, package manager, `make` or `docker` | The text itself |
 | `session_process` | The default local stop | The mode's start commands |
 
-- Everything else is `unsupported_form`: a shell script file, `just`, `task`, `Procfile`; a shell operator or substitution in `run`; in a Makefile, a dynamic include, `$(shell …)`, `!=`, a `+` recipe line or a recursive `make`; and a package script or recipe that runs a shell script file, another runner or compose in any other form. Operators inside a package script's own body are allowed, because the body is bound.
+- Everything else is `unsupported_form`: a shell script file, a known runner, a shell, a wrapper around another program, a program named in the arguments, inline code, a program given as a path, `just`, `task`, `Procfile`; a shell operator or substitution in `run`; in a Makefile, a dynamic include, `$(shell …)`, `!=`, a `+` recipe line or a recursive `make`; and a package script or recipe that runs a shell script file, another runner or compose in any other form. Operators inside a package script's own body are allowed, because the body is bound.
 - `risky_shape` and `removes_data` are looked for in `run` and in every bound script and recipe the command reaches.
 - **`launch.json`.** When an entry of `.claude/launch.json` runs the same command, its full content is bound too. An entry holding only `name`, `runtimeExecutable`, `runtimeArgs` and `port`, all matching the catalogued step, binds nothing more, because that is the entry § Start creates.
 - **`plan_digest`** is the sha256 hex of the canonical JSON of `{v: 1, checkout, action, mode, services, commands}`, where `checkout` is the realpath and each command is `{run, cwd, form, bound}`.
@@ -247,3 +247,5 @@ The CLI envelope and exit codes in `CLAUDE-md/cli.md`: 2 usage, 3 environment, 4
 - none
 
 ### Amendment Log
+- 2026-12-25 | backend-developer | § `environment show`: a `--service` subset narrows `commands` or gets `unsupported_form`; `form` is `null` for an unsupported command; `not_approved` is omitted when `plan_digest` is `null`; a make recipe may also hold a plain `stop`; `direct` excludes known runners, shells, inline code and programs given as a path | the user decided the five points step 2 found open
+- 2026-12-25 | backend-developer | § `ask`: a remote Docker context gives `preview_refused` with `remote_context` and no digest; `project_conflict` covers the wider name clashes; § Command forms: wrappers and arguments that name a runner are `unsupported_form` | the user chose to ask in both cases, since the digest does not name the engine and a name clash can act on another checkout; a wrapped script would be left unbound
