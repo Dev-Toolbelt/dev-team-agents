@@ -860,10 +860,11 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         else languageDirective.delete(input.sessionID)
         // The closing format (user-prompt-submit/07-closing-format.sh) is for the session the user
         // sees: a subagent's child session reports to its parent, as on Claude Code, which runs no
-        // prompt hook for a subagent.
-        const closing = parentBySession.has(input.sessionID)
-          ? undefined
-          : r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:CLOSING]"))
+        // prompt hook for a subagent. A child's first prompt can arrive before `session.updated`,
+        // so the parent is looked up first: cached per session, and a failed lookup never throws.
+        const line = r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:CLOSING]"))
+        if (line) await sessionTitle(input.sessionID)
+        const closing = parentBySession.has(input.sessionID) ? undefined : line
         if (closing) closingDirective.set(input.sessionID, closing.trim())
         else closingDirective.delete(input.sessionID)
         const lines = r.stdout

@@ -121,7 +121,9 @@ class ClosingHookTest(unittest.TestCase):
         # headings, and marked unverified work as done (ADR-0128).
         self._install_rule(self.root)
         line = self._run()
-        for part in ("`## ✅`", "`## ⚠️`", "`## ❌`", "`###`", "Read " + RULE_PATH, "in the user's language"):
+        for part in ("`## ✅`", "`## ⚠️`", "`## ❌`", "`###`", "Read " + RULE_PATH, "in the user's language",
+                     "unverified, missing or blocking", "no change: conclusion as title, no icon",
+                     "review findings"):
             with self.subTest(part=part):
                 self.assertIn(part, line)
 
@@ -142,7 +144,9 @@ class ClosingHookTest(unittest.TestCase):
         self.assertNotIn(-1, positions, line)
         self.assertEqual(positions, sorted(positions), line)
         self.assertIn('bold "{}" line'.format(labels[0]), line)
-        self.assertLessEqual(len(line.rstrip("\n")) + len(" (in the main checkout)"), LINE_CAP)
+        suffix = " (in the main checkout)"
+        longest = len(line.rstrip("\n")) + (0 if suffix in line else len(suffix))
+        self.assertLessEqual(longest, LINE_CAP)
 
     def test_the_labels_are_printed_in_the_projects_language(self):
         self._install_rule(self.root)

@@ -1,16 +1,18 @@
 # Closing Message
 
-The single definition of how an activity closes. `output-format` § Delivery Confirmation Heading holds the title rule that every close follows.
+The single definition of how an activity closes, the title rule included. `output-format` § Delivery Confirmation Heading points here.
 
 ## When It Applies
 
 Use it for the last message of an activity the user asked for: a task, a stage, a sprint, a delivery, a check, a commit or merge, an investigation.
 
-It does not apply to a plan, a progress update, an ordinary answer, or a sub-agent report. A sub-agent that performed a delivery opens its summary with the title line, as the title rule says.
+It does not apply to a plan, a progress update, an ordinary answer, or a sub-agent report. A sub-agent that performed a delivery opens its final summary with the same title line, so the main conversation relays it unchanged.
 
 ## Title
 
-The first line is a level-2 heading with one icon and the result in one line. Write it in the user's language. The one exception is the investigation variant with no change, whose title is the conclusion with no icon.
+The first line is a level-2 heading with one icon and the result in one line, so the outcome is visible at a glance. Write it in the user's language. The one exception is the investigation variant with no change, whose title is the conclusion with no icon.
+
+The title names the target and, when known, the version, commit or tag: `## ✅ Production updated to 46d38f1`. It is required even on a two-line confirmation, and it overrides the Readability Rule's "headers only when the content needs navigation".
 
 | Icon | Meaning |
 |---|---|
@@ -21,6 +23,8 @@ The first line is a level-2 heading with one icon and the result in one line. Wr
 ## Sections
 
 A section with no content is left out. The order is fixed.
+
+Section headings, not just the title, follow the user's language. A language other than `en` and `pt-BR` uses the labels the per-prompt `[DEVTEAM:CLOSING]` line prints, and translates the English ones for the rest. 📌 is the only other section icon.
 
 | # | Section (en / pt-BR) | When | Shape and limit |
 |---|---|---|---|
@@ -44,6 +48,7 @@ Rules that apply across sections:
 - Ask once, and only when a real decision exists. No decision, no question.
 - Ask in the host's next-step box when it has one. Otherwise ask through the question tool. Without the tool, use a numbered list.
 - Options come from Next step, recommended first.
+- The question repeats the result in a few words, for apps that fold the text written before it.
 - When a review or visual gate applies, the gate is the question.
 
 ## Variants
@@ -60,7 +65,9 @@ Rules that apply across sections:
 
 ## Fixed Output
 
-A command's fixed or verbatim output keeps its wording, and the title goes above it. A report that a command owns keeps its body: health-check, up, spec, release-qa, the audit body, review findings (`review-result`), and the autopilot morning report.
+A command's fixed or verbatim output keeps its wording, and the title goes above it. A report that a command owns keeps its body: health-check, up, spec, release-qa, the audit body, and the autopilot morning report.
+
+Review and QA findings keep their own format and get no title from this file: `.dev-team-agents/skills/shared/review-result/SKILL.md` § Findings Presentation (a `# 🔍` first line, or no title on a clean review). Only a reply that is also a delivery opens with this title, above that layout, as that section says.
 
 ## Examples
 

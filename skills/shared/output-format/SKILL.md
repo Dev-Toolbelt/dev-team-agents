@@ -22,13 +22,7 @@ This also cuts output tokens: a padded answer costs more to generate than a tigh
 
 ## Delivery Confirmation Heading
 
-Every close opens with a title line: a level-2 heading that starts with `## ✅`, `## ⚠️` or `## ❌`, so the outcome is visible at a glance in the chat. The one exception is the investigation close with no change, whose title is the conclusion with no icon (reference § Variants). A close is the last message of an activity the user asked for, deliveries included.
-
-- The full close (section order, labels in `en` and `pt-BR`, icon meaning, final question, variants, examples) is defined once in `.dev-team-agents/skills/shared/output-format/references/closing-message.md`. Load it when writing a close.
-- The title names the target and, when known, the version, commit or tag: `## ✅ Production updated to 46d38f1`. It is written in the user's language.
-- A plan, a progress update, an ordinary answer or a sub-agent report never gets it. The one exception: a sub-agent that performed a delivery opens its final summary with the same title, so the main conversation relays it unchanged.
-- The title is required even on a two-line confirmation; it overrides the Readability Rule's "headers only when the content needs navigation".
-- A fixed message a command says to output exactly or verbatim keeps its wording; the title goes above it.
+Every close of an activity, deliveries included, opens with a title line that starts with `## ✅`, `## ⚠️` or `## ❌`. The title rule, its exceptions and the full close are defined once in `.dev-team-agents/skills/shared/output-format/references/closing-message.md`. Load it when writing a close.
 
 ## Core Rules
 

@@ -44,7 +44,7 @@ routing block is missing or old, and it has to hold in long sessions.
 ## Fit with earlier decisions
 
 - **ADR-0115** delivered plain language without growing every prefix. This decision leaves the
-  instruction files unchanged but departs from that intent: it adds a line of about 550 characters,
+  instruction files unchanged but departs from that intent: it adds a line of about 590 characters,
   roughly 130 to 150 tokens (estimate, not measured), to every prompt, including prompts that end
   with no closing message. On claude and codex each line also stays in the history, so 50 prompts
   carry about 6,500 to 7,500 tokens until a compaction. We accept this because the model must recall
@@ -61,6 +61,11 @@ routing block is missing or old, and it has to hold in long sessions.
   the reply and spends tokens on prompts that need no heading. Both points remain true. The choice
   differs here because the standard covers the end of any task, not a few deliveries. ADR-0065's
   own decision, how marker bumps upgrade installed blocks, is unchanged.
+
+- **ADR-0048** sends hook pointers and hints through one channel, and rejected each feature writing
+  to the context on its own. This hook does print directly, with its own opencode capture, as
+  `[DEVTEAM:LANGUAGE]` does: it is fixed framework text repeated on every prompt, while the channel
+  shows each hint once per session and caps the delivery.
 
 ## Consequences
 
@@ -83,7 +88,8 @@ describes only the delivery heading, which is narrower than the standard.
   there.
 
 **Risks:** a host app may fold the text written before the question. Mitigation: the question
-repeats the result in a few words, and the manual check covers it.
+repeats the result in a few words, as the reference file requires. The manual check on the Claude
+app is still pending.
 
 ## Alternatives Considered
 

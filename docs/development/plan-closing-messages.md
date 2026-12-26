@@ -1,6 +1,6 @@
 # Plan — one format for end-of-activity messages
 
-**Status:** Approved — 2026-12-25 by the user in chat; execution on branch `output/closing-messages`
+**Status:** Implemented on `output/closing-messages`, not merged (approved 2026-12-25 by the user in chat)
 
 ### Context
 Closing messages vary from session to session. Sections such as "O que existe agora", "Pendências" and "Próximo passo" are improvised by the model: no rule in the repository defines them. `output-format` has a delivery heading, but it never reached the session the user reported, and `plan-mode`, `orchestration`, `worktree` and `architect` each define their own weaker close.
@@ -89,10 +89,10 @@ Rejected:
 - **Depends on:** a published version and `devteam update` to reach bound projects.
 
 ### Definition of Done
-- [ ] The line reaches the model on Claude, opencode and Codex, with a test
-- [ ] One definition of the close exists, and the old formats point to it
-- [ ] A small task closes with no sections
-- [ ] Real closes were seen on the four environments
-- [ ] Lints and scoped tests pass
-- [ ] READMEs in sync
+- [x] The line reaches the model on Claude, opencode and Codex, with a test (opencode 2.x cannot load the plugin, see ADR-0128)
+- [x] One definition of the close exists, and the old formats point to it
+- [x] A small task closes with no sections
+- [ ] Real closes were seen on the four environments (seen in the Claude Code CLI only, print mode; the Claude app, opencode and Codex were not seen)
+- [x] Lints and scoped tests pass (`test_skill_path_resolution` still fails on `06-autopilot.sh:49`, as on `main`)
+- [x] READMEs in sync
 - [ ] Scoped review done

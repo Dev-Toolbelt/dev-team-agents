@@ -192,9 +192,9 @@ Then:
 After implementing the plan, on **Report only**, and with `--report-only`, the last thing printed is the closing message in the user's language (`.dev-team-agents/skills/shared/output-format/references/closing-message.md`), written after all implementation, fixes, and the learn nudge are done (Cancel at Step 1 or a declined plan has no report and no closing message). Its content:
 
 - **Summary line** — finding counts by severity (report only) or the audit's outcome (implemented).
-- **Delivered** — the fixed items (item numbers from the report) with the commits or files changed. Implemented runs only.
+- **Where it is** — third, and only when files or git changed: the report file (`docs/audit/<module>-audit-YYYY-MM-DD.md`), plus branch and commits on implemented runs.
+- **Delivered** — the fixed items (item numbers from the report) with the commits or files changed. Implemented runs only. List all of them: the standard's limit of 5 does not apply.
 - **Risks** — on report only, the top 3 items by value, each as problem and recommendation.
-- **Out of scope** — pending or skipped items, each with its reason.
-- **Where it is** — the report file (`docs/audit/<module>-audit-YYYY-MM-DD.md`) when one was written, otherwise the report printed above.
+- **Out of scope** — every pending or skipped item with its reason: the standard's limit of 3 does not apply.
 
 Task: $ARGUMENTS

@@ -53,5 +53,5 @@ if [ -f "$NOTIFY_LIB" ] && . "$NOTIFY_LIB"; then
         "Entregado, Verificación (tabla), Riesgos, Fuera de alcance, 📌 Te necesita (numerado), Próximo paso")"
 fi
 
-echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (anything unverified or pending) or \`## ❌\`, plus the result. One small change: 1-3 plain lines below, nothing else. Anything larger: Read ${FILE}${WHERE} before writing, then a bold \"${WHERE_LABEL}\" line and \`###\` headings in the user's language: ${HEADINGS}; omit empty ones. Not for plans, progress or ordinary answers."
+echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (unverified, missing or blocking) or \`## ❌\`, plus the result. Small change: just 1-3 plain lines below. Larger: Read ${FILE}${WHERE} before writing, then a bold \"${WHERE_LABEL}\" line and \`###\` headings in the user's language: ${HEADINGS}; omit empty. Investigation, no change: conclusion as title, no icon. Not for plans, progress, ordinary answers or review findings."
 exit 0

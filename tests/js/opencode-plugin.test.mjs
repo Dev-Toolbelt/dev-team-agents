@@ -500,6 +500,29 @@ test("the closing-format line reaches a top session, never a known child, and cl
   assert.deepEqual(await systemOf("s1"), [])
 })
 
+test("a child known only through session.get gets no closing line, and a failed lookup keeps it", async () => {
+  const dir = makeProject()
+  const line = "[DEVTEAM:CLOSING] Close as the rule file says."
+  control(dir, "user-prompt-submit", { out: line })
+  const asked = []
+  const get = async ({ path }) => {
+    asked.push(path.id)
+    if (path.id === "broken") throw new Error("server down")
+    return { data: { title: "sub", parentID: path.id === "child" ? "s1" : undefined } }
+  }
+  const { plugin } = await load(dir, undefined, get)
+  const systemAfterPrompt = async (sessionID) => {
+    await plugin["chat.message"]({ sessionID }, { parts: [{ type: "text", text: "do it" }] })
+    const system = { system: [] }
+    await plugin["experimental.chat.system.transform"]({ sessionID }, system)
+    return system.system
+  }
+  assert.deepEqual(await systemAfterPrompt("child"), [])
+  assert.deepEqual(await systemAfterPrompt("child"), [])
+  assert.deepEqual(asked, ["child"], "one lookup per session, not one per prompt")
+  assert.deepEqual(await systemAfterPrompt("broken"), [line])
+})
+
 test("recall and hint lines from the prompt hook reach that session's system prompt, replaced each prompt [spec:prompt-recall#S13]", async () => {
   const dir = makeProject()
   control(dir, "user-prompt-submit", { out: "[DEVTEAM:RECALL] docs/a.md (ADR) - x\nnoise\n[DEVTEAM:HINT] try this" })
