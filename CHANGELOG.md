@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Local environment catalog (ADR-0126).** `/devteam:up` and `/devteam:down` record how the project starts and stops, per mode (Docker or local), in the `environment` key of `.dev-team-agents/project.json`, after a discovery. `/devteam:up` records only after a healthy start. The file changes and is not committed. Later runs read the catalog and skip discovery until a source it read changes. `/devteam:up refresh` reads the docs again.
+- **Remembered local start and stop (ADR-0127).** Answering `Run and remember on this machine` (or `Stop and remember on this machine`) stores an approval for the exact commands shown. The approval binds each command, its folder and the parts of the files it reads, so a change asks again. Start and stop are approved apart. Setup steps, risky commands and data removal always ask. `/devteam:up forget` drops this checkout's approvals.
+- **`devteam environment show`, `record`, `request` and `forget`.** `show` reports the catalog state, the commands it would run and every reason to ask. `record` writes the catalog from a file. `request` writes the pending question for one plan. `forget` removes remembered approvals. Only the approval hook stores an approval, from the user's own answer.
 - **`/devteam:teardown` (ADR-0125).** Removes what finished work left behind: merged branches without a question, then worktrees, Docker stacks and processes after one confirmation, with volumes as a separate question (kept by default). An unattended or autopilot run only lists. `/devteam:merge` and `/devteam:sprint` name it at the end and do not run it.
 - **`devteam process list` and `devteam process stop` (ADR-0125).** Lists local processes by working directory and sends SIGTERM to the chosen ones, never SIGKILL. `process stop` carries an ask rule on every provider. Processes are not checked on Windows.
 - **`devteam temp list` and `devteam temp clean --apply` (ADR-0125).** `/devteam:teardown` also cleans the temporary folders Claude Code sessions leave behind: ended sessions' folders are removed, the current one is emptied, both only after confirmation and with their size shown. `temp clean --apply` carries an ask rule on every provider. Codex and opencode keep no such record and are reported as not checked.
@@ -17,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam docker down --if-idle`.** Refuses (`stack_not_idle`) a stack with a container in use.
 
 ### Changed
+- **Local start and stop follow one skill.** `/devteam:up`, `/devteam:down`, the Visual Check Gate and sub-agents read `skills/devops/local-environment/SKILL.md`.
+- **A sub-agent may start a plain Docker Compose stack, but never stop one.** It starts only when the catalog check, the preview and the stack's flags pass, and it reports back otherwise.
+- **`devteam docker up --apply` runs once per compose project at a time.** A second start while one runs exits 4 with `up_in_progress`, and nothing starts.
+- **The routing block is version 9.** A plain-language request to start or stop the project runs `/devteam:up` or `/devteam:down` and spawns no agent. The version 8 change above stands.
+- **`devteam environment record` carries an ask rule on every provider,** in the form of `devteam docker map --apply`. An older CLI does not know `devteam environment`. With one, `/devteam:up` and `/devteam:down` work as before: they always ask and remember nothing.
 - **The app's canvas outline is collapsed from its own title row.** The toolbar's Outline button is gone. Collapsed, the outline leaves a narrow rail that reopens it.
 - **The outline can be resized** from its left edge, with the pointer or the keyboard. Its width and collapsed state are remembered across restarts.
 - **Canvas full screen opens with the outline collapsed.** It can be reopened there, and leaving full screen brings back its previous state.

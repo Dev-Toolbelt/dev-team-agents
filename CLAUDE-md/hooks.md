@@ -199,6 +199,10 @@ writer. The extra call fails open to native capture and an explicit incomplete o
 event and SDK messages on a best-effort, version-sensitive basis. Unattended workflow sessions
 remain exempt (ADR-0073).
 
+### Local Environment Approval Hook
+
+`post-tool-use/06c-environment-approval.sh` stores a remembered local start or stop. It runs on every provider and does nothing unless the tool is a question tool whose payload holds `and remember on this machine`. `devteam.environment_approval.capture` then stores an approval only when the user's final answer picks the option whose text matches one pending request exactly, and it stores that request's digest. Any other answer to that question removes the pending request and stores nothing. The hook always exits 0 and prints nothing. The always-on rules of the autopilot guard (`05b-autopilot-guard.sh`) also refuse, in shell and file tools, a write to `environment-approvals.json` and a run of the capture entry point. That guard is best effort. The contract is `docs/specs/local-environment-catalog-contract.md` § The capture hook.
+
 ### Native Sprint Orchestration Hooks
 
 `post-tool-use/06-autopilot-consent.sh` captures the bounded root execution choice;
