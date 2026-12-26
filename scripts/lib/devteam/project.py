@@ -606,6 +606,29 @@ def set_compose_files(root, files):
     return data
 
 
+def set_environment(root, block):
+    """Replace the ``environment`` key (ADR-0126); every other key is kept. True when the file was written.
+
+    The caller has validated ``block``. Locked with the lock ``set_compose_files`` takes, atomic, never committed.
+    """
+    from .bind import require_inside
+    from .lock import store_lock
+
+    existing = load(root)
+    if existing is None:
+        raise UsageError("{} is not a bound project".format(root))
+    with store_lock("project-json-" + existing["project_id"]):
+        data = load(root)
+        if data is None:
+            raise UsageError("{} is not a bound project".format(root))
+        if "environment" in data and json.dumps(data["environment"], sort_keys=True) == json.dumps(block, sort_keys=True):
+            return False
+        data["environment"] = block
+        require_inside(project_file(root), root, "project.json")
+        jsonio.write_json_atomic(project_file(root), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None)
+    return True
+
+
 def legacy_memory_dir(root):
     """The in-project memory directory, whether or not it is still in use."""
     return Path(root) / PROJECT_DIR / LEGACY_MEMORY_DIR

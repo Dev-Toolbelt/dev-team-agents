@@ -11,7 +11,7 @@ The block is loaded on **every turn** of every session, so it carries only what 
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v9 -->
+<!-- devteam:routing v10 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -31,7 +31,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 ### Auto-Routing: Execution
 
-**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form. On a layout-shaped task, ask the `interaction-patterns` skill § Layout Preview Gate first. **Exception:** a request to orchestrate sprints, or to run them in forks of this session, is never sent to sub-agents: run the devteam `sprint` command (`/devteam:sprint`, `$devteam-sprint`) with the user's message as its task.
+**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form. On a layout-shaped task, ask the `interaction-patterns` skill § Layout Preview Gate first. **Exception:** a request to orchestrate sprints, or to run them in forks of this session, is never sent to sub-agents: run the devteam `sprint` command (`/devteam:sprint`, `$devteam-sprint`) with the user's message as its task. A request to start or stop the project is no implementation task: run the `up` or `down` command (`/devteam:up`, `/devteam:down`; `$devteam-up`, `$devteam-down`), spawning no agent.
 
 | Agent | Route when the task is about |
 |---|---|

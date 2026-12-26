@@ -11,7 +11,7 @@ update writes one version and `devteam sync --all` re-points every project that 
 
 **`data/` is split by what a record says** (ADR-0013): what the user authored or decided is portable
 and stays at the top of the store; what this machine observed or built — the registry, the bind
-manifests, `state.json`, locks, caches and credential *values* — lives under
+manifests, `state.json`, the environment approval record, locks, caches and credential *values* — lives under
 `data/machines/<machine-id>/`. `paths.is_machine_local_record()` is the single answer to which side a
 record belongs on; never re-derive that rule at a call site. No synchronisation exists or is implied.
 

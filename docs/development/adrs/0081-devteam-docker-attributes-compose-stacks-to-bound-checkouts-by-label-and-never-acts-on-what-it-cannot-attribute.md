@@ -203,3 +203,18 @@ other checkouts ([ADR-0125](0125-devteam-teardown-reuses-git-cleanup-and-docker-
 so one with a fixed name is kept. Any other stack is refused (`not_isolated`), and `down` without the flag
 keeps volumes as before. The ask rule on `devteam docker down` covers the new form. The contract is
 `docs/specs/teardown.md` § B.
+
+### 2026-12-25 — a catalog of how the project runs, remembered approvals and `up_in_progress`
+
+**§ 5 refined.** [ADR-0126](0126-the-local-environment-catalog-lives-in-project-json.md) records how a project starts and stops in the `environment` key of
+`project.json`. It holds nothing about what is running, so the rule above stands for stacks: every command
+still derives its answer from the engine and the registry. `MACHINE_LOCAL_RECORDS` gains
+`environment-approvals.json`, which holds consent and no stack state.
+
+**Consent.** [ADR-0127](0127-remembered-environment-approvals-are-captured-by-a-hook-and-bound-to-what-runs.md) lets a user's approval on this machine skip the question `/devteam:up` and
+`/devteam:down` ask for the same start or stop. The provider ask rules of § 7 and the preview and
+`--expect` of `up --apply` do not change. A sub-agent may run `up --apply` for a plain compose start under
+that ADR's conditions.
+
+**One start at a time.** `docker up --apply` takes a lock per compose project name. A second call for the
+same name is refused with exit 4, `up_in_progress`, and starts nothing.

@@ -5,6 +5,7 @@
 #     with arm, pause, stop-check, prime or --from-h… / from_hook, unless it is one simple literal agent call) and
 #     WRITING the records (a line naming `autopilot-` with a write indicator, or a file tool on
 #     `autopilot-runs`). Reading, diffing or staging the autopilot sources passes.
+#     Also always (ADR-0127): writing `environment-approvals.json`, and calling the hook that stores an approval.
 #   While a run is active for the session: a question tool (Claude Code AskUserQuestion, Codex
 #     request_user_input(_async), opencode `question` sent as AskUserQuestion); a shell command that names
 #     push, merge, publish, deploy, release, upload, update-ref, send-pack or http-push (one simple call of
@@ -71,6 +72,9 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
         ALWAYS=1
     elif [[ "$INPUT" =~ $IGNORABLE_RE ]]; then
         ALWAYS=1
+    elif [[ "$NCOMMAND" == *environment-* || "$NCOMMAND" == *environment_approval* || "$NCOMMAND" == *approvals* \
+        || "$NCOMMAND" == *"remember on this machine"* ]]; then
+        ALWAYS=1
     fi
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
     # A substitution in a delivery command is judged during a run (ADR-0089 § 4).
@@ -85,7 +89,8 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     # shellcheck disable=SC2016
     [[ "$INPUT" == *'\\\n'* || "$INPUT" == *'\\\r'* || "$INPUT" == *'\\\u000'[aAdD]* ]] && NEED_RUN=1
 elif [[ "$INPUT" =~ $EDIT_RE ]]; then
-    [[ "$INPUT" == *autopilot-run* || "$INPUT" == *print-orche* || "$INPUT" =~ $IGNORABLE_RE ]] && ALWAYS=1
+    [[ "$INPUT" == *autopilot-run* || "$INPUT" == *print-orche* || "$INPUT" == *environment-appr* \
+        || "$INPUT" =~ $IGNORABLE_RE ]] && ALWAYS=1
     # During a run every file write is checked (.git/config, .git/hooks, the hooks path, a records symlink).
     NEED_RUN=1
 elif [[ "$INPUT" =~ $MCP_RE ]]; then

@@ -487,10 +487,24 @@ const server: Plugin = async ({ client, directory }) => {
   // A child session's parent, sent as `parent_id`: a subagent's edits are its agent task's, so the
   // task board's "Direct work" card counts only the top session's. Kept beside the title, same cap.
   const parentBySession = new Map<string, string>()
+  // Sessions known to have no parent. In neither map, a session's parentage is unknown, not "top".
+  const topSessions = new Set<string>()
+  const rememberTop = (sessionID: string) => {
+    if (parentBySession.has(sessionID)) return
+    topSessions.delete(sessionID)
+    topSessions.add(sessionID)
+    while (topSessions.size > SESSION_TITLES_KEPT) {
+      const oldest = topSessions.values().next().value
+      if (oldest === undefined) break
+      topSessions.delete(oldest)
+    }
+  }
+  const parentageKnown = (sessionID: string): boolean => parentBySession.has(sessionID) || topSessions.has(sessionID)
   const rememberTitle = (sessionID: unknown, title: unknown, parentID?: unknown) => {
     if (typeof sessionID !== "string" || !sessionID) return
     // Known even when the title is not: `session.updated` carries the whole session.
     if (typeof parentID === "string" && parentID) {
+      topSessions.delete(sessionID)
       parentBySession.delete(sessionID)
       parentBySession.set(sessionID, parentID)
       while (parentBySession.size > SESSION_TITLES_KEPT) {
@@ -518,14 +532,14 @@ const server: Plugin = async ({ client, directory }) => {
     failedLookups.delete(sessionID)
     return false
   }
-  const sessionTitle = async (sessionID: string): Promise<string> => {
-    if (titleBySession.has(sessionID)) return titleBySession.get(sessionID) ?? ""
-    if (lookupFailedRecently(sessionID)) return ""
+  const lookupSession = async (sessionID: string): Promise<string> => {
     try {
-      const res = await client.session.get({ path: { id: sessionID } })
-      const title = typeof res.data?.title === "string" ? res.data.title : ""
+      const res: any = await client.session.get({ path: { id: sessionID } })
+      const title = typeof res.data?.title === "string" ? res.data.title : titleBySession.get(sessionID) ?? ""
       failedLookups.delete(sessionID)
-      rememberTitle(sessionID, title, (res.data as any)?.parentID)
+      rememberTitle(sessionID, title, res.data?.parentID)
+      // The SDK reports a refused request as `error` instead of throwing: that says nothing about a parent.
+      if (res.data && typeof res.data === "object" && !res.error && !res.data.parentID) rememberTop(sessionID)
       return title
     } catch {
       failedLookups.set(sessionID, Date.now())
@@ -536,6 +550,11 @@ const server: Plugin = async ({ client, directory }) => {
       }
       return ""
     }
+  }
+  const sessionTitle = async (sessionID: string): Promise<string> => {
+    if (titleBySession.has(sessionID)) return titleBySession.get(sessionID) ?? ""
+    if (lookupFailedRecently(sessionID)) return ""
+    return lookupSession(sessionID)
   }
   // The top session of a subagent chain, sent as `root_session_id` with an edit: the Stop hook
   // attributes a file to the session that owns the conversation, and a child session has an id
@@ -626,6 +645,8 @@ const server: Plugin = async ({ client, directory }) => {
         const known = typeof info?.id === "string" && titleBySession.has(info.id)
         const before = known ? titleBySession.get(info.id) : undefined
         rememberTitle(info?.id, info?.title, info?.parentID)
+        // Only an event that carries the field says there is no parent; one without it may be partial.
+        if (typeof info?.id === "string" && info.id && "parentID" in info && !info.parentID) rememberTop(info.id)
         // A rename reaches the task board now, not at the next turn: opencode keeps the title in
         // its own storage, out of the CLI's reach (Claude Code and Codex are read at view time).
         // Only a change of a title already seen: the first sighting is the session being created.
@@ -786,11 +807,20 @@ const server: Plugin = async ({ client, directory }) => {
         const known: any = (input as any).args ?? (typeof callID === "string" ? prArgsByCall.get(callID) : undefined)
         if (typeof callID === "string") prArgsByCall.delete(callID)
         const answer = typeof output.output === "string" ? output.output : JSON.stringify(output.output ?? "")
+        // A sub-agent's answer is marked with `parent_id` (ADR-0127): it never stores an environment approval.
+        // The lookup is what records a session's parent when no `session.updated` did. A title may be cached
+        // without it; when parentage stays unknown the payload says so, and no approval is stored. A session with
+        // no parent is stated as `parent_known`: the capture stores nothing for a payload that says neither.
+        await sessionTitle(input.sessionID)
+        if (!parentageKnown(input.sessionID) && !lookupFailedRecently(input.sessionID)) await lookupSession(input.sessionID)
         const payload = JSON.stringify({
           sessionID: input.sessionID,
           tool: input.tool,
           tool_name: "AskUserQuestion",
           cwd: directory,
+          parent_id: parentBySession.get(input.sessionID),
+          ...(parentageKnown(input.sessionID) ? {} : { parent_unresolved: true }),
+          ...(topSessions.has(input.sessionID) && !parentBySession.has(input.sessionID) ? { parent_known: true } : {}),
           ...(known && typeof known === "object" ? { tool_input: known } : {}),
           output: answer.slice(-OUTPUT_KEPT),
         })
@@ -1040,7 +1070,9 @@ const setup = async (ctx: any) => {
       get: async ({ path }: any) => {
         const res: any = await ctx.session.get({ sessionID: path.id })
         const info = res?.data ?? res
-        return { data: { title: info?.title, parentID: info?.parentID } }
+        // Anything but the session asked about says nothing about its parent: never read it as a top session.
+        if (info?.id !== path.id) return { error: res?.error ?? { name: "SessionNotFoundError" } }
+        return { data: { title: info.title, parentID: info.parentID } }
       },
       messages: async ({ path }: any) => ({ data: await messagesOf(path.id) }),
       promptAsync: ({ path, body }: any): Promise<unknown> => {

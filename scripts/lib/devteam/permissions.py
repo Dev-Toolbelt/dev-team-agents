@@ -5,7 +5,7 @@ Several kinds of command are covered: a write through `devteam integration call`
 (ADR-0120), which sends the client's files to the chosen AI tool for a read-only check and spends its tokens, the four Docker
 writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
 which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084),
-`devteam docker map --apply` (ADR-0085), `devteam workflow answer` (ADR-0086), which records the
+`devteam docker map --apply` (ADR-0085), `devteam environment record` (ADR-0126), `devteam workflow answer` (ADR-0086), which records the
 user's approval of a workflow step, `devteam process stop` (ADR-0125), which signals local processes, and
 `devteam temp clean --apply` (ADR-0125), which deletes temporary session folders. A Docker read (`status`, `logs`,
 `doctor`), a `clean` preview and an `up` preview match no rule. The other
@@ -70,8 +70,10 @@ INTEGRATION_PREPARE_PREFIX = "devteam integration prepare"
 PROCESS_STOP_PREFIX = "devteam process stop"
 #: `temp clean --apply` deletes temporary session folders (ADR-0125). `temp list` only reads and matches nothing.
 TEMP_CLEAN_PREFIX = "devteam temp clean --apply"
+#: `environment record` writes the committed `project.json` (ADR-0126). `environment show` only reads.
+ENVIRONMENT_RECORD_PREFIX = "devteam environment record"
 LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX, INTEGRATION_PREPARE_PREFIX,
-                        PROCESS_STOP_PREFIX, TEMP_CLEAN_PREFIX)
+                        PROCESS_STOP_PREFIX, TEMP_CLEAN_PREFIX, ENVIRONMENT_RECORD_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export", "history", "outputs")
 
@@ -251,6 +253,7 @@ def codex_rules(callable_names):
         "# So do `devteam git cleanup --apply` (ADR-0084) and `devteam docker map --apply` (ADR-0085); their previews are not matched.",
         "# So does `devteam process stop` (ADR-0125); `process list` is not matched.",
         "# So does `devteam temp clean --apply` (ADR-0125); `temp list` is not matched.",
+        "# So does `devteam environment record` (ADR-0126); `environment show` is not matched.",
         "",
     ]
     for name in names:
@@ -308,6 +311,9 @@ def codex_rules(callable_names):
         (TEMP_CLEAN_PREFIX, "Cleaning temporary folders deletes their files, which needs your approval.",
          "devteam temp clean --apply --path /example --folder example:/example",
          ("devteam temp list --path /example", "devteam docker status")),
+        (ENVIRONMENT_RECORD_PREFIX, "Recording the environment catalog writes the committed project.json, which needs your approval.",
+         "devteam environment record --path /example --from /example.json",
+         ("devteam environment show --path /example", "devteam docker status")),
     ):
         lines += [
             "prefix_rule(",

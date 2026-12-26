@@ -439,7 +439,7 @@ Built from the session (max 4 incl. Other, in the user's language):
 
 | Option | Shown when | Built from |
 |---|---|---|
-| `Open <screen/route> in <browser> (Recommended)` | always | `<browser>` = the app browser, or the saved `qa_browser`, or `a browser of your choice` (then Browser Choice step 3 runs on the answer); the description says what will be reused, or quotes the command that will start, resolved by `.dev-team-agents/skills/devops/local-environment/SKILL.md` § Discovery Order with its source (`docker compose up` from `README.md`, `npm run dev` inferred from `package.json`), and flags a non-loopback bind |
+| `Open <screen/route> in <browser> (Recommended)` | always | `<browser>` = the app browser, or the saved `qa_browser`, or `a browser of your choice` (then Browser Choice step 3 runs on the answer); the description says what will be reused, or quotes the command that will start, resolved by `.dev-team-agents/skills/devops/local-environment/SKILL.md` § Catalog (else § Discovery Order) with its source (`docker compose up` from `README.md`, `npm run dev` inferred from `package.json`), and flags a non-loopback bind |
 | `Open another screen` | more than one screen changed | lets the user name the route |
 | `Don't check now` | always | goes to the hand-off, which then says `<screen> not checked visually` |
 | `Other` | always | free text |
@@ -463,9 +463,9 @@ Built from the session (max 4 incl. Other, in the user's language):
 
 ### On an open answer — reuse before starting
 
-Load `.dev-team-agents/skills/devops/local-environment/SKILL.md` and follow § Reuse Before Starting (its Pre-flight included), then § Start for the command quoted in the option; whether this gate's yes counts as § Start's confirmation is decided by its step 1 (Caller's confirmation). No command was quotable → § Discovery Order's "Nothing found" rule.
+Load `.dev-team-agents/skills/devops/local-environment/SKILL.md` and follow § Reuse Before Starting (its Pre-flight included), then § Start for the command quoted in the option; § Remembered Approval and step 1 (Caller's confirmation) decide whether this gate's yes is enough. This gate never records the catalog. No command was quotable → § Discovery Order's "Nothing found" rule.
 
-Then navigate **only** to a loopback origin (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) served by that environment — never a staging/production URL or a host read from config — and take one screenshot or page read to confirm it rendered. The yes covers opening and reading the page: no sign-in, form submission or other action unless the user asks. Leave the environment running, and state in the hand-off what is running and how to stop it (`/devteam:down`, or the `preview_stop` id, background PID, `docker compose down`). If it fails to start, show the error with secret-looking values redacted plus the command to run, then continue to the hand-off.
+Then navigate **only** to a loopback origin (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) served by that environment — never a staging/production URL or a host read from config — and take one screenshot or page read to confirm it rendered. The yes covers opening and reading the page: no sign-in, form submission or other action unless the user asks. Leave the environment running, and state in the hand-off what is running and how to stop it (`/devteam:down`, or the `preview_stop` id or background PID). If it fails to start, show the error with secret-looking values redacted plus the command to run, then continue to the hand-off.
 
 - **Don't check now** → print the command's hand-off line with the `not checked visually` note and stop.
 - **Other** → adapt to what the user typed.

@@ -18,6 +18,7 @@ tab-separated, in this field order:
 from __future__ import annotations
 
 import calendar
+import contextlib
 import errno
 import hashlib
 import ipaddress
@@ -37,8 +38,9 @@ import time
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
-from . import prefs, project, registry, tasks, versions
+from . import paths, prefs, project, registry, tasks, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
+from .lock import Lock
 
 DEFAULT_TIMEOUT = 20
 HINT_DEADLINE = 2.0
@@ -46,6 +48,8 @@ DOWN_TIMEOUT = 180
 DF_TIMEOUT = 60
 USAGE_DEADLINE = 15.0
 UP_TIMEOUT = 900
+#: After this long, the start lock of a process that is gone is taken over.
+UP_LOCK_STALE = 30.0
 TAIL_DEFAULT = 200
 TAIL_MAX = 2000
 LINE_LIMIT = 2000
@@ -2165,6 +2169,12 @@ def _service_risks(label, service, working_dir, bound_volumes, found):
         found.add((label, "security_opt_unconfined", _safe(", ".join(options), 200)))
     if _hook_privileged(service):
         found.add((label, "privileged_hook", None))
+    provider = service.get("provider")
+    if provider:  # Compose runs a program on the host to provide the service, on `up` and on `down`
+        kind = provider.get("type") if isinstance(provider, dict) else None
+        found.add((label, "provider", _safe(str(kind), 100) if kind else None))
+    if service.get("use_api_socket") is True:
+        found.add((label, "use_api_socket", None))
     build = service.get("build")
     if build:
         context = build.get("context") if isinstance(build, dict) else build
@@ -2186,6 +2196,20 @@ def _service_risks(label, service, working_dir, bound_volumes, found):
             found.add((label, "all_interfaces_port", _safe(str(entry["published"]), 20)))
 
 
+def _outside_file_risks(config, working_dir, found):
+    """Secrets and configs read from a host file outside the checkout, symlinks resolved."""
+    base = os.path.normcase(os.path.realpath(working_dir)) if working_dir else None
+    for key, flag in (("secrets", "secret_outside_checkout"), ("configs", "config_outside_checkout")):
+        entries = (config or {}).get(key)
+        for name, entry in (entries.items() if isinstance(entries, dict) else []):
+            file = entry.get("file") if isinstance(entry, dict) else None
+            if not isinstance(file, str) or not file:
+                continue
+            real = os.path.normcase(os.path.realpath(os.path.join(base, file))) if base else None
+            if real is None or not real.startswith(base.rstrip(os.sep) + os.sep):
+                found.add((None, flag, _safe("{}: {}".format(name, file), 200)))
+
+
 def compose_risks(config, working_dir):
     """The risky settings ``config`` carries, as ``[{service, flag, detail}]`` sorted by service then flag.
 
@@ -2199,7 +2223,9 @@ def compose_risks(config, working_dir):
     for name, service in ((config or {}).get("services") or {}).items():
         if isinstance(service, dict):
             _service_risks(name if SERVICE_RE.match(str(name)) else _safe(str(name), 80), service, working_dir, bound, found)
-    return [{"service": n, "flag": f, "detail": d} for n, f, d in sorted(found, key=lambda t: (t[0], t[1], t[2] or ""))]
+    _outside_file_risks(config, working_dir, found)
+    return [{"service": n, "flag": f, "detail": d}
+            for n, f, d in sorted(found, key=lambda t: (t[0] or "", t[1], t[2] or ""))]
 
 
 # ── include / extends: a text scan that executes nothing ─────────────────────
@@ -2306,13 +2332,19 @@ def _refuse_hidden_keys(text):
                            "so the scan cannot tell what it names")
 
 
-def _yaml_refs(text):
-    _refuse_hidden_keys(text)
+def _content_lines(text):
+    """``[(indent, content)]`` of the lines of a YAML text that hold anything but a comment."""
     lines = []
     for raw in text.splitlines():
         content = _strip_comment(raw).rstrip()
         if content.strip() and content.strip() not in ("---", "..."):
             lines.append((len(content) - len(content.lstrip(" ")), content.strip()))
+    return lines
+
+
+def _yaml_refs(text):
+    _refuse_hidden_keys(text)
+    lines = _content_lines(text)
     refs, handled = [], 0
     for index, (indent, content) in enumerate(lines):
         key = _KEY.match(content)
@@ -2419,6 +2451,91 @@ def scan_references(files):
         if len(seen) > MAX_REF_FILES:
             flagged.append("more than {} referenced files".format(MAX_REF_FILES))
     return included, flagged
+
+
+def _env_file_refs(text):
+    """The ``env_file`` paths a compose file names, by the same text scan; raises when it cannot tell."""
+    refs = []
+    if text.lstrip().startswith("{"):
+        found = []
+
+        def collect(node):
+            if "env_file" in node:
+                found.append(node["env_file"])
+            return node
+
+        json.loads(text, object_hook=collect)
+        for value in found:
+            for item in value if isinstance(value, list) else [value]:
+                item = item.get("path") if isinstance(item, dict) else item
+                if not isinstance(item, str):
+                    raise _Unparseable("env_file")
+                refs.append(item)
+        return refs
+    _refuse_hidden_keys(text)
+    lines = _content_lines(text)
+    handled = 0
+    for index, (indent, content) in enumerate(lines):
+        key = _KEY.match(re.sub(r"^(?:-\s+)+", "", content))
+        if key is None or key.group(1) != "env_file":
+            continue
+        handled += 1
+        value = (key.group(2) or "").strip()
+        if value.startswith("["):
+            refs.extend(_flow_items(value))
+            continue
+        if value:
+            refs.append(_scalar_ref(value))
+            continue
+        nested = _block_after(lines, index, indent)
+        if not nested:
+            raise _Unparseable("env_file")
+        for _, entry in nested:
+            item = re.sub(r"^(?:-\s+)+", "", entry)
+            sub = _KEY.match(item)
+            if sub is None:
+                refs.append(_scalar_ref(item))
+            elif sub.group(1) == "path":
+                refs.append(_scalar_ref(sub.group(2) or ""))
+            elif sub.group(1) not in ("required", "format"):
+                raise _Unparseable("env_file")
+    if len(re.findall(r"""\benv_file\b["']?\s*:""", "\n".join(c for _, c in lines))) > handled:
+        raise _Unparseable("env_file")
+    return refs
+
+
+def _env_file_risks(root, files):
+    """``env_file`` entries that leave the checkout, symlinks resolved, and those the scan cannot place.
+
+    Compose drops the key from the resolved configuration, so the source files are read: the compose files and
+    everything they include or extend.
+    """
+    if not files:
+        return []
+    checkout = os.path.normcase(os.path.realpath(str(root))).rstrip(os.sep) + os.sep
+    texts, found = [], set()
+    for path in list(files) + [p for p in scan_references(files)[0] if os.path.isfile(p)]:
+        try:
+            with open(path, "rb") as fh:
+                texts.append((path, fh.read(MAX_REF_BYTES).decode("utf-8")))
+        except (OSError, UnicodeDecodeError):
+            found.add("{}: could not be read".format(os.path.basename(path)))
+    # An include may move its project directory, and relative paths with it.
+    moved = any("project_directory" in text for _, text in texts)
+    for path, text in texts:
+        try:
+            refs = _env_file_refs(text)
+        except (ValueError, RecursionError, _Unparseable):
+            found.add("{}: env_file could not be read".format(os.path.basename(path)))
+            continue
+        # Compose resolves a top-level file against the first file's folder, a referenced one against its own.
+        folder = os.path.dirname(files[0] if path in files else path)
+        for ref in refs:
+            if not ref or "$" in ref or ref.startswith("~") or (moved and not os.path.isabs(ref)) \
+                    or not os.path.normcase(os.path.realpath(os.path.join(folder, ref))).startswith(checkout):
+                found.add(ref)
+    return [{"service": None, "flag": "env_file_outside_checkout", "detail": _safe(ref, 200)}
+            for ref in sorted(found)]
 
 
 def _guard_references(files):
@@ -2653,6 +2770,12 @@ def _reuse_risks(names):
     return [{"service": None, "flag": "reuses_volumes", "detail": _safe(", ".join(names[:50]), 500)}]
 
 
+def preview_risks(root, target, config):
+    """The ``risks`` of an ``up`` preview."""
+    return (_reuse_risks(target["reused"]) + _root_file_risk(root) + compose_risks(config, target["root"])
+            + _env_file_risks(target["root"], target["files"]))
+
+
 def _expect_digest(args):
     expect = getattr(args, "expect", None)
     if not isinstance(expect, str) or re.fullmatch(r"[0-9a-f]{64}", expect) is None:
@@ -2729,6 +2852,30 @@ def cmd_down(args, emitter):
     return _streamed(args, emitter, _cmd_down)
 
 
+@contextlib.contextmanager
+def _up_lock(project_name):
+    """One ``up --apply`` at a time per compose project (ADR-0127): never waits for a live holder.
+
+    A lock left by a dead process is taken over 30 s after it was taken.
+    """
+    name = hashlib.sha256(project_name.encode("utf-8")).hexdigest()[:24]
+    held = Lock(paths.locks_dir() / "docker-up-{}.lock".format(name), timeout=0, stale_after=UP_LOCK_STALE)
+    try:
+        held.acquire()
+    except ConflictError as exc:
+        if exc.__cause__ is not None:  # the lock could not be created at all, not a second caller
+            raise
+        raise ConflictError(
+            "another `up` of this compose project is running; nothing was started",
+            hint="Wait for it, then check `devteam docker status`.",
+            details={"reason": "up_in_progress", "project": project_name},
+        ) from None
+    try:
+        yield
+    finally:
+        held.release()
+
+
 def _cmd_up(args, emitter, sink):
     apply = bool(args.apply)
     if apply:
@@ -2753,31 +2900,32 @@ def _cmd_up(args, emitter, sink):
                 working_dir=_safe(target["working_dir"], 500), worktree=target["worktree"],
                 config_files=[_safe(f, 500) for f in target["files"]], included_files=[_safe(f, 500) for f in included],
                 services=_up_services(config, target["rows"], target["project"], wd_norm),
-                risks=_reuse_risks(target["reused"]) + _root_file_risk(ctx.root) + compose_risks(config, target["root"]),
+                risks=preview_risks(ctx.root, target, config),
                 config_digest=digest)
     if not apply:
         return body, "{}: would start {} service(s) from {}".format(
             target["project"], len(body["services"]), target["working_dir"])
-    again, _, digest_again, _ = _prepare_up(ctx, engine, args)
-    if (again["project"], again["working_dir"]) != (target["project"], target["working_dir"]):
-        raise _unknown_project(target["project"], [again["project"]])
-    if digest_again != expect:
-        raise _config_changed()
-    done = _compose_call(sink, _compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
-                         timeout=UP_TIMEOUT, cwd=target["working_dir"])
-    if not done.ok:
-        body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
-                               "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
-    try:
-        fresh = list_containers(pin=engine.pin)
-    except EnvError:
-        if not body["failed"]:
-            raise
-        return body, "up failed; the engine could not be read afterwards"
-    body["services"] = _up_services(config, fresh, target["project"], wd_norm)
-    body["started"] = sorted({r["service"] for r in fresh if r["project"] == target["project"]
-                              and r["wd_norm"] == wd_norm and r["state"] == "running" and r["service"]})
-    return body, "started: {}".format(", ".join(body["started"]) or "nothing")
+    with _up_lock(target["project"]):
+        again, _, digest_again, _ = _prepare_up(ctx, engine, args)
+        if (again["project"], again["working_dir"]) != (target["project"], target["working_dir"]):
+            raise _unknown_project(target["project"], [again["project"]])
+        if digest_again != expect:
+            raise _config_changed()
+        done = _compose_call(sink, _compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
+                             timeout=UP_TIMEOUT, cwd=target["working_dir"])
+        if not done.ok:
+            body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
+                                   "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
+        try:
+            fresh = list_containers(pin=engine.pin)
+        except EnvError:
+            if not body["failed"]:
+                raise
+            return body, "up failed; the engine could not be read afterwards"
+        body["services"] = _up_services(config, fresh, target["project"], wd_norm)
+        body["started"] = sorted({r["service"] for r in fresh if r["project"] == target["project"]
+                                  and r["wd_norm"] == wd_norm and r["state"] == "running" and r["service"]})
+        return body, "started: {}".format(", ".join(body["started"]) or "nothing")
 
 
 def _cmd_down(args, emitter, sink):

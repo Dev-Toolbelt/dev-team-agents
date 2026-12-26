@@ -180,7 +180,9 @@
       "Bash(devteam process stop)",
       "Bash(devteam process stop *)",
       "Bash(devteam temp clean --apply)",
-      "Bash(devteam temp clean --apply *)"
+      "Bash(devteam temp clean --apply *)",
+      "Bash(devteam environment record)",
+      "Bash(devteam environment record *)"
     ]
   }
 }

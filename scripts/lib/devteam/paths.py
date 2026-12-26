@@ -485,6 +485,21 @@ def machine_id(create=True):
     return value
 
 
+def confirmed_machine_id():
+    """The recorded id when this host is the one that recorded it, else ``None``. Creates nothing.
+
+    ``machine_id(create=False)`` also answers with an id recorded by another host (a carried store); a reader that
+    grants something on the strength of the id must not accept that one.
+    """
+    known = machine_id(create=False)
+    if not known or os.environ.get(MACHINE_ID_ENV):
+        return known
+    host = read_machine_record(machine_id_file())[1]
+    if host is None or host == _UNKNOWN_HOST or _lookup_host() is None:
+        return known
+    return known if str(host).strip().casefold() in machine_host_aliases() else None
+
+
 def is_machine_id(value):
     return bool(_MACHINE_ID_RE.fullmatch(value or ""))
 
@@ -725,6 +740,9 @@ def locks_dir():
 #:
 #: `run-history.jsonl` indexes every workflow or tool run on this machine and `workflow-runs/` keeps one
 #: record per finished run (ADR-0094): folder paths, providers and project ids of this host.
+#:
+#: `environment-approvals.json` holds what this machine's user approved to start and stop, per checkout path, and
+#: the requests waiting for an answer (ADR-0127). Consent given here never travels.
 MACHINE_LOCAL_RECORDS = (
     "state.json",
     "bind-manifest.json",
@@ -765,6 +783,9 @@ MACHINE_LOCAL_RECORDS = (
     # Which orchestrator on THIS machine holds which sprint task, until when (ADR-0044). The
     # sprint file in git carries the status; a claim is a live fact about this host only.
     "backlog-claims.json",
+    # What the user of THIS machine approved to run for each checkout's start and stop (ADR-0127), and the
+    # requests not yet answered. Keyed by absolute checkout paths; consent never travels to another host.
+    "environment-approvals.json",
     # Shell commands that failed on THIS machine and the delta that made the same command
     # signature succeed (ADR-0051): an env var, a flag, a wrapper, a step. The fix belongs to
     # this host's toolchain, so it is neither committed nor carried to another machine.

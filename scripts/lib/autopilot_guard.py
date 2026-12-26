@@ -95,6 +95,10 @@ draft PR go through ``devteam autopilot push|merge|draft-pr``, which check what 
 Fails open until the run is known (a hook never breaks the provider on its own failure); once an active
 run of the session is found, an internal error while judging a shell, file or MCP call denies it.
 
+Also always on, after rule 1 (ADR-0127): a write to ``environment-approvals.json`` by shell or file tool, and a
+call of the hook that stores an approval (``06c-environment-approval.sh``, or the ``capture`` functions of
+``devteam.environment_approval`` run by python). Reading the record and editing the sources pass. Best effort.
+
 Two exceptions to failing open, both in ``pre-tool`` mode. A payload whose JSON nests too deeply to be read
 (``RecursionError``) is REFUSED. And ``pre-tool`` has ``PRE_TOOL_BUDGET`` seconds, because a provider that
 does not refuse a timed-out hook lets the call through (opencode does refuse after 20 s, the others do not).
@@ -178,6 +182,10 @@ ALWAYS_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: {what}. `devteam autopilot arm|pause|stop-check|prime` and `defer --from-hook` "
     "are run by the hooks only, and the records under autopilot-runs/ are written by the devteam CLI only. "
     "Autopilot is armed only by the user's own typed command or chosen option."
+)
+ENVIRONMENT_REASON = (
+    "[DEVTEAM:ENVIRONMENT] Refused: {what}. An approval is stored only by the hook, from the user's own pick, and "
+    "environment-approvals.json is written by the devteam CLI only; `devteam environment forget` removes approvals."
 )
 #: The most ``pre-tool`` may take, in seconds: a provider lets a call through when its hook outruns the hook timeout
 #: (opencode refuses the call itself after 20 s, Claude Code and Codex wait 600 s by default), so a judgement that
@@ -1073,6 +1081,110 @@ def always_on(kind, payload, root=None):
         # name already gives it away.
         if any(_record_name(p) for p in paths) or any(_record_path(p, root, cwd) for p in paths):
             return "a file write under hook/CLI-owned run records"
+    return None
+
+
+# ── the environment approval record (ADR-0127) ──────────────────────────────
+
+_APPROVAL_FILE = "environment-approvals.json"
+_APPROVAL_HOOK = "06c-environment-approval"
+_APPROVAL_PATH = re.compile(r"(?<![\w.-])environment-approvals\.json\Z")
+#: A write inside interpreter code: a writing open mode, or a call that replaces or removes a file.
+_CODE_WRITE = re.compile(r"""\bopen\([^\n]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][rwaxbt+]*['"]|\.write\w*\(|write_text|"""
+                         r"""write_bytes|write_json|\bos\.(?:replace|rename|remove|unlink)|\.unlink\(|\bshutil\.|writeFile""")
+_INTERPRETERS = re.compile(r"^(?:python|pypy|node|nodejs|ruby|perl|php|deno|bun)[0-9.]*$", re.I)
+#: An entry point of ``devteam.environment_approval`` that reaches the record, called or imported by name.
+_APPROVAL_CALL = re.compile(r"(?<!\w)(?:capture_hook|capture|_apply_answer|record_path)\s*\("
+                            r"|\bimport\b[^\n;]*(?<!\w)(?:capture|capture_hook|_apply_answer)(?!\w)")
+
+
+def _names_approvals(word):
+    """Whether a path, a redirect target or a glob can reach the approval record itself."""
+    folded = _fold_name(word).rstrip("/")
+    if _APPROVAL_PATH.search(folded):
+        return True
+    last = re.split(r"[/=]", folded)[-1]
+    if "environment-" not in last and "approval" not in last:
+        return False
+    if "{" in last:
+        return "environment-" in last
+    return any(c in last for c in "*?[") and fnmatch.fnmatchcase(_APPROVAL_FILE, last)
+
+
+def _approval_tokens(command):
+    """The words of ``command`` as the shell reads them (a quoted path with spaces stays one word)."""
+    try:
+        return _shell_words(command, punctuation=True)
+    except ValueError:
+        return []
+
+
+def _writes_approvals(command):
+    """Whether a shell command writes the approval record. Reading it passes."""
+    if _shell_writes(command, _names_approvals):
+        return True
+    text = normalized(command)
+    tokens = _approval_tokens(command)
+    if any(t and set(t) <= set("<>|&") and ">" in t and _names_approvals(n) for t, n in zip(tokens, tokens[1:])):
+        return True
+    if any(_ASSIGN.match(t) and _names_approvals(t) for t in tokens) and _WRITE_INDICATORS.search(_writes_text(text)):
+        return True
+    for words in _segments(text):
+        words, _via = _program(words)
+        if not words:
+            continue
+        name = os.path.basename(words[0])
+        if name == "find" and any(a in ("-delete", "-exec", "-execdir") for a in words) \
+                and any(_names_approvals(a) for a in words[1:]):
+            return True
+        if _INTERPRETERS.match(name) and _APPROVAL_FILE in _fold_name(text) and _CODE_WRITE.search(command):
+            return True
+    return False
+
+
+def _runs_approval_hook(command):
+    """Whether a shell command calls the capture hook, or the python function behind it."""
+    text = normalized(command)
+    tokens = _approval_tokens(command)
+    starts = [t for i, t in enumerate(tokens) if i == 0 or (tokens[i - 1] and set(tokens[i - 1]) <= set(";&|()"))]
+    if any(os.path.basename(t).startswith(_APPROVAL_HOOK) for t in starts):
+        return True
+    runs_python = False
+    for words in _segments(text):
+        words, _via = _program(words)
+        if not words:
+            continue
+        name = os.path.basename(words[0])
+        if _PYTHON.match(name):
+            runs_python = True
+        if name.startswith(_APPROVAL_HOOK):
+            return True
+        if (name in _SHELLS or name in ("source", ".")) and "-n" not in words[1:]:
+            scripts = [os.path.basename(a) for a in words[1:]]
+            if any(s.startswith(_APPROVAL_HOOK) for s in scripts):
+                return True
+            # The dispatcher runs the hook too: refused when the command itself carries the option's words.
+            if "post-tool-use.sh" in scripts and "remember on this machine" in text:
+                return True
+    return runs_python and "environment_approval" in text and bool(_APPROVAL_CALL.search(text))
+
+
+def environment_always_on(kind, payload):
+    """What the call does to remembered environment approvals that no agent may do; else ``None``."""
+    if kind == "shell":
+        for command in _commands_of(payload):
+            if _agent_call(command, _cwd_of(payload)):
+                continue
+            if _runs_approval_hook(command):
+                return "a call of the hook that stores environment approvals"
+            if _writes_approvals(command):
+                return "a shell write to the environment approval record"
+    elif kind == "edit":
+        cwd = _cwd_of(payload) or os.getcwd()
+        for path in _edit_paths(payload):
+            full = os.path.join(cwd, path)
+            if _names_approvals(path) or (_resolves(full) and _names_approvals(_realpath(full))):
+                return "a file write to the environment approval record"
     return None
 
 
@@ -1983,6 +2095,11 @@ def _pre_tool(root, payload, claims):
         if root and _active_run(root, payload) is not None:
             autopilot.defer_from_hook(root, payload)
         return ALWAYS_REASON.format(what=forbidden)
+    forbidden = environment_always_on(kind, payload)
+    if forbidden:
+        if root and _active_run(root, payload) is not None:
+            autopilot.defer_from_hook(root, payload)
+        return ENVIRONMENT_REASON.format(what=forbidden)
     if root and kind == "shell":
         try:
             starting = _start_refusal(root, payload, claims)
