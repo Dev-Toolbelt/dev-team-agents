@@ -383,15 +383,13 @@ Model-tier resolution, provider rendering, and Codex-specific orchestration deta
 
 ### Execute a sprint dependency chain
 
-This route requires observed native hook delivery and trusted consent/identity receipts. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation, but did not observe the required local hooks on the tested Desktop surface; execution remains blocked there until those capabilities are verified.
-
 An orchestrated request (`/devteam:sprint <scope> --all --orchestrate`, or the same with chosen sprints, or plain language) makes this session the orchestrator. Each sprint runs in a fork of the session, titled `Sprint <n>: <sprint name>`, on Claude, opencode and Codex. The session shows one table, starts the forks, and answers their questions. The parent creates the worktrees and merges only with your yes; forks commit only locally.
 
 Only Claude Desktop has been observed forking, titling and messaging. The CLI forks have not been run, and Codex Desktop is proven only for creating a fork. When a fork cannot be made, the session asks how to continue. The procedure is in [sprint-orchestration](skills/shared/sprint-orchestration/SKILL.md).
 
 In an attended run, each merge needs its own yes from you. After a merge, the parent starts the newly ready sprints of your request and only offers the others. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was merged. Push, PR and deployment permissions are separate. Existing worktree and subagent execution remains available on all providers.
 
-Unattended runs (Autopilot) stay Codex-only. They need hook receipts that show each child was admitted and a consent answer the hooks can see; without them the run does not start. A local integration is authorized only in that unattended flow. See the [native smoke test](docs/development/sprint-fork-native-smoke.md) for what was observed.
+Unattended runs (Autopilot) stay Codex-only. They need hook receipts that show each child was admitted and a consent answer the hooks can see; without them the run does not start. A local integration is authorized only in that unattended flow. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation but did not observe the required local hooks on the tested Desktop surface, so unattended execution stays blocked there.
 
 ## Agents
 

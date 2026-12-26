@@ -100,21 +100,22 @@ Checked 2026-12-05. The gate reads the live tool list on each run, so a stale ro
 
 ## Native sprint conversations
 
-The sprint graph and durable orchestration contracts are shared. The native-fork strategy additionally
-requires a host that exposes conversation creation, metadata, messaging and waiting tools; Codex
-Desktop can expose these while Codex CLI does not necessarily do so. Commands discover capabilities
-before offering the strategy. A subagent or a linked worktree is not reported as a native fork.
+The sprint graph is shared by all providers. An unattended Codex run additionally uses durable
+orchestration records and requires a host that exposes conversation creation, metadata, messaging
+and waiting tools; Codex Desktop can expose these while Codex CLI does not necessarily do so. It
+discovers those capabilities before starting. A subagent or a linked worktree is not reported as a
+fork.
 
 An attended orchestrated request forks the session on every provider: each sprint runs in a fork titled `Sprint <n>: <sprint name>`. Claude Desktop is the only surface observed forking, titling and messaging. The CLI forks are unproven, and Codex Desktop is proven only for creating a fork. A fork that cannot be made is reported, and the user chooses how to continue. With `sprint_execution_strategy=native-forks`, `/devteam:sprint <scope> --all` uses session forks on every provider that can create them; `--orchestrate` and plain-language requests use forks whatever the setting says. The default stays `worktree`, and the preference never starts an unattended run or authorizes a merge. Unattended runs remain Codex-only. The procedure and per-provider operations are in [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md) and its `references/fork-providers.md`.
 
-Native identity is established through provider events and native conversation metadata, never from
-an agent-authored parent/session ID. A queued fork is reconciled before another is created. Worktree
-bootstrap checks the actual checkout because native forks can start detached from a branch.
-The orchestration's bounded consent admits only its registered children; ordinary Autopilot runs
-retain their existing session ownership and base-branch restrictions.
+In an unattended Codex run, identity is established through provider events and native conversation
+metadata, never from an agent-authored parent/session ID. A queued fork is reconciled before another
+is created. Worktree bootstrap checks the actual checkout because native forks can start detached
+from a branch. That run's bounded consent admits only its registered children; ordinary Autopilot
+runs retain their existing session ownership and base-branch restrictions.
 
 Sidebar grouping and named conversations use host tools when available. Native task lists are
-projections of the durable state: a surface with only one active task cannot accurately display
+projections of the run's state: a surface with only one active task cannot accurately display
 several concurrent sprint rows. Quiet mode changes chat output, not monitoring or quality gates.
 The canonical procedure is [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md).
 

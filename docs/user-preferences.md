@@ -107,7 +107,7 @@ scripts/lib/preferences-defaults.json
 | `auto_learn_before_commit` | `true` | bool | Silently run `/devteam:learn` before every `/devteam:commit`, no approval asked (`false` = skip by default) |
 | `worktree_path` | `".worktrees"` | string | Root directory where worktrees are created |
 | `worktree_docker_isolate` | `true` | bool | Whether Docker Compose should be isolated per worktree |
-| `sprint_execution_strategy` | `"worktree"` | string | Default environment for an explicitly orchestrated sprint chain: `worktree` or `native-forks` |
+| `sprint_execution_strategy` | `"worktree"` | string | Default for `/devteam:sprint <scope> --all`: `worktree` or `native-forks`. `native-forks` runs session forks on every provider that can create them and asks how to continue when one cannot. `--orchestrate` and plain-language requests use forks whatever this says |
 | `sprint_max_parallel` | `3` | number | Maximum ready, non-conflicting sprints that native orchestration may run at once (`1`–`16`) |
 | `sprint_progress_mode` | `"quiet"` | string | Whether native orchestration keeps routine progress quiet or reports it verbosely in root chat |
 | `qa_browser` | `null` | string or null | Preferred browser when the in-app browser is unavailable — QA browser testing and the visual check after UI work |
@@ -138,7 +138,7 @@ Worktree behavior is driven primarily by five preferences:
 
 | Key | Default | Effect |
 |-----|---------|--------|
-| `sprint_execution_strategy` | `"worktree"` | Keep the provider-neutral worktree flow, or request native conversation forks when an explicitly orchestrated run and the host both support them. With `native-forks`, `/devteam:sprint <scope> --all` uses session forks on every provider that can create them, and the user is asked how to continue when one cannot. `--orchestrate` and plain-language requests use forks whatever this says. The default stays `worktree`; the value never starts an unattended run or authorizes a merge |
+| `sprint_execution_strategy` | `"worktree"` | Default for `/devteam:sprint <scope> --all`: `worktree` or `native-forks`. `native-forks` runs session forks on every provider that can create them and asks how to continue when one cannot. `--orchestrate` and plain-language requests use forks whatever this says |
 | `sprint_max_parallel` | `3` | Cap concurrently running ready sprints; real host and resource capacity may lower it |
 | `sprint_progress_mode` | `"quiet"` | Keep routine progress in native views, or use `"verbose"` to also show routine root-chat updates |
 

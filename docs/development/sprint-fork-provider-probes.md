@@ -1,6 +1,6 @@
 # Sprint fork probes per provider
 
-**Status:** Partial. Parent sessions were observed on 2026-12-26; no CLI fork has been run. Current procedure: [sprint-orchestration](../../skills/shared/sprint-orchestration/SKILL.md). The Codex Desktop record is [sprint-fork-native-smoke](sprint-fork-native-smoke.md).
+**Status:** Partial. Parent sessions and three Claude Desktop forks were observed on 2026-12-26; no CLI fork has been run. Current procedure: [sprint-orchestration](../../skills/shared/sprint-orchestration/SKILL.md). The Codex Desktop record is [sprint-fork-native-smoke](sprint-fork-native-smoke.md).
 
 ## Setup
 
@@ -27,7 +27,15 @@ The Codex shell also carried `CODEX_SANDBOX` and `CODEX_SANDBOX_NETWORK_DISABLED
 
 ## Observed outside this probe
 
-On Claude Desktop, a user session forked itself three times with `start_session` and `context: "fork"`. The call returned each child id and applied each title, the children appeared nested under the parent, and a child's question reached the parent as a message. The parent had created one worktree per child beforehand. No child had finished or been merged when it was read.
+On Claude Desktop, a user session forked itself three times with `start_session` and `context: "fork"`. The call returned each child id and applied each title, the children appeared nested under the parent, and a child's question reached the parent as a message. The parent had created one worktree per child beforehand. No child had finished or been merged when it was first read.
+
+A later reading of the same parent transcript on 2026-12-26 showed:
+
+- A child's question arrived in the parent as a cross-session message.
+- The parent's `SendMessage` answer to the child's `local_…` id was accepted as queued, to be read at the child's next step. Whether the child acted on it was not checked.
+- The app woke the parent with a note each time a child finished a turn, repeatedly, for all three.
+
+A finished sprint that the parent then merged is still unobserved. How the parent learns its own address was not observed; the `get_session` tool schema offers `session_id: "self"`.
 
 ## Not run
 
@@ -36,6 +44,7 @@ These checks were prepared but not executed. Until they are, no CLI fork is repo
 | Check | Surfaces |
 |---|---|
 | The fork remembers the parent's conversation | All three CLIs |
+| The fork inherits the parent's permission mode and nothing broader | All three CLIs |
 | The fork takes the title `Sprint <n>: <name>` | Claude CLI, opencode |
 | The fork commits in a linked worktree that is not its own directory | All three CLIs |
 | The parent can message or resume a fork, and learns when it ends | All three CLIs |

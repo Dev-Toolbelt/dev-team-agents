@@ -35,7 +35,8 @@ orchestrated sprint request does on every provider, with forks titled `Sprint <n
    `Sprint <n>: <sprint name>`, with no scope added even when a run mixes scopes. Titles may repeat,
    so they never identify a child.
 6. **No new state store.** Resume rebuilds from Git, claims, the graph and the session list.
-7. **A surface that cannot fork asks before falling back.** It never switches silently.
+7. **A surface that cannot fork asks before falling back.** It never switches silently. Handing over
+   the commands stays within ADR-0058 because the user picks that option after a failed fork.
 
 Exact fields and rules are in the [contract](../../specs/sprint-orchestration-contract.md).
 
@@ -46,7 +47,7 @@ by surface and are kept in one reference file.
 
 | Surface | State on 2026-12-26 |
 |---|---|
-| Claude Desktop | Fork, title, nesting and a child's question to the parent observed. No child was seen finishing or merged |
+| Claude Desktop | Fork, title, nesting, messages both ways and a wake-up after each child turn observed. No finished sprint was seen merged |
 | Codex Desktop | Same-directory fork observed; the whole attended flow is not |
 | Claude CLI, opencode, Codex CLI | Unproven. Only parent sessions and the session ID variable names were observed |
 

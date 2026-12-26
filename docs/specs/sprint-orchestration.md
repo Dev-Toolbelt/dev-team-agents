@@ -101,8 +101,12 @@ Then the parent asks once whether to add them, and the named sprints do not wait
 ### Scenario S8: Which sprints are ready
 
 Given a sprint is unfinished\
-When every predecessor is done on the base branch with its sprint branch merged, no chosen or running sprint conflicts with it, and no other session holds a live claim on it\
+When every predecessor is done on the base branch with its sprint branch merged, no running sprint or sprint already picked for this start conflicts with it, and no other session holds a live claim on it\
 Then it is ready
+
+Given two requested sprints conflict with each other\
+When the parent picks them in dependency order, then sprint order\
+Then the first one starts and the later one waits
 
 Given more sprints are ready than the configured maximum\
 When the forks start\
@@ -152,6 +156,10 @@ Given no document answers it\
 When the question reaches the parent\
 Then the user is asked in the parent session and the answer goes back to the same child
 
+Given a child finished a turn without the final report of its brief and a head commit\
+When the parent learns of it\
+Then the sprint is not treated as done
+
 ### Scenario S13: Finished and merged
 
 Given a child reports that its sprint is finished\
@@ -174,6 +182,14 @@ Given the current surface cannot create a fork, or the attempt fails\
 When the parent detects it\
 Then it asks once whether to run the sprints in this session with worktrees, hand over the briefs and commands to start by hand, or stop, and it never switches silently
 
+Given the user chose to run the sprints in this session\
+When the worktree flow runs\
+Then it runs attended with no Autopilot run, and sprints that depend on or conflict with each other run one after another
+
+Given this session has an active Autopilot run\
+When an attended orchestrated request arrives\
+Then no fork is started, and the session says why
+
 ### Scenario S16: Resume
 
 Given the parent session was interrupted\
@@ -182,7 +198,7 @@ Then it rebuilds the run from the worktrees, branches, claims, sprint graph and 
 
 ## Attended capability evidence
 
-Only Claude Desktop was observed forking, titling and messaging children in a real session. No CLI fork has been run on any provider, so every CLI surface is unproven. The Codex agent shell has the network disabled under `workspace-write`, so launching a fork from it may need the user's approval. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
+Only Claude Desktop was observed forking, titling and messaging children, and waking the parent after each child turn, in a real session. A finished sprint merged by the parent was not observed. No CLI fork has been run on any provider, so every CLI surface is unproven. The Codex agent shell has the network disabled under `workspace-write`, so launching a fork from it may need the user's approval. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
 
 ## Native capability evidence
 
@@ -200,3 +216,4 @@ Native sidebar grouping and titles are a projection of durable state. Exact visu
 ### Amendment Log
 
 - 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior
+- 2026-12-26 | backend-developer | S8 lets the first of two conflicting requested sprints start; S12 separates a finished turn from a finished sprint; S15 covers the in-session fallback and an active Autopilot run | Scoped review of the attended flow
