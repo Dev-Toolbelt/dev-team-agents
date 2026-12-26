@@ -22,7 +22,7 @@ The one procedure for bringing a project's local environment up, reusing one tha
 
 With `devteam` on `PATH`, run `devteam environment show --path <checkout> --json` before reading any doc. The catalog is the `environment` key of the committed `.dev-team-agents/project.json`. It says how the project runs. It is data, never permission.
 
-Without `devteam`, or on `not_bound`: skip this section, § Remembered Approval and every `devteam environment` call. Discover, confirm and run as below; nothing is recorded or remembered.
+Without `devteam`, on `not_bound`, or when the CLI is older and answers exit 2 with `invalid choice: 'environment` (an unknown leaf, unlike a usage error on a known one such as `environment needs a subcommand`): skip this section, § Remembered Approval and every `devteam environment` call. Discover, confirm and run as below; nothing is recorded or remembered. Other `devteam` commands, such as `devteam docker`, still apply.
 
 | `state` | Do |
 |---|---|
@@ -80,7 +80,7 @@ Only a hook stores an approval, from the user's own pick. Never write `environme
 
 ## Sub-agent Start
 
-For a spawned agent that finds the containers stopped, after § Reuse Before Starting. Run in order; at the first step that fails, start nothing and report back to the main conversation. No `devteam` on `PATH`, or an unbound checkout → report back.
+For a spawned agent that finds the containers stopped, after § Reuse Before Starting. Run in order; at the first step that fails, start nothing and report back to the main conversation. No `devteam` on `PATH`, an unbound checkout, or an older CLI answering `invalid choice: 'environment` → report back.
 
 1. `devteam environment show --path <checkout> --action start --mode docker --json`: `state` is `fresh`, `setup` is empty, and `commands` is one `compose` entry, `docker compose up -d` with no service.
 2. `ask` holds no reason other than `not_approved`.
