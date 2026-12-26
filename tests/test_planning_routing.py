@@ -102,7 +102,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    ROUTING_MARKER = "<!-- devteam:routing v8 -->"
+    ROUTING_MARKER = "<!-- devteam:routing v9 -->"
     PLAIN_LANGUAGE = "Replies use plain words:"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
@@ -213,6 +213,7 @@ class CompactRoutingTest(unittest.TestCase):
         6: lambda line: "spawn the agent whose scope matches" in line,
         7: lambda line: CompactRoutingTest.PLAIN_LANGUAGE in line,
         8: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START) and "question 6" in line,
+        9: lambda line: "**Exception:** a request to orchestrate sprints" in line,
     }
 
     def test_block_carries_the_plain_language_core(self):
