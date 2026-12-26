@@ -222,6 +222,16 @@ class AttendedRulesTest(unittest.TestCase):
                               "Record each handed-over sprint in the session summary"))
         self.assertLess(row.index("Run § 4"), row.index("write each filled brief"))
 
+    def test_a_graph_error_stops_only_the_request_that_reaches_it(self):
+        self.assert_all(self.skill, (
+            "Compare the `sprint` of each entry in `errors`",
+            "through `prerequisites`, directly or not",
+            "a match starts nothing",
+            "any other error is a warning below the table",
+            "holds no requested sprint",
+            "Never add or offer a sprint that has an error itself or among its prerequisites",
+        ))
+
     def test_an_unavailable_fork_shows_no_fork_count(self):
         table = self.skill.split("## 3. Show the table", 1)[1].split("## 4. Prepare", 1)[0]
         self.assert_all(table, ("marks creating the fork as unavailable",
@@ -343,7 +353,9 @@ class RoutingSnapshotTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(block.encode("utf-8")).hexdigest(), self.V8_DIGEST)
 
 
-class SessionTitleTest(unittest.TestCase):
+class SprintProject(unittest.TestCase):
+    """Base with no tests of its own: a throwaway project that holds sprint files."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="devteam-session-title-"))
         self.addCleanup(rmtree, str(self.tmp), True)
@@ -363,6 +375,8 @@ class SessionTitleTest(unittest.TestCase):
             (directory / backlog.INDEX_FILE).write_text("\n".join(rows) + "\n", encoding="utf-8")
         return root
 
+
+class SessionTitleTest(SprintProject):
     def title(self, heading, theme=None, stem="store-sprint-2"):
         root = self.project(
             {stem: (heading + "\n" if heading else "") + "\nbody\n"},
@@ -502,6 +516,77 @@ class SessionTitleTest(unittest.TestCase):
         # The theme feeds only the title: it is no input of either revision.
         self.assertEqual(before["revision"], after["revision"])
         self.assertEqual(before["approval_revision"], after["approval_revision"])
+
+
+class GraphErrorAttributionTest(SprintProject):
+    """The graph facts behind the rule that only some errors stop an attended request."""
+
+    @staticmethod
+    def sprint(depends="none", conflicts="none"):
+        return "# Sprint\n\n**Depends on sprints**: {}\n**Conflicts with**: {}\n".format(
+            depends, conflicts)
+
+    def graph(self, files):
+        graph = backlog.sprint_graph(self.project(files))
+        return graph, {node["id"]: node for node in graph["nodes"]}
+
+    @staticmethod
+    def errors(graph):
+        return [(item["code"], item["sprint"]) for item in graph["errors"]]
+
+    @staticmethod
+    def reached(nodes, stem):
+        """``stem`` and everything it reaches through ``prerequisites``."""
+        found, pending = {stem}, [stem]
+        while pending:
+            for dependency in nodes[pending.pop()]["prerequisites"]:
+                if dependency not in found:
+                    found.add(dependency)
+                    pending.append(dependency)
+        return found
+
+    def test_an_unrelated_error_leaves_a_requested_sprint_ready(self):
+        graph, nodes = self.graph({
+            "admin-sprint-1": self.sprint(depends="admin-sprint-9"),
+            "store-sprint-1": self.sprint(),
+        })
+        self.assertEqual(self.errors(graph), [("missing_sprint", "admin-sprint-1")])
+        self.assertNotIn("admin-sprint-1", self.reached(nodes, "store-sprint-1"))
+        self.assertTrue(nodes["store-sprint-1"]["structurally_ready"])
+
+    def test_an_error_on_a_transitive_prerequisite_is_reached(self):
+        graph, nodes = self.graph({
+            "admin-sprint-1": self.sprint(depends="admin-sprint-9"),
+            "admin-sprint-2": self.sprint(depends="admin-sprint-1"),
+            "store-sprint-1": self.sprint(depends="admin-sprint-2"),
+        })
+        self.assertEqual(self.errors(graph), [("missing_sprint", "admin-sprint-1")])
+        self.assertNotIn("admin-sprint-1", nodes["store-sprint-1"]["prerequisites"])
+        self.assertIn("admin-sprint-1", self.reached(nodes, "store-sprint-1"))
+
+    def test_a_cycle_error_is_reached_from_every_member_and_dependent(self):
+        graph, nodes = self.graph({
+            "admin-sprint-1": self.sprint(depends="admin-sprint-3"),
+            "admin-sprint-2": self.sprint(depends="admin-sprint-1"),
+            "admin-sprint-3": self.sprint(depends="admin-sprint-2"),
+            "store-sprint-1": self.sprint(depends="admin-sprint-2"),
+        })
+        self.assertEqual([code for code, _ in self.errors(graph)], ["dependency_cycle"])
+        stem = self.errors(graph)[0][1]
+        for requested in ("admin-sprint-1", "admin-sprint-2", "admin-sprint-3", "store-sprint-1"):
+            with self.subTest(requested=requested):
+                self.assertIn(stem, self.reached(nodes, requested))
+
+    def test_a_one_sided_conflict_from_an_unrelated_broken_sprint_is_still_listed(self):
+        graph, nodes = self.graph({
+            "admin-sprint-1": self.sprint(depends="admin-sprint-9", conflicts="store-sprint-1"),
+            "store-sprint-1": self.sprint(),
+        })
+        self.assertEqual(sorted(self.errors(graph)), [
+            ("asymmetric_conflict", "admin-sprint-1"), ("missing_sprint", "admin-sprint-1"),
+        ])
+        self.assertEqual(nodes["store-sprint-1"]["conflicts"], ["admin-sprint-1"])
+        self.assertNotIn("admin-sprint-1", self.reached(nodes, "store-sprint-1"))
 
 
 if __name__ == "__main__":

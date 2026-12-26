@@ -112,6 +112,14 @@ Given more sprints are ready than the configured maximum\
 When the forks start\
 Then only that many run, and the rest start as places free up
 
+Given the sprint graph reports an error on a requested sprint or on one it depends on, directly or not\
+When the parent chooses what to start\
+Then nothing starts and the parent shows the error
+
+Given the sprint graph reports errors only on other sprints\
+When the parent chooses what to start\
+Then the requested sprints start as usual, the parent warns about those errors, and no sprint affected by them is added or offered
+
 ### Scenario S9: Session title
 
 Given a sprint file `store-sprint-2.md` whose heading is `# Sprint 2 — Checkout`\
@@ -230,3 +238,4 @@ Native sidebar grouping and titles are a projection of durable state. Exact visu
 - 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior
 - 2026-12-26 | backend-developer | S8 lets the first of two conflicting requested sprints start; S12 separates a finished turn from a finished sprint; S15 covers the in-session fallback and an active Autopilot run | Scoped review of the attended flow
 - 2026-12-26 | orchestrator | S13 archives the fork session after a confirmed merge | The user asked for it and chose automatic archiving over asking each time or deleting
+- 2026-12-26 | orchestrator | S8 limits the effect of a graph error to the requested sprints and their prerequisites | The user decided that a broken file in an unrelated scope must not hold the request

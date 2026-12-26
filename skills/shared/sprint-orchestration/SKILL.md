@@ -58,7 +58,12 @@ scope and several scopes have unfinished sprints, ask which to run.
    task is no pre-flight failure: the sprint waits, and that check runs again when it becomes
    ready. On an unfinished sprint outside the request, show the sprint as waiting for it.
 4. On the base branch, run `devteam backlog graph --path <root> --json` without a scope, so
-   conflicts across scopes are visible. A non-empty `errors` starts nothing.
+   conflicts across scopes are visible. Compare the `sprint` of each entry in `errors` with the
+   requested sprints and everything they reach through `prerequisites`, directly or not:
+   - a match starts nothing: show the errors. Before the first fork, stop. On a later recompute,
+     start no more sprints, and keep supervising, checking and merging the running ones;
+   - any other error is a warning below the table, naming the sprint, and holds no requested sprint.
+     Never add or offer a sprint that has an error itself or among its prerequisites.
 5. A candidate is ready when all of these hold:
    - it is unfinished and `structurally_ready` is true;
    - each prerequisite's `sprint/<scope>-<n>` branch, when it still exists, is an ancestor of the base;
@@ -66,6 +71,7 @@ scope and several scopes have unfinished sprints, ask which to run.
    - `devteam backlog ready <sprint file> --json` shows no live claim of another owner.
 6. Pick candidates in dependency order, then sprint order. A conflict blocks only when the other
    sprint is running or already picked for this start: the later one waits.
+   A running sprint keeps the conflicts it had when it started.
 7. Run at most `sprint_max_parallel` forks (`.dev-team-agents/resolved/preferences.json`, default
    `3`, valid `1`–`16`); the rest queue.
 

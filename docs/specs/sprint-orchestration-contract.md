@@ -51,7 +51,7 @@ A node is ready when `structurally_ready` is true and all of these hold:
 - it is not running itself. A running sprint still reads as pending on the base, because its status changes in its own worktree;
 - `backlog ready <sprint> --json` shows no live claim of another owner.
 
-A graph with an entry in `errors` starts nothing. `sprint_max_parallel` caps running forks, default `3`. While this session has an active Autopilot run (`devteam autopilot status --json`), no attended fork starts, because the run's guard does not cover another session.
+An entry in `errors` starts nothing when its `sprint` is a requested sprint or one of its direct or transitive `prerequisites`. A match found while forks are running starts no further sprint and does not end their supervision or merges. A running sprint keeps the conflicts it had when it started. Any other entry is reported as a warning and holds no requested sprint, and a sprint with an error of its own or among its prerequisites is never added or offered. A conflict that only one side declares is an error of that side, and the graph still lists it in the `conflicts` of both. Unattended runs keep stopping on every error of their graph. `sprint_max_parallel` caps running forks, default `3`. While this session has an active Autopilot run (`devteam autopilot status --json`), no attended fork starts, because the run's guard does not cover another session.
 
 ### Child brief
 
@@ -179,3 +179,4 @@ These points concern unattended runs only. The attended part has none: an unprov
 - 2026-12-26 | software-architect | Added the attended interfaces (`session_title`, readiness, child brief, provider operations, merge checks) and limited the admission contract to unattended Codex runs | Implements the approved plan for orchestrated sprint forks (ADR-0130)
 - 2026-12-26 | backend-developer | Conflict picking, eligible file stems, waiting dependencies, active-run refusal, sixth provider operation, merge of the approved commit ID, heading parsing | Scoped review of the attended flow
 - 2026-12-26 | orchestrator | Explicit prompting mode and stop before resume on the Claude CLI, the unavailable status, and archiving a merged child as a seventh provider operation | [CLI fork run](../development/sprint-fork-provider-probes.md#cli-fork-run); the user chose automatic archiving after a confirmed merge
+- 2026-12-26 | orchestrator | A graph error stops an attended request only when it belongs to a requested sprint or one of its prerequisites | The user decided that a broken file in an unrelated scope must not hold the request
