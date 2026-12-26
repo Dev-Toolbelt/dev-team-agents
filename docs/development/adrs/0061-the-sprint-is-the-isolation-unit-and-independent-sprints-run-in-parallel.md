@@ -1,7 +1,7 @@
 # ADR-0061: The sprint is the isolation unit and independent sprints run in parallel
 
 **Date:** 2026-10-31  
-**Status:** Accepted  
+**Status:** Accepted; amended by [ADR-0130](0130-attended-sprint-orchestration-forks-the-session-per-sprint-on-every-provider.md)  
 **Deciders:** dev-team-agents maintainers  
 **Applies to:** `commands/sprint.md`, `skills/shared/backlog-template/SKILL.md`, `agents/product-analyst.md`, `scripts/lib/commands.json`
 
@@ -61,6 +61,10 @@ second, renewed per round.
 | Derive sprint parallelism from task dependencies only | Dependencies do not show shared files or schema; the planner has to declare the group |
 
 ## Native fork mode amendment — 2026-12-12
+
+> Since 2026-12-26 the consent, hook and child-identity requirements below apply to unattended Codex
+> runs only. Attended orchestration on every provider follows
+> [ADR-0130](0130-attended-sprint-orchestration-forks-the-session-per-sprint-on-every-provider.md).
 
 The optional native-fork route retains one isolated checkout per sprint and replaces synchronized
 rounds with a continuously recomputed dependency frontier. A reviewed integration releases its

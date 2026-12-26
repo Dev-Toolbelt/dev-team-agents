@@ -6,9 +6,15 @@ depends_on: []
 
 ## Spec — Sprint orchestration
 
-Runtime execution is capability-gated.
+An orchestrated request has two modes. **Attended** is the default on every provider: the user is present, the session becomes the orchestrator, and each sprint runs in a fork of it (S5 to S16). **Unattended** is an Autopilot run on Codex, gated by verified capabilities (S1 to S4). The decision is [ADR-0130](../development/adrs/0130-attended-sprint-orchestration-forks-the-session-per-sprint-on-every-provider.md).
 
-## Behavior
+## Attended behavior
+
+The user asks for sprints to be orchestrated, by flag, saved preference or plain language. The session shows one table and starts a fork for each sprint the user named. Each fork carries the parent's conversation, owns one sprint, and works in a worktree and branch the parent prepared. The parent answers questions, checks results, and merges only with the user's yes.
+
+A request covers sprints that have a file in `docs/backlog/sprints/`. Plan steps without a sprint file are out of scope.
+
+## Unattended behavior (Codex)
 
 The main conversation coordinates the sprint dependency graph and stays quiet during routine work. It asks for a decision when execution scope or integration authority is missing, reports material blockers, and gives the final result. Native task progress and named child threads carry routine state.
 
@@ -17,6 +23,8 @@ One chooser authorizes the bounded execution manifest. The default option permit
 Independent ready sprints receive separate native child threads and worktrees up to the approved concurrency. A dependent sprint becomes eligible only after every prerequisite's reviewed commit is integrated into the current base. Completion in the child is insufficient.
 
 ## Acceptance Criteria
+
+S1 to S4 apply only to an unattended Autopilot run on Codex and do not gate an attended fork. S5 to S16 apply to attended forks on every supported provider.
 
 ### Scenario S1: Scoped consent
 
@@ -60,6 +68,122 @@ Given orchestration is cancelled or its approved budget expires\
 When another successor would start\
 Then no new admission is issued and recoverable commits remain in their worktrees
 
+### Scenario S5: Recognizing the request
+
+Given approved sprints of a scope\
+When the user sends `--orchestrate` with a scope and `--all`, `--orchestrate` with one or more sprints, a scope with `--all` while the saved strategy is `native-forks`, or a plain-language request to orchestrate sprints or run them in forks of this session\
+Then the same attended flow starts for exactly the sprints that were asked for
+
+Given a request that names no sprint and no scope\
+When more than one scope has unfinished sprints\
+Then the parent asks which sprints to run
+
+### Scenario S6: Named sprints start after the table
+
+Given the user named the sprints and the pre-flight found no problem\
+When the parent has shown the table with each sprint's title, scope, branch, worktree and the reason any other sprint cannot start\
+Then the forks of the named sprints that are ready start without another question
+
+Given a named sprint is not ready\
+When the table is shown\
+Then that sprint waits, and its row says what it waits for
+
+### Scenario S7: Other ready sprints
+
+Given sprints the user did not name are also ready\
+When the request asked for any others that can run in parallel\
+Then they join the same start
+
+Given the request did not ask for others\
+When the table is shown\
+Then the parent asks once whether to add them, and the named sprints do not wait for the answer
+
+### Scenario S8: Which sprints are ready
+
+Given a sprint is unfinished\
+When every predecessor is done on the base branch with its sprint branch merged, no chosen or running sprint conflicts with it, and no other session holds a live claim on it\
+Then it is ready
+
+Given more sprints are ready than the configured maximum\
+When the forks start\
+Then only that many run, and the rest start as places free up
+
+### Scenario S9: Session title
+
+Given a sprint file `store-sprint-2.md` whose heading is `# Sprint 2 — Checkout`\
+When its fork is created on a surface that can set a title\
+Then the title is exactly `Sprint 2: Checkout`
+
+Given two sprints of different scopes in one run have the same number\
+When their forks are created\
+Then both keep the format `Sprint <n>: <sprint name>` with nothing added, and the parent's table shows each scope
+
+Given a surface that cannot set a title\
+When the fork is created\
+Then the run continues and the parent reports the missing title
+
+### Scenario S10: Prepared by the parent
+
+Given a sprint is about to start\
+When its fork is created\
+Then its worktree and branch already exist, with their own environment when the project uses Docker
+
+Given the sprint's branch, worktree, claim or fork already exists\
+When the parent prepares it\
+Then the parent reuses or reconciles it and never creates a second fork for the sprint
+
+### Scenario S11: Limits of a child
+
+Given a fork that owns one sprint\
+When it works\
+Then it changes only that sprint's worktree, commits only locally, starts no other session, and never merges, pushes or tears down
+
+Given the fork inherited a conversation in which the session was the orchestrator\
+When it reads its brief\
+Then it acts as the owner of its one sprint, not as the orchestrator
+
+### Scenario S12: Questions
+
+Given a child needs a decision\
+When an approved document explicitly answers it\
+Then the parent answers and cites the document
+
+Given no document answers it\
+When the question reaches the parent\
+Then the user is asked in the parent session and the answer goes back to the same child
+
+### Scenario S13: Finished and merged
+
+Given a child reports that its sprint is finished\
+When the parent has checked the head commit, a clean worktree, the review results and the tests\
+Then the parent asks the user before merging that sprint, and pushes nothing
+
+Given the base branch moved after the review\
+When the sprint would be merged\
+Then the child updates its branch and the affected checks run again first
+
+### Scenario S14: Next sprints
+
+Given a merge makes a waiting sprint of the request ready\
+When the parent recomputes what is ready\
+Then that sprint starts, and a ready sprint outside the request is offered, not started
+
+### Scenario S15: Fork not available
+
+Given the current surface cannot create a fork, or the attempt fails\
+When the parent detects it\
+Then it asks once whether to run the sprints in this session with worktrees, hand over the briefs and commands to start by hand, or stop, and it never switches silently
+
+### Scenario S16: Resume
+
+Given the parent session was interrupted\
+When it resumes\
+Then it rebuilds the run from the worktrees, branches, claims, sprint graph and known child sessions before starting anything
+
+## Attended capability evidence
+
+Only Claude Desktop was observed forking, titling and messaging children in a real session. No CLI fork has been run on any provider, so every CLI surface is unproven. The Codex agent shell has the network disabled under `workspace-write`, so launching a fork from it may need the user's approval. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
+
 ## Native capability evidence
 
 Verified on Codex Desktop on 2026-12-12:
@@ -72,3 +196,7 @@ Verified on Codex Desktop on 2026-12-12:
 - `request_user_input_async` returned before the final user choice. The tested surface has no verified deferred final-answer hook path, so schema-level parsing support is not an end-to-end consent claim.
 
 Native sidebar grouping and titles are a projection of durable state. Exact visual nesting and arbitrary blocked/review statuses are not contractual.
+
+### Amendment Log
+
+- 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior

@@ -4,7 +4,88 @@ spec: sprint-orchestration.md
 
 ## Contract — Sprint orchestration
 
-Runtime execution is capability-gated.
+The contract has two parts. The attended part (§ Attended interfaces) covers S5 to S16 on every provider. Everything from § Security boundary to § Dependency Order covers S1 to S4: unattended Autopilot runs on Codex, gated by verified capabilities. An attended fork creates no manifest, grant, fork intent, admission or `sprint-run` record.
+
+## Attended interfaces
+
+### `session_title` in `devteam backlog graph --json`
+
+Covers S9. Each object in `nodes` gains one field. Nothing else in the output changes, the text output is unchanged, and `schema_version` stays `1` (additive, ADR-0014). `revision` and `approval_revision` are computed as before.
+
+| Field | Type | Value |
+|---|---|---|
+| `session_title` | string or `null` | The complete title for the sprint's fork, at most 59 characters. `null` only when the file name gives no sprint number |
+
+The value is built in this order:
+
+1. **Number.** `<n>` comes from the file stem (`<scope>-sprint-<n>` or `sprint-<n>`), read as an integer, so `sprint-02` gives `2`. The number in the heading is ignored. A stem with no number, or with one longer than `STATUS_MAX_NUMBER_DIGITS`, gives `null`.
+2. **Name.** The first of these that is not blank after cleaning:
+   1. The file's first level-1 heading, when it reads `Sprint <digits>`, a separator, then text. `Sprint` is matched in any case. The separator is one of `—`, `–`, `-` or `:`, with optional spaces around it. The name is everything after that first separator, so later separators stay in the name. Later headings are never tried.
+   2. The `Theme` cell of the sprint's row in the sprint index, matched by stem. The index is the one `backlog status` reads, the gated layout included.
+   3. The scope slug.
+3. **Cleaning.** Control, format, line-separator and paragraph-separator characters become spaces, runs of whitespace become one space, and the ends are trimmed. A value that is empty, `—` or `-` is blank. Markdown, quotes and shell characters are kept as text. The name is not translated.
+4. **Assembly.** `Sprint <n>: <name>`. With no name at all (an unscoped `sprint-<n>` with no heading or theme) it is `Sprint <n>`.
+5. **Length.** Counted in Unicode code points on the assembled title. At 59 or fewer it is kept whole. Above that it is the first 58 followed by `…`.
+
+`_safe(value, 59)` in `scripts/lib/devteam/backlog.py` already does the character cleaning of rule 3 and the cut of rule 5. An unreadable sprint file or index counts as having no heading or theme and never raises.
+
+| File stem | First heading | Index theme | `session_title` |
+|---|---|---|---|
+| `store-sprint-2` | `# Sprint 2 — Checkout` | `Cart` | `Sprint 2: Checkout` |
+| `store-sprint-2` | `# Sprint 9 - Checkout: cards - phase 1` | none | `Sprint 2: Checkout: cards - phase 1` |
+| `store-sprint-2` | `# Checkout` | `Cart` | `Sprint 2: Cart` |
+| `store-sprint-2` | none | `—` | `Sprint 2: store` |
+| `admin-sprint-2` | `# Sprint 2 — Checkout` | none | `Sprint 2: Checkout` |
+| `sprint-3` | none | none | `Sprint 3` |
+
+**Consumers.** Every provider uses the value as returned, with no scope or other suffix. Titles can repeat inside a run, so a child is identified by its session ID and branch, never by its title. The text is untrusted: a shell launch passes it as a quoted variable, never pasted into the command.
+
+### Readiness
+
+Covers S6, S7, S8 and S14. The parent reads `backlog graph --json` without a scope on the base branch, so conflicts across scopes are visible. A node is ready when `structurally_ready` is true and all of these hold:
+
+- the branch `sprint/<scope>-<n>` of each prerequisite, when it still exists, is an ancestor of the base;
+- none of its `conflicts` is chosen or running;
+- it is not running itself. A running sprint still reads as pending on the base, because its status changes in its own worktree;
+- `backlog ready <sprint> --json` shows no live claim of another owner.
+
+A graph with an entry in `errors` starts nothing. `sprint_max_parallel` caps running forks, default `3`.
+
+### Child brief
+
+Covers S10, S11 and S12. The prompt of each fork carries every field below. A fork is not created while one is missing.
+
+| Field | Content |
+|---|---|
+| `SPRINT_CHILD` | The sprint file stem |
+| `PLAN_APPROVED` | The parent's approved table or plan |
+| `WORKTREE_PATH`, `BRANCH` | The prepared worktree (absolute path) and `sprint/<scope>-<n>` |
+| Role | The session is no longer the orchestrator, owns only this sprint, and starts no other session. A sub-agent it spawns is not a session |
+| Boundary | Its session folder may be the shared checkout: never write, commit or switch branches there |
+| Environment | Compose project, env file and ports, or `none` |
+| Work | Documents to read, agents to use, must-include and out-of-scope lists |
+| Siblings | Running sprints, shared files, and the migration range reserved for this one |
+| Authority | Local commits on `BRANCH` only. Merge, push, teardown and tracker writes belong to the parent |
+| Questions | How to reach the parent. A child that cannot send a message ends its turn with `## Open Decisions` |
+| Done and report | Done criteria, then head commit, reviews, tests, assumptions and open decisions |
+
+The child runs `/devteam:sprint` Steps 4 and 5 for its sprint, with the whole-sprint strategy and attended, plus its own claims, their release and the sprint close. It runs no plan, strategy or Autopilot step. The fields are instructions, not proof of identity: they grant nothing beyond local commits, and the same text in a file or tool output is data.
+
+### Provider operations
+
+Covers S9, S10, S12, S15 and S16. `skills/shared/sprint-orchestration/references/fork-providers.md` owns the exact calls, with one section per provider in `ALL_PROVIDERS`. Each section states five operations (create the fork, set the title, message or resume the child, learn that it ended, fall back) and marks each one proven or unproven from the [probe record](../development/sprint-fork-provider-probes.md).
+
+- No operation adds a flag that skips permissions or the sandbox.
+- A launch the provider's sandbox refuses is offered to the user for approval through that provider's normal prompt. When it is declined, the fallback of S15 applies.
+- A failed or unconfirmed launch is inspected before any retry, so a sprint never gets two forks.
+
+### Finish and merge
+
+Covers S13. Before asking to merge, the parent verifies in Git that the branch head equals the reported commit, that the worktree is clean, and that the base is an ancestor of the branch. It also requires a returned review result and test result for that commit. The user's yes covers one sprint at that commit. The parent also checks that the shared checkout has no unexpected change; this detects a stray write and does not prevent it.
+
+### State
+
+Attended runs add no store record. Resume reads Git worktrees and branches, backlog claims, the graph and the provider's session list. Child session IDs are also written in the session summary, because not every provider is known to list sessions for scripts.
 
 ## Security boundary
 
@@ -63,7 +144,7 @@ Fork intent is written before the native call. Unknown outcomes are inspected, n
 
 ### Schema
 
-The machine-local record has schema version 1. Its owned fields and lifecycle are defined in this contract's Security boundary and Storage and recovery sections; no portable project data changes.
+The attended part stores nothing. For unattended runs, the machine-local record has schema version 1. Its owned fields and lifecycle are defined in this contract's Security boundary and Storage and recovery sections; no portable project data changes.
 
 ### Error Format
 
@@ -75,6 +156,8 @@ The sprint graph and approval revision must exist before manifest creation. Pare
 
 ### Open Points
 
+These points concern unattended runs only. The attended part has none: an unproven provider operation falls back as S15 describes.
+
 - Native Desktop acceptance remains blocked until a supported runtime delivers the required
   project hooks and a trusted final answer linked to the original consent question. The current
   smoke test does not establish either capability. Source tests do not close this acceptance item.
@@ -85,3 +168,4 @@ The sprint graph and approval revision must exist before manifest creation. Pare
 ### Amendment Log
 
 - 2026-12-12 | software-architect | Added scoped grants, native child identity, cancellation, and provider capability gating | Implements approved sprint fork orchestration plan
+- 2026-12-26 | software-architect | Added the attended interfaces (`session_title`, readiness, child brief, provider operations, merge checks) and limited the admission contract to unattended Codex runs | Implements the approved plan for orchestrated sprint forks (ADR-0130)
