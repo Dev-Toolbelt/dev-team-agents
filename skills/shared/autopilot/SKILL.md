@@ -73,6 +73,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 | Codex | The devteam hooks are trusted in `/hooks`; the approval policy is `never` | Tell the user what to change |
 | opencode | The permission config allows edits and the plan's commands. A stopped turn continues only through the plugin's re-prompt; without it the run stays active with no turn running until the user is back: say so before the close | Tell the user what to change |
 | Every provider | The test, lint and build commands the plan needs are allowed | List them, so the user can allow them before leaving |
+| Every provider | The local environment the plan needs is up before the run: during it, a start that needs a provider prompt is denied and logged | Offer `/devteam:up` now |
 | Every provider | Docker is up when the plan needs containers; the machine stays awake for the budget | Rows of one Command Run Plan (interaction-patterns § Command Run Plan), approved now |
 | Every provider, before a push label | The remote has branch protection on the base branch, refuses force-pushes, and the token the run pushes with is scoped to the repository. The guard is best-effort (§ Remote Actions); these server-side controls are what hold against an agent running as the same OS account | Recommend confirming them, or choosing `Autopilot — local commits only`; autopilot does not verify them |
 

@@ -448,6 +448,7 @@ usual cause.
    - Agents with no dependency on each other MUST be spawned in **parallel**
    - Schema before backend: `database-specialist` completes before `backend-developer` starts
    - Tests run after their implementation agent completes
+   - Start the local environment before parallel spawns that need it (`.dev-team-agents/skills/devops/local-environment/SKILL.md` § Start)
    - Log what each agent did as it completes; capture output for the summary
 
 4. **Consolidated summary** after all agents complete. The Agents table is an **evidence record,

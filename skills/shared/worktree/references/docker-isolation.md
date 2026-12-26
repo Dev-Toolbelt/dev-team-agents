@@ -7,6 +7,8 @@ never touches the main project's containers, volumes, networks, or host ports.
 > derived here must stay in lockstep with the worktree directory and branch name,
 > both built from the same `<context>/<brief-title>` slug.
 
+This file owns isolated worktree stacks only. Every other start or stop of a project's local environment follows `.dev-team-agents/skills/devops/local-environment/SKILL.md`.
+
 Applies only when **both** hold:
 - `worktree_docker_isolate` is `true` in `.dev-team-agents/resolved/preferences.json`, and
 - the project uses Docker Compose (a compose file exists and `docker` is running).

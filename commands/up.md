@@ -1,22 +1,24 @@
 ---
 description: Start the project's local environment as its docs describe (Docker, native, …)
-argument-hint: [docker|local] [service ...]
+argument-hint: [docker|local] [service ...] | refresh | forget
 ---
 
-Load `.dev-team-agents/skills/shared/current-context/SKILL.md` — the environment belongs to the active branch/worktree checkout. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt. Read `.dev-team-agents/resolved/preferences.json` → `language` (default `en`) and use it for every message and option label.
+Load `.dev-team-agents/skills/shared/current-context/SKILL.md` — the environment belongs to the active branch/worktree checkout. Load `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt. Read `.dev-team-agents/resolved/preferences.json` → `language` (default `en`) and use it for every message and option label, except the texts § Remembered Approval keeps word for word.
 
 **This command spawns no agent.** It starts long-lived processes, may need the in-app browser's `preview_start`, and asks the user before running anything — a subagent can do none of that and would hand back processes nobody tracks. Work in the main context.
 
-> No Plan Gate: the confirmation in Step 3 shows the exact commands before anything runs, and is the guardrail.
-> Runs on the current checkout as it is: the worktree decision cascade does not apply, and no worktree or branch is created. On a provider where this command runs as an agent (opencode), that agent's Plan Mode does not apply either — the Step 3 confirmation replaces it.
+> No Plan Gate: Step 3 prints the exact commands before anything runs, and its confirmation, or the one this machine remembered, is the guardrail.
+> Runs on the current checkout as it is: the worktree decision cascade does not apply, and no worktree or branch is created. On a provider where this command runs as an agent (opencode), that agent's Plan Mode does not apply either — Step 3 replaces it.
 
 Load `.dev-team-agents/skills/devops/local-environment/SKILL.md`. Every step below points into it; do not restate its rules.
 
 ---
 
-## Step 1 — Discover how the project runs
+## Step 1 — Find out how the project runs
 
-Follow § Discovery Order. `$ARGUMENTS` may name a mode (`docker`, `local` — as that section defines them) and/or a subset of services, validated there; when it names a mode, use it instead of asking. A mode the docs do not describe → say so and list the documented ones.
+`$ARGUMENTS` is `forget` → follow § Remembered Approval's Forget and end.
+
+Follow § Catalog; it says when § Discovery Order runs (`refresh` in `$ARGUMENTS` forces it). `$ARGUMENTS` may name a mode (`docker`, `local` — as that section defines them) and/or a subset of services, validated there; when it names a mode, use it instead of asking. A mode the docs do not describe → say so and list the documented ones.
 
 ## Step 2 — Reuse, then pre-flight
 
@@ -24,11 +26,11 @@ Run § Reuse Before Starting for the requested services (compose stacks come fro
 
 ## Step 3 — Confirm
 
-Ask the confirmation in § Start, step 1. On anything other than run → adapt or stop; nothing has been executed yet.
+Follow § Remembered Approval and § Start, step 1. On an answer other than run → adapt or stop; nothing has been executed yet.
 
 ## Step 4 — Start and health-check
 
-Follow § Start, steps 2–4. A failed health check ends the command with the redacted log excerpt and the command to rerun.
+Follow § Start, steps 2–4, then record per § Catalog. A failed health check records nothing and ends the command with the redacted log excerpt and the command to rerun.
 
 ## Step 5 — Report
 

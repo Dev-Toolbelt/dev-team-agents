@@ -18,7 +18,7 @@ environment, all commands and scripts run **inside the appropriate container** �
 | Access a shell | `docker compose exec <service> sh` (or `bash`) |
 
 - Identify the correct service name from the compose file before running anything (`app`, `api`, `backend`, `web`, …)
-- If the containers are not running, start them first: `docker compose up -d`
+- Containers not running → follow `.dev-team-agents/skills/devops/local-environment/SKILL.md`: § Start in the main conversation, § Sub-agent Start in a sub-agent. Never a raw `docker compose up`
 - Never install dependencies, run migrations, execute tests, or invoke framework CLIs on the host
 - Use the compose command form recorded as `DOCKER_COMPOSE:` in the project's `CLAUDE.md`
   (`docker compose` vs legacy `docker-compose`) — see `.dev-team-agents/skills/shared/stack-detection/SKILL.md`
@@ -146,10 +146,7 @@ services:
 
 ### Useful Commands
 ```bash
-# Start
-docker compose up -d
-
-# Rebuild after Dockerfile change
+# Rebuild after a Dockerfile change (main conversation only)
 docker compose up -d --build app
 
 # Run one-off command
@@ -158,9 +155,6 @@ docker compose exec app npm run test
 
 # See logs
 docker compose logs -f app
-
-# Stop and remove volumes (full reset)
-docker compose down -v
 ```
 
 ## Common Issues

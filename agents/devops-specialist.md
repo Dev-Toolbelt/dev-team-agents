@@ -61,7 +61,8 @@ Load `.dev-team-agents/skills/shared/stack-detection/SKILL.md` to identify the p
 | `bitbucket-pipelines.yml` exists | `.dev-team-agents/skills/devops/cicd-bitbucket/SKILL.md` |
 | `Jenkinsfile` exists | `.dev-team-agents/skills/devops/cicd-jenkins/SKILL.md` |
 | `*.tf` files or `terraform/` / `infra/` directory | `.dev-team-agents/skills/devops/iac-terraform/SKILL.md` |
-| `docker-compose.yml` at root (dev context) | `.dev-team-agents/skills/devops/docker-dev/SKILL.md`; plus `.dev-team-agents/skills/devops/local-environment/SKILL.md` when starting, reusing or stopping the local environment |
+| `docker-compose.yml` at root (dev context) | `.dev-team-agents/skills/devops/docker-dev/SKILL.md` |
+| Starting, reusing or stopping the project's local environment, Docker or not | `.dev-team-agents/skills/devops/local-environment/SKILL.md` |
 | `docker-compose.yml` with production config | `.dev-team-agents/skills/devops/docker-prod/SKILL.md` |
 | `prometheus.yml`, `grafana/`, `alertmanager.yml`, `monitoring/` directory, `DD_API_KEY` env var, `datadog.yml`, `datadog` service in compose, `amazon-cloudwatch-agent.json`, or `CloudWatch` resource in Terraform | `.dev-team-agents/skills/devops/monitoring/SKILL.md` |
 | `cloudflare.toml` or Wrangler config | `.dev-team-agents/skills/devops/cloudflare/SKILL.md`; plus `.dev-team-agents/skills/integrations/cloudflare-api/SKILL.md` when an API call (DNS, cache purge, rules, Pages rollback) is to be executed |

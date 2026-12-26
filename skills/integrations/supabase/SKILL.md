@@ -144,6 +144,8 @@ supabase functions deploy      # deploy edge functions
 supabase secrets set KEY=val   # set env secret for edge functions
 ```
 
+Starting or stopping the local stack (`supabase start` / `stop`) follows `.dev-team-agents/skills/devops/local-environment/SKILL.md`.
+
 Migrations live in `supabase/migrations/` as timestamped SQL files. Always use the CLI to generate and apply migrations — never edit migration files after they've been applied.
 
 **After every schema change, regenerate the client types** (`supabase gen types typescript`) and commit them with the migration — stale generated types silently drift from the database and defeat type-safe queries.
