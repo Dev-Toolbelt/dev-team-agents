@@ -10,8 +10,21 @@
  * notifier output, and telemetry. This plugin only binds opencode events to
  * those scripts; it contains no business logic of its own.
  *
- * Bindings:
- *   opencode event                    → bash dispatcher
+ * Both majors load the one default export. 1.x (1.18.29+) calls `server()`, whose hooks are the
+ * bindings below. 2.x calls `setup()` (idle needs 2.3.0+), which builds a 1.x-shaped client over its
+ * context, runs that same `server()` and translates 2.x hooks into its calls:
+ *   `session` hooks `prompt` / `context` / `compaction` → `chat.message` / system transform / compacting
+ *   `tool` hooks `execute.before` / `execute.after`     → `tool.execute.*` (`shell`→`bash`,
+ *     `subagent`→`task`, file tool `path`→`filePath`; Code Mode calls included)
+ *   `permission` hook `evaluate` (only when it asks)    → `permission.ask`
+ *   `session` hook `experimental.idle`, and the `session.execution.failed` / `interrupted` events
+ *                                                       → `session.idle`
+ *   events `session.created` / `renamed` / `compaction.ended` / `permission.asked`, this location only
+ * A 2.x subagent runs in the background: its report reaches `post-tool-use` when the child goes idle.
+ * 2.x has no log API, so warnings go to the server's stderr.
+ *
+ * Bindings (1.x names):
+ *   opencode event                   → bash dispatcher
  *   ─────────────────────────────────────────────────────────────
  *   `session.created`                 → scripts/hooks/session-start.sh
  *   `tool.execute.before`             → scripts/hooks/pre-tool-use.sh
@@ -24,7 +37,7 @@
  *     with the answer text in `output`, so a chosen `Autopilot…` option arms a run. Every other tool stays free.)
  *   `chat.message`                    → scripts/hooks/user-prompt-submit.sh
  *     (the user's prompt text, for review commands and requests and issue references on the task board;
- *     its `[DEVTEAM:LANGUAGE]`, `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` stdout lines are re-emitted by
+ *     its `[DEVTEAM:LANGUAGE]`, `[DEVTEAM:CLOSING]`, `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` stdout lines are re-emitted by
  *     `experimental.chat.system.transform`)
  *   `experimental.session.compacting` → scripts/hooks/pre-compact.sh, then
  *                                       scripts/hooks/backlog-prime.sh (active sprint work) and
@@ -149,7 +162,7 @@ const CLAUDE_TOOL_NAMES: Record<string, string> = {
   webfetch: "WebFetch",
 }
 
-export const DevTeamAgents: Plugin = async ({ client, directory }) => {
+const server: Plugin = async ({ client, directory }) => {
   // One path for both layouts: a v2 install vendors `scripts/` here and a v3 bind
   // links it here. A project bound before the link replaced the `core` pointer, and
   // not synced since, still has only the pointer — kept as the fallback.
@@ -574,6 +587,8 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
 
   // sessionID → the `[DEVTEAM:LANGUAGE]` line from the last prompt's UserPromptSubmit run.
   const languageDirective = new Map<string, string>()
+  // sessionID → the `[DEVTEAM:CLOSING]` line from that run. Kept for top sessions only.
+  const closingDirective = new Map<string, string>()
   // sessionID → the `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` lines from that run. Per prompt, so
   // each run replaces the last one rather than adding to it.
   const contextLines = new Map<string, string[]>()
@@ -884,6 +899,15 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         const directive = r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:LANGUAGE]"))
         if (directive) languageDirective.set(input.sessionID, directive.trim())
         else languageDirective.delete(input.sessionID)
+        // The closing format (user-prompt-submit/07-closing-format.sh) is for the session the user
+        // sees: a subagent's child session reports to its parent, as on Claude Code, which runs no
+        // prompt hook for a subagent. A child's first prompt can arrive before `session.updated`,
+        // so the parent is looked up first: cached per session, and a failed lookup never throws.
+        const line = r.stdout.split("\n").find((l) => l.startsWith("[DEVTEAM:CLOSING]"))
+        if (line) await sessionTitle(input.sessionID)
+        const closing = parentBySession.has(input.sessionID) ? undefined : line
+        if (closing) closingDirective.set(input.sessionID, closing.trim())
+        else closingDirective.delete(input.sessionID)
         const lines = r.stdout
           .split("\n")
           .filter((l) => l.startsWith("[DEVTEAM:RECALL]") || l.startsWith("[DEVTEAM:HINT]"))
@@ -896,6 +920,8 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     "experimental.chat.system.transform": async (input, output) => {
       const directive = input.sessionID ? languageDirective.get(input.sessionID) : undefined
       if (directive) output.system.push(directive)
+      const closing = input.sessionID ? closingDirective.get(input.sessionID) : undefined
+      if (closing) output.system.push(closing)
       const lines = input.sessionID ? contextLines.get(input.sessionID) : undefined
       if (lines) output.system.push(CONTEXT_FRAMING, ...lines)
     },
@@ -925,3 +951,384 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     },
   }
 }
+
+// ── opencode 2.x ─────────────────────────────────────────────────────────────
+// Everything below adapts the 2.x plugin context to `server` above; no hook behavior lives here.
+
+// How long an idle or failed turn waits for an autopilot continuation to be admitted.
+const CONTINUATION_ADMIT_TIMEOUT_MS = 15000
+// Sessions and subagent launches remembered per plugin instance. Bounded: the oldest is evicted.
+const V2_KEPT = 512
+const V2_TOOL_NAMES: Record<string, string> = { shell: "bash", subagent: "task" }
+const V2_FILE_TOOL_RE = /^(read|write|edit)$/
+
+const renamedKey = (input: any, from: string, to: string): any => {
+  if (!input || typeof input !== "object" || !(from in input)) return input
+  const { [from]: value, ...rest } = input
+  return { ...rest, [to]: value }
+}
+const argsFromV2 = (tool: string, input: unknown): any => {
+  const args: any = input && typeof input === "object" ? { ...(input as object) } : {}
+  if (tool === "subagent") return renamedKey(args, "agent", "subagent_type")
+  return V2_FILE_TOOL_RE.test(tool) ? renamedKey(args, "path", "filePath") : args
+}
+const argsToV2 = (tool: string, args: any): any => {
+  if (tool === "subagent") return renamedKey(args, "subagent_type", "agent")
+  return V2_FILE_TOOL_RE.test(tool) ? renamedKey(args, "filePath", "path") : args
+}
+const contentText = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n")
+      : ""
+
+// A 2.x session message in the `{info, parts}` shape 1.x returns; null for the kinds 1.x has no message for.
+// `partial`: a subagent's usage is being summed. Its context starts at the last compaction, so what
+// came before is missing: the compaction carries an empty `tokens`, which marks the usage incomplete.
+const messageFromV2 = (message: any, partial = false): any => {
+  const text = (value: unknown) => [{ type: "text", text: typeof value === "string" ? value : "" }]
+  if (message?.type === "user") return { info: { id: message.id, role: "user" }, parts: text(message.text) }
+  if (message?.type === "assistant") {
+    return {
+      info: { id: message.id, role: "assistant", tokens: message.tokens, providerID: message.model?.providerID, modelID: message.model?.id },
+      parts: (Array.isArray(message.content) ? message.content : []).filter((part: any) => part?.type === "text"),
+    }
+  }
+  // No `tokens`: a compaction's usage is its own request's, not the size of the context.
+  if (message?.type === "compaction" && message.status === "completed") {
+    return { info: { id: message.id, role: "assistant", summary: true, ...(partial ? { tokens: {} } : {}) }, parts: text(message.summary) }
+  }
+  return null
+}
+
+const setup = async (ctx: any) => {
+  const directory: string = ctx.location.directory
+
+  const remember = <T,>(map: Map<string, T>, key: string, value: T): void => {
+    map.delete(key)
+    map.set(key, value)
+    while (map.size > V2_KEPT) map.delete(map.keys().next().value as string)
+  }
+  const bounded = <T,>(promise: Promise<T>, ms: number): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), ms)
+      }),
+    ]).finally(() => clearTimeout(timer))
+  }
+  // stderr, never stdout: the standalone server's stdout carries its readiness line.
+  const log = (message: string): void => console.warn(`[dev-team-agents] ${message}`)
+  const guarded = async (label: string, fn: () => unknown): Promise<void> => {
+    try {
+      await fn()
+    } catch (err) {
+      log(`${label} failed: ${String(err)}`)
+    }
+  }
+
+  // The active context: everything since the last compaction.
+  const contextOf = async (sessionID: string): Promise<any[]> => {
+    const res: any = await ctx.session.context({ sessionID })
+    return Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+  }
+  // Children whose report is being settled: their usage is being read (see `messageFromV2`).
+  const settling = new Set<string>()
+  // Child sessionID → the last message already reported: each call's usage is its own round's.
+  const settledUpTo = new Map<string, string>()
+  const fromContext = (sessionID: string, context: any[]): any[] => {
+    const partial = settling.has(sessionID)
+    // A marker that is gone was compacted away: what remains is counted, and marked incomplete.
+    const last = partial ? context.findIndex((message) => message?.id === settledUpTo.get(sessionID)) : -1
+    return context.slice(last + 1).map((message) => messageFromV2(message, partial)).filter(Boolean)
+  }
+  const messagesOf = async (sessionID: string): Promise<any[]> => fromContext(sessionID, await contextOf(sessionID))
+  // Sessions whose turn was interrupted: a Stop may run for them, a continuation may not be sent.
+  const interrupted = new Map<string, true>()
+  // Sessions whose current turn already had its Stop.
+  const stoppedTurn = new Map<string, true>()
+  // Sessions whose running Stop may not continue: it is the Stop of an interrupted turn.
+  const muted = new Set<string>()
+  // sessionID → the continuation prompt being admitted.
+  const continuations = new Map<string, Promise<unknown>>()
+  // sessionID → its Stop runs, chained: one at a time, a second one waits its turn.
+  const idleRuns = new Map<string, Promise<void>>()
+  const newTurn = (sessionID: string): void => {
+    // A Stop still running for the interrupted turn must not continue into the new one.
+    if (interrupted.has(sessionID) && idleRuns.has(sessionID)) muted.add(sessionID)
+    interrupted.delete(sessionID)
+    stoppedTurn.delete(sessionID)
+  }
+
+  const client = {
+    app: { log: async ({ body }: any) => log(`${body?.level ?? "info"}: ${body?.message ?? ""}`) },
+    session: {
+      get: async ({ path }: any) => {
+        const res: any = await ctx.session.get({ sessionID: path.id })
+        const info = res?.data ?? res
+        // Anything but the session asked about says nothing about its parent: never read it as a top session.
+        if (info?.id !== path.id) return { error: res?.error ?? { name: "SessionNotFoundError" } }
+        return { data: { title: info.title, parentID: info.parentID } }
+      },
+      messages: async ({ path }: any) => ({ data: await messagesOf(path.id) }),
+      promptAsync: ({ path, body }: any): Promise<unknown> => {
+        // Read here, right before sending: the interruption may have arrived while Stop was running.
+        if (interrupted.has(path.id) || muted.has(path.id)) return Promise.resolve()
+        // The continuation is new work: its own end needs a Stop again.
+        stoppedTurn.delete(path.id)
+        const sent = Promise.resolve(ctx.session.prompt({ sessionID: path.id, text: contentText(body?.parts) }))
+        continuations.set(path.id, sent)
+        return sent
+      },
+    },
+  }
+  const hooks: any = await server({ client, directory } as any)
+
+  // Sessions this instance has had a hook or a local event for. Events with no location are taken for these only.
+  const seen = new Map<string, true>()
+  const saw = (sessionID: string): void => remember(seen, sessionID, true)
+  // sessionID → its session-start run (already settled for a resumed session, which gets none).
+  const started = new Map<string, Promise<unknown>>()
+  const startSession = (sessionID: string): Promise<unknown> => {
+    let run = started.get(sessionID)
+    if (!run) {
+      run = guarded("session-start", () => hooks.event({ event: { type: "session.created", properties: { info: { id: sessionID } } } }))
+      remember(started, sessionID, run)
+    }
+    return run
+  }
+
+  const after = (tool: string, sessionID: string, callID: string, args: any, text: string, metadata: unknown): Promise<unknown> =>
+    hooks["tool.execute.after"]({ tool, sessionID, callID, args }, { title: "", output: text, metadata })
+
+  // Child sessionID → the `subagent` calls still waiting for its report.
+  const launches = new Map<string, Array<{ sessionID: string; callID: string; args: any }>>()
+  const settleReports = async (child: string): Promise<void> => {
+    const waiting = launches.get(child)
+    if (!waiting) return
+    launches.delete(child)
+    settling.add(child)
+    try {
+      let messages: any[] = []
+      let readUpTo: string | undefined
+      try {
+        const context = await bounded(contextOf(child), CHILD_USAGE_TIMEOUT_MS)
+        messages = fromContext(child, context)
+        readUpTo = context[context.length - 1]?.id
+      } catch (err) {
+        log(`subagent report unavailable for ${child}: ${String(err)}`)
+      }
+      // The last text of this round: never reaches past the prompt that started it.
+      let text = ""
+      for (let i = messages.length - 1; i >= 0 && !text.trim(); i--) {
+        if (messages[i].info.role === "user") break
+        text = contentText(messages[i].parts)
+      }
+      const info = [...messages].reverse().find((message) => message.info.providerID)?.info
+      const metadata = { sessionId: child, ...(info ? { model: { providerID: info.providerID, modelID: info.modelID } } : {}) }
+      // Follow-ups that joined a running child share one answer: it and its usage count once, for the
+      // latest call. The earlier ones are only closed (a review one then reads as unread, never passed).
+      const latest = waiting[waiting.length - 1]
+      for (const call of waiting.slice(0, -1)) await after("task", call.sessionID, call.callID, call.args, "", {})
+      await after("task", latest.sessionID, latest.callID, latest.args, text, metadata)
+      // Moved only now: the usage read above still starts at the previous round's end.
+      if (readUpTo) remember(settledUpTo, child, readUpTo)
+    } finally {
+      settling.delete(child)
+    }
+  }
+
+  // The end of a turn: Stop, then (unless a continuation keeps the session going) the reports waiting on it.
+  const runIdle = async (sessionID: string): Promise<void> => {
+    continuations.delete(sessionID)
+    await guarded("stop", () => hooks.event({ event: { type: "session.idle", properties: { sessionID } } }))
+    const continuation = continuations.get(sessionID)
+    if (continuation) {
+      continuations.delete(sessionID)
+      try {
+        await bounded(continuation, CONTINUATION_ADMIT_TIMEOUT_MS)
+        return
+      } catch {
+        // Not admitted: the session stays idle, so its reports are due now.
+      }
+    }
+    await guarded("subagent report", () => settleReports(sessionID))
+  }
+
+  // Callers mark `stoppedTurn` when the turn ends, not here: a queued run can start during a later turn.
+  const idle = (sessionID: string, mayContinue = true): Promise<void> => {
+    const run = (idleRuns.get(sessionID) ?? Promise.resolve()).then(async () => {
+      if (!mayContinue) muted.add(sessionID)
+      try {
+        await guarded("idle", () => runIdle(sessionID))
+      } finally {
+        muted.delete(sessionID)
+      }
+    })
+    idleRuns.set(sessionID, run)
+    return run.finally(() => {
+      if (idleRuns.get(sessionID) === run) idleRuns.delete(sessionID)
+    })
+  }
+
+  // The one registration that is not optional: without it no guard runs, so `setup` rejects and
+  // opencode reports the plugin as failed. It comes first, so nothing else is left registered.
+  // A refusal thrown by `tool.execute.before` is what blocks the call, so it is not wrapped either.
+  const toolName = (name: string): string => V2_TOOL_NAMES[name] ?? name.replaceAll(".", "_")
+  await ctx.tool.hook("execute.before", async (event: any) => {
+    saw(event.sessionID)
+    const output = { args: argsFromV2(event.tool, event.input) }
+    const sent = JSON.stringify(output.args)
+    await hooks["tool.execute.before"]({ tool: toolName(event.tool), sessionID: event.sessionID, callID: event.id }, output)
+    if (JSON.stringify(output.args) !== sent) event.input = argsToV2(event.tool, output.args)
+  })
+
+  // Each other registration stands alone: a hook this opencode version lacks must not take the others with it.
+  const register = async (domain: string, name: string, fn: (event: any) => Promise<void>, lost = ""): Promise<void> => {
+    try {
+      await ctx[domain].hook(name, fn)
+    } catch (err) {
+      log(`registering ${domain}.${name} failed: ${String(err)}${lost ? ` — ${lost}` : ""}`)
+    }
+  }
+
+  await register("session", "prompt", async (event) => {
+    const sessionID: string = event.sessionID
+    saw(sessionID)
+    newTurn(sessionID)
+    await guarded("session-start", async () => {
+      if (!started.has(sessionID)) {
+        // The root session is created before the plugin loads; a session with history is a resumed one.
+        const resumed = (await messagesOf(sessionID)).some((message) => message.info.id !== event.messageID)
+        if (resumed && !started.has(sessionID)) remember(started, sessionID, Promise.resolve())
+      }
+      await startSession(sessionID)
+    })
+    await guarded("prompt", () => hooks["chat.message"]({ sessionID }, { parts: [{ type: "text", text: event.prompt?.text }] }))
+  })
+  await register("session", "context", async (event) => {
+    saw(event.sessionID)
+    await guarded("context", async () => {
+      const output = { system: [] as string[] }
+      await hooks["experimental.chat.system.transform"]({ sessionID: event.sessionID }, output)
+      for (const text of output.system) event.system.push({ type: "text", text })
+    })
+  })
+  await register("session", "compaction", async (event) => {
+    saw(event.sessionID)
+    await guarded("compaction", async () => {
+      const output = { context: [] as string[] }
+      await hooks["experimental.session.compacting"]({ sessionID: event.sessionID }, output)
+      for (const text of output.context) event.system.push({ type: "text", text })
+    })
+  })
+  await register("session", "experimental.idle", async (event) => {
+    saw(event.sessionID)
+    // A running subagent or Code Mode job of this session wakes it again; a background shell may never end.
+    const holding = (event.background ?? []).some(
+      (job: any) => (job?.kind === "subagent" || job?.kind === "codemode") && job.sessionID === event.sessionID,
+    )
+    if (holding) return
+    remember(stoppedTurn, event.sessionID, true)
+    await idle(event.sessionID)
+  })
+
+  await register("tool", "execute.after", async (event) => {
+    saw(event.sessionID)
+    await guarded("execute.after", async () => {
+      const tool = toolName(event.tool)
+      const args = argsFromV2(event.tool, event.input)
+      const failed = event.status === "error"
+      const metadata: any = failed ? event.error?.metadata : event.result?.metadata
+      const text = failed ? String(event.error?.message ?? "") : contentText(event.result?.content)
+      const child = tool === "task" && typeof metadata?.sessionID === "string" ? metadata.sessionID : ""
+      // Launched, not finished: the report is delivered when the child goes idle.
+      if (child && !failed && metadata.status === "running") {
+        remember(launches, child, [...(launches.get(child) ?? []), { sessionID: event.sessionID, callID: event.id, args }])
+        saw(child)
+        return
+      }
+      await after(tool, event.sessionID, event.id, args, text, child ? { ...metadata, sessionId: child } : metadata)
+    })
+  })
+
+  // `evaluate` also runs for rules that allow or deny: only a prompt about to be shown is judged.
+  await register("permission", "evaluate", async (event) => {
+    if (event.effect !== "ask") return
+    saw(event.sessionID)
+    await guarded("permission", async () => {
+      const output = { status: "ask" }
+      await hooks["permission.ask"](
+        { id: event.source?.id, sessionID: event.sessionID, type: event.action, pattern: [...(event.resources ?? [])] },
+        output,
+      )
+      if (output.status === "deny") event.effect = "deny"
+    })
+  }, "autopilot cannot deny permission prompts here: an unattended run stops at the first one")
+
+  // Work an event asks for, in order within its session and never holding up the stream or other sessions.
+  const chains = new Map<string, Promise<void>>()
+  const inOrder = (sessionID: string, label: string, fn: () => unknown): void => {
+    const run = (chains.get(sessionID) ?? Promise.resolve()).then(() => guarded(label, fn))
+    chains.set(sessionID, run)
+    void run.then(() => {
+      if (chains.get(sessionID) === run) chains.delete(sessionID)
+    })
+  }
+
+  // Synchronous: turn marks are set as soon as an event is read, the work is queued.
+  const onEvent = (event: any): void => {
+    const data: any = event?.data ?? {}
+    const sessionID: unknown = data.sessionID
+    if (typeof sessionID !== "string" || !sessionID) return
+    // The stream carries every project on the server.
+    const location: unknown = event.location?.directory ?? data.location?.directory
+    if (location === undefined ? !seen.has(sessionID) : location !== directory) return
+    const forward = (type: string, properties: unknown) =>
+      inOrder(sessionID, `event ${type}`, () => hooks.event({ event: { type, properties } }))
+    if (event.type === "session.created") {
+      saw(sessionID)
+      inOrder(sessionID, "session-start", () => startSession(sessionID))
+    } else if (event.type === "session.execution.started") {
+      // A turn can start again with no prompt (a background result waking the session).
+      newTurn(sessionID)
+    } else if (event.type === "session.renamed") {
+      forward("session.updated", { info: { id: sessionID, title: data.title } })
+    } else if (event.type === "session.compaction.ended") {
+      forward("session.compacted", { sessionID })
+    } else if (event.type === "permission.asked") {
+      forward("permission.asked", { id: data.id, sessionID, permission: data.action, patterns: data.resources })
+    } else if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+      // `experimental.idle` does not run after these.
+      if (!seen.has(sessionID)) return
+      const cut = event.type === "session.execution.interrupted"
+      if (cut) remember(interrupted, sessionID, true)
+      // Interrupted while its Stop was running: that Stop was the turn's.
+      if (stoppedTurn.has(sessionID)) return
+      remember(stoppedTurn, sessionID, true)
+      inOrder(sessionID, "idle", () => idle(sessionID, !cut))
+    }
+  }
+
+  const controller = new AbortController()
+  void (async () => {
+    try {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        if (controller.signal.aborted) break
+        try {
+          onEvent(event)
+        } catch (err) {
+          log(`event ${event?.type} failed: ${String(err)}`)
+        }
+      }
+      if (!controller.signal.aborted) log("event stream ended: session events are no longer received")
+    } catch (err) {
+      if (!controller.signal.aborted) log(`event stream failed: ${String(err)}`)
+    }
+  })()
+  return () => controller.abort()
+}
+
+export default { id: "dev-team-agents", setup, server }

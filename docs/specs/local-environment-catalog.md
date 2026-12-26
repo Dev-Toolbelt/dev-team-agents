@@ -318,3 +318,4 @@ As a developer who starts and stops the same project many times, I want the proj
 
 ### Amendment Log
 - 2026-12-25 | orchestrator | S22: an approved start skips the setup steps and names them in the report; S39: "no question" covers the start, and the offer to open the web UI stays | the user decided both after step 3 found S22 and S39 in tension
+- 2026-12-26 | backend-developer | S39 ending: the open-page offer and the question about documenting an inferred command go in one question-tool call, open-page first | user decision

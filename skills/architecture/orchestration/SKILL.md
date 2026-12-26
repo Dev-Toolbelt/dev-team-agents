@@ -279,7 +279,8 @@ scheduled when none was.
 
 ### 6. Periodic status table
 
-For a verified native fork run, follow `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+A forked sprint session is not a sub-agent: check 5 does not cover it, and the provider section of the sprint
+orchestration skill says how its end is learned. For a sprint fork run, attended or unattended, follow `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
 and native live state; it replaces this table, while the liveness checks still apply.
 
 While background sub-agents are working, load `.dev-team-agents/skills/shared/work-feedback/SKILL.md` and follow it
@@ -451,23 +452,15 @@ usual cause.
    - Start the local environment before parallel spawns that need it (`.dev-team-agents/skills/devops/local-environment/SKILL.md` § Start)
    - Log what each agent did as it completes; capture output for the summary
 
-4. **Consolidated summary** after all agents complete. The Agents table is an **evidence record,
-   not a recollection** — every row is filled from what the subagent actually returned, per
-   *Spawn Integrity* check 3:
+4. **Consolidated summary** after all agents complete, written in the closing message format
+   (`.dev-team-agents/skills/shared/output-format/references/closing-message.md`, stage or sprint variant).
+   Its `### Agents` table is an **evidence record, not a recollection**: every row is filled from what the
+   subagent actually returned, per *Spawn Integrity* check 3:
 
-   ```markdown
-   ## Implementation Complete
-
-   ### Agents spawned
    | Agent | Result |
    |---|---|
    | `backend-developer` | what it reported doing |
    | `frontend-test-specialist` | NOT RUN — no spawn result returned |
-
-   ### Documents produced / modified
-   [list]
-
-   ```
 
    Then run the **Review Next-Step Gate** (`.dev-team-agents/skills/shared/interaction-patterns/SKILL.md`).
    If UI changed,

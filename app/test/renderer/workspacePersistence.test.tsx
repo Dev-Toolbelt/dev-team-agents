@@ -165,6 +165,16 @@ describe('saving', () => {
     expect(bridge.saveNavigationState).toHaveBeenCalledWith({ ...projectState('git'), outline: { collapsed: true, width: 400 } });
   });
 
+  it('[spec:canvas-view#S27] writes each project\'s cleared sessions, and forgets restored ones', async () => {
+    const { bridge, change, elapse } = mountProvider();
+    change((each) => each.clearSessions('proj-1', { s1: 500, s2: 200 }));
+    change((each) => each.clearSessions('proj-2', { s3: 300 }));
+    change((each) => each.restoreSessions('proj-1', ['s2']));
+    await elapse(SAVE_DELAY_MS);
+    expect(bridge.saveNavigationState).toHaveBeenCalledOnce();
+    expect(bridge.saveNavigationState).toHaveBeenCalledWith({ ...projectState('git'), clearedSessions: { 'proj-2': { s3: 300 }, 'proj-1': { s1: 500 } } });
+  });
+
   it('writes nothing for a change that changes nothing', async () => {
     const { bridge, view, change, elapse } = mountProvider();
     change((each) => each.setSection(TAB_ID, 'git'));

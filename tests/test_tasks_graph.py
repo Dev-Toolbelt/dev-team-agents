@@ -383,6 +383,16 @@ class PersonaTest(GraphCase):
 
 
 class SinceTest(GraphCase):
+    def test_an_idle_session_ends_on_the_graph_when_it_ends_on_the_board(self):
+        self.rec(todo_write("s1", [todo("A")]), now=T0)
+        tasks.mark(self.root, {"session_id": "s1"}, "idle", now=T0)
+        self.write_trace("s1", [self.span("a")], updated_at=T0)
+        for after, board, node in ((3 * 3600, "idle", "idle"), (3 * 3600 + 1, "ended", "completed")):
+            with self.subTest(after=after):
+                view = self.view(now=T0 + after)[0]["sessions"][0]
+                main = self.nodes(self.graph(now=T0 + after))["main:s1"]
+                self.assertEqual((view["status"], main["status"]), (board, node))
+
     def test_ended_sessions_idle_before_since_are_omitted(self):
         self.write_trace("old", [self.span("a")], updated_at=T0)
         self.write_trace("new", [self.span("b")], updated_at=T0 + 5000)

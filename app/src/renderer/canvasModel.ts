@@ -8,7 +8,7 @@
  * tidy tree with depth along y, siblings ordered by (started_at, id). Positions of a frame's
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
-import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, ModelCost, TaskGraph } from '../shared/api.js';
+import type { BoardSession, CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, ModelCost, TaskGraph } from '../shared/api.js';
 import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatNumber, formatUsd, regionalLocale } from './i18n/format.js';
 
@@ -139,11 +139,66 @@ export function filterGraphByPeriod(graph: TaskGraph, cutoff: number | null): Ta
   return { ...graph, groups, nodes, edges };
 }
 
+// ── clearing ─────────────────────────────────────────────────────────────────
+
+export interface SessionState {
+  /** The session frame's id in the graph. */
+  readonly groupId: string;
+  readonly sessionId: string;
+  /** Idle or ended with no agent running, and not already active on the board. */
+  readonly clearable: boolean;
+  /** The last moment something happened in it, the close of the session aside. */
+  readonly activity: number;
+}
+
+/**
+ * Each session's state for clearing. The graph dates only agents and their turns, so the board's
+ * session is read too: it also moves on a prompt answered without any agent. Closing a session
+ * stamps the board's last activity and its end at once, so nothing at or after the end counts.
+ */
+export function sessionStates(graph: TaskGraph, sessions: readonly BoardSession[]): readonly SessionState[] {
+  const records = new Map(sessions.map((each) => [each.session_id, each]));
+  const parentOf = new Map(graph.groups.map((each) => [each.id, each.parent] as const));
+  const moments = new Map<string, (number | null)[]>();
+  const running = new Set<string>();
+  const add = (group: string, ...at: (number | null)[]) => {
+    const session = parentOf.get(group) ?? group;
+    const list = moments.get(session) ?? [];
+    list.push(...at);
+    moments.set(session, list);
+  };
+  for (const group of graph.groups) add(group.id, group.at, group.started_at);
+  for (const node of graph.nodes) {
+    if (node.status === 'running') running.add(parentOf.get(node.group) ?? node.group);
+    // The main node's end is the session's close.
+    if (node.kind !== 'main') add(node.group, node.started_at, node.ended_at);
+  }
+  return graph.groups
+    .filter((each) => each.kind === 'session')
+    .map((group) => {
+      const sessionId = group.session_id ?? sessionIdOf(group.id);
+      const record = records.get(sessionId);
+      const closedAt = group.ended_at ?? record?.ended_at ?? null;
+      const known = [...(moments.get(group.id) ?? [])];
+      if (record !== undefined) {
+        known.push(record.created_at, record.last_activity_at);
+        for (const task of record.tasks) known.push(task.created_at, task.status_since, task.completed_at, ...task.turns.map((turn) => turn.at));
+      }
+      return {
+        groupId: group.id,
+        sessionId,
+        // The board may be ahead of the graph on a session that is working again.
+        clearable: (group.status === 'ended' || group.status === 'idle') && !running.has(group.id) && record?.status !== 'active',
+        activity: known.reduce<number>((latest, at) => (at !== null && (closedAt === null || at < closedAt) ? Math.max(latest, at) : latest), 0),
+      };
+    });
+}
+
 // ── retention ────────────────────────────────────────────────────────────────
 
 export interface RetentionView {
   readonly graph: TaskGraph;
-  /** Ended sessions the retention hides. */
+  /** Sessions hidden, by age or because they were cleared. */
   readonly hiddenSessions: number;
   /** Finished turns of still-open sessions the retention hides. */
   readonly hiddenTurns: number;
@@ -156,8 +211,9 @@ const LIVE_NODE: ReadonlySet<GraphNodeStatus> = new Set(['running', 'idle']);
  * end (or, lacking it, start) is older and that holds no open PR/MR, and inside a session still open, a turn that is not the
  * session's latest, holds no open PR/MR, has no running or idle agent, and whose last agent ended (or, with none, which
  * started) before `cutoff`. The latest turn of an open session always stays: it may still be live.
+ * The session frames in `cleared` are hidden too, open PR/MR or not.
  */
-export function filterGraphByRetention(graph: TaskGraph, cutoff: number): RetentionView {
+export function filterGraphByRetention(graph: TaskGraph, cutoff: number, cleared?: ReadonlySet<string>): RetentionView {
   const sessions = graph.groups.filter((each) => each.kind === 'session');
   const parentOf = new Map(graph.groups.map((each) => [each.id, each.parent] as const));
   const sessionOfGroup = (group: string) => parentOf.get(group) ?? group;
@@ -173,12 +229,9 @@ export function filterGraphByRetention(graph: TaskGraph, cutoff: number): Retent
   const openPr = graph.nodes.filter((each) => each.pr?.state === 'open');
   const awaitingMerge = new Set(openPr.map((each) => sessionOfGroup(each.group)));
   const holdsOpenPr = new Set(openPr.map((each) => each.group));
-  const retiredSessions = new Set(
-    sessions
-      .filter((each) => each.status === 'ended' && (each.ended_at ?? Math.max(lastActivity.get(each.id) ?? 0, each.started_at ?? 0)) < cutoff)
-      .filter((each) => !awaitingMerge.has(each.id))
-      .map((each) => each.id),
-  );
+  const aged = (each: GraphGroup) =>
+    each.status === 'ended' && !awaitingMerge.has(each.id) && (each.ended_at ?? Math.max(lastActivity.get(each.id) ?? 0, each.started_at ?? 0)) < cutoff;
+  const retiredSessions = new Set(sessions.filter((each) => cleared?.has(each.id) === true || aged(each)).map((each) => each.id));
   const nodesByGroup = new Map<string, GraphNode[]>();
   for (const node of graph.nodes) {
     const list = nodesByGroup.get(node.group) ?? [];

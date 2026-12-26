@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, Search, UserRound } from 'lucide-react';
+import { Bot, BrushCleaning, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, Search, UserRound } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
@@ -62,12 +62,17 @@ export const CanvasOutline = memo(function CanvasOutline({
   selectedId,
   onSelect,
   ringClass,
+  canClear,
+  onClear,
 }: {
   items: readonly OutlineItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** The focus ring of rows and buttons, from the panel's `usePointerFocus`. */
   ringClass: string;
+  /** A session on the canvas is idle or ended, with nothing running. */
+  canClear: boolean;
+  onClear: () => void;
 }) {
   const t = useT();
   // Collapsed by default. Expand/Collapse all set the default and clear the exceptions; a row
@@ -178,6 +183,25 @@ export const CanvasOutline = memo(function CanvasOutline({
         <Hint content={t('board.outline.collapseAll')}>
           <Button variant="outline" size="icon-sm" className={`${ringClass} ${BUTTON_FOCUS_BORDER}`} aria-label={t('board.outline.collapseAll')} onClick={() => setAll(false)}>
             <ChevronsDownUp aria-hidden="true" />
+          </Button>
+        </Hint>
+        {/* `aria-disabled`, not `disabled`: it keeps the focus and its tooltip still says why. */}
+        <Hint content={canClear ? t('board.outline.clear') : t('board.outline.clearNone')}>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            className={`aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${ringClass} ${BUTTON_FOCUS_BORDER}`}
+            aria-label={t('board.outline.clear')}
+            aria-disabled={canClear ? undefined : true}
+            onClick={(event) => {
+              if (!canClear) {
+                event.preventDefault();
+                return;
+              }
+              onClear();
+            }}
+          >
+            <BrushCleaning aria-hidden="true" />
           </Button>
         </Hint>
       </div>

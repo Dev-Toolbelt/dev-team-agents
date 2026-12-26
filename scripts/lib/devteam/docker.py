@@ -2064,7 +2064,7 @@ def _remove_volumes(engine, project_name, names, body):
 SENSITIVE_PREFIXES = ("/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/var/lib/docker")
 RUN_PREFIXES = ("/run", "/var/run")
 UNCONFINED_OPTIONS = ("seccomp:unconfined", "apparmor:unconfined", "label:disable", "systempaths:unconfined")
-WORKTREE_DOC = "skills/shared/worktree/references/docker-isolation.md"
+WORKTREE_DOC = ".dev-team-agents/skills/shared/worktree/references/docker-isolation.md"
 MAX_REF_FILES = 50
 MAX_REF_DEPTH = 5
 MAX_REF_BYTES = 1024 * 1024

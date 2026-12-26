@@ -9,16 +9,21 @@
 # Exits 0 always.
 set -uo pipefail
 
-ROOT="$PWD"
-if [ ! -d "${ROOT}/.dev-team-agents" ]; then
-    # The preferences live in the MAIN checkout only, never in a linked worktree.
+# Sets PREFS to a checkout's preferences file: resolved, then the legacy one. 1 when it has neither.
+find_prefs() {
+    PREFS="$1/.dev-team-agents/resolved/preferences.json"
+    [ -f "$PREFS" ] || PREFS="$1/.dev-team-agents/user-data/preferences.json"
+    [ -f "$PREFS" ]
+}
+
+# Decided by the file, never by the directory: a linked worktree of a bound project has a
+# `.dev-team-agents/` holding only `project.json`, and its preferences live in the MAIN checkout.
+if ! find_prefs "$PWD"; then
     COMMON="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 0
     [ -n "$COMMON" ] || exit 0
     ROOT="$(cd "${COMMON}/.." 2>/dev/null && pwd)" || exit 0
+    find_prefs "$ROOT" || exit 0
 fi
-PREFS="${ROOT}/.dev-team-agents/resolved/preferences.json"
-[ -f "$PREFS" ] || PREFS="${ROOT}/.dev-team-agents/user-data/preferences.json"
-[ -f "$PREFS" ] || exit 0
 
 # The value becomes model context on every prompt, so it must be shaped like a language tag and
 # nothing more: at most two subtags, 20 characters, and only the first match in the file.

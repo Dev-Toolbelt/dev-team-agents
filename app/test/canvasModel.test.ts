@@ -25,6 +25,7 @@ import {
   outlineTree,
   revealPlan,
   roleFamily,
+  sessionStates,
   statusTone,
   traceProblems,
   visibleGraph,
@@ -33,6 +34,7 @@ import {
 import type { TaskGraph } from '../src/shared/api.js';
 import { NOW } from './fixtures/board.js';
 import { TURN, graphGroup, graphNode, sampleGraph, spawn } from './fixtures/canvasGraph.js';
+import { boardSession } from './fixtures/board.js';
 
 const ALL = { level: 'all' as const, collapsed: new Set<string>() };
 
@@ -168,6 +170,57 @@ describe('filterGraphByPeriod', () => {
     expect(narrowed.nodes.some((each) => each.group === 'session:s2')).toBe(false);
     expect(narrowed.edges.some((each) => each.from === 'main:s2')).toBe(false);
     expect(filterGraphByPeriod(sampleGraph(), null)).toEqual(sampleGraph());
+  });
+});
+
+describe('cleared sessions', () => {
+  const ids = (view: { readonly graph: TaskGraph }) => view.graph.groups.map((each) => each.id);
+  const s2 = (graph: TaskGraph, records: Parameters<typeof sessionStates>[1] = []) => sessionStates(graph, records).find((each) => each.sessionId === 's2')!;
+  const withS2 = (overrides: Partial<TaskGraph['groups'][number]>): TaskGraph => {
+    const base = sampleGraph();
+    return { ...base, groups: base.groups.map((each) => (each.id === 'session:s2' ? { ...each, ...overrides } : each)) };
+  };
+
+  it('[spec:canvas-view#S27] hides the cleared frames, open PR/MR or not', () => {
+    const base = sampleGraph();
+    const graph: TaskGraph = {
+      ...base,
+      nodes: base.nodes.map((each) =>
+        each.id === 'span:s2:t1' ? { ...each, pr: { kind: 'pr' as const, number: 7, url: 'https://github.com/o/r/pull/7', state: 'open' as const } } : each,
+      ),
+    };
+    const view = filterGraphByRetention(graph, NOW - 99_999, new Set(['session:s2']));
+    expect(view.hiddenSessions).toBe(1);
+    expect(ids(view)).toEqual(['session:s1', TURN]);
+  });
+
+  it('[spec:canvas-view#S27] can clear an idle or ended session with no agent running', () => {
+    expect(sessionStates(sampleGraph(), []).map((each) => [each.sessionId, each.clearable])).toEqual([
+      ['s2', true],
+      ['s1', false],
+    ]);
+    expect(s2(withS2({ status: 'idle', ended_at: null })).clearable).toBe(true);
+    const idle = withS2({ status: 'idle', ended_at: null });
+    const busy = { ...idle, nodes: idle.nodes.map((each) => (each.id === 'span:s2:t1' ? { ...each, status: 'running' as const } : each)) };
+    expect(s2(busy).clearable).toBe(false);
+  });
+
+  it('[spec:canvas-view#S27] never clears a session the board already reports as active', () => {
+    const idle = withS2({ status: 'idle', ended_at: null });
+    const record = (status: 'active' | 'idle') => boardSession({ session_id: 's2', status, tasks: [] });
+    expect(s2(idle, [record('active')]).clearable).toBe(false);
+    expect(s2(idle, [record('idle')]).clearable).toBe(true);
+  });
+
+  it('[spec:canvas-view#S27] dates activity from agents and the board, never from the close', () => {
+    const open = withS2({ status: 'idle', ended_at: null });
+    expect(s2(open).activity).toBe(NOW - 5000);
+    const prompted = boardSession({ session_id: 's2', status: 'idle', created_at: NOW - 5000, last_activity_at: NOW - 100, tasks: [] });
+    expect(s2(open, [prompted]).activity).toBe(NOW - 100);
+    const closed = { ...prompted, status: 'ended' as const, ended_at: NOW - 100 };
+    expect(s2(withS2({ ended_at: NOW - 100 }), [closed]).activity).toBe(NOW - 5000);
+    // A graph older than the board still leaves the close out.
+    expect(s2(open, [closed]).activity).toBe(NOW - 5000);
   });
 });
 

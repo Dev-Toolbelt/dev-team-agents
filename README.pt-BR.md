@@ -135,6 +135,8 @@ Com o `gitleaks` instalado, um `git commit` feito por um agente é varrido antes
 
 Execute o comando a partir da **raiz do seu projeto**. O instalador Claude pergunta o idioma preferido. opencode e Codex CLI **não são empacotados** no slim install do Claude — eles são inicializados sob demanda via `install-provider.sh`.
 
+O opencode precisa ser a versão **1.18.29 ou posterior** na linha 1.x, ou **2.3.0 ou posterior** na linha 2.x. O plugin roda nas duas. Veja [versões suportadas do opencode](docs/providers.md#opencode-versions).
+
 > Mapa tier → modelo completo, limitações conhecidas e como adicionar um novo provider: [docs/providers.md](docs/providers.md)
 
 Cada tier agora tem uma lista ordenada de prioridade de modelos, resolvida para o primeiro modelo que o provider indica como disponível nesta máquina (com fallback para a entrada primária quando nada corresponde).
@@ -307,7 +309,7 @@ Curioso sobre como os agentes e comandos são usados na prática? Veja o relató
 
 ## Slash Commands
 
-Após a instalação, Claude Code e opencode expõem slash commands sob o namespace `/devteam:`. No Codex, o padrão local ao projeto é o caminho por skill `$devteam-<name>`. Cada entrypoint dispara os agentes corretos e limita automaticamente sua atuação à branch ou worktree atual do git.
+Após a instalação, Claude Code e opencode expõem slash commands sob o namespace `/devteam:`. No Codex, o padrão local ao projeto é o caminho por skill `$devteam-<name>`. Cada entrypoint dispara os agentes corretos e limita automaticamente sua atuação à branch ou worktree atual do git. O trabalho concluído fecha em um único formato: um título marcado com ✅, ⚠️ ou ❌, depois apenas as seções que ele precisa (veja [mensagem de encerramento](skills/shared/output-format/references/closing-message.md)).
 
 Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:backend TASK-003`): leem a spec dela e os cenários que ela cobre, escrevem primeiro os testes que falham a partir desses cenários quando o projeto exige testes, implementam só o que eles cobrem e marcam a tarefa como concluída depois do review. As specs são verificadas ao fim de cada sessão quanto a IDs, dependências e links de tarefa quebrados ([ADR-0037](docs/development/adrs/0037-spec-status-scenario-ids-and-a-mechanical-spec-lint-close-the-spec-driven-loop.md)).
 
@@ -387,13 +389,13 @@ Os detalhes de tier de modelo, renderização por provedor e orquestração espe
 
 ### Executar uma cadeia de dependências de sprints
 
-Esse fluxo exige a entrega comprovada dos hooks nativos e registros confiáveis de consentimento e identidade. O [teste nativo](docs/development/sprint-fork-native-smoke.md) confirmou o isolamento dos forks, mas não observou os hooks locais necessários na interface Desktop testada; a execução permanece bloqueada nela até essas capacidades serem verificadas.
+Um pedido orquestrado (`/devteam:sprint <escopo> --all --orchestrate`, ou o mesmo com sprints escolhidas, ou em linguagem natural) torna esta sessão a orquestradora. Cada sprint roda em um fork da sessão, com o título `Sprint <n>: <nome da sprint>`. O pedido funciona no Claude, no opencode e no Codex; o fork depende de uma superfície que consiga criá-lo. A sessão mostra uma tabela, inicia os forks e responde às perguntas deles. A sessão principal cria as worktrees e faz a integração somente com o seu sim; os forks fazem commits apenas localmente.
 
-No Codex Desktop, `$devteam-sprint <escopo> --all --orchestrate` executa um escopo aprovado usando forks nativos de conversa. A sessão principal verifica o grafo de sprints e as ferramentas do ambiente, depois coleta uma autorização limitada para a execução. Cada filha recebe branch, worktree e execução própria do Autopilot, restrita a trabalho local; uma preferência ou um prompt copiado não a autoriza.
+O Claude Desktop, o Claude CLI e o opencode foram observados criando forks, dando título e respondendo a um fork. O Codex Desktop está comprovado apenas para criar um fork, e o Codex CLI não consegue executar uma sprint em um fork porque o sandbox bloqueia o commit. Quando um fork não puder ser criado, a sessão pergunta como continuar. O procedimento está em [sprint-orchestration](skills/shared/sprint-orchestration/SKILL.md).
 
-A principal integra cada sprint revisada quando a integração local foi autorizada e inicia as sprints liberadas sem esperar trabalhos independentes. `Depends on sprints` registra os pré-requisitos; `Conflicts with` registra trabalhos que não podem executar juntos. Uma tarefa marcada como concluída não comprova a integração da sprint. Push, PR e deploy têm permissões separadas.
+Em uma execução atendida, cada merge precisa do seu sim. Depois de um merge, a sessão principal inicia as sprints do seu pedido que ficaram prontas e apenas oferece as demais. Depois de um merge confirmado, a sessão principal arquiva a sessão daquele fork, a menos que ela divida a worktree com outra sessão; a conversa é mantida. `Depends on sprints` registra os pré-requisitos; `Conflicts with` registra trabalhos que não podem executar juntos. Uma tarefa marcada como concluída não comprova que a sprint foi integrada. Push, PR e deploy têm permissões separadas. A execução existente com worktrees e subagentes continua disponível em todos os provedores.
 
-As conversas recebem o nome da sprint e ficam agrupadas na barra lateral. O modo silencioso atualiza o progresso nativo e usa o chat para decisões, falhas que exigem ação e conclusão. A apresentação do plano varia conforme a interface do Codex; o estado detalhado permanece em `devteam sprint-run status`. Uma capacidade nativa ausente é informada antes da escolha de uma alternativa. A execução existente com worktrees e subagentes continua disponível em todos os provedores.
+Execuções sem supervisão (Autopilot) continuam restritas ao Codex. Elas exigem registros de hooks que mostrem que cada filha foi admitida e uma resposta de consentimento que os hooks possam ver; sem eles, a execução não começa. A integração local só é autorizada nesse fluxo sem supervisão. O [teste nativo](docs/development/sprint-fork-native-smoke.md) confirmou o isolamento dos forks, mas não observou os hooks locais necessários na interface Desktop testada, então a execução sem supervisão continua bloqueada nela.
 
 ## Agentes
 

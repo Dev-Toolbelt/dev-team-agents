@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, "..", "..")
-const { DevTeamAgents } = await import(join(repo, "opencode", "plugin", "dev-team-agents.ts"))
+const pluginModule = await import(join(repo, "opencode", "plugin", "dev-team-agents.ts"))
+const plugin2 = pluginModule.default
+const DevTeamAgents = plugin2.server
 const toolMap = JSON.parse(readFileSync(join(repo, "scripts", "lib", "tool-map.json"), "utf8"))
 
 // A project whose hook dispatchers are stubs: each records its stdin and exits with the code
@@ -23,7 +25,9 @@ const makeProject = () => {
       join(hooks, `${name}.sh`),
       [
         "#!/usr/bin/env bash",
-        `cat > "${dir}/${name}.stdin"`,
+        // Moved into place once complete: a test polls for the file while the hook runs.
+        `cat > "${dir}/${name}.stdin.$$"`,
+        `mv "${dir}/${name}.stdin.$$" "${dir}/${name}.stdin"`,
         `[ -f "${dir}/${name}.ctl" ] || exit 0`,
         `. "${dir}/${name}.ctl"`,
         `[ -z "\${OUT:-}" ] || printf '%s\\n' "$OUT"`,
@@ -35,7 +39,11 @@ const makeProject = () => {
   mkdirSync(join(hooks, "lib"), { recursive: true })
   writeFileSync(
     join(hooks, "lib", "session-summary-checkpoint.sh"),
-    [`#!/usr/bin/env bash`, `cat > "${dir}/session-summary-checkpoint.stdin"`].join("\n"),
+    [
+      `#!/usr/bin/env bash`,
+      `cat > "${dir}/session-summary-checkpoint.stdin.$$"`,
+      `mv "${dir}/session-summary-checkpoint.stdin.$$" "${dir}/session-summary-checkpoint.stdin"`,
+    ].join("\n"),
   )
   return dir
 }
@@ -478,6 +486,51 @@ test("a prompt whose hook prints no directive clears the session's language line
   assert.deepEqual(system.system, [])
 })
 
+test("the closing-format line reaches a top session, never a known child, and clears when not printed", async () => {
+  const dir = makeProject()
+  const line = "[DEVTEAM:CLOSING] Finishing an activity? Close as the rule file says."
+  control(dir, "user-prompt-submit", { out: line })
+  const { plugin } = await load(dir)
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "s1" } } } })
+  const systemOf = async (sessionID) => {
+    const system = { system: [] }
+    await plugin["experimental.chat.system.transform"]({ sessionID }, system)
+    return system.system
+  }
+  const prompt = (sessionID) => plugin["chat.message"]({ sessionID }, { parts: [{ type: "text", text: "do it" }] })
+  await prompt("s1")
+  await prompt("child")
+  assert.deepEqual(await systemOf("s1"), [line])
+  assert.deepEqual(await systemOf("child"), [])
+  assert.deepEqual(await systemOf("s2"), [])
+  control(dir, "user-prompt-submit", {})
+  await prompt("s1")
+  assert.deepEqual(await systemOf("s1"), [])
+})
+
+test("a child known only through session.get gets no closing line, and a failed lookup keeps it", async () => {
+  const dir = makeProject()
+  const line = "[DEVTEAM:CLOSING] Close as the rule file says."
+  control(dir, "user-prompt-submit", { out: line })
+  const asked = []
+  const get = async ({ path }) => {
+    asked.push(path.id)
+    if (path.id === "broken") throw new Error("server down")
+    return { data: { title: "sub", parentID: path.id === "child" ? "s1" : undefined } }
+  }
+  const { plugin } = await load(dir, undefined, get)
+  const systemAfterPrompt = async (sessionID) => {
+    await plugin["chat.message"]({ sessionID }, { parts: [{ type: "text", text: "do it" }] })
+    const system = { system: [] }
+    await plugin["experimental.chat.system.transform"]({ sessionID }, system)
+    return system.system
+  }
+  assert.deepEqual(await systemAfterPrompt("child"), [])
+  assert.deepEqual(await systemAfterPrompt("child"), [])
+  assert.deepEqual(asked, ["child"], "one lookup per session, not one per prompt")
+  assert.deepEqual(await systemAfterPrompt("broken"), [line])
+})
+
 test("recall and hint lines from the prompt hook reach that session's system prompt, replaced each prompt [spec:prompt-recall#S13]", async () => {
   const dir = makeProject()
   control(dir, "user-prompt-submit", { out: "[DEVTEAM:RECALL] docs/a.md (ADR) - x\nnoise\n[DEVTEAM:HINT] try this" })
@@ -844,4 +897,557 @@ test("a refusal from the autopilot guard blocks the tool by throwing the logged 
     /\[DEVTEAM:AUTOPILOT\] Logged as D-001/,
   )
   assert.equal(stdinOf(dir, "pre-tool-use").tool_name, "AskUserQuestion")
+})
+
+// ── opencode 2.x: `setup(ctx)` over a fake context ───────────────────────────
+
+const until = async (check, what) => {
+  // A generous deadline: it only matters when the test fails, and hooks start slowly on a loaded machine.
+  const deadline = Date.now() + 30000
+  while (Date.now() < deadline) {
+    if (check()) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.fail(`timed out waiting for ${what}`)
+}
+
+// Hooks are kept by name so a test fires them; `emit` feeds the event stream, which ends on abort.
+const fakeV2 = (dir, { missing = [], sessions = {}, contexts = {}, admit, stream } = {}) => {
+  const hooks = {}
+  const prompts = []
+  const queue = []
+  let wake = () => {}
+  let signal
+  const register = (domain) => async (name, fn) => {
+    if (missing.includes(`${domain}.${name}`)) throw new Error(`unknown hook ${name}`)
+    hooks[`${domain}.${name}`] = fn
+  }
+  const ctx = {
+    location: { directory: dir },
+    session: {
+      hook: register("session"),
+      get: async ({ sessionID }) => sessions[sessionID] ?? { id: sessionID, title: "t" },
+      context: async ({ sessionID }) =>
+        typeof contexts[sessionID] === "function" ? contexts[sessionID]() : (contexts[sessionID] ?? []),
+      prompt: async (input) => {
+        prompts.push(input)
+        await admit
+      },
+    },
+    tool: { hook: register("tool") },
+    permission: { hook: register("permission") },
+    event: {
+      subscribe: ({ signal: given }) => {
+        signal = given
+        if (stream) return stream()
+        given.addEventListener("abort", () => wake())
+        return (async function* () {
+          while (!given.aborted) {
+            if (queue.length) yield queue.shift()
+            else await new Promise((resolve) => (wake = resolve))
+          }
+        })()
+      },
+    },
+  }
+  const emit = (event) => {
+    queue.push(event)
+    wake()
+  }
+  return { ctx, hooks, prompts, emit, aborted: () => signal?.aborted, subscribed: () => signal !== undefined }
+}
+const setupV2 = async (options) => {
+  const dir = makeProject()
+  const fake = fakeV2(dir, options)
+  const cleanup = await plugin2.setup(fake.ctx)
+  return { dir, cleanup, ...fake }
+}
+const toolEvent = (tool, input, id = "call_1", sessionID = "s1") => ({ tool, input, id, sessionID, codemode: false })
+const ran = (dir, name) => existsSync(join(dir, `${name}.stdin`))
+const forget = (dir, name) => rmSync(join(dir, `${name}.stdin`), { force: true })
+
+test("the default export is what both majors load, and nothing else is exported", () => {
+  assert.deepEqual(Object.keys(pluginModule), ["default"])
+  assert.equal(plugin2.id, "dev-team-agents")
+  assert.equal(typeof plugin2.setup, "function")
+  assert.equal(typeof plugin2.server, "function")
+})
+
+test("2.x: a refusal through `shell` throws, also for a Code Mode call", async () => {
+  const { dir, hooks } = await setupV2()
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED: credential read" })
+  for (const codemode of [false, true]) {
+    await assert.rejects(
+      hooks["tool.execute.before"]({ ...toolEvent("shell", { command: "cat x" }), codemode }),
+      /BLOCKED: credential read/,
+    )
+  }
+  assert.equal(stdinOf(dir, "pre-tool-use").tool_name, "Bash")
+})
+
+test("2.x: a rewritten command is written back to event.input, and an untouched input is left as it was", async () => {
+  const { dir, hooks } = await setupV2()
+  const untouched = { command: "ls", workdir: "w" }
+  const quiet = toolEvent("shell", untouched)
+  await hooks["tool.execute.before"](quiet)
+  assert.equal(quiet.input, untouched)
+  control(dir, "pre-tool-use", { out: '{"hookSpecificOutput":{"updatedInput":{"command":"rtk ls"}}}' })
+  const event = toolEvent("shell", { command: "ls", workdir: "w" })
+  await hooks["tool.execute.before"](event)
+  assert.deepEqual(event.input, { command: "rtk ls", workdir: "w" })
+})
+
+test("2.x: file tools and `subagent` reach the guards under their 1.x names", async () => {
+  const { dir, hooks } = await setupV2()
+  const edit = toolEvent("edit", { path: "a.ts", oldString: "a" })
+  await hooks["tool.execute.before"](edit)
+  assert.equal(stdinOf(dir, "pre-tool-use").args.filePath, "a.ts")
+  assert.deepEqual(edit.input, { path: "a.ts", oldString: "a" })
+  await hooks["tool.execute.before"](toolEvent("subagent", { agent: "code-reviewer", prompt: "p" }))
+  const sent = stdinOf(dir, "pre-tool-use")
+  assert.equal(sent.tool, "task")
+  assert.equal(sent.args.subagent_type, "code-reviewer")
+})
+
+test("2.x: a question's answer carries the session's parent, or says it is unknown", async () => {
+  const questions = [{ question: "Run it?", options: [{ label: "Run" }] }]
+  const content = "User has answered your questions: \"Run it?\"=\"Run\". You can now continue with the user's answers in mind."
+  const { dir, hooks, ctx } = await setupV2({ sessions: { child: { id: "child", title: "sub", parentID: "s1" }, odd: {} } })
+  const ask = async (sessionID) => {
+    forget(dir, "post-tool-use")
+    await hooks["tool.execute.after"]({ ...toolEvent("question", { questions }, `q-${sessionID}`, sessionID), status: "completed", result: { content } })
+    return stdinOf(dir, "post-tool-use")
+  }
+  const top = await ask("s1")
+  assert.deepEqual([top.tool_name, top.tool_input, top.output], ["AskUserQuestion", { questions }, content])
+  assert.equal("parent_id" in top || "parent_unresolved" in top, false)
+  assert.equal((await ask("child")).parent_id, "s1")
+  // A lookup that answers with something else than the session.
+  assert.equal((await ask("odd")).parent_unresolved, true)
+  for (const [id, get] of [["none", async () => undefined], ["wrapped", async () => ({ data: undefined })], ["threw", async () => { throw new Error("SessionNotFoundError") }]]) {
+    ctx.session.get = get
+    assert.equal((await ask(id)).parent_unresolved, true, id)
+  }
+})
+
+test("2.x: shell results carry the exit code, for a completed and for a failed call", async () => {
+  const { dir, hooks } = await setupV2()
+  await hooks["tool.execute.after"]({
+    ...toolEvent("shell", { command: "false" }),
+    status: "completed",
+    result: { content: [{ type: "text", text: "nope" }], metadata: { exit: 1 } },
+  })
+  let sent = stdinOf(dir, "post-tool-use")
+  assert.deepEqual([sent.tool, sent.output, sent.exit_code], ["bash", "nope", 1])
+  await hooks["tool.execute.after"]({ ...toolEvent("shell", { command: "x" }), status: "error", error: { message: "boom" } })
+  sent = stdinOf(dir, "post-tool-use")
+  assert.equal(sent.output, "boom")
+})
+
+test("2.x: the prompt's language line reaches the system parts, and compaction its context", async () => {
+  const { dir, hooks } = await setupV2()
+  control(dir, "user-prompt-submit", { out: "[DEVTEAM:LANGUAGE] Reply to the user in es" })
+  await hooks["session.prompt"]({ sessionID: "s1", messageID: "msg_1", prompt: { text: "hi" } })
+  assert.equal(stdinOf(dir, "user-prompt-submit").prompt, "hi")
+  const request = { sessionID: "s1", system: [] }
+  await hooks["session.context"](request)
+  assert.deepEqual(request.system, [{ type: "text", text: "[DEVTEAM:LANGUAGE] Reply to the user in es" }])
+  control(dir, "pre-compact", { out: "from-pre-compact" })
+  const compaction = { sessionID: "s1", system: [] }
+  await hooks["session.compaction"](compaction)
+  assert.equal(compaction.system[0].type, "text")
+  assert.match(compaction.system[0].text, /from-pre-compact/)
+})
+
+test("2.x: session-start runs once for a new session and never for a resumed one", async () => {
+  const contexts = { old: [{ type: "user", id: "msg_0", text: "before" }] }
+  const { dir, hooks, emit } = await setupV2({ contexts })
+  const prompt = (sessionID) => hooks["session.prompt"]({ sessionID, messageID: "msg_1", prompt: { text: "hi" } })
+  const created = (sessionID) => emit({ type: "session.created", data: { sessionID, location: { directory: dir } } })
+  await prompt("new")
+  assert.equal(stdinOf(dir, "session-start").session_id, "new")
+  forget(dir, "session-start")
+  await prompt("new")
+  await prompt("old")
+  created("new")
+  created("old")
+  assert.equal(ran(dir, "session-start"), false)
+  // A third session's event proves the two above were processed.
+  created("marker")
+  await until(() => ran(dir, "session-start"), "the marker's session-start")
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(stdinOf(dir, "session-start").session_id, "marker")
+})
+
+test("2.x: an event from another project is ignored, and a failing one does not end the stream", async () => {
+  const { dir, emit } = await setupV2()
+  emit({ type: "session.created", data: { sessionID: "other", location: { directory: "/elsewhere" } } })
+  emit(null)
+  emit({ type: "session.created", data: { sessionID: "mine", location: { directory: dir } } })
+  await until(() => ran(dir, "session-start"), "session-start")
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(stdinOf(dir, "session-start").session_id, "mine")
+})
+
+test("2.x: idle runs Stop, but not while a subagent of the session is still running", async () => {
+  const { dir, hooks } = await setupV2()
+  const idle = (background) => hooks["session.experimental.idle"]({ sessionID: "s1", background })
+  await idle([{ kind: "subagent", sessionID: "s1", childSessionID: "c" }])
+  await idle([{ kind: "codemode", sessionID: "s1", jobID: "j" }])
+  assert.equal(ran(dir, "stop"), false)
+  await idle([{ kind: "shell", sessionID: "s1", shellID: "sh" }])
+  assert.equal(ran(dir, "stop"), true)
+})
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const CONTINUE = "[DEVTEAM:AUTOPILOT] continue"
+const launchChild = (hooks, callID) =>
+  hooks["tool.execute.after"]({
+    ...toolEvent("subagent", { agent: "code-reviewer", prompt: "p" }, callID),
+    status: "completed",
+    result: { content: "working", metadata: { sessionID: "child", status: "running" } },
+  })
+// A hook that appends each payload to `<name>.log`, so calls can be counted; `body` runs after that.
+const loggingHook = (dir, name, body = []) =>
+  writeFileSync(
+    join(dir, ".dev-team-agents", "scripts", "hooks", `${name}.sh`),
+    ["#!/usr/bin/env bash", `payload="$(cat)"`, `printf '%s\\n' "$payload" >> "${dir}/${name}.log"`, ...body].join("\n"),
+  )
+// The hook may still be writing: what follows the last newline is not there yet. A complete line must parse.
+const logOf = (dir, name) =>
+  existsSync(join(dir, `${name}.log`))
+    ? readFileSync(join(dir, `${name}.log`), "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line))
+    : []
+const slowContinuingStop = (dir) => loggingHook(dir, "stop", ["sleep 1", `printf '%s\\n' '${CONTINUE}' >&2`, "exit 2"])
+const stopsOf = (dir, sessionID) => logOf(dir, "stop").filter((p) => p.session_id === sessionID).length
+const interrupt = (sessionID) => ({ type: "session.execution.interrupted", data: { sessionID } })
+const idleOf = (hooks, sessionID = "s1") => hooks["session.experimental.idle"]({ sessionID, background: [] })
+
+test("2.x: the idle hook waits for the continuation to be admitted, and defers the reports", async () => {
+  let release
+  const admit = new Promise((resolve) => (release = resolve))
+  const { dir, hooks, prompts } = await setupV2({ admit })
+  await launchChild(hooks, "call_1")
+  control(dir, "stop", { code: 2, err: CONTINUE })
+  let returned = false
+  const idle = idleOf(hooks, "child").then(() => (returned = true))
+  await until(() => prompts.length === 1, "the continuation")
+  await pause(200)
+  assert.equal(returned, false, "the hook returned before the prompt was admitted")
+  assert.deepEqual(prompts, [{ sessionID: "child", text: CONTINUE }])
+  release()
+  await idle
+  assert.equal(ran(dir, "post-tool-use"), false, "the child goes on: its report is not due")
+  control(dir, "stop", {})
+  await idleOf(hooks, "child")
+  assert.equal(stdinOf(dir, "post-tool-use").tool_use_id, "call_1")
+})
+
+test("2.x: a failed turn may be continued, an interrupted one may not, until a turn starts again", async () => {
+  const { dir, hooks, prompts, emit } = await setupV2()
+  control(dir, "stop", { code: 2, err: CONTINUE })
+  await idleOf(hooks)
+  emit({ type: "session.execution.failed", data: { sessionID: "s1" } })
+  await until(() => prompts.length === 2, "the continuation after a failed turn")
+  forget(dir, "stop")
+  emit(interrupt("s1"))
+  await until(() => ran(dir, "stop"), "Stop after the interruption")
+  await idleOf(hooks)
+  assert.equal(prompts.length, 2)
+  emit({ type: "session.execution.started", data: { sessionID: "s1" } })
+  await pause(50)
+  await idleOf(hooks)
+  assert.equal(prompts.length, 3, "a turn that started with no prompt clears the interruption")
+})
+
+test("2.x: an interruption during the idle hook's Stop stops the continuation and runs no second Stop", async () => {
+  const { dir, hooks, prompts, emit } = await setupV2()
+  slowContinuingStop(dir)
+  // Another session's slow Stop is under way: reading the stream must not wait for it.
+  await hooks["session.context"]({ sessionID: "other", system: [] })
+  emit({ type: "session.execution.failed", data: { sessionID: "other" } })
+  await until(() => stopsOf(dir, "other") === 1, "the other session's Stop")
+  const idle = idleOf(hooks)
+  await until(() => stopsOf(dir, "s1") === 1, "the hook's Stop")
+  emit(interrupt("s1"))
+  await idle
+  await pause(1500)
+  assert.equal(stopsOf(dir, "s1"), 1)
+  assert.equal(prompts.filter((p) => p.sessionID === "s1").length, 0)
+})
+
+const promptOf = (hooks, sessionID = "s1") => hooks["session.prompt"]({ sessionID, messageID: "msg_1", prompt: { text: "go on" } })
+const continuingStop = (dir, seconds = 0) =>
+  loggingHook(dir, "stop", [`sleep ${seconds}`, `printf '%s\\n' '${CONTINUE}' >&2`, "exit 2"])
+// Holds a session's event queue until released, with no timer: the first context read, which is the
+// compaction event's, waits. Whatever a later event of that session asks for starts only after it.
+const heldContext = () => {
+  let open
+  const gate = new Promise((resolve) => (open = resolve))
+  const held = { reading: false, release: () => open() }
+  held.context = () => {
+    if (held.reading) return []
+    held.reading = true
+    return gate.then(() => [])
+  }
+  return held
+}
+const compactionEnded = (dir, sessionID = "s1") => ({ type: "session.compaction.ended", location: { directory: dir }, data: { sessionID } })
+
+test("2.x: the Stop of an interrupted turn does not continue, though a prompt arrives before it ends", async () => {
+  // Started by the event.
+  const { dir, hooks, prompts, emit } = await setupV2()
+  continuingStop(dir, 1)
+  await hooks["session.context"]({ sessionID: "s1", system: [] })
+  emit(interrupt("s1"))
+  await until(() => stopsOf(dir, "s1") === 1, "the Stop")
+  await promptOf(hooks)
+  await pause(2500)
+  assert.equal(prompts.length, 0)
+
+  // Started by the idle hook, before the interruption was read.
+  const second = await setupV2()
+  continuingStop(second.dir, 2)
+  const idle = idleOf(second.hooks)
+  await until(() => stopsOf(second.dir, "s1") === 1, "the hook's Stop")
+  second.emit(interrupt("s1"))
+  await pause(100)
+  await promptOf(second.hooks)
+  await idle
+  assert.equal(second.prompts.length, 0)
+})
+
+test("2.x: an interrupted turn's Stop that is still queued when a prompt arrives does not continue", async () => {
+  const held = heldContext()
+  const { dir, hooks, prompts, emit } = await setupV2({ contexts: { s1: held.context } })
+  continuingStop(dir)
+  await hooks["session.context"]({ sessionID: "s1", system: [] })
+  emit(compactionEnded(dir))
+  await until(() => held.reading, "the queue to be held")
+  emit(interrupt("s1"))
+  await pause(100)
+  await promptOf(hooks)
+  assert.equal(stopsOf(dir, "s1"), 0, "the Stop is still queued")
+  held.release()
+  await until(() => stopsOf(dir, "s1") === 1, "the queued Stop")
+  await pause(500)
+  assert.equal(prompts.length, 0)
+})
+
+test("2.x: a prompt after an interruption lets the next turn continue", async () => {
+  const { dir, hooks, prompts, emit } = await setupV2()
+  continuingStop(dir)
+  await hooks["session.context"]({ sessionID: "s1", system: [] })
+  emit(interrupt("s1"))
+  await until(() => stopsOf(dir, "s1") === 1, "the interrupted turn's Stop")
+  await pause(500)
+  await promptOf(hooks)
+  await idleOf(hooks)
+  assert.equal(prompts.length, 1)
+})
+
+test("2.x: two idles of one session never run their Stops together", async () => {
+  const { dir, hooks } = await setupV2()
+  loggingHook(dir, "stop", [`echo start >> "${dir}/order"`, "sleep 1", `echo end >> "${dir}/order"`])
+  await Promise.all([idleOf(hooks), idleOf(hooks)])
+  assert.deepEqual(readFileSync(join(dir, "order"), "utf8").trim().split("\n"), ["start", "end", "start", "end"])
+})
+
+test("2.x: a queued Stop that starts during a later turn does not take that turn's Stop away", async () => {
+  const held = heldContext()
+  const { dir, hooks, emit } = await setupV2({ contexts: { s1: held.context } })
+  loggingHook(dir, "stop")
+  await hooks["session.context"]({ sessionID: "s1", system: [] })
+  emit(compactionEnded(dir))
+  await until(() => held.reading, "the queue to be held")
+  emit({ type: "session.execution.failed", data: { sessionID: "s1" } })
+  await pause(100)
+  await promptOf(hooks)
+  assert.equal(stopsOf(dir, "s1"), 0, "the first turn's Stop is still queued")
+  held.release()
+  await until(() => stopsOf(dir, "s1") === 1, "the first turn's Stop")
+  await pause(500)
+  emit(interrupt("s1"))
+  await until(() => stopsOf(dir, "s1") === 2, "the second turn's Stop")
+})
+
+test("2.x: a slow event of one session does not delay another's", async () => {
+  const held = heldContext()
+  const { dir, emit } = await setupV2({ contexts: { slow: held.context } })
+  emit(compactionEnded(dir, "slow"))
+  await until(() => held.reading, "the slow session's event")
+  emit({ type: "session.created", data: { sessionID: "quick", location: { directory: dir } } })
+  // The slow session is never released before this: a shared queue would time out here.
+  await until(() => ran(dir, "session-start"), "the other session's start")
+  held.release()
+  await until(() => ran(dir, "session-summary-checkpoint"), "the slow session's event to finish")
+})
+
+test("2.x: follow-ups that joined a running child get its report and usage once, on the latest call", async () => {
+  const contexts = {
+    child: [
+      { type: "user", id: "u", text: "go" },
+      { type: "assistant", id: "a", model: { id: "m", providerID: "p" }, tokens: { input: 3, output: 2, cache: {} }, content: [{ type: "text", text: "the report" }] },
+    ],
+  }
+  const { dir, hooks } = await setupV2({ contexts })
+  loggingHook(dir, "post-tool-use")
+  await launchChild(hooks, "call_1")
+  await launchChild(hooks, "call_2")
+  await idleOf(hooks, "child")
+  const [first, latest] = logOf(dir, "post-tool-use")
+  assert.deepEqual([first.tool_use_id, first.output, first.agent_usage, first.args.subagent_type], ["call_1", "", undefined, "code-reviewer"])
+  assert.deepEqual([latest.tool_use_id, latest.output, latest.agent_usage.input], ["call_2", "the report", 3])
+})
+
+test("2.x: the usage of a child that was compacted is marked incomplete", async () => {
+  const contexts = {
+    child: [
+      { type: "compaction", status: "completed", id: "c", summary: "so far" },
+      { type: "assistant", id: "a", model: { id: "m", providerID: "p" }, tokens: { input: 3, output: 2, cache: {} }, content: [{ type: "text", text: "done" }] },
+    ],
+  }
+  const { dir, hooks } = await setupV2({ contexts })
+  await launchChild(hooks, "call_1")
+  await idleOf(hooks, "child")
+  const sent = stdinOf(dir, "post-tool-use")
+  assert.equal(sent.agent_usage.input, 3)
+  assert.ok(sent.agent_usage_segments.some((segment) => segment.incomplete === true))
+  assert.equal(sent.agent_model, "p/m")
+})
+
+test("2.x: a dotted Code Mode tool name reaches the hooks with underscores", async () => {
+  const { dir, hooks } = await setupV2()
+  const event = { ...toolEvent("github.merge_pull_request", { number: 1 }), codemode: true }
+  await hooks["tool.execute.before"](event)
+  assert.equal(stdinOf(dir, "pre-tool-use").tool, "github_merge_pull_request")
+  await hooks["tool.execute.after"]({ ...event, status: "completed", result: { content: "merged" } })
+  assert.equal(stdinOf(dir, "post-tool-use").tool, "github_merge_pull_request")
+})
+
+// Runs `run` with console.warn captured.
+const warningsOf = async (run) => {
+  const warnings = []
+  const real = console.warn
+  console.warn = (message) => warnings.push(message)
+  try {
+    await run(warnings)
+  } finally {
+    console.warn = real
+  }
+}
+
+test("2.x: without tool.execute.before the plugin fails to load, leaving nothing registered", async () => {
+  const dir = makeProject()
+  const fake = fakeV2(dir, { missing: ["tool.execute.before"] })
+  await assert.rejects(plugin2.setup(fake.ctx), /execute\.before/)
+  assert.deepEqual(Object.keys(fake.hooks), [])
+  assert.equal(fake.subscribed(), false)
+})
+
+test("2.x: a missing permission hook is warned about by what it costs", async () => {
+  await warningsOf(async (warnings) => {
+    await setupV2({ missing: ["permission.evaluate"] })
+    assert.ok(warnings.some((w) => /permission\.evaluate/.test(w) && /autopilot cannot deny/.test(w)))
+  })
+})
+
+test("2.x: an event stream that ends or throws is logged, an aborted one is not", async () => {
+  for (const [stream, expected] of [
+    [async function* () {}, /event stream ended/],
+    [async function* () { throw new Error("boom") }, /event stream failed: Error: boom/],
+  ]) {
+    await warningsOf(async (warnings) => {
+      await setupV2({ stream })
+      await until(() => warnings.some((w) => expected.test(w)), String(expected))
+    })
+  }
+  await warningsOf(async (warnings) => {
+    const { cleanup } = await setupV2()
+    cleanup()
+    await pause(50)
+    assert.deepEqual(warnings.filter((w) => /event stream/.test(w)), [])
+  })
+})
+
+test("2.x: a subagent's report is delivered when the child goes idle, for every round", async () => {
+  const contexts = {}
+  const sessions = { child: { id: "child", title: "review", parentID: "s1" } }
+  const { dir, hooks } = await setupV2({ contexts, sessions })
+  const launch = (callID) =>
+    hooks["tool.execute.after"]({
+      ...toolEvent("subagent", { agent: "code-reviewer", prompt: "p" }, callID),
+      status: "completed",
+      result: { content: "working in the background", metadata: { sessionID: "child", status: "running" } },
+    })
+  const report = (text) => ({
+    type: "assistant",
+    id: `msg_${text}`,
+    model: { id: "m", providerID: "p" },
+    tokens: { input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+    content: [{ type: "text", text }],
+  })
+  for (const [round, text] of [["call_1", "first report"], ["call_2", "second report"]]) {
+    forget(dir, "post-tool-use")
+    await launch(round)
+    assert.equal(ran(dir, "post-tool-use"), false, "nothing is settled at launch")
+    contexts.child = [...(contexts.child ?? []), { type: "user", id: `u_${round}`, text: "go" }, report(text)]
+    await hooks["session.experimental.idle"]({ sessionID: "child", background: [] })
+    const sent = stdinOf(dir, "post-tool-use")
+    assert.deepEqual([sent.tool, sent.tool_use_id, sent.sessionID, sent.output], ["task", round, "s1", text])
+    assert.equal(sent.args.subagent_type, "code-reviewer")
+    assert.equal(sent.agent_session_id, "child")
+    assert.equal(sent.agent_model, "p/m")
+    assert.deepEqual([sent.agent_usage.input, sent.agent_usage.output], [3, 2], "each call counts its own round only")
+  }
+  forget(dir, "post-tool-use")
+  await hooks["session.experimental.idle"]({ sessionID: "child", background: [] })
+  assert.equal(ran(dir, "post-tool-use"), false, "a settled report is not delivered twice")
+})
+
+test("2.x: the permission hook judges only an ask, and can only deny", async () => {
+  const { dir, hooks } = await setupV2()
+  const guard = "autopilot-permission"
+  control(dir, guard, { out: '{"status":"deny"}' })
+  const evaluate = async (effect) => {
+    const event = { sessionID: "s1", action: "shell", resources: ["rm x"], effect }
+    await hooks["permission.evaluate"](event)
+    return event.effect
+  }
+  assert.equal(await evaluate("allow"), "allow")
+  assert.equal(await evaluate("deny"), "deny")
+  assert.equal(ran(dir, guard), false)
+  assert.equal(await evaluate("ask"), "deny")
+  const sent = stdinOf(dir, guard)
+  assert.deepEqual([sent.permission, sent.patterns], ["shell", ["rm x"]])
+  control(dir, guard, { out: '{"status":"allow"}' })
+  assert.equal(await evaluate("ask"), "ask")
+})
+
+test("2.x: a finished compaction settles the checkpoint from its summary", async () => {
+  const checkpoint = "<!-- devteam-session-checkpoint -->\nObjective: x\n<!-- /devteam-session-checkpoint -->"
+  const contexts = { s1: [{ type: "compaction", status: "completed", id: "msg_c", summary: checkpoint }] }
+  const { dir, emit } = await setupV2({ contexts })
+  emit({ type: "session.compaction.ended", location: { directory: dir }, data: { sessionID: "s1" } })
+  await until(() => ran(dir, "session-summary-checkpoint"), "the checkpoint writer")
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(stdinOf(dir, "session-summary-checkpoint").checkpoint_text, checkpoint)
+})
+
+test("2.x: a version without experimental.idle keeps every other hook, and cleanup aborts the stream", async () => {
+  const warnings = []
+  const real = console.warn
+  console.warn = (message) => warnings.push(message)
+  try {
+    const { hooks, cleanup, aborted } = await setupV2({ missing: ["session.experimental.idle"] })
+    for (const name of ["session.prompt", "session.context", "session.compaction", "tool.execute.before", "tool.execute.after", "permission.evaluate"]) {
+      assert.equal(typeof hooks[name], "function", name)
+    }
+    assert.ok(warnings.some((w) => /experimental\.idle/.test(w)))
+    assert.equal(aborted(), false)
+    cleanup()
+    assert.equal(aborted(), true)
+  } finally {
+    console.warn = real
+  }
 })

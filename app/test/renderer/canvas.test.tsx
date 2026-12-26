@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
+import { SAVE_DELAY_MS } from '../../src/renderer/navigation/navigationStorage.js';
 import { WorkspaceProvider } from '../../src/renderer/navigation/WorkspaceProvider.js';
 import { DEFAULT_NAVIGATION_STATE, type NavigationState, type OutlineView } from '../../src/shared/navigationState.js';
 import { Board } from './boardHost.js';
@@ -52,7 +53,7 @@ afterEach(() => {
 
 const clock = () => NOW * 1000;
 
-function feed(extra: readonly BoardSession[] = []): BoardFeed {
+function feed(extra: readonly BoardSession[] = [], first: Partial<BoardSession> = {}): BoardFeed {
   return boardFeed({
     projects: [
       boardProject({
@@ -64,6 +65,7 @@ function feed(extra: readonly BoardSession[] = []): BoardFeed {
             provider: 'claude',
             last_activity_at: NOW - 60,
             tasks: [boardTask({ key: 't4', content: 'backend-developer: Build the cart API', kind: 'agent', status: 'in_progress', column: 'in_progress' })],
+            ...first,
           }),
           ...extra,
         ],
@@ -72,10 +74,14 @@ function feed(extra: readonly BoardSession[] = []): BoardFeed {
   });
 }
 
-function renderCanvas(result: TaskGraphResult = { ok: true, graph: sampleGraph() }, extraSessions: readonly BoardSession[] = []) {
+function renderCanvas(
+  result: TaskGraphResult = { ok: true, graph: sampleGraph() },
+  extraSessions: readonly BoardSession[] = [],
+  first: Partial<BoardSession> = {},
+) {
   let pushGraph: (next: TaskGraphResult) => void = () => undefined;
   const bridge = fakeBridge({
-    taskBoard: vi.fn(() => Promise.resolve(feed(extraSessions))),
+    taskBoard: vi.fn(() => Promise.resolve(feed(extraSessions, first))),
     onTaskBoard: vi.fn(() => () => undefined),
     taskGraph: vi.fn(() => Promise.resolve(result)),
     onTaskGraph: vi.fn((_projectId: string, listener: (next: TaskGraphResult) => void) => {
@@ -463,7 +469,7 @@ describe('Canvas view', () => {
     expect(canvas).toContainElement(toolbar);
     expect(toolbar).toHaveAttribute('aria-orientation', 'vertical');
     expect(toolbar.closest('.react-flow__panel')).toHaveClass('top', 'left');
-    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Full screen']) {
+    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide cleared, and finished older than 1 day', 'Full screen']) {
       const button = within(toolbar).getByRole('button', { name });
       expect(button).toHaveClass('nodrag', 'nopan');
       expect(button).not.toHaveTextContent(name);
@@ -489,7 +495,7 @@ describe('Canvas view', () => {
       ['Show: Everything', 'Show: Everything'],
       ['Focus', 'Focus: select an agent to focus on it'],
       ['Token heatmap', 'Token heatmap: shade agents by the tokens of their subtree'],
-      ['Hide finished older than 1 day', 'Hiding ended sessions and finished turns older than 1 day'],
+      ['Hide cleared, and finished older than 1 day', 'Hiding cleared sessions, and ended sessions and finished turns older than 1 day'],
       ['Full screen', 'Full screen'],
     ];
     for (const [name, hint] of hints) {
@@ -520,7 +526,7 @@ describe('Canvas view', () => {
     renderCanvas({ ok: true, graph: aged });
     const toolbar = await openCanvas(user);
     expect(screen.queryByText('Old session')).not.toBeInTheDocument();
-    const toggle = within(toolbar).getByRole('button', { name: 'Hide finished older than 1 day' });
+    const toggle = within(toolbar).getByRole('button', { name: 'Hide cleared, and finished older than 1 day' });
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect(toggle).toHaveClass('border-primary', 'bg-primary/10', 'hover:bg-primary/10', 'focus-visible:border-primary');
     expect(toggle).toHaveClass('dark:border-primary', 'dark:bg-primary/10', 'dark:hover:bg-primary/10', 'dark:focus-visible:border-primary');
@@ -528,7 +534,7 @@ describe('Canvas view', () => {
     expect(toggle).not.toHaveClass('dark:bg-input/30');
     expect(toggle).not.toHaveClass('dark:hover:bg-input/50');
     act(() => toggle.focus());
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Hiding ended sessions and finished turns older than 1 day (1 hidden)');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Hiding cleared sessions, and ended sessions and finished turns older than 1 day (1 hidden)');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(await screen.findAllByText('Old session')).not.toHaveLength(0);
@@ -1249,5 +1255,281 @@ describe('Canvas view — models table', () => {
     const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
 
     expect(within(detail).queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('clearing idle and ended sessions', () => {
+  type User = ReturnType<typeof userEvent.setup>;
+  const clearButton = () => screen.getByRole('button', { name: 'Clear idle and ended sessions' });
+  const row = (label: string) =>
+    within(screen.getByRole('tree', { name: 'Canvas outline' })).queryByRole('treeitem', { name: `Session: ${label}` });
+  const toggle = () => screen.getByRole('button', { name: 'Hide cleared, and finished older than 1 day' });
+
+  type Group = TaskGraph['groups'][number];
+  function withGroups(change: (group: Group) => Partial<Group>): TaskGraph {
+    const graph = sampleGraph();
+    return { ...graph, groups: graph.groups.map((each) => (each.kind === 'session' ? { ...each, ...change(each) } : each)) };
+  }
+  const allEnded = () => {
+    const graph = withGroups((group) => (group.id === 'session:s1' ? { status: 'ended', ended_at: NOW - 100 } : {}));
+    // A closed session has nothing running left.
+    return { ...graph, nodes: graph.nodes.map((each) => (each.status === 'running' ? { ...each, status: 'interrupted' as const } : each)) };
+  };
+
+  async function start(result?: TaskGraphResult) {
+    const user: User = userEvent.setup();
+    const view = renderCanvas(result);
+    await openCanvas(user);
+    return { user, ...view };
+  }
+
+  /** The sample graph plus `s3`, idle, with a background agent when `agent` says so. */
+  function withIdle(session: Partial<Group> = {}, agent?: { status: 'running' | 'completed'; at: number }): TaskGraph {
+    const graph = sampleGraph();
+    const idle = graphGroup({ id: 'session:s3', kind: 'session', label: 'Waiting', provider: 'claude', status: 'idle', started_at: NOW - 9000, ...session });
+    const nodes = [graphNode({ id: 'main:s3', kind: 'main', group: 'session:s3', label: 'Main session', status: null, model: null })];
+    if (agent !== undefined) {
+      nodes.push(graphNode({ id: 'span:s3:x', group: 'session:s3', description: 'Background job', background: true, status: agent.status, started_at: agent.at }));
+    }
+    return { ...graph, groups: [...graph.groups, idle], nodes: [...graph.nodes, ...nodes] };
+  }
+
+  /** The canvas with the board feed pushable too: `s3` is what the board knows of it. */
+  async function startIdle(graph: TaskGraph = withIdle()) {
+    const user: User = userEvent.setup();
+    const record = (overrides: Partial<BoardSession>) =>
+      feed([boardSession({ session_id: 's3', status: 'idle', created_at: NOW - 9000, last_activity_at: NOW - 3000, tasks: [], ...overrides })]);
+    let toGraph: (next: TaskGraphResult) => void = () => undefined;
+    let toBoard: (next: BoardFeed) => void = () => undefined;
+    installBridge(
+      fakeBridge({
+        taskBoard: vi.fn(() => Promise.resolve(record({}))),
+        onTaskBoard: vi.fn((listener: (next: BoardFeed) => void) => {
+          toBoard = listener;
+          return () => undefined;
+        }),
+        taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph })),
+        onTaskGraph: vi.fn((_projectId: string, listener: (next: TaskGraphResult) => void) => {
+          toGraph = listener;
+          return () => undefined;
+        }),
+      }),
+    );
+    render(<Board clock={clock} />);
+    await openCanvas(user);
+    return {
+      user,
+      push: (next: TaskGraph) => act(() => toGraph({ ok: true, graph: next })),
+      pushBoard: (overrides: Partial<BoardSession>) => act(() => toBoard(record(overrides))),
+    };
+  }
+
+  it('[spec:canvas-view#S27] clears idle and ended sessions, open PR/MR or not, and keeps what runs', async () => {
+    const graph = withIdle();
+    const { user } = await startIdle({
+      ...graph,
+      nodes: graph.nodes.map((each) =>
+        each.id === 'span:s2:t1' ? { ...each, pr: { kind: 'pr' as const, number: 7, url: 'https://github.com/o/r/pull/7', state: 'open' as const } } : each,
+      ),
+    });
+    expect(row('Old session')).toBeInTheDocument();
+    expect(row('Waiting')).toBeInTheDocument();
+
+    await user.click(clearButton());
+
+    expect(row('Old session')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Expand session Old session' })).not.toBeInTheDocument();
+    expect(row('Waiting')).not.toBeInTheDocument();
+    expect(row('Cart rework')).toBeInTheDocument();
+    // Nothing is left to clear: the button keeps the focus and says why it does nothing.
+    expect(clearButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(clearButton()).toHaveFocus();
+    act(() => clearButton().blur());
+    act(() => clearButton().focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Nothing to clear: every session is running');
+  });
+
+  it('[spec:canvas-view#S27] keeps an idle session whose background agent is running', async () => {
+    const { user } = await startIdle(withIdle({}, { status: 'running', at: NOW - 3000 }));
+    await user.click(clearButton());
+    expect(row('Waiting')).toBeInTheDocument();
+    expect(row('Old session')).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] keeps a cleared idle session hidden when it only gets closed', async () => {
+    const { user, push, pushBoard } = await startIdle();
+    await user.click(clearButton());
+
+    pushBoard({ status: 'ended', ended_at: NOW - 5, last_activity_at: NOW - 5 });
+    expect(row('Waiting')).not.toBeInTheDocument();
+    push(withIdle({ status: 'ended', ended_at: NOW - 5 }));
+    expect(row('Waiting')).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] brings an idle session back on a new prompt, until the next click', async () => {
+    const { user, push, pushBoard } = await startIdle();
+    await user.click(clearButton());
+
+    pushBoard({ last_activity_at: NOW - 20 });
+    expect(row('Waiting')).toBeInTheDocument();
+    // Once seen back, closing it does not hide it again.
+    pushBoard({ status: 'ended', ended_at: NOW - 5, last_activity_at: NOW - 5 });
+    push(withIdle({ status: 'ended', ended_at: NOW - 5 }));
+    expect(row('Waiting')).toBeInTheDocument();
+    await user.click(clearButton());
+    expect(row('Waiting')).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] brings an idle session back when an agent starts in it', async () => {
+    const { user, push } = await startIdle();
+    await user.click(clearButton());
+    push(withIdle({}, { status: 'completed', at: NOW - 30 }));
+    expect(row('Waiting')).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] keeps one that ends later, brings a resumed one back, and clears again', async () => {
+    const { user, push } = await start();
+    await user.click(clearButton());
+
+    push({ ok: true, graph: withGroups((group) => (group.id === 'session:s1' ? { status: 'ended', ended_at: NOW - 100 } : {})) });
+    expect(row('Cart rework')).toBeInTheDocument();
+    expect(row('Old session')).not.toBeInTheDocument();
+
+    const resumed = withGroups((group) => (group.id === 'session:s2' ? { status: 'active', ended_at: null } : {}));
+    const nodes = resumed.nodes.map((each) => (each.id === 'span:s2:t1' ? { ...each, started_at: NOW - 20, ended_at: NOW - 15 } : each));
+    push({ ok: true, graph: { ...resumed, nodes } });
+    expect(row('Old session')).toBeInTheDocument();
+
+    // It was seen running again, so ending once more does not hide it.
+    push({ ok: true, graph: { ...withGroups((group) => (group.id === 'session:s2' ? { ended_at: NOW - 10 } : {})), nodes } });
+    expect(row('Old session')).toBeInTheDocument();
+    await user.click(clearButton());
+    expect(row('Old session')).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] shows them again with the toggle off, and hides them on a press or on Clear', async () => {
+    const { user } = await start();
+    await user.click(clearButton());
+
+    await user.click(toggle());
+    expect(row('Old session')).toBeInTheDocument();
+    await user.click(toggle());
+    expect(row('Old session')).not.toBeInTheDocument();
+    act(() => toggle().blur());
+    act(() => toggle().focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('(1 hidden)');
+
+    await user.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    await user.click(clearButton());
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(row('Old session')).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] says so when nothing is left, leaves full screen and offers the way back', async () => {
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: allEnded() }, [], { status: 'ended', ended_at: NOW - 100, last_activity_at: NOW - 100 });
+    await openCanvas(user);
+    await user.click(screen.getByRole('button', { name: 'Full screen' }));
+    await user.click(screen.getByRole('button', { name: 'Expand outline' }));
+
+    await user.click(clearButton());
+
+    expect(screen.getByText(/was cleared or finished more than 1 day ago, and is hidden/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('[inert]')).toBeNull();
+    const back = screen.getByRole('button', { name: 'Show hidden sessions' });
+    expect(back).toHaveFocus();
+    await user.click(back);
+    expect(await screen.findByRole('toolbar', { name: 'Canvas controls' })).toBeInTheDocument();
+  });
+
+  async function startInWorkspace(state: NavigationState) {
+    const user: User = userEvent.setup();
+    let toGraph: (next: TaskGraphResult) => void = () => undefined;
+    const bridge = fakeBridge({
+      taskBoard: vi.fn(() => Promise.resolve(feed())),
+      onTaskBoard: vi.fn(() => () => undefined),
+      taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
+      onTaskGraph: vi.fn((_projectId: string, listener: (next: TaskGraphResult) => void) => {
+        toGraph = listener;
+        return () => undefined;
+      }),
+    });
+    installBridge(bridge);
+    const view = render(
+      <WorkspaceProvider initialState={state}>
+        <Board clock={clock} />
+      </WorkspaceProvider>,
+    );
+    await openCanvas(user);
+    const push = (graph: TaskGraph) => act(() => toGraph({ ok: true, graph }));
+    return { user, bridge, view, push };
+  }
+
+  it('[spec:canvas-view#S27] saves nothing more when the same graph arrives again after a clear or a return', async () => {
+    const { user, bridge, push } = await startInWorkspace(DEFAULT_NAVIGATION_STATE);
+    const pause = () => act(() => new Promise<void>((resolve) => window.setTimeout(resolve, SAVE_DELAY_MS + 100)));
+    const saves = () => vi.mocked(bridge.saveNavigationState).mock.calls.length;
+    await user.click(clearButton());
+    await pause();
+    const cleared = saves();
+    push(sampleGraph());
+    push(sampleGraph());
+    await pause();
+    expect(saves()).toBe(cleared);
+
+    const graph = sampleGraph();
+    const resumed = {
+      ...graph,
+      groups: graph.groups.map((each) => (each.id === 'session:s2' ? { ...each, status: 'idle' as const, ended_at: null } : each)),
+      nodes: graph.nodes.map((each) => (each.id === 'span:s2:t1' ? { ...each, ended_at: NOW - 15 } : each)),
+    };
+    push(resumed);
+    await pause();
+    const returned = saves();
+    expect(returned).toBe(cleared + 1);
+    push(structuredClone(resumed));
+    push(structuredClone(resumed));
+    await pause();
+    expect(saves()).toBe(returned);
+  });
+
+  it('[spec:canvas-view#S27] says finished when an old mark is not what hides the sessions', async () => {
+    const user = userEvent.setup();
+    const graph = allEnded();
+    const aged = { ...graph, groups: graph.groups.map((each) => (each.kind === 'session' ? { ...each, started_at: NOW - 200_000, ended_at: NOW - 190_000 } : each)) };
+    installBridge(
+      fakeBridge({
+        taskBoard: vi.fn(() => Promise.resolve(feed([], { status: 'ended', ended_at: NOW - 190_000, last_activity_at: NOW - 190_000 }))),
+        onTaskBoard: vi.fn(() => () => undefined),
+        taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: { ...aged, nodes: aged.nodes.map((each) => ({ ...each, pr: null, started_at: null, ended_at: null })) } })),
+        onTaskGraph: vi.fn(() => () => undefined),
+      }),
+    );
+    render(
+      <WorkspaceProvider initialState={{ ...DEFAULT_NAVIGATION_STATE, clearedSessions: { 'proj-a': { gone: NOW } } }}>
+        <Board clock={clock} />
+      </WorkspaceProvider>,
+    );
+    await user.click(within(await screen.findByRole('group', { name: 'View' })).getByRole('button', { name: 'Canvas' }));
+    expect(await screen.findByText(/finished more than 1 day ago and is hidden/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show finished sessions' })).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S27] survives a restart, per project', async () => {
+    const other = { ...DEFAULT_NAVIGATION_STATE, clearedSessions: { 'proj-b': { s2: NOW } } };
+    const first = await startInWorkspace(other);
+    // Another project's clearing hides nothing here.
+    expect(row('Old session')).toBeInTheDocument();
+    await first.user.click(clearButton());
+    first.view.unmount();
+    const saved = { ...other, clearedSessions: { 'proj-b': { s2: NOW }, 'proj-a': { s2: NOW - 5000 } } };
+    expect(first.bridge.saveNavigationState).toHaveBeenLastCalledWith(saved);
+    cleanup();
+
+    await startInWorkspace(saved);
+    expect(row('Cart rework')).toBeInTheDocument();
+    expect(row('Old session')).not.toBeInTheDocument();
   });
 });

@@ -7,8 +7,46 @@ Supported providers:
 | Provider | CLI | Install script | Agent file form | Command invocation | Hook binding |
 | --- | --- | --- | --- | --- | --- |
 | **claude** | Claude Code | `scripts/install.sh` (existing) | `agents/*.md` symlinked to `.claude/agents/dev-team/` | `/devteam:<name>` (subdir-derived) | `.claude/settings.json` (existing) |
-| **opencode** | opencode TUI/CLI | `scripts/install-opencode.sh` | `.opencode/agents/<name>.md` (`mode: all`; `orchestrator` is `mode: primary`) | `/devteam:<name>` (inline in `.opencode/opencode.json` `command` object — NOT file-based, see note below) | `.opencode/plugins/dev-team-agents.ts` → `scripts/hooks/*.sh` |
+| **opencode** | opencode 1.18.29+ or 2.3.0+ (TUI/CLI) | `scripts/install-opencode.sh` | `.opencode/agents/<name>.md` (`mode: all`; `orchestrator` is `mode: primary`) | `/devteam:<name>` (inline in `.opencode/opencode.json` `command` object — NOT file-based, see note below) | `.opencode/plugins/dev-team-agents.ts` → `scripts/hooks/*.sh` |
 | **codex** | OpenAI Codex CLI | `scripts/install-codex.sh` | `.codex/agents/<name>.toml` | `$devteam-<name>` | `.codex/hooks.json` → `scripts/hooks/*.sh` |
+
+### opencode versions
+
+The opencode plugin supports opencode **1.18.29 or later** on the 1.x line and **2.3.0 or later** on the 2.x line. Older 1.x versions are not supported or tested; upstream documents the object form from 1.18.29. Both lines load one file, `.opencode/plugins/dev-team-agents.ts`, which exports one default object. opencode 1.x calls its `server()` function. opencode 2.x calls its `setup()` function, which translates the 2.x hooks into the 1.x calls. The same bash hook scripts run on both lines, with the limits below. The decision is in [ADR-0129](development/adrs/0129-one-opencode-plugin-file-serves-1x-and-2x-through-one-default-export.md).
+
+| Plugin role | opencode 1.x (1.18.29+) | opencode 2.x (2.3.0+) |
+|---|---|---|
+| Export | `server()` on the default export | `setup(ctx)` on the default export |
+| Prompt text (review, request and issue detection) | `chat.message` | `session` hook `prompt` |
+| Text added to the system context | `experimental.chat.system.transform` | `session` hook `context` |
+| Before a tool call | `tool.execute.before`: `bash`, `task`, `filePath` | `tool` hook `execute.before`: `shell`, `subagent`, `path` |
+| After a tool call | `tool.execute.after` | `tool` hook `execute.after` |
+| Compaction | `experimental.session.compacting` | `session` hook `compaction` |
+| Turn ended (Stop) | event `session.idle` | `session` hook `experimental.idle` (2.3.0+) |
+| Approval decision | `permission.ask` | `permission` hook `evaluate`, acted on only when it asks |
+| Session renamed | event `session.updated` | event `session.renamed` |
+| Compaction ended | event `session.compacted` | event `session.compaction.ended` |
+| Approval asked | event `permission.asked` | event `permission.asked`, with `action` and `resources` |
+
+**Known limits on 2.x:**
+
+- In the TUI, a config slash command reaches the prompt hook already expanded. Review-command and request detection miss `/devteam:*` there. `opencode run "/devteam:..."` passes the text as typed, so detection works.
+- A subagent runs in the background. Its report reaches the post-tool-use hook when the child session goes idle, not at launch.
+- Stop is held back while a subagent or Code Mode job of the session is still running.
+- On 2.x the `todowrite` tool is off by default, so the task board gets no todo list unless the user turns it on (`experimental.todo: true` in the opencode config, or `OPENCODE_FLAGS=todo`). The reviewer read this in the 2.5.1 binary. It was not tested live.
+- 2.x has no log API. Plugin warnings go to the server's stderr.
+- 2.0 to 2.2 load the plugin, but a successful turn runs no Stop.
+- With opencode's experimental `full_codemode` on (off by default), a script can write files through `Bun.write` without a tool call, so the file guards do not see it.
+- On 2.x, `setup` rejects when the `execute.before` hook cannot be registered. The plugin fails to load and opencode reports it, and no devteam guard runs in that session. A failed `permission.evaluate` registration only logs a warning.
+- `devteam doctor` does not check the opencode version, so an unsupported version is not detected.
+
+**Verified live on opencode 2.5.1:** plugin load, the language line, session start once, a guard refusal of an edit, the shell post-tool-use hook with its exit code, the subagent report at child idle, and Stop after a failed turn. Two more were checked with stub hook scripts: text a compaction hook prints reaches the compaction request's system prompt, and a deny from the autopilot permission hook on a call whose rule asks blocks that call (`Permission denied: shell`). The `permission.bash` rules devteam writes into `opencode.json` also apply to 2.x's `shell` tool. The real `pre-compact.sh` prints nothing for opencode, so the compaction path carries no devteam text in a live run.
+
+**Verified live on opencode 1.18.29:** plugin load through `server()`, the language line, session start and the prompt hook, the shell post-tool-use hook with `exit_code: 0`, a guard refusal that blocked a write to an existing file, a pre-tool-use dispatcher timeout that refused the call, the subagent report with its session id, model and token usage, and Stop for the root and the child session.
+
+**Not verified live on 1.x:** autopilot continuation, `permission.asked` / `permission.ask`, interrupted turns, compaction, slash commands typed in the TUI, and MCP tool names. No other 1.x version was run.
+
+**Not verified live on 2.x:** autopilot continuation, the `permission.asked` notice, interrupted turns, MCP tool names, and Code Mode. No version other than 1.18.29 and 2.5.1 was run.
 
 The slash-command UX is preserved across providers where possible:
 
@@ -100,19 +138,22 @@ Checked 2026-12-05. The gate reads the live tool list on each run, so a stale ro
 
 ## Native sprint conversations
 
-The sprint graph and durable orchestration contracts are shared. The native-fork strategy additionally
-requires a host that exposes conversation creation, metadata, messaging and waiting tools; Codex
-Desktop can expose these while Codex CLI does not necessarily do so. Commands discover capabilities
-before offering the strategy. A subagent or a linked worktree is not reported as a native fork.
+The sprint graph is shared by all providers. An unattended Codex run additionally uses durable
+orchestration records and requires a host that exposes conversation creation, metadata, messaging
+and waiting tools; Codex Desktop can expose these while Codex CLI does not necessarily do so. It
+discovers those capabilities before starting. A subagent or a linked worktree is not reported as a
+fork.
 
-Native identity is established through provider events and native conversation metadata, never from
-an agent-authored parent/session ID. A queued fork is reconciled before another is created. Worktree
-bootstrap checks the actual checkout because native forks can start detached from a branch.
-The orchestration's bounded consent admits only its registered children; ordinary Autopilot runs
-retain their existing session ownership and base-branch restrictions.
+An attended orchestrated request works on every provider and forks the session where the surface can: each sprint runs in a fork titled `Sprint <n>: <sprint name>`. Claude Desktop, the Claude CLI and opencode have been observed forking, titling and answering a fork. Codex Desktop is proven only for creating a fork, and the Codex CLI cannot run a sprint in a fork because its sandbox blocks the commit. A fork that cannot be made is reported, and the user chooses how to continue. After a confirmed merge the parent archives that fork session, unless it shares a worktree with another session, and keeps its conversation. With `sprint_execution_strategy=native-forks`, `/devteam:sprint <scope> --all` uses session forks on every provider that can create them; `--orchestrate` and plain-language requests use forks whatever the setting says. The default stays `worktree`, and the preference never starts an unattended run or authorizes a merge. Unattended runs remain Codex-only. The procedure and per-provider operations are in [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md) and its `references/fork-providers.md`.
+
+In an unattended Codex run, identity is established through provider events and native conversation
+metadata, never from an agent-authored parent/session ID. A queued fork is reconciled before another
+is created. Worktree bootstrap checks the actual checkout because native forks can start detached
+from a branch. That run's bounded consent admits only its registered children; ordinary Autopilot
+runs retain their existing session ownership and base-branch restrictions.
 
 Sidebar grouping and named conversations use host tools when available. Native task lists are
-projections of the durable state: a surface with only one active task cannot accurately display
+projections of the run's state: a surface with only one active task cannot accurately display
 several concurrent sprint rows. Quiet mode changes chat output, not monitoring or quality gates.
 The canonical procedure is [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md).
 
@@ -190,11 +231,11 @@ is an explicit incomplete occurrence, not invented content or a transcript copy.
 | **Codex** | `SessionEnd` (`codex-rs/hooks/src/events/session_end.rs`: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `reason`) | — | Marks session ended | Raises `tasks.session_abandoned` if tasks remain |
 | **Codex** | Existing `PreToolUse` | `update_plan` | Replace | Matched by normalized content |
 | **Codex** | `SubagentStart` / `SubagentStop` (0.160+) | — | Links agent ids, settles task, reads review-result marker | Codex-only: Claude Code's `Agent`/`Task` calls already reach Pre/PostToolUse, so a second source would double-settle; opencode has no such event |
-| **opencode** | Plugin `tool.execute.before` | `todowrite` | Replace | `args.todos[].id` |
+| **opencode** | Plugin `tool.execute.before` | `todowrite` (2.x: off by default, see [opencode versions](#opencode-versions)) | Replace | `args.todos[].id` |
 
 **Codex task board note.** The `update_plan` tool ships **off by default** in Codex 0.160+. Without it, approved plans cannot reach the task board. Enable with `[tools.update_plan] enabled = true` in `~/.codex/config.toml` or a trusted project's `.codex/config.toml`. `devteam doctor` warns when the setting is off (category `task-board`). `devteam` does not write Codex config (ADR-0033).
 
-**In Review capture per provider** (spec `docs/specs/task-board.md` § In Review; payload shapes verified from source — Claude Code hooks reference, openai/codex @ `92bc601`, `@opencode-ai/plugin` 1.18.33):
+**In Review capture per provider** (spec `docs/specs/task-board.md` § In Review; payload shapes verified from source — Claude Code hooks reference, openai/codex @ `92bc601`, `@opencode-ai/plugin` 1.18.33). The opencode column uses 1.x hook names; [opencode versions](#opencode-versions) maps them to 2.x:
 
 | Signal | Claude Code | Codex | opencode |
 | --- | --- | --- | --- |
@@ -245,6 +286,7 @@ opencode's usage comes from the plugin's SDK calls: these are verified against s
 | Merge `/devteam:merge` (`git merge <ref>`) | `PostToolUse` on `Bash`, command contains `git merge`, success = no `CONFLICT`/`fatal`/`error:` in output | `PostToolUse` on `Bash` | `tool.execute.after` on `bash` |
 | Issue refs in prompt | `UserPromptSubmit`, `prompt` | `UserPromptSubmit`, `prompt` | plugin `chat.message` → `{session_id, prompt}` |
 | Conversation language (`04-language.sh`) | `UserPromptSubmit` stdout → context | `UserPromptSubmit` stdout → developer context | plugin `chat.message` captures the `[DEVTEAM:LANGUAGE]` line; `experimental.chat.system.transform` adds it to that session's system prompt |
+| Closing format (`07-closing-format.sh`, ADR-0128) | `UserPromptSubmit` stdout → context | `UserPromptSubmit` stdout → developer context | plugin `chat.message` captures the `[DEVTEAM:CLOSING]` line; `experimental.chat.system.transform` adds it to that session's system prompt, as for `[DEVTEAM:LANGUAGE]`, except that it is withheld from child sessions |
 | Command use (`command-usage.json`, ADR-0030) | `UserPromptSubmit`, `prompt` (`/devteam:<name>`) | `UserPromptSubmit`, `prompt` (`$devteam-<name>`) | plugin `chat.message` → `{session_id, prompt}`; same unverified raw-vs-expanded caveat as review commands |
 | Branch name refs | Hook call's `branch` (git `rev-parse --abbrev-ref HEAD`) | Hook call's `branch` | Hook call's `branch` |
 
@@ -262,9 +304,9 @@ Codex confirmed: `exec_command` and `write_stdin` completion fire `PostToolUse` 
 
 **Session-start hints (Docker).** The session-start hint from `devteam docker status --hint` is queued on the context-hints channel (ADR-0048). On opencode the plugin sends the session id with `session.created`, which the hook needs to queue it for that session. Docker write commands (`up --apply`, `down`, `stop`, `clean --apply`, `map --apply`) carry provider ask rules on all three providers, and the `--stream` variants of `up --apply` and `down` match the same rules (ADR-0081, ADR-0085).
 
-Hint delivery on Codex is therefore immediate, the same as on Claude Code. The opencode `exit_code` key names are not verified against a live session: the plugin reads `exit`, `exitCode`, `exit_code` and `returncode` from the metadata, and when the metadata carries none of them, the payload has no `exit_code` field at all.
+Hint delivery on Codex is therefore immediate, the same as on Claude Code. The opencode `exit_code` key is verified live on 1.18.29 (`exit_code: 0`) and 2.5.1. The plugin reads `exit`, `exitCode`, `exit_code` and `returncode` from the metadata, and when the metadata carries none of them, the payload has no `exit_code` field at all.
 
-opencode notes (unverified): `tool.execute.after` behavior for bash non-zero exit is not verified live.
+opencode notes: the shell's exit code reached the post-tool-use hook in a live run on opencode 1.18.29 and 2.5.1.
 
 Issue refs are captured from the user prompt (Jira: project-key-N pattern; GitHub: owner/repo#N or closing keywords), the session branch name (a Jira key of the bound project only, word-bounded by separators; never a GitHub ref), and task text (agent-written). Refs are stored only when a binding is configured (Jira requires site_url + project_key; GitHub requires api_url + a repository that a git remote on the GitHub web host also names); refs with no binding are neither stored nor displayed. A GitHub ref, from any source, must name the bound repository or one a git remote on the web host names.
 
@@ -278,7 +320,7 @@ A PR/MR created in another bound project's checkout (`cd ../other && gh pr creat
 |---|---|---|---|
 | Claude Code | `PreToolUse` on `AskUserQuestion` | `Notification` with `notification_type: permission_prompt` (about 6 s after the prompt) | `hooks.EVENTS` (`devteam bind`), `install.sh` for a v2 install |
 | Codex | `PreToolUse` on `request_user_input` / `request_user_input_async` | `PermissionRequest` | `codex_hooks_merge.MANAGED_EVENTS`; a new project hook runs only once approved in `/hooks` |
-| opencode | `tool.execute.before` on `question` (sent as `AskUserQuestion`) | bus event `permission.asked` (`permission.v2.asked` too), read from the 1.18 runtime; `permission.ask` is the plugin hook autopilot uses to deny (below) | the plugin's `event` handler; an ask in a child session is named after its parent |
+| opencode | `tool.execute.before` on `question` (sent as `AskUserQuestion`) | bus event `permission.asked` (`permission.v2.asked` too), read from the 1.18 runtime (2.x: the same name, with `action` and `resources`, not verified live); `permission.ask` is the plugin hook autopilot uses to deny (below) | the plugin's `event` handler; an ask in a child session is named after its parent |
 
 **Desktop preparation.** The desktop app's Settings screen provides a temporary keep-awake switch
 backed by Electron's `prevent-app-suspension` request. It is memory-only, starts off after restart,
@@ -301,13 +343,13 @@ The provider tabs copy only the exact `start` command. Review the project's hook
 | Codex | One `PermissionRequest` group holds two hooks, in order: `autopilot-permission.sh`, then `session-waiting.sh`. The hooks run only once trusted in `/hooks` | Deny format unconfirmed | Set the approval policy to `never` in the pre-flight |
 | opencode | The plugin's `permission.ask` hook sits beside the `permission.asked` event in the table above | Unverified | The pre-flight's permission-config check |
 
-Two more points on opencode are unverified. The `session.idle` re-prompt that would continue a stopped turn has not been checked. Without it the run stays `active` with no turn running: the 24 h hard maximum is applied only when something reads the record (a later Stop check, or the next `devteam autopilot start`, which ends the old run as `expired`), and `/devteam:autopilot stop` or the user typing (which pauses it) ends or pauses it earlier. `devteam autopilot report` and `/devteam:autopilot review` work from the record (ADR-0089 § 10). Chosen arming from a `question` option (`tool.execute.after`) is also unverified, so typed arming (`/devteam:autopilot start`) is the dependable path; a typed arming records no authorization, so that run neither pushes nor opens a PR (push and draft PR come only from the chosen pre-flight label).
+Two more points on opencode are unverified. The re-prompt that would continue a stopped turn (`session.idle` on 1.x, `experimental.idle` on 2.x) has not been checked on either line. Without it the run stays `active` with no turn running: the 24 h hard maximum is applied only when something reads the record (a later Stop check, or the next `devteam autopilot start`, which ends the old run as `expired`), and `/devteam:autopilot stop` or the user typing (which pauses it) ends or pauses it earlier. `devteam autopilot report` and `/devteam:autopilot review` work from the record (ADR-0089 § 10). Chosen arming from a `question` option (`tool.execute.after`) is also unverified, so typed arming (`/devteam:autopilot start`) is the dependable path; a typed arming records no authorization, so that run neither pushes nor opens a PR (push and draft PR come only from the chosen pre-flight label).
 
 The autopilot guard ties a tool call to a run by its session id. Claude Code sub-agents carry the main session's id. The opencode plugin sends each call's root session, following the parent links, so the run's child and grandchild sessions are guarded. Whether a Codex sub-agent's `PreToolUse` payload carries the parent's id is unverified; a call the guard cannot tie to the run passes, while the permission-prompt deny and the approval policy still apply. On every provider a run's remote actions go only through `devteam autopilot push`, `merge` and `draft-pr`; the guard denies any other shell command or MCP tool that mentions push, merge, publish, deploy, release or upload. It reads the shell command from `tool_input.command`, and from `tool_input.cmd` for a Codex `exec_command`, so Codex shell calls are guarded like the others. The guard is best-effort against an injected or mistaken one-line call, not a boundary against an agent running as the same OS account; branch protection on the base branch, no force-push and a repository-scoped token are the controls that hold (ADR-0089 § 4). Autopilot is not wired by the v2 `install.sh` and is unsupported there (ADR-0089 § 10).
 
 The prompt prefixes of a scheduled wake-up, scheduled task or background-task hand-back (`AUTOMATION_PROMPTS` in `scripts/lib/devteam/autopilot.py`) are unconfirmed: a wake-up whose text matches none pauses the run as if the user typed, and `/devteam:autopilot resume` continues it (ADR-0089 § 10).
 
-opencode notes (unverified against a live session): `tool.execute.before`/`after` forward `callID` as `tool_use_id`, and the plugin keeps the `task` call's `subagent_type` (keyed by `callID`, 256 entries) for the matching `after`, since `after` may not repeat the args. Whether `chat.message` delivers a slash command raw (`/devteam:review`) or already expanded into its template is not confirmed: the plugin detects the command from the raw text of the parts, or rebuilds it from `input.command`/`input.arguments` if opencode provides them; if it delivers only the expanded template, a review command is still caught when the template text carries a review keyword, but not as a command (a keyword-only window that closes unread is dismissed). The task-board hooks run with a 12 s timeout instead of 5 s because the session record lock waits up to 10 s; a shorter kill would lose the write. The PreToolUse dispatcher (`pre-tool-use.sh`) has a 20 s timeout (`PRE_TOOL_HOOK_TIMEOUT_MS`), covering 10 s of task-board lock wait, 5 s of autopilot guard budget and 2 s of refusal log, plus process starts. On opencode a dispatcher still running at 20 s is ended and the call is refused (ADR-0089 § 19). On macOS and Linux the whole process group ends; on Windows `taskkill /T` ends bash, but the commands Git Bash started can outlive it (ADR-0026). On Claude Code and Codex the provider owns the timeout (600 s by default), and a hook killed at that timeout still lets the tool call through.
+opencode notes: the `before` and `after` hooks ran live on 1.18.29 and 2.5.1 (a guard refusal, a subagent report). The plugin forwards `callID` as `tool_use_id` (seen live on 1.18.29), and keeps the `task` call's `subagent_type` (keyed by `callID`, 256 entries) for the matching `after`, since `after` may not repeat the args. On 1.x, whether `chat.message` delivers a slash command raw (`/devteam:review`) or already expanded into its template is not confirmed: the plugin detects the command from the raw text of the parts, or rebuilds it from `input.command`/`input.arguments` if opencode provides them; if it delivers only the expanded template, a review command is still caught when the template text carries a review keyword, but not as a command (a keyword-only window that closes unread is dismissed). The task-board hooks run with a 12 s timeout instead of 5 s because the session record lock waits up to 10 s; a shorter kill would lose the write. The PreToolUse dispatcher (`pre-tool-use.sh`) has a 20 s timeout (`PRE_TOOL_HOOK_TIMEOUT_MS`), covering 10 s of task-board lock wait, 5 s of autopilot guard budget and 2 s of refusal log, plus process starts. On opencode a dispatcher still running at 20 s is ended and the call is refused (ADR-0089 § 19). On macOS and Linux the whole process group ends; on Windows `taskkill /T` ends bash, but the commands Git Bash started can outlive it (ADR-0026). On Claude Code and Codex the provider owns the timeout (600 s by default), and a hook killed at that timeout still lets the tool call through.
 
 Codex fires `PreToolUse` for `update_plan` — confirmed in the Codex source (openai/codex @ `92bc601`) and pinned by a test replaying that exact payload, not yet observed in a live session. If a Codex release stops firing it, Codex sessions simply do not appear on the board; nothing fails.
 

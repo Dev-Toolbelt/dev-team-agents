@@ -1,7 +1,8 @@
 <!--
 Reference data for setup-health-check fix-patterns.md § Auto-fix for a stale routing section.
 Every line the `## dev-team-agents` block carried while its marker was
-`devteam:routing v8`, with its `[placeholder]` values: the last v8 block. A line of a project's
+`devteam:routing v8`, with its `[placeholder]` values: the last v8 block, then
+the earlier wording of the lines that changed without a marker bump. A line of a project's
 section counts as unedited only when it appears here verbatim (a filled placeholder value
 excepted). Not a template — never copy this into a project.
 -->
@@ -55,4 +56,10 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 All generated documents are in English unless a document says otherwise. Replies use plain words: the answer or result first, one idea per sentence, no restated request, no narration of visible steps, no closing recap; code, paths, commands, errors and required formats stay exact.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
 A request to work autonomously, overnight or without being asked starts nothing by itself: ask question 6 of `.dev-team-agents/skills/shared/autopilot/SKILL.md` § Next-step Questions. Only the user's typed command or a chosen `Autopilot…` option arms a run (§ When It Applies).
+```
+
+Earlier wording of v8 lines:
+
+```markdown
+A request to work autonomously, overnight or without being asked starts nothing by itself: ask question 6 of `autopilot` skill § Next-step Questions. Only the user's typed command or a chosen `Autopilot…` option arms a run (§ When It Applies).
 ```

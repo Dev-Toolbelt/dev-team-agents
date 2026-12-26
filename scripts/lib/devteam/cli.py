@@ -3217,8 +3217,9 @@ def build_parser():
             help="an in-progress task older than this is stale (default 3600)",
         )
         action.add_argument(
-            "--ended-after", type=int, default=tasks.DEFAULT_ENDED_AFTER, metavar="SECONDS",
-            help="a session unseen for this long counts as ended (default 21600)",
+            "--ended-after", type=int, default=None, metavar="SECONDS",
+            help="a session unseen for this long counts as ended (default {}, or {} when idle with "
+            "nothing running)".format(tasks.DEFAULT_ENDED_AFTER, tasks.IDLE_ENDED_AFTER),
         )
 
     tasks_record = leaf(tasks_parser, "record", help="hook-only: fold a todo-tool payload from stdin into its session")

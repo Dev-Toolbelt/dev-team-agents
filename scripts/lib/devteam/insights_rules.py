@@ -141,7 +141,7 @@ def _needless_spawn(agents, out, short):
         out.append(_suggest(
             "needless-spawn", subject,
             "{} used no tool in {:.0%} of its runs".format(row["agent"], row["zero_tool_share"]),
-            "Check the spawn-classifier triggers that start it (skills/shared/spawn-classifier/SKILL.md): "
+            "Check the spawn-classifier triggers that start it (.dev-team-agents/skills/shared/spawn-classifier/SKILL.md): "
             "a run with no tool call may not have needed the agent.",
             {"zero_tool_share": row["zero_tool_share"], "runs_with_known_tools": row["tool_uses_known"]},
             row["tool_uses_known"], row["sessions"], row["examples"],

@@ -96,6 +96,20 @@ export interface OutlinePatch {
 export const OUTLINE_MIN_WIDTH = 288;
 export const OUTLINE_MAX_WIDTH = 2000;
 
+/** Per session id, the activity (epoch seconds) that was on screen when the session was cleared. */
+export type ClearedMarks = Readonly<Record<string, number>>;
+
+/**
+ * Per project id, the sessions cleared from the canvas (spec canvas-view S27): hidden, never
+ * deleted. One moment per session, so clearing one never reaches another's unseen activity.
+ */
+export type ClearedSessions = Readonly<Record<string, ClearedMarks>>;
+
+/** Past these, the entries written longest ago are dropped. */
+export const MAX_CLEARED_PROJECTS = 100;
+export const MAX_CLEARED_PER_PROJECT = 500;
+const SESSION_ID_MAX_LENGTH = 200;
+
 export interface NavigationState {
   /** The tabs after the fixed All projects tab, in strip order: pinned ones first. */
   readonly tabs: readonly NavigationTab[];
@@ -103,6 +117,7 @@ export interface NavigationState {
   readonly activeTabId: string | null;
   readonly sidebarCollapsed: boolean;
   readonly outline?: OutlineView;
+  readonly clearedSessions?: ClearedSessions;
 }
 
 /** `state` is what was written. */
@@ -162,6 +177,57 @@ export function normalizeOutline(value: unknown): OutlineView | undefined {
   return { ...(collapsed === true ? { collapsed: true as const } : {}), ...(kept > OUTLINE_MIN_WIDTH ? { width: kept } : {}) };
 }
 
+/** The usable entries, at most `limit` of the last written; `undefined` when there is none. */
+function keptEntries<Value>(
+  value: unknown,
+  maxKeyLength: number,
+  limit: number,
+  read: (raw: unknown) => Value | undefined,
+): Readonly<Record<string, Value>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const kept = Object.entries(value).flatMap(([key, raw]): [string, Value][] => {
+    const kept_ = key !== '' && key.length <= maxKeyLength ? read(raw) : undefined;
+    return kept_ === undefined ? [] : [[key, kept_]];
+  });
+  // `fromEntries` defines own properties, so an id such as `__proto__` stays plain data.
+  return kept.length === 0 ? undefined : Object.fromEntries(kept.slice(-limit));
+}
+
+const readMoment = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : undefined);
+const readMarks = (raw: unknown) => keptEntries(raw, SESSION_ID_MAX_LENGTH, MAX_CLEARED_PER_PROJECT, readMoment);
+
+export function normalizeClearedSessions(value: unknown): ClearedSessions | undefined {
+  return keptEntries(value, PROJECT_ID_MAX_LENGTH, MAX_CLEARED_PROJECTS, readMarks);
+}
+
+export function clearedMarks(cleared: ClearedSessions | undefined, projectId: string): ClearedMarks | undefined {
+  return cleared !== undefined && Object.hasOwn(cleared, projectId) ? cleared[projectId] : undefined;
+}
+
+/** `cleared` with the project's marks replaced and moved last; `undefined` marks drop the project. */
+function replaceProject(cleared: ClearedSessions | undefined, projectId: string, marks: ClearedMarks | undefined): ClearedSessions | undefined {
+  const others = Object.entries(cleared ?? {}).filter(([id]) => id !== projectId);
+  return normalizeClearedSessions(Object.fromEntries(marks === undefined ? others : [...others, [projectId, marks]]));
+}
+
+/** `cleared` with these sessions cleared too; the same value when that changes nothing. */
+export function withClearedSessions(cleared: ClearedSessions | undefined, projectId: string, marks: ClearedMarks): ClearedSessions | undefined {
+  const was = Object.entries(clearedMarks(cleared, projectId) ?? {});
+  const before = new Map(was);
+  const added = Object.entries(marks).filter(([id, at]) => !(before.has(id) && before.get(id)! >= at));
+  if (added.length === 0) return cleared;
+  const ids = new Set(added.map(([id]) => id));
+  return replaceProject(cleared, projectId, readMarks(Object.fromEntries([...was.filter(([id]) => !ids.has(id)), ...added])));
+}
+
+/** `cleared` without these sessions; the same value when none of them was there. */
+export function withoutClearedSessions(cleared: ClearedSessions | undefined, projectId: string, sessionIds: readonly string[]): ClearedSessions | undefined {
+  const was = Object.entries(clearedMarks(cleared, projectId) ?? {});
+  const gone = new Set(sessionIds);
+  const left = was.filter(([id]) => !gone.has(id));
+  return left.length === was.length ? cleared : replaceProject(cleared, projectId, readMarks(Object.fromEntries(left)));
+}
+
 /**
  * A valid state for any input, without throwing. A tab with no usable id or project is dropped,
  * as are a repeated tab id (the first wins) and project tabs past the limit. An unknown section or
@@ -175,6 +241,7 @@ export function normalizeNavigationState(value: unknown): NavigationState {
   if (!isRecord(value)) return DEFAULT_NAVIGATION_STATE;
   const { allProjectsSection, tabs: rawTabs, activeTabId, sidebarCollapsed, outline: rawOutline } = value;
   const outline = normalizeOutline(rawOutline);
+  const clearedSessions = normalizeClearedSessions(value['clearedSessions']);
   const tabs: NavigationTab[] = [];
   const seen = new Set<string>();
   let projectTabs = 0;
@@ -199,5 +266,6 @@ export function normalizeNavigationState(value: unknown): NavigationState {
     activeTabId: shown,
     sidebarCollapsed: sidebarCollapsed === true,
     ...(outline !== undefined ? { outline } : {}),
+    ...(clearedSessions !== undefined ? { clearedSessions } : {}),
   };
 }

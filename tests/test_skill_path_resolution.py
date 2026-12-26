@@ -61,6 +61,15 @@ class SourceFormTest(unittest.TestCase):
                             offenders.append("{}:{}: skills/{}".format(rel, n, target))
         self.assertEqual(offenders, [], "write these as .dev-team-agents/skills/...")
 
+    def test_cli_messages_to_the_agent_name_the_resolvable_path(self):
+        for rel in ("autopilot_guard.py", "devteam/autopilot.py", "devteam/docker.py", "devteam/insights_rules.py"):
+            with self.subTest(file=rel):
+                lines = (REPO_ROOT / "scripts/lib" / rel).read_text(encoding="utf-8").splitlines()
+                # A comment speaks to a contributor of this repository, where the bare path resolves.
+                text = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+                self.assertIn(PREFIX + "skills/shared/", text)
+                self.assertEqual(BARE_REFERENCE.findall(text), [], "write these as .dev-team-agents/skills/...")
+
     def test_delegated_idiom_notes_point_at_the_runtime_tree(self):
         tool_map = json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8"))
         for provider in providers.ALL_PROVIDERS:

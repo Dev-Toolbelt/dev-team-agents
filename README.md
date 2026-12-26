@@ -132,6 +132,8 @@ With `gitleaks` installed, a `git commit` an agent runs is scanned first and ref
 
 Run the command from your **project root**. The Claude installer asks for your preferred conversation language. opencode and Codex CLI are **not bundled** in the Claude slim install — they bootstrap on demand via `install-provider.sh`.
 
+opencode needs **1.18.29 or later** on the 1.x line, or **2.3.0 or later** on the 2.x line. The plugin runs on both. See [supported opencode versions](docs/providers.md#opencode-versions).
+
 > Full model-tier map, known limitations, and adding a new provider: [docs/providers.md](docs/providers.md)
 
 Each tier carries an ordered model priority list, resolved to the first model your provider reports as available on this machine (with fail-open to the primary entry when nothing matches).
@@ -304,7 +306,7 @@ Curious how the agents and commands actually get used? See the latest anonymous 
 
 ## Slash Commands
 
-After installation, Claude Code and opencode expose slash commands under the `/devteam:` namespace. In Codex, the project-local default is the generated skill path `$devteam-<name>`. Each entrypoint spawns the appropriate agents and scopes work to the current git branch or worktree.
+After installation, Claude Code and opencode expose slash commands under the `/devteam:` namespace. In Codex, the project-local default is the generated skill path `$devteam-<name>`. Each entrypoint spawns the appropriate agents and scopes work to the current git branch or worktree. Finished work closes in one format: a title marked ✅, ⚠️ or ❌, then only the sections it needs (see [closing message](skills/shared/output-format/references/closing-message.md)).
 
 Implementation commands also take a sprint task (`/devteam:backend TASK-003`): they read its spec and the scenarios it covers, write failing tests from those scenarios first when your project requires tests, implement only what they cover, and mark the task done after review. Specs are checked at the end of each session for broken IDs, dependencies and task links ([ADR-0037](docs/development/adrs/0037-spec-status-scenario-ids-and-a-mechanical-spec-lint-close-the-spec-driven-loop.md)).
 
@@ -384,13 +386,13 @@ Model-tier resolution, provider rendering, and Codex-specific orchestration deta
 
 ### Execute a sprint dependency chain
 
-This route requires observed native hook delivery and trusted consent/identity receipts. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation, but did not observe the required local hooks on the tested Desktop surface; execution remains blocked there until those capabilities are verified.
+An orchestrated request (`/devteam:sprint <scope> --all --orchestrate`, or the same with chosen sprints, or plain language) makes this session the orchestrator. Each sprint runs in a fork of the session, titled `Sprint <n>: <sprint name>`. The request works on Claude, opencode and Codex; the fork needs a surface that can create one. The session shows one table, starts the forks, and answers their questions. The parent creates the worktrees and merges only with your yes; forks commit only locally.
 
-In Codex Desktop, `$devteam-sprint <scope> --all --orchestrate` runs an approved scope through native conversation forks. The parent checks the sprint graph and available host tools, then collects one bounded execution authorization. Each child gets its own branch, worktree and local-only Autopilot run; a preference or copied prompt cannot authorize it.
+Claude Desktop, the Claude CLI and opencode have been observed forking, titling and answering a fork. Codex Desktop is proven only for creating a fork, and the Codex CLI cannot run a sprint in a fork because its sandbox blocks the commit. When a fork cannot be made, the session asks how to continue. The procedure is in [sprint-orchestration](skills/shared/sprint-orchestration/SKILL.md).
 
-The parent integrates each reviewed sprint when local integration was authorized, then starts newly unblocked sprints without waiting for unrelated work. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was integrated. Push, PR and deployment permissions are separate.
+In an attended run, each merge needs its own yes from you. After a merge, the parent starts the newly ready sprints of your request and only offers the others. After a confirmed merge the parent archives that fork session, unless it shares a worktree with another session; the conversation is kept. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was merged. Push, PR and deployment permissions are separate. Existing worktree and subagent execution remains available on all providers.
 
-Conversations are named by sprint and grouped in the sidebar. Quiet mode updates native progress and reports decisions, actionable failures and completion in chat. Native plan rendering varies by Codex surface; detailed state remains in `devteam sprint-run status`. A missing native capability is reported before an alternative is chosen. Existing worktree/subagent execution remains available on all providers.
+Unattended runs (Autopilot) stay Codex-only. They need hook receipts that show each child was admitted and a consent answer the hooks can see; without them the run does not start. A local integration is authorized only in that unattended flow. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation but did not observe the required local hooks on the tested Desktop surface, so unattended execution stays blocked there.
 
 ## Agents
 

@@ -34,8 +34,11 @@ Follow § Start, steps 2–4, then record per § Catalog. A failed health check 
 
 ## Step 5 — Report
 
-Print the § Report table and the `/devteam:down` line. If the command was inferred, ask the documentation question from § Report.
+Print the § Report table and the `/devteam:down` line.
 
-If a web UI is up, offer to open it with the **Visual Check Gate**'s options and Browser Choice from the interaction-patterns skill loaded above. Here it is an open-the-running-app prompt: no screen changed, so its "Ask it when" trigger does not apply, and the environment was already reused or started in Steps 2–4 — the gate only opens the page, with no second start.
+Then ask whichever of these apply in one question-tool call, in this order; where the tool takes one question per call, ask them back to back:
+
+1. A web UI is up → offer to open it with the **Visual Check Gate**'s options and Browser Choice from the interaction-patterns skill loaded above. Here it is an open-the-running-app prompt: no screen changed, so its "Ask it when" trigger does not apply, and the environment was already reused or started in Steps 2–4 — the gate only opens the page, with no second start.
+2. The command was inferred → the documentation question from § Report.
 
 Arguments: $ARGUMENTS

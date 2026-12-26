@@ -202,7 +202,7 @@ Its report names the stack, services, ports and checkout, and says that the stac
 | `skills/architecture/orchestration/SKILL.md` | One line: start the environment before parallel spawns that need it |
 | `skills/shared/worktree/references/docker-isolation.md` | Scope sentence: it owns only isolated worktree stacks |
 | `skills/integrations/supabase/SKILL.md:137-138` | Pointer line |
-| `skills/shared/auto-routing/SKILL.md` | "Start or stop the project" runs `up` or `down`. The block is at its 50-line limit, so this extends an existing line and bumps the marker from v8 to v9. The v8 block is kept as `skills/shared/setup-health-check/references/legacy-routing-v8.md`, and `tests/test_planning_routing.py` pins the marker |
+| `skills/shared/auto-routing/SKILL.md` | "Start or stop the project" runs `up` or `down`. The block is at its 50-line limit, so this extends an existing line and bumps the marker from v9 to v10. The v9 block is kept as `skills/shared/setup-health-check/references/legacy-routing-v9.md`, and `tests/test_planning_routing.py` pins the marker (corrected 2026-12-26: `main` took v9 first, for sprint orchestration) |
 | `CLAUDE-md/authoring-standards.md:130` | The Local environment row covers the catalog, the approval, the sub-agent rule and the teardown boundary, and forbids raw start or stop elsewhere |
 | No change needed | `skills/shared/interaction-patterns/references/layout-preview.md`, `skills/shared/release-qa/SKILL.md` and `skills/shared/worktree/references/branch-flow.md:165` already delegate or only warn. `commands/teardown.md` uses only the CLI's canonical forms. Category 15 of `skills/shared/setup-health-check/references/checks-list.md` is report-only |
 
@@ -249,7 +249,7 @@ Par. column: steps sharing the same letter can run at the same time; `---` waits
 **Relation to teardown.** The features are complementary: `/devteam:down` stops the current checkout's environment, and `/devteam:teardown` removes what finished work left behind.
 - **Files both change (teardown's edits are already in this branch):** `docker.py`, `cli.py`, `compat.py`, `permissions.py`, the Docker contract and tests, `CLAUDE-md/{cli,commands,authoring-standards}.md`, both READMEs, `CHANGELOG.md`, ADR-0032, ADR-0081 and the ADR index.
 - **ADR numbers:** teardown holds 0125; this plan holds 0126 and 0127, both created in step 1.
-- **Routing marker:** `main` is at v8, so this plan takes v9.
+- **Routing marker:** `main` is at v9 (sprint orchestration, merged 2026-12-26), so this plan takes v10.
 
 ### Definition of Done
 - [ ] With unchanged sources, a second `up` or `down` reads no docs

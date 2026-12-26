@@ -40,8 +40,8 @@ Applies only when sub-agents are running **in the background** and the task has 
 - Foreground/synchronous agent calls (the user already sees them run one at a time)
 - Single-agent tasks with no parallel work to report on
 - Tasks with no step list to render (nothing to put in the table)
-- A verified native fork run governed by `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
-  and native live state; its child task lists are the live surface
+- A sprint fork run, attended or unattended, governed by `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md`
+  § Quiet root and native live state; each child mirrors its own task list
 
 ---
 

@@ -89,6 +89,8 @@ function mount(initial: OutlineView = {}, detailsOpen = false) {
           setView((was) => ({ ...was, ...patch }) as OutlineView);
         }}
         detailsOpen={detailsOpen}
+        canClear={false}
+        onClear={() => undefined}
       />
     );
   }

@@ -307,6 +307,59 @@ def _rel(root, path):
 
 # ── the graph ───────────────────────────────────────────────────────────────
 
+SESSION_TITLE_MAX = 59
+_FENCE = re.compile(r"^ {0,3}(?P<mark>`{3,}|~{3,})(?P<info>.*)$")
+_TITLE_HEAD = re.compile(r"^ {0,3}#(?:[ \t]+(?P<text>.*))?$")
+_TITLE_NAME = re.compile(r"^sprint [0-9]+ ?[—–:-](?P<name>.*)$", re.I)
+#: The optional closing ``#`` run of a heading, which needs a space before it.
+_HEADING_CLOSE = re.compile(r"(?:^|[ \t])#+[ \t]*$")
+_INLINE_COMMENT = re.compile(r"<!--.*?-->")
+
+
+def _first_heading(text):
+    """The first level-1 heading's text outside frontmatter, code fences and comments, or ``""``."""
+    lines = text.lstrip("\ufeff").split("\n")
+    if lines[0].rstrip() == "---":
+        closing = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
+        lines = lines[closing + 1:]
+    fence = None
+    comment = False
+    for line in lines:
+        line = line.rstrip("\r")
+        if comment:
+            comment = "-->" not in line
+            continue
+        mark = _FENCE.match(line)
+        if fence is not None:
+            if mark and mark.group("mark").startswith(fence) and not mark.group("info").strip():
+                fence = None
+        # A backtick fence's info string holds no backtick: such a line is inline code.
+        elif mark and not (mark.group("mark")[0] == "`" and "`" in mark.group("info")):
+            fence = mark.group("mark")
+        elif line.lstrip(" ").startswith("<!--") and len(line) - len(line.lstrip(" ")) <= 3:
+            comment = "-->" not in line
+        else:
+            heading = _TITLE_HEAD.match(line)
+            if heading:
+                title = _INLINE_COMMENT.sub("", heading.group("text") or "")
+                return _HEADING_CLOSE.sub("", title.rstrip()).rstrip()
+    return ""
+
+
+def _session_title(path, theme):
+    """The title of the sprint's fork, or ``None`` when the file name gives no sprint number.
+
+    Contract: ``docs/specs/sprint-orchestration-contract.md``. The text is untrusted.
+    """
+    parts = _STEM_PARTS.match(path.stem)
+    number = _number(parts)
+    if number is None:
+        return None
+    heading = _TITLE_NAME.match(_safe(_first_heading(read_text(path) or ""), MAX_FILE_BYTES))
+    name = (heading and _blank(heading.group("name"))) or theme or _blank(parts.group("scope"))
+    title = "Sprint {}: {}".format(number, name) if name else "Sprint {}".format(number)
+    return _safe(title, SESSION_TITLE_MAX)
+
 
 def _lookup(dep, path, everything):
     """Status of ``dep`` outside ``path``: same-scope sprints first, then any. ``None`` if unknown."""
@@ -489,6 +542,7 @@ def sprint_graph(root, scope=None):
         bucket.append({"code": code, "sprint": sprint, "message": message})
 
     nodes = {}
+    index_rows = _rows_by_stem(root)
     for path, parsed in sorted(selected.items(), key=lambda item: item[0].stem):
         stem = path.stem
         metadata = parsed["metadata"]
@@ -498,6 +552,7 @@ def sprint_graph(root, scope=None):
             "scope": _scope(path),
             "in_scope": scope is None or _scope(path) == scope,
             "path": _rel(root, path),
+            "session_title": _session_title(path, _blank(index_rows.get(stem, {}).get("theme"))),
             "status": _sprint_state(parsed),
             "metadata_state": "declared" if modern else "legacy",
             "metadata": {
@@ -1147,6 +1202,15 @@ def _index_text(root):
     return text
 
 
+def _rows_by_stem(root):
+    """``{stem: row}`` of the status index in ``root``; the first row of a sprint wins."""
+    rows = {}
+    for row in _index_rows(_index_text(root)):
+        if row["stem"]:
+            rows.setdefault(row["stem"], row)
+    return rows
+
+
 def _index_in_progress(root):
     """Sprint stems the status index marks ``In progress``."""
     stems = set()
@@ -1277,6 +1341,16 @@ STATUS_MAX_BLOCKED_LINES = 4
 STATUS_MAX_READY = 8
 _STATUS_LABELS = {"in_progress": "In progress", "done": "Done", "pending": "Pending"}
 _STEM_PARTS = re.compile(r"^(?:(?P<scope>.+)-)?sprint-(?P<number>\d+)$")
+#: A longer number is not a sprint number: ``int()`` refuses 4300 digits on Python 3.11+ and is
+#: quadratic before that. The sprint is still listed, by its stem, and never suggested.
+STATUS_MAX_NUMBER_DIGITS = 9
+
+
+def _number(parts):
+    """The sprint number of a ``_STEM_PARTS`` match, or ``None`` without one short enough to read."""
+    if parts is None or len(parts.group("number")) > STATUS_MAX_NUMBER_DIGITS:
+        return None
+    return int(parts.group("number"))
 
 
 def _status_key(value):
@@ -1306,16 +1380,16 @@ def _status_label(state, raw):
 
 def _sprint_label(stem, parts):
     """The short display name: ``<scope>-<n>``, ``sprint-<n>``, or the stem itself."""
-    if parts is None:
+    number = _number(parts)
+    if number is None:
         return stem
-    number = int(parts.group("number"))
     return "{}-{}".format(parts.group("scope"), number) if parts.group("scope") else "sprint-{}".format(number)
 
 
 def _status_entry(stem, row, copy, branches, base):
     parts = _STEM_PARTS.match(stem)
     scope = (parts.group("scope") or "legacy") if parts else _blank((row or {}).get("scope")) or "legacy"
-    number = int(parts.group("number")) if parts else None
+    number = _number(parts)
     counts = {"total": 0, "done": 0, "in_progress": 0, "ready": 0, "blocked": 0, "remaining": 0}
     active, blocked, ready = [], [], []
     checkout = branch = None
@@ -1369,7 +1443,9 @@ def _stem_order(stem):
     parts = _STEM_PARTS.match(stem)
     if parts is None:
         return (stem, 0, stem)
-    return (parts.group("scope") or "", int(parts.group("number")), stem)
+    number = _number(parts)
+    # A number too long to read sorts after every readable one of its scope.
+    return (parts.group("scope") or "", 10 ** STATUS_MAX_NUMBER_DIGITS if number is None else number, stem)
 
 
 def _check_scope(scope):
@@ -1414,11 +1490,7 @@ def _status_entries(base, now=None):
 
     def rows_of(checkout):
         if checkout not in rows_by_checkout:
-            ordered = {}
-            for row in _index_rows(_index_text(checkout)):
-                if row["stem"] and row["stem"] not in ordered:
-                    ordered[row["stem"]] = row
-            rows_by_checkout[checkout] = ordered
+            rows_by_checkout[checkout] = _rows_by_stem(checkout)
         return rows_by_checkout[checkout]
 
     base_rows = rows_of(base)
@@ -1440,15 +1512,25 @@ def _status_entries(base, now=None):
 
 
 STATUS_MAX_DONE_LISTED = 10
-_MD_ESCAPE = str.maketrans({"|": "\\|", "[": "\\[", "]": "\\]", "<": "\\<", ">": "\\>", "`": "'"})
+_MD_ESCAPE = str.maketrans({"|": "\\|", "[": "\\[", "]": "\\]", "<": "&lt;", ">": "\\>", "`": "'", "\\": "\\\\"})
+
+
+def _excerpt(value, limit):
+    """``value`` as one line from the shared excerpt helper (redacts secrets), ``—`` when blank."""
+    from . import tasks
+
+    return (tasks.clean_line(str(value), limit) if value else None) or "—"
 
 
 def _cell(value, limit=60):
-    """``value`` as one Markdown-safe line: the shared excerpt helper (redacts secrets), then escaped."""
-    from . import tasks
+    """``value`` as one Markdown-safe line. Not for a code span: see ``_code_cell``."""
+    return _excerpt(value, limit).translate(_MD_ESCAPE)
 
-    text = (tasks.clean_line(str(value), limit) if value else None) or "—"
-    return text.translate(_MD_ESCAPE)
+
+def _code_cell(value, limit=60):
+    """``value`` for inside an inline code span, where a backslash escape would print as written, so
+    only the backtick that would close the span is replaced."""
+    return _excerpt(value, limit).replace("`", "'")
 
 
 def _tasks_cell(entry, language):
@@ -1667,8 +1749,12 @@ def _known(deps, entry):
 
 def _startable(entry):
     """Whether a pending sprint can ever be suggested: it has a task left, and its stem is a whole
-    sprint name (``$`` also matches before a final newline, which would split the typed command)."""
-    return entry["counts"]["remaining"] > 0 and _SPRINT_NAME.fullmatch(entry["sprint"]) is not None
+    sprint name (``$`` also matches before a final newline, which would split the typed command),
+    and a number in the name is short enough to read."""
+    stem = entry["sprint"]
+    if entry["number"] is None and _STEM_PARTS.match(stem):
+        return False
+    return entry["counts"]["remaining"] > 0 and _SPRINT_NAME.fullmatch(stem) is not None
 
 
 def _icon(entry, deps):
@@ -1930,7 +2016,7 @@ def _parallel_lines(deps, scope, open_entries, prefix, language):
 
 def _running_lines(entry, name, language):
     if entry["checkout"] and entry["branch"] is not None:
-        source = _cell(entry["branch"] or entry["checkout"], 120)
+        source = _code_cell(entry["branch"] or entry["checkout"], 120)
         lines = [render(language, "running_heading_worktree", name=name, source=source), ""]
     else:
         lines = [render(language, "running_heading", name=name), ""]
@@ -1979,7 +2065,7 @@ def status_text(result, deps=None, provider="claude", language=backlog_text.DEFA
     if deps and deps["off_base"]:
         branch, expected = deps["off_base"]
         key = "off_base_branch" if branch else "off_base_detached"
-        lines += ["", render(language, key, branch=_cell(branch, 120), expected=_cell(expected, 120))]
+        lines += ["", render(language, key, branch=_code_cell(branch, 120), expected=_code_cell(expected, 120))]
     done = [e for e in sprints if e["state"] == "done"]
     hidden = {e["sprint"] for e in done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]}
     # The result is open-first, so first appearance already puts scopes with open work first.

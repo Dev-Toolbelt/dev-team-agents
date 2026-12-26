@@ -27,6 +27,7 @@ The first coarse test (`_NAMES_CLI` plus `_HOOK_VERB`, which uses `(?<![\w-])…
 ## Gotchas
 - Accepted limit: a verb cut out of a longer word by slicing or a string method (`'xarm'[1:]`, `.replace`, `.strip`, `.removesuffix`) passes, like a concatenated verb (`'ar'+'m'`). The guard is best-effort, not a boundary.
 - Accepted false positive: a whole-word `arm` between hyphens in a path, such as `dashboard-arm-fix`, on a python line that names devteam is still refused. Hyphens separate words, so it is a real `arm` word to the guard.
+- A doc-only python heredoc is refused the same way, with no run active. A `python3 - <<'EOF'` script that edits `docs/` is refused when the same unit holds the word `devteam` and either a whole word `stop`, `arm`, `pause`, `prime` or `from_hook`, or the text `autopilot` (so `06-autopilot.sh` counts, because it contains both `auto` and `pilot`). A heredoc with `devteam` and no such word passes. The guard matches text, not intent. Remedy: change the file with the Edit or Write tool, and keep the shell line free of python and of the autopilot words.
 - Tests: `AlwaysOnGuardTest` in `tests/test_autopilot_hooks_always_on.py` (`PY_WORDS_PASS`, `PY_WORDS_REFUSED`) covers every provider and shell shape.
 - Workaround for the remaining case: write the script with the Write tool and pass the path through a glob such as `*wilbur*`, so the shell line no longer contains the word.
 

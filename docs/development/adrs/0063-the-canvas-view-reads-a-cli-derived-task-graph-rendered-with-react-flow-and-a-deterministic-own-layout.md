@@ -179,3 +179,19 @@ Decision § 6 (user layout overrides) is superseded. Nodes and session frames ar
 The `tasks graph` subscription (§ 4) moves from the Canvas to the open project's panel. It runs while the project tab shows either Board or Canvas, and one subscription serves both views. Debounce, polling and the generation guard are unchanged. The kanban uses the graph only to look up a card's figures by `(node.record_id ?? the node's session, node.task_key)`, the key "Show on board" already uses, and shows the CLI's `tokens` and `cost` on the card. This is a lookup of CLI-derived graph values, not the renderer-side join of board and trace rejected above. A card with no matching node shows no usage, and the board JSON contract is unchanged.
 
 A node's `model_costs` is grouped by the CLI per `(provider, model)` with `model_pricing.combine()`, giving one entry per model. Each entry gains an additive optional `calls` field, the number of usage segments merged. The item shape is otherwise the same, so consumers keyed by provider and model now get unique entries. The renderer still never sums prices (the 2026-12-02 cost amendment stands). It renders the entries as a table (Model · Calls · Tokens · List-rate), and an older CLI's per-segment entries render as one row each.
+
+## Amendment — 2026-12-25: cleared sessions
+
+The outline's "Clear idle and ended sessions" hides, with the retention filter and under the same
+toggle, every drawn idle or ended session with no agent running and not reported as active by the board
+(`canvas-view.md` S27). Unlike
+retention it ignores an open PR/MR. A cleared session returns when it has activity newer than what was
+on screen at the press. The renderer takes that activity from the graph's agents and turns and from
+the board feed's session, because the graph has no turn for a prompt answered without an agent. It
+ignores everything at or after the session's end, since closing a session stamps both at once. The
+CLI contract is unchanged. This matches sessions by id and compares CLI-provided timestamps to decide
+visibility only; it derives no link, status or total, so it is not the join rejected in Alternatives.
+
+Known limits: a cleared idle session that answers a prompt with no tool call and is then closed, all
+while its canvas is not mounted, stays hidden until the toggle is turned off. A session quit mid-turn,
+cleared, resumed and quit without a prompt comes back.

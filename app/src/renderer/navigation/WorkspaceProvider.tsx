@@ -8,6 +8,7 @@ import {
   MAX_NAVIGATION_TABS,
   sectionTabId,
   type BoardView,
+  type ClearedMarks,
   type GlobalSectionId,
   type NavigationState,
   type OutlinePatch,
@@ -51,6 +52,9 @@ export interface Workspace {
   readonly setBoardView: (tabId: string, view: BoardView) => void;
   readonly setSidebarCollapsed: (collapsed: boolean) => void;
   readonly setOutline: (patch: OutlinePatch) => void;
+  /** Hides these canvas sessions of the project until they have activity past their mark. */
+  readonly clearSessions: (projectId: string, marks: ClearedMarks) => void;
+  readonly restoreSessions: (projectId: string, sessionIds: readonly string[]) => void;
   readonly retarget: (tabId: string, projectId: string) => void;
   readonly close: (tabId: string) => void;
   readonly move: (tabId: string, toIndex: number) => void;
@@ -191,6 +195,9 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
       setBoardView: (tabId: string, view: BoardView) => apply((previous) => tabsModel.setBoardView(previous, tabId, view)),
       setSidebarCollapsed: (collapsed: boolean) => apply((previous) => tabsModel.setSidebarCollapsed(previous, collapsed)),
       setOutline: (patch: OutlinePatch) => apply((previous) => tabsModel.setOutline(previous, patch)),
+      clearSessions: (projectId: string, marks: ClearedMarks) => apply((previous) => tabsModel.clearSessions(previous, projectId, marks)),
+      restoreSessions: (projectId: string, sessionIds: readonly string[]) =>
+        apply((previous) => tabsModel.restoreSessions(previous, projectId, sessionIds)),
       retarget: (tabId: string, projectId: string) => apply((previous) => tabsModel.retargetTab(previous, tabId, projectId)),
       close: (tabId: string) => apply((previous) => tabsModel.closeTab(previous, tabId)),
       move: (tabId: string, toIndex: number) => apply((previous) => tabsModel.moveTab(previous, tabId, toIndex)),

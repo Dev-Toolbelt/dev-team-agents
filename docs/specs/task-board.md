@@ -247,11 +247,15 @@ any command (No-Destruction Rule); the app hides old data, it does not remove it
 
 | Field | Rule |
 |---|---|
-| Session `status` | `ended` if `ended_at` is set or `last_seen_at` older than `--ended-after` (default 6 h); `idle` if `idle_at` ≥ last task event; else `active` |
+| Session `status` | `ended` if `ended_at` is set or `last_seen_at` older than the ended limit; `idle` if `idle_at` ≥ last task event; else `active` |
 | Task `column` | `todo` (pending), `in_progress`, `done` (completed or cancelled); removed-and-not-completed tasks are excluded from counts and columns |
 | Task `stale` | `in_progress`, session not ended, and in that status for longer than `--stale-after` (default 60 min) |
 | Task `abandoned` | not done and its session is `ended` |
 | Task `durations` | seconds spent per status, from `history`; the current status runs until now (or until the session ended) |
+
+The ended limit is `--ended-after` when given, for every session. Without it: 3 h for an idle session with
+nothing running, 6 h for any other. Running means an `in_progress` task (a background agent included) or a
+review window still awaiting an agent. Same rule on every provider. The worktree cleanup guard always uses 6 h.
 
 #### CLI surface (`--json` is public API, ADR-0011)
 
@@ -269,7 +273,7 @@ Wrapped in the CLI's usual `--json` envelope. `data`:
 ```json
 {
   "generated_at": 1759200000,
-  "stale_after": 3600, "ended_after": 21600,
+  "stale_after": 3600, "ended_after": 21600, "idle_ended_after": 10800,
   "projects": [
     {
       "project_id": "…", "root": "/abs/path",
@@ -301,6 +305,10 @@ Wrapped in the CLI's usual `--json` envelope. `data`:
   ]
 }
 ```
+
+`ended_after` is the limit for sessions in general and `idle_ended_after` the one for idle sessions with nothing
+running; an explicit `--ended-after` sets both. Read `status`; do not recompute it. `json_contract` stays 1: the
+key, its type and its default value are the same, and `status` is still the authority.
 
 `as_of` (additive) is the epoch at which the project's derived view was computed — the same clock as
 `generated_at` in `tasks list`, and the snapshot's own computation time in `tasks watch`. Live figures
@@ -719,3 +727,4 @@ Implementation details:
 | 2026-12-05 | The Session select is removed; the session chips are the only session selector. The **All sessions** chip is the first chip in the strip, is selected when no session is selected, and clears the filter when clicked; clicking the selected session chip clears it too. The *Hide done older than …* and *With findings* checkboxes sit in one filter group at the right end of the chip row and wrap below the chips at narrow widths | The select duplicated the chips |
 | 2026-12-09 | A subagent's hand-back is injected too: a prompt opening with `Another Claude session sent a message:` or `<agent-message ` (trailing space) continues the previous turn like the other injected prompts, so it is no turn entry; the same list (`tasks._INJECTED_PROMPTS`) keeps a run from pausing on it | The desktop app delivers a subagent's final report to the main session as a prompt, which the board counted as a new user turn |
 | 2026-12-24 | The Board overview (one card per project, with counts, percentages and badges) and the Board's own tab strip are removed. A project's Board is one section of a workspace tab in the app's one strip (ADR-0124), with a Board / Canvas switch in its header and an empty state for a project with no tasks. A tab closes when its project is unbound, not when it runs out of tasks. The 2026-10-20 tab rule and the "Board (overview)" bullet are superseded in the live text above; their dated rows stay | The sidebar and workspace tabs replace the Board's own navigation (ADR-0124, plan-app-navigation-workspace-tabs.md, approved 2026-12-24) |
+| 2026-12-25 | Without `--ended-after`, an idle session with nothing running ends after 3 h unseen instead of 6 h, on every provider (board and canvas). Other sessions and the worktree cleanup guard keep 6 h. `tasks list --json` gains `idle_ended_after` | User request: idle sessions should leave the board sooner |

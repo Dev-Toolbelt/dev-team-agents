@@ -36,7 +36,7 @@ No baby talk and no loss of nuance. Keep the caveat that changes a decision, the
 These stay exactly as their owners define them; the rule governs only the prose around them:
 
 - findings tables and `review-result` markers (`.dev-team-agents/skills/shared/review-result/SKILL.md`)
-- the Delivery Confirmation Heading (`output-format` § Delivery Confirmation Heading)
+- the Delivery Confirmation Heading and the closing-message format (`output-format` § Delivery Confirmation Heading; `output-format` `references/closing-message.md`): title, section labels, final question
 - `output verbatim` passthroughs and the `[DEVTEAM:SESSION_BANNER]` echo
 - plan-template sections and `## Open Decisions` blocks
 - code, diffs, commands and quoted errors

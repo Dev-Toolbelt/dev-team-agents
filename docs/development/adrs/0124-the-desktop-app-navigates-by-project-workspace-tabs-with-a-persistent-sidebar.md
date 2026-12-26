@@ -100,6 +100,13 @@ decisions 2 and 6. Plan:
   Linux draw the same row without them, so the layout is the same on every platform. The collapsed
   sidebar is unchanged.
 
+**Amended 2026-12-25 (cleared canvas sessions).** `navigation` gains an optional
+`clearedSessions?: Record<projectId, Record<sessionId, number>>`: the activity moment (epoch seconds)
+on screen when the session was cleared. It is per session because one moment per project would let the
+newest cleared session hide another's activity that was not yet drawn. Older state stays valid;
+malformed entries are dropped; the last written 100 projects and 500 sessions per project are kept.
+The cost is about 60 bytes per session, about 3 MB at the cap, rewritten with each navigation save.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |

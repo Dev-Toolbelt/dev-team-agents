@@ -42,16 +42,6 @@ Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, conc
 
 ## Post-execution — Consolidated Summary
 
-After the software-architect completes its full workflow (including any spawned implementation agents), present the consolidated summary to the user in the main context — the agents list is filled from returned spawn results only (orchestration § Spawn Integrity, check 3):
-
-```
-## Architecture & Implementation Complete
-
-### Documents produced
-[list of files created/modified]
-
-### Agents spawned
-[list of agents and what they did]
-```
+After the software-architect completes its full workflow (including any spawned implementation agents), present the consolidated summary to the user in the main context, in the closing message format (`.dev-team-agents/skills/shared/output-format/references/closing-message.md`): the documents go under `### Delivered`, and the agents list goes under `### Agents`, filled from returned spawn results only (orchestration § Spawn Integrity, check 3).
 
 Then run the **Review Next-Step Gate** from the interaction-patterns skill loaded above — under a run it runs as under `review_gate_mode=auto`, a UI change goes under the report's **Screens to check** instead of the Visual Check Gate, and the run closes with autopilot § Morning Report.

@@ -17,7 +17,7 @@ You are running the **`/devteam:audit`** command.
 
 **Observational Analysis Principle:** The audit is a diagnostic — it analyzes the software as it currently behaves. Agents must NOT propose changes that alter existing business logic, introduce new business rules, or modify the intended behavior of the system. Findings must be grounded in the current codebase context: bugs, missing guards, security gaps, and quality issues that exist today. If a finding requires inventing a new business rule or changing what the software is supposed to do, it is out of scope.
 
-**Report-only mode:** when `$ARGUMENTS` contains `--report-only`, strip the flag and run read-only (the first-run path, ADR-0030): ask nothing, skip Steps 1 and 2 (no scope quiz, worktree, or branch), write no file, and in Step 5 print the report in the conversation, close with the Step 6 TL;DR, and stop — no `docs/audit/` file, no follow-up quiz, no learn nudge. Target `.` means the project root; accept the target as given.
+**Report-only mode:** when `$ARGUMENTS` contains `--report-only`, strip the flag and run read-only (the first-run path, ADR-0030): ask nothing, skip Steps 1 and 2 (no scope quiz, worktree, or branch), write no file, and in Step 5 print the report in the conversation, close with the Step 6 closing message, and stop — no `docs/audit/` file, no follow-up quiz, no learn nudge. Target `.` means the project root; accept the target as given.
 
 ---
 
@@ -137,7 +137,7 @@ Resolve `TESTS_REQUIRED` per `.dev-team-agents/skills/shared/auto-routing/SKILL.
 
 ## Step 5 — Synthesize improvement plan
 
-Once all agents from Phase 4 complete, synthesize their findings into a single curated improvement plan. De-duplicate related issues, merge items that describe the same root cause, and discard any finding that doesn't meet the relevance bar from Phase 4a. Discard any finding that proposes new business rules or changes to existing business logic — the audit is observational, not prescriptive. The final report should be shorter than the sum of its parts — every item must justify its inclusion. Refer to any secret by `file:line` and kind (e.g. `AWS access key at config/x.py:12`), never by its value, not even partly — here and in the Step 6 TL;DR.
+Once all agents from Phase 4 complete, synthesize their findings into a single curated improvement plan. De-duplicate related issues, merge items that describe the same root cause, and discard any finding that doesn't meet the relevance bar from Phase 4a. Discard any finding that proposes new business rules or changes to existing business logic — the audit is observational, not prescriptive. The final report should be shorter than the sum of its parts — every item must justify its inclusion. Refer to any secret by `file:line` and kind (e.g. `AWS access key at config/x.py:12`), never by its value, not even partly — here and in the Step 6 closing message.
 
 Output format (pure markdown, no box-drawing Unicode, no decorative symbols):
 
@@ -187,12 +187,14 @@ Then:
 
 ---
 
-## Step 6 — TL;DR
+## Step 6 — Closing message
 
-After implementing the plan, on **Report only**, and with `--report-only`, the last thing printed is a TL;DR — at most 8 bullets in the user's language, written after all implementation, fixes, and the learn nudge are done (Cancel at Step 1 or a declined plan has no report and no TL;DR):
+After implementing the plan, on **Report only**, and with `--report-only`, the last thing printed is the closing message in the user's language (`.dev-team-agents/skills/shared/output-format/references/closing-message.md`), written after all implementation, fixes, and the learn nudge are done (Cancel at Step 1 or a declined plan has no report and no closing message). Its content:
 
-- **Implemented** — what was fixed (item numbers from the report), what was left pending or skipped and why, and the commits or files changed.
-- **Report only** / `--report-only` — finding counts by severity and the top 3 items by value.
-- Close with where the details are: the report file (`docs/audit/<module>-audit-YYYY-MM-DD.md`) when one was written, otherwise the report printed above.
+- **Summary line** — finding counts by severity (report only) or the audit's outcome (implemented).
+- **Where it is** — third, and only when files or git changed: the report file (`docs/audit/<module>-audit-YYYY-MM-DD.md`), plus branch and commits on implemented runs.
+- **Delivered** — the fixed items (item numbers from the report) with the commits or files changed. Implemented runs only. List all of them: the standard's limit of 5 does not apply.
+- **Risks** — on report only, the top 3 items by value, each as problem and recommendation.
+- **Out of scope** — every pending or skipped item with its reason: the standard's limit of 3 does not apply.
 
 Task: $ARGUMENTS

@@ -1533,7 +1533,7 @@ def claim_start(root, payload, path, now=None):
 
 #: What a refused resume asks for: the chosen option, in the owning session. It names no command (ADR-0089).
 RESUME_CHOICE = ("Resuming needs the user's choice of `Autopilot — resume it`, asked in the session that owns the run "
-                 "(skills/shared/autopilot/SKILL.md § Next-step Questions)")
+                 "(.dev-team-agents/skills/shared/autopilot/SKILL.md § Next-step Questions)")
 
 
 @_explain_not_armed
@@ -2375,11 +2375,11 @@ def _continue_reason(run, now):
     head = "[DEVTEAM:AUTOPILOT] Autopilot run {} is active ({}/{} steps settled, {}h{:02d}m left).".format(
         run["run_id"], _settled(run), len(run["steps"]), left // 3600, left % 3600 // 60)
     if pending:
-        tail = " Continue with the next independent step ({}) per skills/shared/autopilot/SKILL.md.".format(
+        tail = " Continue with the next independent step ({}) per .dev-team-agents/skills/shared/autopilot/SKILL.md.".format(
             _line(pending[0]["title"], 80))
     else:
         tail = (" Every step is settled: write the morning report and run `devteam autopilot end`; "
-                "see skills/shared/autopilot/SKILL.md.")
+                "see .dev-team-agents/skills/shared/autopilot/SKILL.md.")
     if counters["continuations"] > 0 and not pending:
         tail += " Do not stop before the run is ended."
     return head + tail
@@ -2444,7 +2444,7 @@ def _closing_reason(run):
     return ("[DEVTEAM:AUTOPILOT] Autopilot run {0} ended ({1}) and takes no further steps. The user may be away: start no "
             "new work before they answer (no file change, commit, push, merge, pull request, deploy or spawned agent). "
             "Print the morning report (`devteam autopilot report {0}`), then ask question 5 of § Next-step Questions in "
-            "skills/shared/autopilot/SKILL.md.".format(run["run_id"], run["end_reason"]))
+            ".dev-team-agents/skills/shared/autopilot/SKILL.md.".format(run["run_id"], run["end_reason"]))
 
 
 def _end_from_stop(root, run_dir, run, payload, reason, now):
@@ -2520,7 +2520,7 @@ def prime(root, payload=None, now=None):
             "[DEVTEAM:AUTOPILOT] Run {} is active until {} on branch {} ({} decision(s) logged, {}/{} steps settled).".format(
                 run["run_id"], _hhmm(run["until"]), run["branch"], run["counters"]["decisions"], _settled(run), len(run["steps"])),
             "Pass `--run {}` on every `devteam autopilot` call: several runs can be live in this project.".format(run["run_id"]),
-            "Never ask: classify, take the policy action, and log with `devteam autopilot defer`; see skills/shared/autopilot/SKILL.md.",
+            "Never ask: classify, take the policy action, and log with `devteam autopilot defer`; see .dev-team-agents/skills/shared/autopilot/SKILL.md.",
             "Push, merge, publish and deploy stay denied unless authorized (push: {}, draft PR: {}).".format(
                 "yes" if run["authorizations"]["push"] else "no", "yes" if run["authorizations"]["draft_pr"] else "no"),
         ]

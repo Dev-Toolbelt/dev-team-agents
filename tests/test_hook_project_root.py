@@ -392,8 +392,8 @@ def _opencode_runner(test, project, cwd):
     """Loads the real plugin under node (it strips the types) and fires its compaction hook."""
     shutil.copy(REPO_ROOT / "opencode" / "plugin" / "dev-team-agents.ts", test.tmp / "plugin.ts")
     (test.tmp / "run.mjs").write_text(
-        'import { DevTeamAgents } from "./plugin.ts"\n'
-        'const h = await DevTeamAgents({ client: { app: { log: async () => {} } }, directory: process.argv[2] })\n'
+        'import plugin from "./plugin.ts"\n'
+        'const h = await plugin.server({client: { app: { log: async () => {} } }, directory: process.argv[2] })\n'
         'await h["experimental.session.compacting"]({}, { context: [] })\n', encoding="utf-8")
     cwd.mkdir(parents=True, exist_ok=True)
     for name in ("pwd", "script", "top"):

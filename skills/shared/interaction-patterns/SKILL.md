@@ -5,7 +5,7 @@ description: Quiz-first rule — use AskUserQuestion for any user-facing choice,
 
 # Interaction Patterns — Quiz-first Rule
 
-A verified native sprint-fork run uses `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+A sprint fork run, attended or unattended, uses `.dev-team-agents/skills/shared/sprint-orchestration/SKILL.md` § Quiet root
 and native live state for what reaches the root chat. Questions and required host notices still
 follow this skill; routine progress does not become a question merely to produce an update.
 

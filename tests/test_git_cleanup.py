@@ -1825,6 +1825,8 @@ class UseTest(CleanupCase):
         wt = self.idle_worktree("a")
         cases = (("cwd below", self.session(wt / "sub"), "session_active"),
                  ("task", self.session(self.repo, task=wt), "session_active"),
+                 # Past the board's limit for idle sessions, still inside the guard's 6 h.
+                 ("idle", dict(self.session(wt, seen=4 * 3600), idle_at=time.time()), "session_active"),
                  ("not seen", self.session(wt, seen=7 * 3600), None),
                  ("ended", self.session(wt, ended=time.time()), None))
         for label, data, expected in cases:

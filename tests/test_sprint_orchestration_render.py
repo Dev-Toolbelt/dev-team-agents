@@ -52,13 +52,13 @@ class SprintOrchestrationRenderTest(unittest.TestCase):
                 )
                 body = command_body(target, provider)
                 with self.subTest(provider=provider):
-                    self.assertIn("**Native orchestration mode.**", body)
+                    self.assertIn("**Orchestrated mode.**", body)
                     self.assertIn("--orchestrate --all <scope-slug>", body)
                     self.assertIn("<scope-slug> --all --orchestrate", body)
                     self.assertIn("sprint_execution_strategy=worktree", body)
                     self.assertIn("sprint-orchestration/SKILL.md", body)
-                    self.assertLess(body.index("**Status mode.**"), body.index("**Native orchestration mode.**"))
-                    self.assertLess(body.index("**Native orchestration mode.**"), body.index("current-context/SKILL.md"))
+                    self.assertLess(body.index("**Status mode.**"), body.index("**Orchestrated mode.**"))
+                    self.assertLess(body.index("**Orchestrated mode.**"), body.index("current-context/SKILL.md"))
 
     def test_orchestrator_loads_the_canonical_skill(self):
         body = (REPO_ROOT / "agents" / "orchestrator.md").read_text(encoding="utf-8")
