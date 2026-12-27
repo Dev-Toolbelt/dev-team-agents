@@ -133,6 +133,16 @@ function RowActions({ row }: { row: HistoryRow }) {
       <Button type="button" size="sm" variant="outline" aria-label={t('runs.table.openLabel', { label })} onClick={() => runs.openDetail({ ...ref, entry })}>
         {t('runs.table.open')}
       </Button>
+      {/* The menu closes on select, and a large zip takes a while: the row says it is still being written. */}
+      {/* Mounted while empty so the change is announced, and out of the flow then, so it adds no gap. */}
+      <span role="status" className={zipping ? 'flex items-center gap-1 text-xs text-muted-foreground' : 'sr-only'}>
+        {zipping ? (
+          <>
+            <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden="true" />
+            {t('runs.table.saving')}
+          </>
+        ) : null}
+      </span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" size="icon-sm" variant="ghost" aria-label={t('runs.table.moreLabel', { label })}>

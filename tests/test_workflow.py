@@ -2234,7 +2234,7 @@ class KitFixture(StoreTestCase):
         seams = mock.patch.multiple(
             project_step.SEAMS,
             gitleaks=lambda: "/bin/gitleaks",
-            scan=lambda binary, path, workdir: path.name in self.flagged,
+            scan=lambda binary, copies, workdir: {c for c in copies if c.name in self.flagged},
         )
         seams.start()
         self.addCleanup(seams.stop)
@@ -2341,6 +2341,59 @@ class ExportTest(KitFixture):
 
     def leftovers(self, to):
         return [n for n in os.listdir(os.path.dirname(to)) if n.startswith(".devteam-export-")]
+
+    def test_an_export_starts_one_scanner_process_and_writes_nothing_before_its_verdict(self):
+        from devteam import project_step
+
+        to = self.dest()
+        runs = []
+
+        def gitleaks(argv, cwd, timeout):
+            self.assertEqual(timeout, project_step.EXPORT_SCAN_TIMEOUT)
+            written = [os.path.getsize(os.path.join(os.path.dirname(to), n)) for n in self.leftovers(to)]
+            runs.append((written, os.path.exists(to)))
+            return 0, "[]"
+
+        with mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies), \
+                mock.patch.object(project_step, "_run_scan", gitleaks):
+            result = workflow.export(self.root, "logo-kit", to, key="logo-kit")
+        self.assertEqual(result["files"], 3)
+        self.assertEqual(runs, [([0], False)])
+
+    def test_a_scan_that_does_not_complete_says_so_and_exports_nothing(self):
+        from devteam import project_step
+
+        to = self.dest()
+        for label, file in (("zip", None), ("one file", "logo-principal.svg")):
+            with self.subTest(label), mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies), \
+                    mock.patch.object(project_step, "_run_scan", lambda argv, cwd, timeout: (None, "")):
+                with self.assertRaisesRegex(EnvError, "secret scan could not complete"):
+                    workflow.export(self.root, "logo-kit", to, key="logo-kit", file=file)
+                self.assertFalse(os.path.exists(to))
+                self.assertEqual(self.leftovers(to), [])
+
+    def test_the_next_export_sweeps_only_stale_temporary_files(self):
+        from devteam import project_step
+
+        to = self.dest()
+        folder = Path(to).parent
+        stale, fresh = folder / ".devteam-export-0123456789abcdef", folder / ".devteam-export-fedcba9876543210"
+        foreign = [folder / ".devteam-export-notes", folder / ".devteam-export-0123456789abcdef.bak"]
+        directory = folder / ".devteam-export-aaaaaaaaaaaaaaaa"
+        directory.mkdir()
+        target = self.tmp / "kept.txt"
+        target.write_text("kept")
+        link = folder / ".devteam-export-bbbbbbbbbbbbbbbb"
+        link.symlink_to(target)
+        old = time.time() - project_step.STALE_AFTER - 60
+        for path in [stale, fresh] + foreign:
+            path.write_text("x")
+        for path in [stale, directory, target] + foreign:
+            os.utime(str(path), (old, old))
+        workflow.export(self.root, "logo-kit", to, key="logo-kit")
+        self.assertFalse(stale.exists())
+        self.assertTrue(all(p.exists() for p in [fresh, directory, target] + foreign))
+        self.assertTrue(link.is_symlink())
 
     def test_the_zip_of_a_site_layout_kit_is_named_after_its_folder(self):  # ADR-0122
         project.set_docs_layout(self.root, "site")

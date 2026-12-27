@@ -22,6 +22,7 @@ The argv, the prompt form and the parser name per provider live in ``headless-ru
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import queue
 import re
@@ -35,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import detect, paths, plugins, project, provider_binary, registry, tasks, versions
+from . import detect, paths, plugins, project, provider_binary, registry, shells, tasks, versions
 from .errors import DevteamError
 
 LIB_DIR = Path(__file__).resolve().parent.parent
@@ -522,6 +523,56 @@ def child_env(entry=None, checking=False):
     if checking:
         env[CLARIFY_ENV] = "1"
     return env
+
+
+#: Programs a session starts by name that the Git Bash folder must never answer for differently.
+_NOT_SHADOWED = ("git", "node", "python", "python3", "py")
+_PROGRAM_EXTENSIONS = (".exe", ".cmd", ".bat")
+
+
+def with_git_bash(env, avoid=(), platform=None, fs=None):
+    """A copy of ``env`` with the Git Bash folder first on PATH, on Windows; otherwise ``env`` itself.
+
+    A bare ``bash`` there is System32's WSL launcher, which fails inside a tool's sandbox, and every
+    devteam command runs scripts with ``bash``. The folder comes from the one resolver (``shells``,
+    ADR-0026), looked up on the same filtered PATH a launch uses, and is never one inside ``avoid``.
+    PATH stays as it is when its first ``bash`` is not the WSL launcher or the Store alias, when there
+    is no Git Bash, or when its folder would take the place of another installation's git, node or python.
+    """
+    path = _env_value(env, "PATH")
+    if not provider_binary.is_windows(platform) or path is None:
+        return env
+    fs = fs or provider_binary._RealFs
+
+    def which(name):
+        prefix, failure = provider_binary.resolve(name, platform="win32", path=path, avoid=avoid, fs=fs)
+        return None if failure else prefix[0]
+
+    first = which("bash")
+    if first is not None and not shells._is_wsl_stub(first):
+        return env
+    bash = shells.find_git_bash(which=which, isfile=fs.isfile)
+    if bash is None:
+        return env
+    folder = ntpath.dirname(bash)
+    if not provider_binary.with_filtered_path({"PATH": folder}, avoid, "win32", fs=fs)["PATH"]:
+        return env
+    entries = [entry.strip().strip('"') for entry in path.split(";") if entry.strip()]
+    install = ntpath.normcase(ntpath.dirname(folder)).rstrip("\\") + "\\"
+
+    def holds(entry, program):
+        return any(fs.isfile(ntpath.join(entry, program + extension)) for extension in _PROGRAM_EXTENSIONS)
+
+    for program in _NOT_SHADOWED:
+        if not holds(folder, program):
+            continue
+        current = next((entry for entry in entries if holds(entry, program)), None)
+        if current is not None and not (ntpath.normcase(current).rstrip("\\") + "\\").startswith(install):
+            return env
+    result = {key: value for key, value in env.items() if key.upper() != "PATH"}
+    key = next(key for key in env if key.upper() == "PATH")
+    result[key] = ";".join([folder] + [entry for entry in entries if ntpath.normcase(entry) != ntpath.normcase(folder)])
+    return result
 
 
 # ── composing activity lines ──────────────────────────────────────────────────
@@ -1433,10 +1484,12 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         # The session and the checks start programs by name too (`#!/usr/bin/env node`): the project's own PATH
         # entries are not on it, so a `node` planted there is never found.
         env = provider_binary.with_filtered_path(env, _avoid(cwd), platform)
+        # Which program is launched is decided on this PATH; only the session gets the Git Bash folder.
+        prefix, problem = _launch_prefix(argv[0], env, cwd, platform) if spawn is None else (None, None)
+        if problem:
+            return {"status": "failed", "message": "The %s cannot run: %s." % (what, problem)}
+        env = with_git_bash(env, _avoid(cwd), platform)
         if spawn is None:
-            prefix, problem = _launch_prefix(argv[0], env, cwd, platform)
-            if problem:
-                return {"status": "failed", "message": "The %s cannot run: %s." % (what, problem)}
             not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity)
             if not_ready:
                 return not_ready

@@ -99,6 +99,9 @@ what a tool printed: client documents pass through these sessions. The one excep
 that ends `needs-input`: its `message` carries the agent's Open Decisions block, capped in length,
 because the user has to read the question to answer it.
 
+**Amended 2026-12-27.** `step` may be absent or null on an `activity` line. Such a line is about the whole
+run, not one step, and is not kept in the run record.
+
 **Amended 2026-12-23.** `needs-input` is no longer the only `step` message with agent text. A
 provider step that ends without its result (a declared artifact missing or not written by this run,
 no result marker, a failed session, or `needs-input` with no Open Decisions block) adds an excerpt
@@ -267,6 +270,20 @@ with the standard library (a provider cannot read the container); legacy `doc` i
 `textutil` on macOS and refused at preflight elsewhere, with the instruction to save it as `docx` or
 PDF; `workflow list` leaves `doc` out of an input's `extensions` on a machine that cannot convert it, so
 a client's file picker never offers it there. Extracted text is data under the Untrusted Content rule like the file it came from.
+
+**Amended 2026-12-27.** Files leaving the project (`workflow export`) and files a step commits are secret
+scanned once per export or commit, not once per file: each is copied to a private folder and gitleaks
+runs once over it. It fails closed. A scan that does not run, outlasts its deadline (120 seconds for an
+export, so the CLI fails before the app's five-minute limit; 600 for a commit), answers in a way that
+cannot be matched to a copy, or leaves a copy missing or changed, releases nothing and is reported as a
+scan that could not complete, not as a finding. A file whose name is not valid Unicode is held back
+before the scan. Nothing is written to a destination before the verdict. A killed run can leave its
+temporary files behind (a hard kill on Windows cannot be caught), so a later export removes its own
+`.devteam-export-<16 hex>` files from the destination folder, and a later scan removes
+`.secret-scan/snapshot-*`, once they are a day old, never through a link or junction. The limits: a copy
+of a client file can stay for a day or more, until the next export or commit after that; a killed
+`--to-dir` export can leave a partial folder while its files are being written, which is not swept; and
+gitleaks passes over a file it cannot open.
 
 ### 6. Provider commands run headless from one launch map
 
@@ -445,9 +462,18 @@ provider's events into `activity` lines, and reads the outcome from the final me
   older ones a bare node script; the latter resolves only when the shim sets `_prog=node` and the containment
   checks pass.
 
-**Not verified.** Codex workflows on native Windows have not been run on a live Windows machine. The
-Windows entries follow the vendors' documentation and Codex's source. They must not be described as
-working until a run on Windows has passed.
+**Amended 2026-12-27.** On Windows the session, and its sandbox check, may get the Git Bash folder
+(`shells.py`, ADR-0026) first on PATH: every devteam command runs scripts with `bash`, and a bare `bash`
+there is System32's WSL launcher, which fails inside the sandbox. PATH is left alone when its first
+`bash` is already not the WSL launcher or the Store alias, when there is no Git Bash, when the folder
+lies inside the project, or when it would take the place of another installation's git, node or python.
+The program to launch is resolved before PATH is reordered. This reaches programs that look `bash` up on
+PATH; a `CreateProcess` call with a bare name still searches System32 first. No provider is excluded,
+though only Codex reaches it on Windows today.
+
+**Verified on Windows (2026-12-27).** The three standalone tools completed on native Windows with Codex
+0.175.0 and the elevated sandbox. `static-site` is still not verified there and must not be described as
+working until a run has passed.
 
 ### 7. Unattended Run is a canonical rule with one home
 

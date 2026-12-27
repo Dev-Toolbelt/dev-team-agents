@@ -36,8 +36,16 @@ export function RunDetailHost({ target }: { target: RunDetailTarget }) {
   // A run folder with no project is gone when its history row says so, or when its record cannot be read from it.
   const folderGone = standalone && ((target.entry !== null && (!target.entry.folder_exists || !target.entry.workspace)) || state.phase === 'failed');
   const replay = useMemo(
-    () => (live === undefined && record !== null ? snapshotFromRecord(target.path, { ...record }, definition) : null),
-    [live, record, target.path, definition],
+    () => {
+      if (live !== undefined || record === null) return null;
+      const read = snapshotFromRecord(target.path, { ...record }, definition);
+      // A run that failed before any step (the folder could not be prepared) leaves no failed step in its record,
+      // which alone reads as stopped: the history row knows it failed.
+      return target.entry?.status === 'failed' && read.end?.reason === 'stdin-closed'
+        ? { ...read, end: { reason: 'failed' as const, failed_step: null } }
+        : read;
+    },
+    [live, record, target.path, target.entry, definition],
   );
   const snapshot = live ?? (replay === null ? null : { ...replay, ...(standalone ? { destination: 'standalone' as const } : {}), ...(record?.label != null ? { label: record.label } : {}) });
   const back = () => runs.closeDetail();
