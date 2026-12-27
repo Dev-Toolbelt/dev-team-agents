@@ -22,8 +22,8 @@ GUARD = REPO_ROOT / "scripts" / "hooks" / "pre-tool-use" / "03-credential-guard.
 CRED = "credentials.local.json"
 
 
-def run_guard(command):
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command, "description": "x"}})
+def run_guard(command, tool="Bash"):
+    payload = json.dumps({"tool_name": tool, "tool_input": {"command": command, "description": "x"}})
     return subprocess.run(["bash", str(GUARD)], input=payload, capture_output=True, text=True)
 
 
@@ -37,6 +37,12 @@ class CredentialGuardTest(unittest.TestCase):
     def assertRefused(self, command):
         result = run_guard(command)
         self.assertEqual(result.returncode, 2, "expected a refusal for: " + command)
+
+    def test_a_powershell_read_is_refused_and_a_history_read_passes(self):
+        path = ".\\.dev-team-agents\\user-data\\" + CRED
+        self.assertEqual(run_guard("Get-Content " + path, "PowerShell").returncode, 2)
+        result = run_guard("git log -- " + path, "PowerShell")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_direct_dump_is_refused(self):
         self.assertRefused("cat " + CRED)

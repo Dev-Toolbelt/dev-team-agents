@@ -26,11 +26,12 @@ def _payload(shape, command):
         "codex-exec": {"session_id": "s1", "tool_name": "exec_command",
                        "tool_input": {"cmd": ["bash", "-lc", command]}},
         "opencode": {"sessionID": "s1", "tool": "bash", "args": {"command": command}},
+        "claude-powershell": {"session_id": "s1", "tool_name": "PowerShell", "tool_input": {"command": command}},
     }[shape]
 
 
 #: Payload spellings per provider; a provider added to ALL_PROVIDERS without one fails below.
-PROVIDER_PAYLOADS = {"claude": ["claude"], "codex": ["codex", "codex-exec"], "opencode": ["opencode"]}
+PROVIDER_PAYLOADS = {"claude": ["claude", "claude-powershell"], "codex": ["codex", "codex-exec"], "opencode": ["opencode"]}
 SHAPES = sorted(shape for shapes in PROVIDER_PAYLOADS.values() for shape in shapes)
 
 REFUSED = (

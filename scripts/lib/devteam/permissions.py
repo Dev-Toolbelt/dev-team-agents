@@ -17,7 +17,7 @@ with each provider's own permission mechanism, a prompt the agent cannot answer 
 
 | Provider | Where | Matches |
 |---|---|---|
-| claude | ``.claude/settings.json`` → ``permissions.ask`` | wildcard anywhere |
+| claude | ``.claude/settings.json`` → ``permissions.ask``, for `Bash` and `PowerShell` | wildcard anywhere |
 | opencode | ``.opencode/opencode.json`` → ``permission.bash`` = ``"ask"`` | wildcard, last match wins |
 | codex | ``.codex/rules/devteam.rules`` → ``prefix_rule(decision="prompt")`` | prefix only |
 
@@ -109,8 +109,10 @@ def command_patterns():
 
 # ── claude ────────────────────────────────────────────────────────────────────
 
+#: Claude Code's shell tools: `PowerShell` is offered beside `Bash` on Windows, and a rule names one tool.
+CLAUDE_SHELL_TOOLS = ("Bash", "PowerShell")
 #: Every ask rule we write into `.claude/settings.json`. Recognised by exact text.
-CLAUDE_ASK_RULES = tuple("Bash({})".format(pattern) for pattern in command_patterns())
+CLAUDE_ASK_RULES = tuple("{}({})".format(tool, pattern) for tool in CLAUDE_SHELL_TOOLS for pattern in command_patterns())
 #: Rules a previous release wrote; removed and replaced, never left beside the new ones.
 PREVIOUS_CLAUDE_ASK_RULES = ()
 

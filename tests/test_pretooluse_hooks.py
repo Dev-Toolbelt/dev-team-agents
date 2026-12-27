@@ -141,6 +141,12 @@ class FullSuiteGuardTest(unittest.TestCase):
             ["bash", str(GUARD)], input=payload, capture_output=True, text=True, cwd=self.repo
         )
 
+    def test_a_powershell_tool_call_is_judged_like_bash(self):
+        for command, expected in (("npm test", 2), ("npm test src/foo.test.ts", 0)):
+            payload = json.dumps({"tool_name": "PowerShell", "tool_input": {"command": command}})
+            result = subprocess.run(["bash", str(GUARD)], input=payload, capture_output=True, text=True, cwd=self.repo)
+            self.assertEqual(result.returncode, expected, command + "\n" + result.stderr)
+
     def test_full_suite_shapes_are_blocked(self):
         for command in self.BLOCKED:
             with self.subTest(command=command):

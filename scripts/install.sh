@@ -743,7 +743,7 @@ if [ ! -f "$SETTINGS_FILE" ]; then
     ],
     "PostToolUse": [
       {
-        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
+        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -754,7 +754,7 @@ if [ ! -f "$SETTINGS_FILE" ]; then
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Agent|Task|Bash|mcp__.*create_pull_request",
+        "matcher": "Agent|Task|Bash|PowerShell|mcp__.*create_pull_request",
         "hooks": [
           {
             "type": "command",
@@ -826,8 +826,8 @@ import sys, json
 settings_file, check_str = sys.argv[1], sys.argv[2]
 with open(settings_file, 'r') as f:
     data = json.load(f)
-wanted = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
-previous = ("TodoWrite|TaskCreate|TaskUpdate", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request")
+wanted = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
+previous = ("TodoWrite|TaskCreate|TaskUpdate", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion")
 changed = False
 for entry in data.get('hooks', {}).get('PostToolUse', []):
     if not isinstance(entry, dict):
@@ -866,7 +866,7 @@ new_entry = {"hooks": [{"type": "command", "command": hook_cmd}]}
 if hook_type == "PreToolUse":
     new_entry["matcher"] = ".*"
 elif hook_type == "PostToolUse":
-    new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
+    new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
 elif hook_type == "Notification":
     new_entry["matcher"] = "permission_prompt"
 
@@ -981,7 +981,7 @@ ours = [
         "hooks/post-tool-use.sh" in h.get('command', '') for h in e.get('hooks', []) if isinstance(h, dict)
     )
 ]
-wanted = "Agent|Task|Bash|mcp__.*create_pull_request"
+wanted = "Agent|Task|Bash|PowerShell|mcp__.*create_pull_request"
 changed = False
 if not ours:
     entries.append({"matcher": wanted, "hooks": [{"type": "command", "command": hook_cmd}]})
@@ -990,7 +990,7 @@ else:
     # Only our entry, and only a matcher we shipped before, is widened (a PR/MR "already exists"
     # result arrives as a failed Bash call); a matcher the user chose is left alone.
     for entry in ours:
-        if entry.get('matcher') == "Agent|Task":
+        if entry.get('matcher') in ("Agent|Task", "Agent|Task|Bash|mcp__.*create_pull_request"):
             entry['matcher'] = wanted
             changed = True
 if changed:

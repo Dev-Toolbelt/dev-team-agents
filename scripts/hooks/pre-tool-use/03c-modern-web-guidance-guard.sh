@@ -35,7 +35,7 @@
 #     `github:GoogleChrome/modern-web-guidance` or `--package=modern-web-guidance`
 #   - a package manager installing it: `npm|pnpm|yarn|bun … install|i|add … modern-web-guidance`
 #   - the installed binary with one of its subcommands
-#   Claude Code  Bash            tool_input.command
+#   Claude Code  Bash, PowerShell tool_input.command
 #   Codex        Bash, shell, exec_command   tool_input.command / tool_input.cmd (argv array)
 #   opencode     bash            args.command
 #
@@ -60,14 +60,14 @@ trap _mwg_guard_exit EXIT
 # prints nothing, which would let the command through.
 export LC_ALL=C
 
-INPUT=$(cat 2>/dev/null || true)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat 2>/dev/null || true)"; fi
 
 # Hot path: one bash string test, no fork, for every call that does not name the package.
 case "$INPUT" in
     *modern-web-guidance*) ;;
     *) exit 0 ;;
 esac
-SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"(Bash|shell|exec_command|bash)"'
+SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"(Bash|PowerShell|shell|exec_command|bash)"'
 [[ "$INPUT" =~ $SHELL_RE ]] || exit 0
 
 # The JSON escapes are undone in the stream, never with bash `${VAR//…}`: on bash 3.2 that
