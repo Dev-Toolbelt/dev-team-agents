@@ -32,7 +32,9 @@
 # so this file works whether or not the caller already sourced state.sh.
 if ! command -v state_read_pointer >/dev/null 2>&1; then
     # shellcheck source=scripts/lib/state.sh
-    . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)/state.sh"
+    _dt_dd="${BASH_SOURCE[0]%[/\\]*}"
+    [ "$_dt_dd" != "${BASH_SOURCE[0]}" ] || _dt_dd=.
+    . "$_dt_dd/../../lib/state.sh"
 fi
 
 # devteam_state_dir <project_root>
@@ -40,17 +42,47 @@ fi
 # — honoured first only because some callers already set one of those as an
 # override — then the `state-dir` pointer, then the layout-1 fallback.
 devteam_state_dir() {
-    local root="$1"
+    devteam_state_dir_var "$1"
+    printf '%s\n' "$DT_DIR"
+}
+
+# The `_var` forms give the same answer in DT_DIR (devteam_prefs_file_var: DT_PREFS) without the subshell
+# a `$(...)` costs, which is tens of milliseconds on Windows.
+devteam_state_dir_var() {
     if [ -n "${STATE_FILE:-}" ]; then
-        dirname "$STATE_FILE"
+        case "$STATE_FILE" in
+            */*) DT_DIR="${STATE_FILE%/*}" ;;
+            *) DT_DIR="$(dirname "$STATE_FILE")" ;;
+        esac
         return 0
     fi
     if [ -n "${USER_DATA_DIR:-}" ]; then
-        printf '%s\n' "$USER_DATA_DIR"
+        DT_DIR="$USER_DATA_DIR"
         return 0
     fi
-    state_read_pointer "$root" "state-dir" && return 0
-    printf '%s\n' "$root/.dev-team-agents/user-data"
+    state_read_pointer_var "$1" "state-dir" && return 0
+    DT_DIR="$1/.dev-team-agents/user-data"
+}
+
+# devteam_realdir_var <dir>: `$(cd "$dir" && pwd -P)` in DT_DIR, without the subshell.
+devteam_realdir_var() {
+    local back="$PWD"
+    DT_DIR=""
+    cd -P -- "$1" 2>/dev/null || return 1
+    DT_DIR="$PWD"
+    cd -- "$back" 2>/dev/null || return 1
+}
+
+# devteam_session_id_var <payload>: the value of the payload's FIRST session key in DT_SESSION ("" when
+# absent or unsafe as a file name). The head is tried first: a payload can be a megabyte.
+devteam_session_id_var() {
+    local LC_ALL=C re='"session_?[iI][dD]"[[:space:]]*:[[:space:]]*"([^"]*)"'
+    DT_SESSION=""
+    [[ "${1:0:4096}" =~ $re ]] || [[ "$1" =~ $re ]] || return 0
+    local id="${BASH_REMATCH[1]}"
+    if [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+        DT_SESSION="$id"
+    fi
 }
 
 # devteam_memory_dir <project_root>
@@ -114,13 +146,13 @@ devteam_memory_still_in_project() {
 # stamps `_generated_by`) and the next `devteam sync` silently discards a hand
 # edit — persist a change with `devteam prefs set` instead.
 devteam_prefs_file() {
-    local root="$1"
-    local resolved="$root/.dev-team-agents/resolved/preferences.json"
-    if [ -f "$resolved" ]; then
-        printf '%s\n' "$resolved"
-        return 0
-    fi
-    printf '%s\n' "$root/.dev-team-agents/user-data/preferences.json"
+    devteam_prefs_file_var "$1"
+    printf '%s\n' "$DT_PREFS"
+}
+
+devteam_prefs_file_var() {
+    DT_PREFS="$1/.dev-team-agents/resolved/preferences.json"
+    [ -f "$DT_PREFS" ] || DT_PREFS="$1/.dev-team-agents/user-data/preferences.json"
 }
 
 # devteam_prefs_is_legacy <project_root>

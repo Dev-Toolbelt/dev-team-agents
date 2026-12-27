@@ -9,7 +9,7 @@
 # Exits 0 always, prints nothing.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # Only what follows the "prompt" key is tested (the path fields before it could contain
 # "devteam"); the same head-of-payload search 01-task-board.sh uses.
 HEAD="${INPUT:0:4096}"
@@ -21,9 +21,12 @@ case "$TAIL" in
     *) exit 0 ;;
 esac
 
-LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)"
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+LIB_DIR="$(cd "${_HERE}/../../lib" && pwd)"
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
