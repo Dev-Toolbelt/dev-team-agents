@@ -24,6 +24,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -874,6 +875,46 @@ def _recheck_use(plan, real, started):
     return None
 
 
+def _windows():
+    return os.name == "nt"
+
+
+#: Waits between the attempts to give a probed folder its name back.
+_RESTORE_DELAYS = (0.1, 0.25, 0.5, 1.0, 2.0)
+
+
+def _probe_held(real):
+    """``(status, reason, detail)`` when something holds the folder ``real`` open, else ``None``.
+
+    Windows only: ``git worktree remove`` on a held folder deletes what it can, the ``.git`` link included, and
+    then fails. Windows refuses to rename a folder while anything below it is open or is a process's current
+    directory, so renaming it away and back finds that out without changing it.
+    """
+    probe = "{}.devteam-probe-{}".format(real, os.urandom(3).hex())
+    try:
+        os.rename(real, probe)
+    except PermissionError:
+        return "skipped", "in_use", None
+    except OSError as exc:
+        return "skipped", "use_unknown", clean(exc.strerror or "")[:200] or None
+    try:
+        for delay in _RESTORE_DELAYS + (None,):
+            try:
+                os.rename(probe, real)
+                return None
+            except OSError:
+                if delay is not None:
+                    time.sleep(delay)
+    except BaseException:
+        # An interrupt during the retries must not leave the folder under the probe name without a word.
+        try:
+            os.rename(probe, real)
+        except OSError:
+            sys.stderr.write("git cleanup was interrupted: the folder is at {}; rename it back to {}\n".format(probe, real))
+        raise
+    return "failed", "restore_failed", "the folder is now at {}; rename it back to {}".format(probe, real)
+
+
 def _apply_worktrees(plan, selected, body, started):
     """Remove the selected worktrees; returns the real paths removed (a prune counts too)."""
     removed = set()
@@ -902,12 +943,18 @@ def _apply_worktrees(plan, selected, body, started):
             if blocked is not None:
                 _result(body, "worktree", given, "skipped", *blocked)
                 continue
+            held = _probe_held(real) if _windows() else None
+            if held is not None:
+                _result(body, "worktree", given, *held)
+                continue
             done = run_git_write(["worktree", "remove", "--", real], plan.root, filters_for=real)
             if done.ok:
                 removed.add(real)
                 _result(body, "worktree", given, "done")
             else:
                 reason, detail = _failure(done)
+                if os.path.isdir(real) and not os.path.lexists(os.path.join(real, ".git")):
+                    reason, detail = "partially_removed", real
                 _result(body, "worktree", given, "failed", reason, detail)
     if not wanted_prunable:
         return removed
@@ -1121,7 +1168,10 @@ def cmd_cleanup(args, emitter):
     _apply_branches(plan, branches, body, started, removed)
     _apply_remote(plan, remotes, body, started)
     counts = body["counts"]
-    return body, "{} done, {} skipped, {} failed".format(counts["done"], counts["skipped"], counts["failed"])
+    lines = ["{} done, {} skipped, {} failed".format(counts["done"], counts["skipped"], counts["failed"])]
+    lines += ["{} {}: {} ({})".format(r["kind"], r["name"], r["reason"], r["detail"]) for r in body["results"]
+              if r["reason"] in ("partially_removed", "restore_failed")]
+    return body, "\n".join(lines)
 
 
 def _plain(text):

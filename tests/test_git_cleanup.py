@@ -14,9 +14,12 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import sys
 import time
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from devteam_support import requires_shebangs
 
@@ -28,6 +31,50 @@ from devteam.integrations import http as integration_http
 
 LINK = {"account": {"api_url": "https://api.github.com"}, "project": {}}
 sh = base.sh
+
+
+class ProbeInterruptTest(unittest.TestCase):
+    """An interrupt during the probe's retries must not leave a folder under the probe name silently."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.real = os.path.join(self._tmp.name, "wt")
+        os.mkdir(self.real)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _interrupt_during_retries(self, back_ok_on_extra):
+        real_rename = os.rename
+        calls = []
+
+        def rename(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                return real_rename(source, target)
+            if len(calls) == 2 or not back_ok_on_extra:
+                raise PermissionError("held")
+            return real_rename(source, target)
+
+        def sleep(_delay):
+            raise KeyboardInterrupt
+
+        with unittest.mock.patch.object(git_cleanup.os, "rename", side_effect=rename), \
+                unittest.mock.patch.object(git_cleanup.time, "sleep", side_effect=sleep):
+            return git_cleanup._probe_held(self.real)
+
+    def test_an_interrupt_gives_the_name_back_and_propagates(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._interrupt_during_retries(back_ok_on_extra=True)
+        self.assertTrue(os.path.isdir(self.real))
+
+    def test_when_the_name_cannot_be_given_back_the_folder_is_named_on_stderr(self):
+        import io
+        err = io.StringIO()
+        with unittest.mock.patch("sys.stderr", err), self.assertRaises(KeyboardInterrupt):
+            self._interrupt_during_retries(back_ok_on_extra=False)
+        self.assertIn("git cleanup was interrupted", err.getvalue())
+        self.assertIn(".devteam-probe-", err.getvalue())
 
 
 class FakeEngine:
@@ -1639,7 +1686,7 @@ class ProtectedTest(CleanupCase):
         # Assert
         self.assertEqual([w["branch"] for w in body["worktrees"]], ["topic"])
         skipped = self.skipped(body)
-        self.assertEqual([skipped[("worktree", os.path.realpath(p))] for p in paths[:3]], ["protected"] * 3)
+        self.assertEqual([skipped[("worktree", Path(os.path.realpath(p)).as_posix())] for p in paths[:3]], ["protected"] * 3)
 
     def test_no_worktree_is_offered_when_the_protected_list_cannot_be_read(self):
         # Arrange
@@ -1649,7 +1696,7 @@ class ProtectedTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(body["worktrees"], [])
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "protection_unknown")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "protection_unknown")
 
     def test_apply_reads_the_list_again_before_a_worktree_removal(self):
         # Arrange
@@ -1718,16 +1765,21 @@ class UnsafeNameTest(CleanupCase):
     def test_hostile_branch_names_are_skipped_local_and_remote(self):
         # Arrange
         names = ("fix/$(id)", "fix/`id`", "fix/a'b", 'fix/a"b', "fix/a;b", "fix/a&b", "fix/a|b")
+        made = []
         for name in names:
-            self.branch(name, merged=True)
-            self.remote_ref(name, sh(self.repo, "rev-parse", "refs/heads/" + name).stdout.decode().strip())
+            with self.subTest(name):
+                if os.name == "nt" and set(name) & set('"|'):
+                    self.skipTest("Windows refuses this character in a file name, so no ref file can hold it")
+                self.branch(name, merged=True)
+                self.remote_ref(name, sh(self.repo, "rev-parse", "refs/heads/" + name).stdout.decode().strip())
+                made.append(name)
         self.branch("fix/fine_1.0+a@b", merged=True)
         # Act
         body = self.preview()
         # Assert
         self.assertEqual(self.names(body["branches"]), ["fix/fine_1.0+a@b"])
         self.assertEqual(body["remote"]["branches"], [])
-        for name in names:
+        for name in made:
             self.assertEqual(self.skipped(body)[("branch", name)], "unsafe_name")
             self.assertEqual(self.skipped(body)[("remote", name)], "unsafe_name")
         result = self.apply(branch=["fix/$(id)"])
@@ -1745,7 +1797,7 @@ class UnsafeNameTest(CleanupCase):
         # Assert
         self.assertEqual((body["worktrees"], body["after_stack"]), ([], []))
         for wt in (by_path, by_branch):
-            self.assertEqual(self.skipped(body)[("worktree", os.path.realpath(str(wt)))], "unsafe_name")
+            self.assertEqual(self.skipped(body)[("worktree", Path(os.path.realpath(str(wt))).as_posix())], "unsafe_name")
 
 
 class UseTest(CleanupCase):
@@ -1874,6 +1926,96 @@ class UseTest(CleanupCase):
         self.hosts = {os.path.realpath(wt): ["agent"]}
         # Act / Assert
         self.assertEqual(self.reason_for(wt), "dirty")
+
+
+class FolderInUseTest(CleanupCase):
+    """On Windows a removal of a folder something holds open deletes part of it and fails, so it is probed first."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = self.idle_worktree("topic")
+        self.real = os.path.realpath(str(self.wt))
+        self.digest = self.preview()["digest"]
+
+    def renaming(self, fail):
+        """Patch ``os.rename`` so that ``fail(source, target)`` decides which probe renames are refused."""
+        real_rename = os.rename
+
+        def rename(source, target):
+            if fail(str(source), str(target)):
+                raise PermissionError(13, "Access is denied")
+            real_rename(source, target)
+
+        return unittest.mock.patch.object(git_cleanup.os, "rename", side_effect=rename)
+
+    def apply_on_windows(self):
+        with unittest.mock.patch.object(git_cleanup, "_windows", return_value=True), \
+                unittest.mock.patch.object(git_cleanup, "_RESTORE_DELAYS", (0, 0)):
+            return self.apply(digest=self.digest, worktree=[self.wt])
+
+    def assert_intact(self):
+        self.assertTrue((self.wt / ".git").is_file())
+        self.assertIn(self.wt.as_posix(), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+        self.assertTrue(self.exists("refs/heads/wt-topic"))
+
+    def test_a_held_folder_is_skipped_and_left_whole(self):
+        with self.renaming(lambda source, target: ".devteam-probe-" in target):
+            result = self.apply_on_windows()
+        self.assertEqual(self.results(result), {("worktree", str(self.wt)): ("skipped", "in_use")})
+        self.assert_intact()
+
+    def test_the_name_is_given_back_after_a_transient_refusal(self):
+        refusals = [True]
+        with self.renaming(lambda source, target: ".devteam-probe-" in source and bool(refusals) and refusals.pop()):
+            result = self.apply_on_windows()
+        self.assertEqual(self.results(result)[("worktree", str(self.wt))], ("done", None))
+        self.assertFalse(self.wt.exists())
+
+    def test_a_name_that_cannot_be_given_back_is_reported_with_both_paths(self):
+        with self.renaming(lambda source, target: ".devteam-probe-" in source):
+            result = self.apply_on_windows()
+        row = result["results"][0]
+        self.assertEqual((row["status"], row["reason"]), ("failed", "restore_failed"))
+        left = [p for p in self.wt.parent.iterdir() if ".devteam-probe-" in p.name]
+        self.assertEqual(len(left), 1)
+        self.assertTrue((left[0] / ".git").is_file())
+        self.assertIn(os.path.realpath(str(left[0])), row["detail"])
+        self.assertIn(self.real, row["detail"])
+
+    def test_no_probe_off_windows(self):
+        with unittest.mock.patch.object(git_cleanup, "_windows", return_value=False), \
+                unittest.mock.patch.object(git_cleanup, "_probe_held", side_effect=AssertionError("probed")):
+            result = self.apply(digest=self.digest, worktree=[self.wt])
+        self.assertEqual(self.results(result)[("worktree", str(self.wt))], ("done", None))
+
+    def test_a_removal_that_fails_part_way_names_the_folder_left_behind(self):
+        def half_removed(args, cwd, **kw):
+            os.remove(str(self.wt / ".git"))
+            return git_cleanup.WriteResult(255, "error: failed to delete: Permission denied")
+
+        namespace = self.ns(apply=True, digest=self.digest, worktree=[str(self.wt)], raw_argv=["git", "cleanup", "--apply"])
+        with unittest.mock.patch.object(git_cleanup, "run_git_write", side_effect=half_removed):
+            body, text = git_cleanup.cmd_cleanup(namespace, None)
+        row = body["results"][0]
+        self.assertEqual((row["status"], row["reason"], row["detail"]), ("failed", "partially_removed", self.real))
+        self.assertIn(self.real, text)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to remove a folder in use")
+    def test_a_process_whose_directory_is_inside_blocks_the_removal_until_it_ends(self):
+        inner = self.wt / "nested"
+        inner.mkdir()
+        holder = subprocess.Popen([sys.executable, "-c", "import sys; print(flush=True); sys.stdin.read()"],
+                                  cwd=str(inner), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            holder.stdout.readline()
+            held = self.apply(digest=self.digest, worktree=[self.wt])
+            self.assertEqual(self.results(held)[("worktree", str(self.wt))], ("skipped", "in_use"))
+            self.assert_intact()
+        finally:
+            holder.communicate(timeout=30)
+        freed = self.apply(worktree=[self.wt])
+        self.assertEqual(self.results(freed)[("worktree", str(self.wt))], ("done", None))
+        self.assertFalse(self.wt.exists())
 
 
 class AfterStackTest(CleanupCase):
