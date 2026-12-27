@@ -1256,9 +1256,13 @@ class StatusReportTest(PlainProjectCase):
     def test_branch_names_are_escaped(self):
         self.sprint("flow-sprint-1")
         commit_all(self.root)
-        self.git("checkout", "-q", "-b", "a|b`<c>")
         self.base_preference("x`y")
-        self.assertIn("on `a|b'<c>`, not `x'y`:", self.notes(self.report())[0])
+        for branch, shown in (("a|b`<c>", "a|b'<c>"), ("a`c;d&e", "a'c;d&e")):
+            with self.subTest(branch):
+                if os.name == "nt" and set(branch) & set("|<>"):
+                    self.skipTest("Windows refuses |, < and > in a file name, so no ref file can hold them")
+                self.git("checkout", "-q", "-b", branch)
+                self.assertIn("on `{}`, not `x'y`:".format(shown), self.notes(self.report())[0])
 
     def test_no_branch_line_without_a_pending_sprint_or_a_resolved_base(self):
         self.sprint("flow-sprint-1", "~")
@@ -1590,8 +1594,8 @@ class StatusReportTest(PlainProjectCase):
         self.assertNotIn("After", "\n".join(section(out, "Can run in parallel")))
 
     def test_a_file_name_ending_in_a_newline_is_listed_but_never_suggested(self):
-        self.sprint("flow-sprint-1\n")
         try:
+            self.sprint("flow-sprint-1\n")
             result, out = backlog.status_report(self.root, now=T0)
         except OSError:
             self.skipTest("the file system refuses a newline in a name")
@@ -2088,7 +2092,7 @@ class StatusProviderCliTest(BoundCase):
     def text(self, *args):
         code, out, err = self.run_cli("backlog", "status", *args, "--path", str(self.root))
         self.assertEqual(code, 0, err)
-        return out
+        return out.replace("\r\n", "\n")  # a text-mode pipe ends lines with CRLF on Windows
 
     def test_every_provider_has_a_typed_command(self):
         self.assertEqual(set(TYPED_COMMANDS), set(providers.ALL_PROVIDERS))
