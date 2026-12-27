@@ -35,7 +35,7 @@ Shell launches load their values first. `$graph_json` is a file holding the grap
 `answer` is loaded only when resuming, with `answer="$(cat "$answer_file")"`:
 
 ```sh
-title="$(python3 -I -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]))' "$graph_json" "$stem")"
+title="$(python3 -I -X utf8 -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]), end="")' "$graph_json" "$stem")"
 brief="$(cat "$brief_file")"
 ```
 
