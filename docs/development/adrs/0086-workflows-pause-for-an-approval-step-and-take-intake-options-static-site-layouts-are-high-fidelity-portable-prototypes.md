@@ -139,7 +139,10 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   The record is saved at most every two seconds while a step runs (a failed save there is skipped, never the
   step's failure) and at every step change. A step that runs again starts with an empty list. The app replays
   them through the shared reducer when it opens a stored run, so a run reopened in a later session shows what
-  each step did. An event with no step is not kept: the app reads activity per step.
+  each step did. An event with no step is not kept.
+  **Amended 2026-12-27.** The app shows an `activity` line with no step as a message about the whole run
+  while it is live (ADR-0073 § 2). The record still does not keep it, so a run reopened after an app restart
+  does not show it.
 - **An upgraded run keeps its protected-files baseline and `inputs_ignored`.** Taking them again would accept
   whatever a failed step left on disk (a `.git/config` remote, a provider hook). So a protected file that
   changed since the run stopped (an update's `sync` rewriting the hook wiring included) still fails the first
