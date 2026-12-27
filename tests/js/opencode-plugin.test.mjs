@@ -1466,11 +1466,13 @@ const bashTable = JSON.parse(readFileSync(join(repo, "tests", "fixtures", "git_b
 const WINDOWS_PATH_RE = /^[a-z]:|^\\\\|\.(exe|com|bat|cmd)$/i
 const fileKey = (path) => win32.normalize(path).toLowerCase()
 
-const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {} }, run) => {
-  const real = { statSync: fs.statSync, realpathSync: fs.realpathSync, spawn: childProcess.spawn, env: process.env }
+const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}, git = () => "" }, run) => {
+  const real = { statSync: fs.statSync, realpathSync: fs.realpathSync, spawn: childProcess.spawn, execFileSync: childProcess.execFileSync, env: process.env }
   const descriptor = Object.getOwnPropertyDescriptor(process, "platform")
   const present = new Set(files.map(fileKey))
   const spawned = []
+  const scripts = []
+  const executed = []
   const linked = new Map(Object.entries(links).map(([from, to]) => [fileKey(from), to]))
   fs.statSync = (path, ...rest) => {
     if (!WINDOWS_PATH_RE.test(String(path))) return real.statSync(path, ...rest)
@@ -1482,8 +1484,13 @@ const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}
     if (linked.has(fileKey(String(path)))) return linked.get(fileKey(String(path)))
     throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
   }
-  childProcess.spawn = (command) => {
+  childProcess.execFileSync = (command, args) => {
+    executed.push(command)
+    return git(args)
+  }
+  childProcess.spawn = (command, args) => {
     spawned.push(command)
+    scripts.push(args[0])
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() })
     child.stdin = Object.assign(new EventEmitter(), { end: () => setImmediate(() => child.emit("close", 0)) })
     return child
@@ -1492,13 +1499,14 @@ const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}
   Object.defineProperty(process, "platform", { ...descriptor, value: platform })
   process.env = { ...env }
   try {
-    await run({ spawned, add: (path) => present.add(fileKey(path)) })
+    await run({ spawned, scripts, executed, add: (path) => present.add(fileKey(path)) })
     await new Promise((resolve) => setImmediate(resolve))
   } finally {
     process.env = real.env
     Object.defineProperty(process, "platform", descriptor)
     Object.assign(fs, { statSync: real.statSync, realpathSync: real.realpathSync })
     childProcess.spawn = real.spawn
+    childProcess.execFileSync = real.execFileSync
     syncBuiltinESMExports()
   }
 }
@@ -1639,6 +1647,18 @@ test("opencode opened in a subfolder also skips the rest of its repository", asy
   assert.deepEqual(await spawnedOn({ env, files }, "C:\\proj\\app\\src"), [fileKey(REAL_BASH)])
 })
 
+test("the outer repository of a nested one is skipped too", async () => {
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\repo\\tools;D:\\real" }
+  const files = ["C:\\repo\\.git", "C:\\repo\\sub\\.git", "C:\\repo\\tools\\bash.exe", REAL_BASH]
+  assert.deepEqual(await spawnedOn({ env, files }, "C:\\repo\\sub"), [fileKey(REAL_BASH)])
+})
+
+test("a PATH entry wrapped in quotes is searched", async () => {
+  const bash = "D:\\my tools\\bash.exe"
+  const env = { USERPROFILE: "C:\\Users\\u", Path: ' "D:\\my tools" ' }
+  assert.deepEqual(await spawnedOn({ env, files: [bash] }, "C:\\Users\\u\\work"), [fileKey(bash)])
+})
+
 test("a home folder that is itself a repository does not hide the user's tools", async () => {
   const bash = "C:\\Users\\u\\scoop\\apps\\git\\bin\\bash.exe"
   const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\Users\\u\\scoop\\apps\\git\\bin" }
@@ -1691,5 +1711,73 @@ test("POSIX still spawns a bare `bash`", async () => {
   await onPlatform({ platform: "linux", env: { PATH: "/usr/bin" } }, async ({ spawned }) => {
     await bashCall(plugin)
     assert.deepEqual(spawned, ["bash"])
+  })
+})
+
+// ── Which git `root()` runs ─────────────────────────────────────────────────
+// A project whose `.git` is a file, on a simulated Windows: what git ran, and the checkout the hooks came from.
+const PROJECT = "C:\\work\\proj"
+const gitOn = async ({ platform, env = {}, files = [], directory = PROJECT }) => {
+  const main = makeProject()
+  mkdirSync(join(main, ".git"))
+  const common = realpathSync(join(main, ".git"))
+  const { plugin } = await load(directory)
+  let result
+  const setup = { platform, env, files: [join(directory, ".git"), REAL_BASH, ...files], git: () => common }
+  await onPlatform(setup, async ({ executed, scripts }) => {
+    await bashCall(plugin)
+    result = { executed: [...new Set(executed)], swapped: scripts[0].startsWith(dirname(common)), script: scripts[0] }
+  })
+  return result
+}
+const REAL_GIT = "D:\\Git\\cmd\\git.exe"
+
+test("a planted git in the current folder, a relative PATH entry or the project is never run", async () => {
+  const planted = ["git.exe", "tools\\git.exe", `${PROJECT}\\git.exe`, `${PROJECT}\\app\\bin\\git.exe`]
+  const Path = `;.;tools;${PROJECT};${PROJECT}\\app\\bin;D:\\Git\\cmd;D:\\real`
+  const { executed, swapped } = await gitOn({ env: { Path }, files: [...planted, REAL_GIT] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(REAL_GIT)])
+  assert.ok(swapped)
+})
+
+test("a git that cannot be started without a shell does not hide a later one", async () => {
+  const rejected = ["D:\\shims\\git.cmd", "D:\\shims\\git.bat", "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\git.exe"]
+  const Path = "D:\\shims;C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps;D:\\Git\\cmd;D:\\real"
+  const { executed } = await gitOn({ env: { Path }, files: [...rejected, REAL_GIT] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(REAL_GIT)])
+})
+
+test("with no git on PATH the default Git folder's cmd is used", async () => {
+  const git = "C:\\Program Files\\Git\\cmd\\git.exe"
+  const { executed } = await gitOn({ env: { ProgramFiles: "C:\\Program Files", Path: "D:\\real" }, files: [git] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(git)])
+})
+
+test("without a usable git nothing is run, and the hooks come from the opened folder", async () => {
+  const { executed, script } = await gitOn({ env: { Path: `.;${PROJECT};D:\\real` }, files: ["git.exe", `${PROJECT}\\git.exe`] })
+  assert.deepEqual(executed, [])
+  assert.ok(script.startsWith(PROJECT), script)
+})
+
+test("a rejected bash, or a git with no bash beside it, does not hide a later one", async () => {
+  const later = "E:\\tools\\bash.exe"
+  for (const rejected of ["D:\\shims\\bash.cmd", "C:\\Windows\\System32\\bash.exe"]) {
+    const env = { Path: `${win32.dirname(rejected)};E:\\tools` }
+    assert.deepEqual(await spawnedOn({ env, files: [rejected, later] }), [fileKey(later)], rejected)
+  }
+  const bash = "D:\\Git\\bin\\bash.exe"
+  const Path = "D:\\shims;C:\\x\\WindowsApps\\cmd;D:\\Git\\cmd"
+  const files = ["D:\\shims\\git.exe", "C:\\x\\WindowsApps\\cmd\\git.exe", REAL_GIT, bash]
+  assert.deepEqual(await spawnedOn({ env: { Path }, files }), [fileKey(bash)])
+})
+
+test("POSIX still runs a bare `git`", async () => {
+  const main = makeProject()
+  const directory = mkdtempSync(join(tmpdir(), "devteam-worktree-"))
+  writeFileSync(join(directory, ".git"), "gitdir: elsewhere\n")
+  const { plugin } = await load(directory)
+  await onPlatform({ platform: "linux", git: () => join(main, ".git") }, async ({ executed }) => {
+    await bashCall(plugin)
+    assert.deepEqual([...new Set(executed)], ["git"])
   })
 })

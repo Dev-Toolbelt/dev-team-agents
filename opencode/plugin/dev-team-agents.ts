@@ -211,16 +211,17 @@ const spellings = (path: string): string[] => {
     return [comparable(path)]
   }
 }
-// The nearest folder at or above `folder` with a `.git` entry: the clone opencode was opened inside.
-const repositoryOf = (folder: string): string | undefined => {
+// Every folder at or above `folder` with a `.git` entry: the clone opencode was opened inside, and any around it.
+const repositoriesOf = (folder: string): string[] => {
+  const found: string[] = []
   let current = winPath.normalize(folder)
   for (;;) {
     try {
       statSync(winPath.join(current, ".git"))
-      return current
+      found.push(current)
     } catch {}
     const parent = winPath.dirname(current)
-    if (parent === current) return undefined
+    if (parent === current) return found
     current = parent
   }
 }
@@ -233,25 +234,31 @@ const projectFolders = (folders: string[]): string[] => {
     (folder) => !homes.some((at) => isWithin(at, folder)),
   )
 }
-// The first hit in an absolute PATH folder outside the project. The current folder, empty and relative
-// entries are never looked at, so a decoy there cannot hide the real one.
-const firstOnPath = (name: string, avoid: string[]): string | undefined => {
+const isAvoided = (path: string, avoid: string[]): boolean =>
+  spellings(path).some((at) => avoid.some((folder) => isWithin(at, folder)))
+// The first hit `pick` accepts, over the absolute PATH folders and outside the project: a rejected hit never hides
+// a later one. The current folder, empty and relative entries are never looked at.
+const firstOnPath = (name: string, avoid: string[], pick: (candidate: string) => string | null): string | null => {
   const extensions = (envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-  for (const dir of (envValue("PATH") ?? "").split(";")) {
+  for (const entry of (envValue("PATH") ?? "").split(";")) {
+    const dir = entry.trim().replace(/^"+|"+$/g, "")
     if (!isAbsoluteWindows(dir)) continue
     for (const extension of extensions) {
       const candidate = winPath.join(dir, `${name}${extension}`)
-      if (isFile(candidate) && !spellings(candidate).some((at) => avoid.some((folder) => isWithin(at, folder)))) {
-        return candidate
+      if (isFile(candidate) && !isAvoided(candidate, avoid)) {
+        const picked = pick(candidate)
+        if (picked) return picked
       }
     }
   }
-  return undefined
+  return null
 }
-// `<root>\bin\bash.exe` of the Git for Windows whose `git.exe` is on PATH: its installer adds `cmd`, never `bin`.
-const bashBesideGit = (avoid: string[]): string | null => {
-  const git = firstOnPath("git", avoid)
-  if (!git || isWslStub(git)) return null
+// `spawn` and `execFileSync` start only these without a shell.
+const startable = (path: string): string | null => (/\.(exe|com)$/i.test(path) && !isWslStub(path) ? path : null)
+const avoidedFolders = (project: string[]): string[] => projectFolders([...project, ...repositoriesOf(project[0])])
+// `<root>\bin\bash.exe` of the Git for Windows that holds this `git`: its installer puts `cmd` on PATH, never `bin`.
+const bashOfGit = (git: string): string | null => {
+  if (isWslStub(git)) return null
   for (const parts of GIT_EXE_DIRS) {
     let installRoot = winPath.dirname(git)
     const matched = [...parts].reverse().every((part) => {
@@ -267,22 +274,30 @@ const bashBesideGit = (avoid: string[]): string | null => {
   return null
 }
 // The default folders are not filtered: they come from the user's environment, not from PATH.
-const findGitBash = (project: string[]): string | null => {
-  const repository = repositoryOf(project[0])
-  const avoid = projectFolders(repository ? [...project, repository] : project)
-  const found = firstOnPath("bash", avoid)
-  // `spawn` cannot start a `.bat` or `.cmd` without a shell.
-  if (found && !isWslStub(found) && !/\.(bat|cmd)$/i.test(found)) return found
-  const besideGit = bashBesideGit(avoid)
-  if (besideGit) return besideGit
+const inDefaultFolders = (toParts: (parts: string[]) => string[]): string | null => {
   for (const [variable, ...parts] of GIT_BASH_DEFAULTS) {
     const base = envValue(variable)
     if (!base) continue
-    const candidate = winPath.join(base, ...parts)
+    const candidate = winPath.join(base, ...toParts(parts))
     if (isAbsoluteWindows(candidate) && isFile(candidate)) return candidate
   }
   return null
 }
+const findGitBash = (project: string[]): string | null => {
+  const avoid = avoidedFolders(project)
+  // The bash beside git is filtered too: a link there can point into the project.
+  const besideGit = (git: string): string | null => {
+    const bash = bashOfGit(git)
+    return bash && !isAvoided(bash, avoid) ? bash : null
+  }
+  return firstOnPath("bash", avoid, startable)
+    ?? firstOnPath("git", avoid, besideGit)
+    ?? inDefaultFolders((parts) => parts)
+}
+// A bare `git` on Windows can be one planted in the current folder. `<root>\bin\bash.exe` -> `<root>\cmd\git.exe`.
+const findGit = (project: string[]): string | null =>
+  firstOnPath("git", avoidedFolders(project), startable)
+    ?? inDefaultFolders((parts) => [...parts.slice(0, -2), "cmd", "git.exe"])
 
 const server: Plugin = async ({ client, directory }) => {
   // One path for both layouts: a v2 install vendors `scripts/` here and a v3 bind
@@ -303,7 +318,10 @@ const server: Plugin = async ({ client, directory }) => {
   const gitOut = (cwd: string, args: string[]): string => {
     const env = { ...process.env }
     for (const key of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[key]
-    return execFileSync("git", ["-C", cwd, ...args], {
+    // `directory` only: `root()` calls this function.
+    const git = process.platform === "win32" ? findGit([directory]) : "git"
+    if (!git) throw new Error("git not found")
+    return execFileSync(git, ["-C", cwd, ...args], {
       env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000,
     }).trim()
   }
