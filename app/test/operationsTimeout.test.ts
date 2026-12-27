@@ -26,6 +26,7 @@ import {
   integrationTest,
   run,
 } from '../src/cli/operations.js';
+import { WORKFLOW_EXPORT_TIMEOUT_MS, workflowExport, workflowExportWritten } from '../src/cli/workflowOperations.js';
 
 beforeEach(() => {
   invokeDevteam.mockReset();
@@ -145,5 +146,14 @@ describe('integration network deadlines', () => {
     await integrationResources(CONTEXT, null, 'github', 'repos');
     expect(invokeDevteam.mock.calls[0]?.[0].timeoutMs).toBe(INTEGRATION_NETWORK_TIMEOUT_MS);
     expect(INTEGRATION_NETWORK_TIMEOUT_MS).toBeLessThan(GATED_TIMEOUT_MS);
+  });
+});
+
+describe('workflow export deadline', () => {
+  it('gives both exports their own long deadline, never the read one', async () => {
+    await workflowExport(CONTEXT, { path: '/p', step: 'logo', key: 'kit', to: '/out/kit.zip' });
+    await workflowExportWritten(CONTEXT, { path: '/p', workflow: 'logo-kit', to: '/out/all.zip' });
+    expect(invokeDevteam.mock.calls.map((call: { timeoutMs?: number }[]) => call[0]?.timeoutMs)).toEqual([WORKFLOW_EXPORT_TIMEOUT_MS, WORKFLOW_EXPORT_TIMEOUT_MS]);
+    expect(WORKFLOW_EXPORT_TIMEOUT_MS).toBeGreaterThan(20_000);
   });
 });

@@ -22,10 +22,11 @@ import { toastAnswer, toastInfo, toastRefusal } from '../toasts.js';
 import { useToolsCopy } from '../tools/copy.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
 import { hasPreRunAnswers, PreRunAnswers } from './PreRunAnswers.js';
+import { ActivityLog } from './ActivityLog.js';
 import { StepCard } from './StepCard.js';
 import { StepStatus } from './stepStatus.js';
 import { useCopy } from './copy.js';
-import { currentStep, endKind, groupActivity, pendingApproval, runSeconds, stepSeconds } from './runModel.js';
+import { currentStep, endKind, groupActivity, pendingApproval, runMessages, runSeconds, stepSeconds } from './runModel.js';
 import { RunRefContext } from './toolWorkflow.js';
 import { useNow } from './useNow.js';
 import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
@@ -145,6 +146,10 @@ export function RunScreen({
   const live = !readOnly && kind === null;
   const failedIndex = snapshot.steps.findIndex((step) => step.id === snapshot.end?.failed_step);
   const failedStep = failedIndex === -1 ? undefined : snapshot.steps[failedIndex];
+  // A run that failed with no failed step says why in its last run-level error; the list below leaves that line out.
+  const messages = useMemo(() => runMessages(snapshot.activity), [snapshot.activity]);
+  const failureReason = kind === 'failed' && failedStep === undefined ? [...messages].reverse().find((entry) => entry.level === 'error') : undefined;
+  const otherMessages = failureReason === undefined ? messages : messages.filter((entry) => entry !== failureReason);
   const title = past?.entry?.label ?? snapshot.label ?? definition?.title ?? snapshot.workflow ?? t('runs.unnamed');
   const toolTitle = definition?.title ?? snapshot.workflow ?? '';
   const now = useNow(live);
@@ -389,9 +394,20 @@ export function RunScreen({
             {kind === 'failed' ? (
               <Alert variant="destructive" role="status">
                 <CircleAlert aria-hidden="true" />
-                <AlertTitle>{failedStep !== undefined ? t('runs.detail.failedTitle', { step: failedIndex + 1, title: failedStep.title }) : t('runs.detail.failedGeneric')}</AlertTitle>
+                <AlertTitle>
+                  {failedStep !== undefined
+                    ? t('runs.detail.failedTitle', { step: failedIndex + 1, title: failedStep.title })
+                    : // A resumed run that fails again while preparing has finished steps: "before its first step" would be false.
+                      t(snapshot.steps.some((step) => step.status === 'done') ? 'runs.detail.failedPlain' : 'runs.detail.failedGeneric')}
+                </AlertTitle>
                 <AlertDescription>
-                  <p>{t('runs.detail.failedBody')}</p>
+                  {failedStep !== undefined ? (
+                    <p>{t('runs.detail.failedBody')}</p>
+                  ) : failureReason !== undefined ? (
+                    <p className="break-words whitespace-pre-wrap">{failureReason.message}</p>
+                  ) : snapshot.problem === null ? (
+                    <p>{t('runs.detail.failedNoReason')}</p>
+                  ) : null}
                   {!readOnly && primary !== null ? <div className="mt-2">{primary}</div> : null}
                 </AlertDescription>
               </Alert>
@@ -418,6 +434,15 @@ export function RunScreen({
                   <p>{tone === 'interrupted' ? t('runs.detail.interruptedBody') : t('runs.detail.cancelledBody')}</p>
                 </AlertDescription>
               </Alert>
+            ) : null}
+
+            {otherMessages.length > 0 ? (
+              <section aria-labelledby={scopedId('run-messages-heading')} className="space-y-2">
+                <h3 id={scopedId('run-messages-heading')} className="text-sm font-semibold">
+                  {t('runs.detail.messages')}
+                </h3>
+                <ActivityLog entries={otherMessages} label={t('runs.detail.messages')} />
+              </section>
             ) : null}
 
             <section aria-labelledby={scopedId('run-done-heading')} className="space-y-2">
