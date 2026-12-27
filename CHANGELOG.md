@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam backlog status --json` is unchanged.** Its fields and order stay the same. The dependency data is in the text output only; `devteam backlog graph --json` has the raw graph.
 - **Update the CLI and the installed core together.** On Codex the command passes `--provider`, which an older CLI rejects.
 - **`devteam git cleanup` (also the desktop app's cleanup).** A pull request merged at the same SHA needs no idle wait; ancestry alone still waits 7 days. Protected and long-lived branches are never offered, and a worktree in use by a run, agent session or editor is skipped. The preview adds the `use` and `after_stack` fields, `worktrees[].head` and new skip reasons, among them `unsafe_name` for a branch or path that is unsafe in a shell line.
+- **Contributor CI runs faster (ADR-0132).** The Python legs start once the lint, security, packaging, edge-function, database and slim-bootstrap gates pass, not after the desktop-app job. Each leg runs in three shards, so macOS asks for four runners per run instead of five. The Python 3.9 floor runs on `ubuntu-24.04`. No shipped behavior changes.
 
 ### Fixed
 - **opencode hooks and guards on Windows (ADR-0026).** The plugin started a bare `bash`, which can be WSL's launcher or nothing, so hooks and guards were silently off. It now runs only an absolute Git Bash, never one from the current folder, a relative PATH entry or the project (its repository included). Without one it spawns nothing and blocks nothing, logs a warning, shows a toast on opencode 1.x and, on 1.x and 2.x, has the agent tell you once. Not yet checked on a real Windows host.
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The sprint status handles hostile or malformed sprint data.** A backslash can no longer turn sprint text into a live link or tag, and a sprint number longer than 9 digits no longer crashes the command: that sprint is still listed (its name can show as `[redacted]`) and is never suggested.
 - **Replies keep the project's language in a linked git worktree.** The reminder sent with each prompt was missing when the worktree's `.dev-team-agents/` held only `project.json`. It now reads the main checkout's preferences whenever the worktree has none, on Claude Code, Codex and opencode.
 - **Messages that send the agent to a skill name its installed path,** `.dev-team-agents/skills/...`, like every other shipped text. It applies to the autopilot hint, refusals and closing texts, the insights suggestion on unneeded agents, and the `hint` of the `worktree_not_started` refusal of `devteam docker up`.
+- **Backlog and git cleanup tests pass on Windows.** Names Windows cannot create are checked directly against the safety functions on every OS. CLI text is compared with CRLF normalized, and worktree paths are compared by their real spelling. No assertion was removed. Test-only change; no shipped behavior changes.
 
 ## [2.60.1] - 2026-12-25
 

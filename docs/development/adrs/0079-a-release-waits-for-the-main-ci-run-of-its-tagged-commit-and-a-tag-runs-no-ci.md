@@ -1,8 +1,8 @@
 # ADR-0079: A release waits for the main CI run of its tagged commit, and a tag runs no CI
 
 **Date:** 2026-11-30
-**Status:** Accepted; amended by ADR-0108
-**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), and [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed)
+**Status:** Accepted; amended by ADR-0108, ADR-0119 and ADR-0132
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed), and [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md) (section 7: `python` waits only for the gates; Consequences: macOS runner requests per run)
 **Deciders:** dev-team-agents maintainers; `software-architect`
 **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
@@ -66,6 +66,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `only_runner_loss`, and re-running failed jobs also re-runs the jobs that need them (GitHub docs,
   re-run workflows and jobs).
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** The `provider-contracts` job is removed, so only `python` needs `app-linux`; the two-stage order and the gates are otherwise unchanged.
+  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The second stage is removed: `python` needs only the six gates. A failing `app-linux` still ends the run red, but it no longer stops the Python legs from starting.
 - **Matrices fail fast.** Each matrix sets `fail-fast: true` (it was `false`): the first failing leg
   cancels its siblings. Only the first failing leg of each matrix is reported (an OS, an
   interpreter or a provider); that loss was accepted.
@@ -82,6 +83,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `python` and `provider-contracts` need `app`, which needs neither.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** `app` is split into `app-linux` and `app-cross`; `python` and `provider-contracts` need `app-linux`, and each of the two needs exactly the gates.
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** `provider-contracts` no longer exists. `python` is the only matrix that needs `app-linux`, and it needs exactly the gates.
+  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The test now requires `python`, `app-linux` and `app-cross` to need exactly the gates, and fails if any job waits for an app job.
 
 ### 8. The tag name is checked inside the release (2026-12-10)
 
@@ -96,6 +98,7 @@ The per-job tag validation inside the release jobs stays as a second check that 
 
 - One full CI run per release less, and three macOS runner requests per CI run instead of five.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Three macOS runner requests per run now means two Python shards and one app leg.
+  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** Four macOS runner requests per run: three Python shards and one app leg.
 - Coverage is unchanged: the commit a release publishes is the one CI tested, now required to be green.
   The release is stricter than before, since it can no longer publish beside a red CI.
 - A burst of merges runs one full CI per commit, macOS included, because no `main` run is cancelled.
@@ -114,6 +117,7 @@ The per-job tag validation inside the release jobs stays as a second check that 
 - (2026-12-09) A red run shows only the first failing leg of each matrix (an OS, an interpreter or a
   provider), and a red app leg leaves every Python and provider-contract leg `skipped`, unseen until a
   re-run. The other legs need a re-run to be seen.
+  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** A red app leg no longer leaves the Python legs `skipped`; only a red gate does.
 - (2026-12-09) If branch protection or a ruleset is added later, a failed gate leaves the matrix jobs
   `skipped`, and GitHub counts `skipped` as passing for a required check. The required checks must then
   include all six gate jobs and the app legs (`security-scan` above all), or one summary job that fails unless every job

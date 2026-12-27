@@ -1,7 +1,7 @@
 # Diagnosing the Windows CI job: one module at a time, stacks dumped before the timeout
 
 **Origin:** driving the `Python 3.x (windows-latest)` job back to green | 2026-10-02
-**Tags:** windows, CI, windows-latest, hang, timeout, faulthandler, dump_traceback_later, temporary branch, gh api, job logs, subtests, unittest, set +e
+**Tags:** windows, CI, windows-latest, hang, timeout, faulthandler, dump_traceback_later, temporary branch, gh api, job logs, subtests, unittest, set +e, CRLF, invalid file name, branch name, worktree path, Defender, shards
 
 > A hanging Windows job shows only dots and then "The operation was canceled": no test name, no stack. A temporary branch that runs each module under its own deadline, with `faulthandler` set to dump every thread before that deadline, names the hang in one round.
 
@@ -9,10 +9,12 @@
 
 ## Why the normal job tells you nothing
 
-- `.github/scripts/ci/03-python.sh` runs `python3 .github/scripts/ci/python_shards.py run --shard N --total 2 --jobs auto` (the same unittest discovery, one shard of the modules, each module in a child interpreter, three or four at a time) without `-v` on purpose. A passing module prints one `ok` line and a failing one its whole log under a group, so a hang shows as the module that never printed. A hang in `Python 3.x (windows-latest, shard 2/2)` involves only that shard's modules, and `python_shards.py plan --total 2 --verbose` lists which modules it holds (ADR-0108).
+- `.github/scripts/ci/03-python.sh` runs `python3 .github/scripts/ci/python_shards.py run --shard N --total 3 --jobs auto` (the same unittest discovery, one of three shards of the modules, each module in a child interpreter, three or four at a time) without `-v` on purpose. A passing module prints one `ok` line and a failing one its whole log under a group, so a hang shows as the module that never printed. A hang in `Python 3.x (windows-latest, shard 2/3)` involves only that shard's modules, and `python_shards.py plan --total 3 --verbose` lists which modules it holds (ADR-0097, ADR-0132).
 - Mapping the dot position back to a test id (by listing the suite in loader order locally) is only approximate: a failing subtest prints its own `F`, so every later position shifts.
-- With `--jobs` a passing module prints only an `ok` line, so dots appear in the log of a failed module alone and a dot position says nothing about a hang; read the module name of the last `ok` line and the `FAILED` group instead (a module over 20 minutes is killed and named).
-- The macOS provider contracts run as the last step of `Python 3.x (macos-latest, shard 1/2)`, not as a job of their own: a provider failure there is a red macOS shard 1 (ADR-0108).
+- With `--jobs` a passing module prints only an `ok` line, so dots appear in the log of a failed module alone and a dot position says nothing about a hang; read the module name of the last `ok` line and the `FAILED` group instead. A module over 1,200 s (20 minutes) is killed and named. A module that nears that limit is split, not waited on.
+- The macOS provider contracts run as the last step of `Python 3.x (macos-latest, shard 1/3)`, not as a job of their own: a provider failure there is a red macOS shard 1 (ADR-0108, ADR-0132).
+- The 3.9 floor runs on `ubuntu-24.04`, not on macOS or `ubuntu-latest` (ADR-0132). A floor failure is a Linux job, so read its log, not a macOS one.
+- The `python` legs start once the gates pass (lint, security scan, slim bootstrap, packaging, edge functions, Supabase). They do not wait for `app-linux`, `app-cross` or `python-gate`. A failing desktop-app job turns the run red while the Python legs still run.
 - Job logs are fetchable only after the job ends. To read a hung job, cancel the run (`gh run cancel <id>`), wait a few seconds, then `gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs` (a 404 or `BlobNotFound` means it is not ready yet). `gh run view --log-failed` returns nothing while the run is still in progress.
 
 ## The workflow that worked
@@ -40,8 +42,22 @@ done
 - Strip the timestamp prefix and the CRLFs first (`cut -c30- | tr -d '\r'`), or `grep`/`awk` miss lines that look fine on screen.
 - `CalledProcessError` hides the child's stderr. When a subprocess fails only on Windows, run it directly in a workflow step (`bash -x <script>`) to see why.
 
+## Tests that break only on Windows
+
+Three kinds of test fail on the Windows job and pass on Linux. Each has a pattern in the suite that keeps the assertion and skips only the part Windows cannot do.
+
+- **Names Windows refuses.** NTFS and Git for Windows reject a file or branch name that holds a newline, `|`, `<`, `>` or `"`. A test that creates such a name must check the rule directly on every OS, then create the real file or branch only where it can. Put the file creation inside the `try` that skips on `OSError`. See `tests/test_backlog.py`, `test_a_file_name_ending_in_a_newline_is_listed_but_never_suggested`, and `test_branch_names_are_escaped`, which uses a Windows-safe branch and still asserts the full hostile name through `backlog._code_cell`. For hostile branches and paths in `tests/test_git_cleanup.py` (`test_hostile_branch_names_are_skipped_local_and_remote`), the safety functions `docker.safe_branch` and `docker.safe_path` are asserted on every OS.
+- **CRLF in CLI text output.** On Windows, text written by the CLI ends lines with CRLF. A test that reads that output normalizes it in the helper, once, and not in each assertion: `out.replace("\r\n", "\n")` in `StatusProviderCliTest.text` in `tests/test_backlog.py`.
+- **Worktree paths spelled two ways.** Git reports a worktree path as git spells it, and the CLI reports the same folder as git spells it. A test that builds the path with `realpath` gets a different string on Windows. Compare both sides with `os.path.normcase(os.path.realpath(...))`. `skipped_worktree` in `tests/test_git_cleanup.py` does this and also asserts that exactly one entry matches.
+
+Do not skip a test to get green. Narrow the part that is platform-specific and keep the rest.
+
+## The hosted Windows runner and antivirus
+
+The hosted Windows image turns Defender's real-time scanning off. Antivirus cost seen on a developer's own Windows machine does not carry over to CI, so do not blame the scanner for a slow CI module.
+
 ## References
 
-- `.github/workflows/ci.yml` (`python` job matrix, two shards per leg, named `Python 3.x (windows-latest, shard N/2)`) and `.github/scripts/ci/03-python.sh`, which runs `.github/scripts/ci/python_shards.py` (ADR-0097); `python_shards.py run --shard N --total 2` reproduces one shard (add `--jobs 4` for the CI's parallel run, the default `--jobs 1` is sequential), `--total 1` the whole suite
+- `.github/workflows/ci.yml` (`python` job matrix: `windows-latest` and `macos-latest` at `Python 3.x`, plus `ubuntu-24.04` at `Python 3.9`, three shards per leg, named `Python 3.x (windows-latest, shard N/3)`) and `.github/scripts/ci/03-python.sh`, which runs `.github/scripts/ci/python_shards.py` (ADR-0097, ADR-0132); `python_shards.py run --shard N --total 3` reproduces one shard (add `--jobs 4` for the CI's parallel run, the default `--jobs 1` is sequential), `--total 1` the whole suite
 - `tests/devteam_support.py`: `requires_bash()`, `requires_posix_modes`, the policy for what is skipped on Windows
 - `docs/wiki/windows/`: what these runs found
