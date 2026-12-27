@@ -1,0 +1,15 @@
+[
+  { "name": "bash on PATH", "path": "C:\\Git\\bin", "files": ["C:\\Git\\bin\\bash.exe"], "expected": "C:\\Git\\bin\\bash.exe" },
+  { "name": "usr\\bin bash with a bin wrapper", "path": "C:\\Git\\usr\\bin", "files": ["C:\\Git\\usr\\bin\\bash.exe", "C:\\Git\\bin\\bash.exe"], "expected": "C:\\Git\\bin\\bash.exe" },
+  { "name": "usr\\bin bash without a wrapper", "path": "C:\\msys64\\usr\\bin", "files": ["C:\\msys64\\usr\\bin\\bash.exe"], "expected": "C:\\msys64\\usr\\bin\\bash.exe" },
+  { "name": "WSL launcher first, git.exe in cmd", "path": "C:\\Windows\\System32;D:\\Git\\cmd", "files": ["C:\\Windows\\System32\\bash.exe", "D:\\Git\\cmd\\git.exe", "D:\\Git\\bin\\bash.exe"], "expected": "D:\\Git\\bin\\bash.exe" },
+  { "name": "git.exe in mingw64\\bin", "path": "C:\\scoop\\git\\mingw64\\bin", "files": ["C:\\scoop\\git\\mingw64\\bin\\git.exe", "C:\\scoop\\git\\bin\\bash.exe"], "expected": "C:\\scoop\\git\\bin\\bash.exe" },
+  { "name": "Store alias only", "path": "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps", "files": ["C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\bash.exe"], "expected": null },
+  { "name": "git.exe in a stub folder", "path": "C:\\Windows\\System32\\cmd", "files": ["C:\\Windows\\System32\\cmd\\git.exe", "C:\\Windows\\System32\\bin\\bash.exe"], "expected": null },
+  { "name": "relative PATH entries", "path": ".;tools", "files": [".\\bash.exe", "tools\\bash.exe", "bash.exe"], "expected": null },
+  { "name": "ProgramFiles default", "path": "", "env": { "ProgramFiles": "C:\\Program Files" }, "files": ["C:\\Program Files\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files\\Git\\bin\\bash.exe" },
+  { "name": "ProgramFiles(x86) default", "path": "", "env": { "ProgramFiles(x86)": "C:\\Program Files (x86)" }, "files": ["C:\\Program Files (x86)\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files (x86)\\Git\\bin\\bash.exe" },
+  { "name": "ProgramW6432 default", "path": "", "env": { "ProgramW6432": "C:\\Program Files" }, "files": ["C:\\Program Files\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files\\Git\\bin\\bash.exe" },
+  { "name": "per-user install", "path": "", "env": { "LOCALAPPDATA": "C:\\Users\\x\\AppData\\Local" }, "files": ["C:\\Users\\x\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"], "expected": "C:\\Users\\x\\AppData\\Local\\Programs\\Git\\bin\\bash.exe" },
+  { "name": "nothing installed", "path": "C:\\Windows", "env": { "ProgramFiles": "C:\\Program Files" }, "files": [], "expected": null }
+]

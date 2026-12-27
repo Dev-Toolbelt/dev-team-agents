@@ -75,6 +75,21 @@ GIT_BASH_SEARCH = (
 )
 
 
+def _wrapper_of(bash, isfile):
+    """``<root>\\bin\\bash.exe`` for a ``<root>\\usr\\bin\\bash.exe`` that has one, else ``bash``.
+
+    Started directly, the ``usr\\bin`` one does not put the MSYS tools on PATH, so from
+    PowerShell or cmd a script finds no ``cat``, and its ``bash`` is WSL's. The ``bin`` one does.
+    """
+    folder = ntpath.dirname(bash)
+    usr = ntpath.dirname(folder)
+    names = (ntpath.basename(bash), ntpath.basename(folder), ntpath.basename(usr))
+    if tuple(n.lower() for n in names) != ("bash.exe", "bin", "usr"):
+        return bash
+    candidate = ntpath.join(ntpath.dirname(usr), "bin", "bash.exe")
+    return candidate if isfile(candidate) else bash
+
+
 def find_git_bash(which=None, environ=None, isfile=os.path.isfile):
     """An absolute Git Bash, or None. Never WSL's launcher or the Store alias."""
     which = shutil.which if which is None else which
@@ -83,7 +98,7 @@ def find_git_bash(which=None, environ=None, isfile=os.path.isfile):
     # folder, and a relative result would run a `bash.exe` a cloned project ships.
     found = which("bash")
     if found and _is_absolute(found) and not _is_wsl_stub(found):
-        return found
+        return _wrapper_of(found, isfile)
     beside_git = _bash_beside_git(which, isfile)
     if beside_git:
         return beside_git

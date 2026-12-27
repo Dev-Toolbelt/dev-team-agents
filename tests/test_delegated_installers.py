@@ -5,6 +5,8 @@ Drives the real `install-*.sh` scripts against a throwaway git project, so the g
 file, re-render on update/rollback) are checked where they live — in bash.
 """
 
+import json
+import ntpath
 import os
 import shutil
 import subprocess
@@ -352,6 +354,48 @@ class DelegatedInstallerTest(StoreTestCase):
         self.assertEqual(log.read_text(encoding="utf-8").split(), ["opencode", "codex"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("install-opencode.sh failed", result.stderr)
+
+
+class WindowsBashChoiceTest(unittest.TestCase):
+    """Pure choices, so unlike the installer runs above they run on every OS."""
+
+    def test_git_bash_discovery_agrees_with_the_opencode_plugin_on_the_shared_cases(self):
+        # The same file drives `findGitBash` in tests/js/opencode-plugin.test.mjs.
+        cases = json.loads((REPO_ROOT / "tests" / "js" / "git-bash-cases.json").read_text(encoding="utf-8"))
+        self.assertTrue(cases)
+        for case in cases:
+            folders, files = [f for f in case["path"].split(";") if f], set(case["files"])
+
+            def which(name, folders=folders, files=files):
+                # `shutil.which` on Windows, over the case's files: the first folder on PATH that has it.
+                found = (ntpath.join(folder, name + ".exe") for folder in folders)
+                return next((path for path in found if path in files), None)
+
+            with self.subTest(case=case["name"]):
+                found = shells.find_git_bash(which=which, environ=case.get("env", {}), isfile=files.__contains__)
+                self.assertEqual(found, case["expected"])
+
+    def test_a_usr_bin_bash_on_path_becomes_the_bin_one_that_sets_the_msys_path(self):
+        usr = "C:\\Program Files\\Git\\usr\\bin\\bash.EXE"
+        wrapper = "C:\\Program Files\\Git\\bin\\bash.exe"
+
+        def find(isfile):
+            return codex_hooks_merge.find_git_bash(
+                which=lambda name: usr if name == "bash" else None, environ={}, isfile=isfile
+            )
+
+        self.assertEqual(find(lambda p: p == wrapper), wrapper)
+        # MSYS2 has no `bin` beside `usr`: its own bash is kept.
+        self.assertEqual(find(lambda p: False), usr)
+
+    def test_a_reinstall_moves_the_managed_windows_commands_to_the_new_bash(self):
+        def groups(bash):
+            return codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=True, bash_path=bash)
+
+        merged = codex_hooks_merge.merge({"hooks": {}}, groups("C:\\Git\\usr\\bin\\bash.EXE"))
+        merged = codex_hooks_merge.merge(merged, groups("C:\\Git\\bin\\bash.exe"))
+
+        self.assertEqual(merged["hooks"], groups("C:\\Git\\bin\\bash.exe"))
 
 
 if __name__ == "__main__":
