@@ -425,7 +425,7 @@ provider's events into `activity` lines, and reads the outcome from the final me
 - **The child gets the same filtered PATH, and a hit is refused by its real path.** `#!/usr/bin/env node`
   finds `node` through PATH, so the probe, the sign-in check, the sandbox check and the session start with
   `provider_binary.with_filtered_path`: the kept entries of the lookup, in their order, one PATH key on
-  Windows whatever its case. Git (`detect._attempt` without an env) keeps its environment. The accepted
+  Windows whatever its case. It also removes the current-folder setting dev-team-agents made for itself (ADR-0026, amendment 2026-12-27). Git (`detect._attempt` without an env) keeps its environment. The accepted
   consequence: in an unattended session the project's own `node_modules/.bin` is not on PATH, so project
   programs are called with `npx`, `npm run` or a path. Entries and hits are compared by text and by
   identity (`st_dev`, `st_ino` of the entry and each parent), which catches another letter case, Unicode
