@@ -28,6 +28,8 @@ The opencode plugin supports opencode **1.18.29 or later** on the 1.x line and *
 | Compaction ended | event `session.compacted` | event `session.compaction.ended` |
 | Approval asked | event `permission.asked` | event `permission.asked`, with `action` and `resources` |
 
+**Windows:** the plugin runs the hook scripts only under Git Bash, so opencode there needs Git for Windows. Without it the devteam hooks and guards are off and the user is told (ADR-0026). Not checked on a real Windows host.
+
 **Known limits on 2.x:**
 
 - In the TUI, a config slash command reaches the prompt hook already expanded. Review-command and request detection miss `/devteam:*` there. `opencode run "/devteam:..."` passes the text as typed, so detection works.
