@@ -23,6 +23,8 @@ import subprocess
 import sys
 from functools import lru_cache
 
+from . import nocwd
+
 CLAUDE_ALIASES = ("opus", "sonnet", "haiku")
 _CODEX_PREFIX = "openai/"
 _TIMEOUT_SECONDS = 5
@@ -56,7 +58,7 @@ def reset_catalogs():
 
 def _run(argv):
     try:
-        return subprocess.run(argv, capture_output=True, encoding="utf-8",
+        return subprocess.run(argv, capture_output=True, encoding="utf-8", env=nocwd.user_env(),
                               errors="replace", timeout=_TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.SubprocessError):
         return None

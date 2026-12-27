@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -265,6 +266,22 @@ class TitleSnippetTest(unittest.TestCase):
             self.command(name, "exit 49")
         self.fake("py", before='[ "$1" = -3 ] || exit 2\nshift\n')
         self.assertEqual(self.title_of(self.snippet, DEVTEAM_PLATFORM="win32"), self.TITLE)
+
+    def test_the_forked_child_does_not_inherit_the_helpers_windows_setting(self):
+        lib = self.project / ".dev-team-agents" / "scripts" / "lib"
+        lib.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / "scripts" / "lib" / "python.sh", lib / "python.sh")
+        self.fake("python3")
+        name = "NoDefaultCurrentDirectoryInExePath"
+        seen = "{" + name + "-unset}"  # `run_snippet` prints "$<value>"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(name, None)
+            os.environ.pop(name.upper(), None)
+            for snippet, extra in ((self.snippet, {}), (self.json_snippet, {"title": "t", "DEVTEAM_SET_NOCWD": "1",
+                                                                              name: "1"})):
+                self.assertEqual(self.title_of(snippet, value=seen, DEVTEAM_PLATFORM="win32", **extra), "unset")
+            self.assertEqual(self.title_of(self.snippet, value=seen, DEVTEAM_PLATFORM="win32",
+                                           **{name: "theirs"}), "theirs")
 
 
 class ChildBriefTest(unittest.TestCase):

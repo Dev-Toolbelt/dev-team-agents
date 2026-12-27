@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import docker, integrations, pr_refs, project
+from . import docker, integrations, nocwd, pr_refs, project, provider_binary
 from .errors import EnvError, UsageError
 from .integrations import github as github_integration
 from .integrations import http as integration_http
@@ -127,16 +127,17 @@ def _env():
     return env
 
 
-def _which(name):
-    """The executable ``name`` on PATH; on Windows never one found in the current directory."""
-    if os.name == "nt":
-        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
-    found = shutil.which(name)
-    if found and os.name == "nt":
-        here = os.path.normcase(os.path.realpath(os.getcwd()))
-        if os.path.normcase(os.path.dirname(os.path.realpath(found))) == here:
-            return None
-    return found
+def _which(name, avoid=()):
+    """The executable ``name`` on PATH.
+
+    On Windows the first ``.exe``/``.com`` outside the current folder and ``avoid``, so a planted one
+    is neither run nor hides the real one behind it.
+    """
+    nocwd.protect()
+    if not nocwd.is_windows():
+        return shutil.which(name)
+    hits, _blocked = provider_binary.exe_search(os.environ, [str(folder) for folder in avoid])
+    return next(hits(name), None)
 
 
 def _kill(proc):
@@ -210,7 +211,7 @@ def run_git(args, cwd, *, timeout=GIT_TIMEOUT, max_bytes=MAX_OUTPUT, worktree=Fa
     """
     args = list(args)
     check_argv(args)
-    exe = _which("git")
+    exe = _which("git", (cwd,))
     if exe is None:
         return Result(127, missing=True)
     if _DEADLINE[0] is not None:

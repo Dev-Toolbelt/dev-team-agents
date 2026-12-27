@@ -1019,7 +1019,7 @@ def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset(), work
     # block recorded them — leaving artifacts nothing could clean up and nothing
     # kept out of git.
     for provider_name in selected:
-        providers.require_tools(provider_name)
+        providers.require_tools(provider_name, project_root)
 
     resolved_mode, fallback_reason = resolve_mode(mode, project_root)
     if fallback_reason and emitter:

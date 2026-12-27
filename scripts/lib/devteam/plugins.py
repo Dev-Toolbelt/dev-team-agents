@@ -683,11 +683,14 @@ def requirements(plugin):
     return results
 
 
-def _interpreter(runtime):
+def _interpreter(runtime, project_root):
     if runtime == "python3":
         return sys.executable or shutil.which("python3") or "python3"
     # Never a bare `bash` on Windows: that is WSL's launcher, whose children a kill does not reach.
-    return shells.bash_path() or "bash"
+    bash = shells.bash_path(avoid=(project_root,))
+    if bash is None and shells.is_windows():
+        raise EnvError("Git Bash is required to run a plugin script but was not found", hint=shells.GIT_BASH_HINT)
+    return bash or "bash"
 
 
 def _script_path(plugin, rel):
@@ -965,7 +968,7 @@ def _execute(ctx, plugin, action, config):
     output_kind = action["output"]
     started = time.monotonic()
     code, out, err, timed_out = _spawn(
-        [_interpreter(action["runtime"]), str(script)],
+        [_interpreter(action["runtime"], ctx.root), str(script)],
         ctx.root,
         _env(ctx, plugin, config),
         timeout,
@@ -1009,10 +1012,11 @@ def _read_status(ctx, plugin, config):
         return None
     try:
         script = _script_path(plugin, status["script"])
+        interpreter = _interpreter(status["runtime"], ctx.root)
     except EnvError:
         return None
     code, out, _err, timed_out = _spawn(
-        [_interpreter(status["runtime"]), str(script)],
+        [interpreter, str(script)],
         ctx.root,
         _env(ctx, plugin, config),
         status.get("timeout_seconds", DEFAULT_STATUS_TIMEOUT),

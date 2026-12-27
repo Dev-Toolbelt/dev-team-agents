@@ -244,7 +244,8 @@ def main(argv):
     windows = is_windows()
     bash_path = None
     if windows:
-        bash_path = find_git_bash()
+        # <project>/.codex/hooks.json
+        bash_path = find_git_bash(avoid=(os.path.dirname(os.path.dirname(os.path.abspath(hooks_file))),))
         if bash_path is None:
             sys.stderr.write(
                 "install-codex: WARNING: no Git Bash found (looked on PATH, skipping System32/WindowsApps, "
