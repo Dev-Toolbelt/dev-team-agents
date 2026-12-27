@@ -324,21 +324,22 @@ class WorkflowContractTest(unittest.TestCase):
                 if name not in gates:
                     self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
-    def test_python_waits_for_the_linux_app_gate_only(self):
-        """`python` waits for `app-linux`, a pure second stage; the Windows and macOS
-        app legs (`app-cross`) are a branch nothing waits for (ADR-0108)."""
+    def test_python_and_the_app_jobs_wait_for_the_gates_only(self):
+        """No app job is in the Python chain: `python`, `app-linux` and `app-cross` each need
+        exactly the cheap gates (ADR-0132)."""
         jobs = _jobs(self.ci)
         gates = {name for name, block in jobs.items() if not _needs(block)}
         self.assertNotIn("provider-contracts", jobs, "the provider contracts run as a macOS step of the python job")
-        self.assertIn("app-linux", _needs(jobs["python"]), "python must need app-linux")
+        self.assertNotIn("app-linux", _needs(jobs["python"]), "python must not wait for app-linux")
         self.assertNotIn("app-cross", _needs(jobs["python"]), "python must not wait for the cross-OS app legs")
-        for name in ("app-linux", "app-cross"):
+        for name in ("python", "app-linux", "app-cross"):
             with self.subTest(job=name):
-                self.assertEqual(_needs(jobs[name]), gates,
-                                 "%s must need exactly the gates, so no direct or indirect cycle is possible" % name)
+                self.assertEqual(_needs(jobs[name]), gates, "%s must need exactly the gates" % name)
+        self.assertEqual(_needs(jobs["python-gate"]), gates | {"python"})
         self.assertNotIn("app", jobs, "the app job was split into app-linux and app-cross")
         for name, block in jobs.items():
-            self.assertNotIn("app-cross", _needs(block), "%s must not wait for app-cross" % name)
+            for app in ("app-linux", "app-cross"):
+                self.assertNotIn(app, _needs(block), "%s must not wait for %s" % (name, app))
 
     def test_the_app_legs_split_the_checks_by_operating_system(self):
         jobs = _jobs(self.ci)
@@ -365,9 +366,11 @@ class WorkflowContractTest(unittest.TestCase):
         oses = re.search(r"os:\s*\[([^\]]+)\]", python).group(1)
         self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest", "macos-latest"})
         runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
-        self.assertFalse([v for v in runners if "ubuntu" in v], "CI deliberately has no Linux leg in the python job")
+        self.assertEqual({v for v in runners if "ubuntu" in v}, {"ubuntu-24.04"},
+                         "the only Linux leg is the floor, on the pinned image")
+        self.assertIn("shard: [1, 2, 3]", python)
         floor = re.findall(r"- os:\s*([\w.-]+)\n\s+python:\s*\"3\.9\"\n\s+shard:\s*(\d)", python)
-        self.assertEqual(sorted(floor), [("macos-latest", "1"), ("macos-latest", "2")], "the 3.9 floor runs on macOS")
+        self.assertEqual(sorted(floor), [("ubuntu-24.04", n) for n in ("1", "2", "3")], "the 3.9 floor runs on Linux")
         # macOS runs every provider in one step of the first macOS Python shard, with the same script.
         step = re.search(r"- name: Provider contracts \(all providers, macOS\)\n(.*?)(?=\n      - name:|\Z)",
                          jobs["python"], re.S)
