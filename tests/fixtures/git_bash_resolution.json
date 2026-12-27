@@ -1,0 +1,211 @@
+[
+  {
+    "name": "a Git Bash on PATH is taken",
+    "on_path": {
+      "bash": "E:\\tools\\bash.exe",
+      "git": null
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [
+      "C:\\Program Files\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\tools\\bash.exe"
+  },
+  {
+    "name": "WSL's launcher falls through to bash beside git's cmd folder",
+    "on_path": {
+      "bash": "C:\\Windows\\System32\\bash.exe",
+      "git": "E:\\Git\\cmd\\git.exe"
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [
+      "E:\\Git\\bin\\bash.exe",
+      "C:\\Program Files\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "the Store alias falls through to bash beside git's mingw64 folder",
+    "on_path": {
+      "bash": "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\bash.exe",
+      "git": "E:\\Git\\mingw64\\bin\\git.exe"
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [
+      "E:\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "WSL's launcher spelled with forward slashes is still a stub",
+    "on_path": {
+      "bash": "C:/Windows/System32/bash.exe",
+      "git": null
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [
+      "C:\\Program Files\\Git\\bin\\bash.exe"
+    ],
+    "expected": "C:\\Program Files\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a relative PATH entry is rejected",
+    "on_path": {
+      "bash": "tools\\bash.exe",
+      "git": null
+    },
+    "env": {
+      "ProgramFiles(x86)": "C:\\Program Files (x86)"
+    },
+    "files": [
+      "C:\\Program Files (x86)\\Git\\bin\\bash.exe"
+    ],
+    "expected": "C:\\Program Files (x86)\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a bash in the current folder is rejected",
+    "on_path": {
+      "bash": "bash.exe",
+      "git": "E:\\Git\\cmd\\git.exe"
+    },
+    "env": {},
+    "files": [
+      "E:\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a relative git is ignored",
+    "on_path": {
+      "bash": null,
+      "git": "Git\\cmd\\git.exe"
+    },
+    "env": {
+      "LOCALAPPDATA": "C:\\Users\\u\\AppData\\Local"
+    },
+    "files": [
+      "Git\\bin\\bash.exe",
+      "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"
+    ],
+    "expected": "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a git under WindowsApps is ignored",
+    "on_path": {
+      "bash": null,
+      "git": "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\cmd\\git.exe"
+    },
+    "env": {
+      "ProgramW6432": "D:\\Program Files"
+    },
+    "files": [
+      "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\bin\\bash.exe",
+      "D:\\Program Files\\Git\\bin\\bash.exe"
+    ],
+    "expected": "D:\\Program Files\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a git with no bash beside it falls through to the default folders",
+    "on_path": {
+      "bash": null,
+      "git": "E:\\shims\\git.exe"
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [
+      "C:\\Program Files\\Git\\bin\\bash.exe"
+    ],
+    "expected": "C:\\Program Files\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "ProgramFiles comes before LOCALAPPDATA",
+    "on_path": {
+      "bash": null,
+      "git": null
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files",
+      "LOCALAPPDATA": "C:\\Users\\u\\AppData\\Local"
+    },
+    "files": [
+      "C:\\Program Files\\Git\\bin\\bash.exe",
+      "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"
+    ],
+    "expected": "C:\\Program Files\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "a relative default folder is ignored",
+    "on_path": {
+      "bash": null,
+      "git": null
+    },
+    "env": {
+      "ProgramFiles": "Programs"
+    },
+    "files": [
+      "Programs\\Git\\bin\\bash.exe"
+    ],
+    "expected": null
+  },
+  {
+    "name": "bash beside git's bin folder",
+    "on_path": {
+      "bash": "C:\\Windows\\System32\\bash.exe",
+      "git": "E:\\Git\\bin\\git.exe"
+    },
+    "env": {},
+    "files": [
+      "E:\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "bash beside git's mingw32 folder",
+    "on_path": {
+      "bash": null,
+      "git": "E:\\Git\\mingw32\\bin\\git.exe"
+    },
+    "env": {},
+    "files": [
+      "E:\\Git\\bin\\bash.exe"
+    ],
+    "expected": "E:\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "ProgramW6432 comes before LOCALAPPDATA",
+    "on_path": {
+      "bash": null,
+      "git": null
+    },
+    "env": {
+      "ProgramW6432": "D:\\Program Files",
+      "LOCALAPPDATA": "C:\\Users\\u\\AppData\\Local"
+    },
+    "files": [
+      "D:\\Program Files\\Git\\bin\\bash.exe",
+      "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"
+    ],
+    "expected": "D:\\Program Files\\Git\\bin\\bash.exe"
+  },
+  {
+    "name": "only WSL's launcher finds nothing",
+    "on_path": {
+      "bash": "C:\\Windows\\System32\\bash.exe",
+      "git": null
+    },
+    "env": {
+      "ProgramFiles": "C:\\Program Files"
+    },
+    "files": [],
+    "expected": null
+  }
+]
