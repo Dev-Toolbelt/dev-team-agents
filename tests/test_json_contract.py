@@ -39,7 +39,7 @@ from devteam import compat, creds, errors, global_plugins, integrations, paths, 
 
 # AGENT_FACING_KEYS is re-exported: test_integrations reads it from this module.
 from json_contract_support import AGENT_FACING_KEYS, ContractSweepBase, VALID_EXIT_CODES, discover_commands  # noqa: F401
-from json_contract_support import BOUND_PARTS, sweep_commands
+from json_contract_support import BOUND_PARTS, SKIP_INVOCATION
 
 
 class DiscoveryTest(unittest.TestCase):
@@ -127,7 +127,9 @@ class BoundSweepPartsTest(unittest.TestCase):
             invoked = self._swept_by(part)
             self.assertTrue(invoked, "bound sweep part {} sweeps no command".format(part))
             swept.extend(invoked)
-        self.assertEqual(sorted(swept), sorted(sweep_commands()))
+        # Not sweep_commands(): the parts are cut from it, so its own filtering bug would pass.
+        leaves, _groups = discover_commands()
+        self.assertEqual(sorted(swept), sorted(leaf for leaf in leaves if leaf not in SKIP_INVOCATION))
 
 
 class CredGetJsonRefusalTest(StoreTestCase):

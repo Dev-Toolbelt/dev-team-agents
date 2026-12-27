@@ -223,11 +223,13 @@ class CleanupCase(base.GitCase):
         return {(s["kind"], s["name"]): s["reason"] for s in body["skipped"]}
 
     def skipped_worktree(self, body, worktree):
-        """The one skip reason of ``worktree``. Git and Python spell a path differently on Windows."""
+        """The one skip reason of ``worktree``, reported under its real path, exactly. Only on Windows, where
+        git and Python spell a path differently, are both sides normalized."""
         def key(path):
-            return os.path.normcase(os.path.realpath(str(path)))
+            return os.path.normcase(os.path.realpath(path)) if os.name == "nt" else path
 
-        reasons = [s["reason"] for s in body["skipped"] if s["kind"] == "worktree" and key(s["name"]) == key(worktree)]
+        expected = key(os.path.realpath(str(worktree)))
+        reasons = [s["reason"] for s in body["skipped"] if s["kind"] == "worktree" and key(s["name"]) == expected]
         self.assertEqual(len(reasons), 1, (str(worktree), body["skipped"]))
         return reasons[0]
 
