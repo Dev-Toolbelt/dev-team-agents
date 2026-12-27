@@ -236,6 +236,10 @@ Any point where work is about to leave the session's context is a finalization s
 
 When the user corrects the same agent behavior **2 or more times in the same session**, state the pattern in one sentence, check for an existing `preferences.json` field, and ask via `AskUserQuestion` before persisting anything. **Never write `preferences.json` without that confirmation.** Steps: [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
+### Codex Autopilot verification
+
+For changes to Autopilot consent, test prompt submission, the asynchronous question acknowledgment and the shell claim together. Follow `skills/shared/autopilot/SKILL.md` § Codex Desktop for local recovery. Report dispatcher tests and live Desktop checkpoints separately.
+
 ### Stop Hook (Automated Enforcement)
 
 `install.sh` registers `scripts/hooks/stop.sh` as the `Stop` dispatcher, which runs every sub-script in `scripts/hooks/stop/`. Conventions: [`CLAUDE-md/hooks.md`](CLAUDE-md/hooks.md).

@@ -40,7 +40,7 @@ set -uo pipefail
 shopt -s nocasematch
 
 INPUT="$(cat)"
-QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
+QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|(functions\.)?request_user_input(_async)?)"'
 SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|exec_command|write_stdin|shell|local_shell)"'
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request|remove_sub_issue|delete_project_item|projects_write|copilot|update_pull_request|pull_request_review|pending_review|pull_request_comment|review_write|create_issue|update_issue|add_issue_comment|add_sub_issue|issue_write|label_write|sub_issue_write|reprioritize_sub_issue|create_label|update_label|add_project_item|update_project_item)[^"]*"'

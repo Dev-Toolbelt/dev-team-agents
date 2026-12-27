@@ -77,7 +77,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 | Every provider | Docker is up when the plan needs containers; the machine stays awake for the budget | Rows of one Command Run Plan (interaction-patterns § Command Run Plan), approved now |
 | Every provider, before a push label | The remote has branch protection on the base branch, refuses force-pushes, and the token the run pushes with is scoped to the repository. The guard is best-effort (§ Remote Actions); these server-side controls are what hold against an agent running as the same OS account | Recommend confirming them, or choosing `Autopilot — local commits only`; autopilot does not verify them |
 
-**Start.** On any of the three `Autopilot…` labels of point 7:
+**Start.** On any of the three `Autopilot…` labels of point 7, apply § Codex Desktop first on Codex. Run one direct shell command with the absolute worktree path written literally (no `$PWD`, substitution or `cd` prefix):
 
 ```bash
 devteam autopilot start --path <absolute worktree path> --plan <file> --command <name> [--branch <b> --worktree <path>]… [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
@@ -86,6 +86,37 @@ devteam autopilot start --path <absolute worktree path> --plan <file> --command 
 `--allow` repeats exactly what the chosen label grants. `--branch`/`--worktree` pairs name the run branches, the first being the primary; a multi-sprint run passes one pair per sprint's integration branch. One `--step` per implementation step of the plan, in order. On success, announce in one message with text 1 of § Next-step Questions alone. On a refusal (`not_armed`, `not_claimed`, `ambiguous_arming`, `authorization_not_granted`, base branch, dirty tree, `run_active`) show the reason and ask point 7 again with the fix or `Run attended`; never work around it. A `not_armed` that carries `details.unrouted` cannot be fixed by asking again: the provider never runs the consent hook for its question tool, so show the hint (`devteam sync` in the checkout it names) and offer only `Run attended`; ask point 7 again only after the user synced. `Run attended` continues the command's attended flow with no run.
 
 ---
+
+## Codex Desktop
+
+An asynchronous chooser may return `{"accepted":true}` before the user answers.
+Wait for the actual choice. The acknowledgment grants nothing. Never parse a chat
+reply, transcript or tool output to manufacture a hook receipt. A pending
+mode question invalidates prior activation when the hook receives it.
+On `Run attended`, never call `start`.
+
+The linked command form must point at the main checkout's own Codex skill.
+From a linked worktree use the plain command. When the chooser returns only
+an acknowledgment and the local selection arrives later as a chat message,
+use the recovery below before calling `start`. Omitting `--allow` alone cannot
+revoke a previous remote grant.
+
+For that case or a local-only choice followed by `not_armed` without
+`details.unrouted`, this recovery replaces the general retry above.
+Keep the approved plan, original `--command`, branch and worktree pairs,
+remaining budget, ordered steps and the original orchestrator's continuation point.
+Ask the user to send `$devteam-autopilot start` as a
+new message in this conversation. Only their own prompt can activate the hook.
+On that fresh command for the same pending local run, check status and the
+unchanged pre-flight, then retry once without `--allow` or another chooser.
+On success, pass the run ID back to the original command at its execution
+step. Resume the same architect or the sprint's existing waves and claims
+as applicable. Only a standalone Autopilot start continues at its own step 5.
+Do not reuse a stale plan, an expired budget or a remote choice. If the retry
+fails, report the reason and offer attended execution. Check `UserPromptSubmit`
+for missing activation and `PreToolUse` for `not_claimed` in `/hooks`.
+Push and draft PR require a verified answer from `PostToolUse`. Never infer
+either grant from the acknowledgment or silently downgrade a remote choice.
 
 ## Parallel runs
 

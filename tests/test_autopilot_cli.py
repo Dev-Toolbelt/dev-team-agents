@@ -2539,7 +2539,7 @@ class ParallelRunsTest(AutopilotCase):
         self.assertTrue(self.arm(session="sess-a")["armed"])
         reason, error = self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0)
         self.assertEqual(reason, "not_claimed")
-        self.assertIn("own shell call", error.hint)
+        self.assertIn("directly in the same session", error.hint)
         autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"], now=self.t0)
         self.assertEqual(self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",),
                                      now=self.t0 + autopilot.CLAIM_TTL + 5)[0], "not_claimed")
