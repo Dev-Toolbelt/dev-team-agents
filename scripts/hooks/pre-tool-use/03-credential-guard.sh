@@ -133,8 +133,9 @@ case "$COMMAND" in
 esac
 
 # Two normalisations:
-#   LC        — JSON-unescaped, for PATH matching. Backslashes survive, because a
-#               Windows store path ($APPDATA) is spelled with them. Newlines
+#   LC        — JSON-unescaped, for PATH matching. Backslashes survive here (a
+#               POSIX filename may hold one; the store match folds them on a
+#               Windows host only, on its own copy). Newlines
 #               survive too: the shell separates commands on them, and so does
 #               the segment loop below.
 #   TOK       — metacharacters and backslashes blanked, space-padded, for VERB
@@ -146,7 +147,7 @@ NL='
 # is parked first, so the two characters `\n` typed inside a command (`printf '%s\n'`) are not decoded as a
 # line break; backslash-newline is a line continuation, not a separator; a shell-escaped space
 # (`Application\ Support`) matches the same path as `"Application Support"` (only backslash-SPACE is
-# collapsed, so a Windows store path ($APPDATA, spelled with backslashes) still matches intact).
+# collapsed; the other backslashes are left for the store match, see `_slash_paths`).
 # The folder of this script, cut without starting `dirname`.
 _HERE="${BASH_SOURCE[0]%[/\\]*}"
 [ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
@@ -224,6 +225,22 @@ DATA_ROOTS=""
 _add_root() { [ -n "${1:-}" ] && DATA_ROOTS="${DATA_ROOTS}$1
 "; return 0; }
 
+# WINDOWS SPELLINGS: one directory is `C:\x`, `C:/x`, `C:\\x` or `/c/x`, and `\` escapes in a `case` pattern. So
+# the store roots, and a segment COPY used only to match them, get `/`. Windows hosts only: elsewhere `\` is a
+# filename character. BASH_VERSINFO, unlike OSTYPE, cannot be inherited from the environment.
+WIN_HOST=0
+case "${BASH_VERSINFO[5]:-}" in *-msys*|*-cygwin*) WIN_HOST=1 ;; esac
+# Set when a root from the real configuration is Windows-shaped; nothing is converted otherwise.
+WIN_PATHS=0
+
+# Pure bash: it only runs on msys/cygwin (never bash 3.2), where this takes milliseconds and a fork far longer.
+_slash_paths() {  # _slash_paths <text> — the result is in DT_TEXT
+    local text="$1" b=$'\\' s=/
+    text="${text//"$b"/$s}"
+    while [[ "$text" == *//* ]]; do text="${text//"$s$s"/$s}"; done
+    DT_TEXT="$text"
+}
+
 HOME_DIR="${HOME:-}"
 [ -n "${DEVTEAM_HOME:-}" ] && _add_root "${DEVTEAM_HOME%/}/data"
 _add_root "$HOME_DIR/Library/Application Support/dev-team-agents/data"
@@ -242,11 +259,16 @@ _add_root "${XDG_DATA_HOME:-$HOME_DIR/.local/share}/dev-team-agents/data"
 # scripts/hooks/lib/data-dirs.sh, reached in the cheap order.
 POINTER=""
 _walk="$PWD"
+# A backslash PWD (`C:\x`, `\\server\x`) is walked with `/`, so its ancestors are searched.
+if [ "$WIN_HOST" = 1 ]; then
+    case "$_walk" in [A-Za-z]:*|\\\\*) _bs=$'\\'; _sl=/; _walk="${_walk//"$_bs"/$_sl}" ;; esac
+fi
 while [ -n "$_walk" ] && [ "$_walk" != "/" ]; do
     if [ -f "$_walk/.dev-team-agents/state-dir" ]; then
         POINTER="$_walk/.dev-team-agents/state-dir"
         break
     fi
+    [ "${_walk%/*}" = "$_walk" ] && break  # nothing left to strip: a drive root (`C:`), or any value with no `/`
     _walk="${_walk%/*}"
 done
 if [ -z "$POINTER" ]; then
@@ -259,6 +281,10 @@ if [ -z "$POINTER" ]; then
 fi
 if [ -n "$POINTER" ]; then
     PTR="$(tr -d '\r\n' < "$POINTER" 2>/dev/null || true)"
+    # `devteam bind` writes the native spelling, backslashes on Windows.
+    if [ "$WIN_HOST" = 1 ]; then
+        case "$PTR" in [A-Za-z]:*|\\\\*) _slash_paths "$PTR"; PTR="$DT_TEXT" ;; esac
+    fi
     case "$PTR" in
         */machines/*/projects/*)
             PTR="${PTR%/*}"; PTR="${PTR%/*}"; PTR="${PTR%/*}"; PTR="${PTR%/*}"
@@ -280,6 +306,36 @@ ROOT_PATHS=""
 # cannot see it as one token anyway. Keeping it out of the needle logic is what
 # stops `grep -i token '<store>/secrets/insecure.json'` being read as a search.
 ABS_PATHS=""
+# Each drive root is registered as both `x:/...` and `/x/...`, so a command in either spelling matches, and so do
+# the `~` and `$home` variants whichever form HOME has.
+if [ "$WIN_HOST" = 1 ]; then
+    _roots=""
+    OLDIFS="$IFS"
+    IFS='
+'
+    for root in $DATA_ROOTS; do
+        case "$root" in [A-Za-z]:[\\/]*|/[A-Za-z]/*|[\\/][\\/]*) WIN_PATHS=1 ;; esac   # drive, /c/, UNC
+    done
+    if [ "$WIN_PATHS" = 1 ]; then
+        # Every root is folded, drive or not: the segments are, so a `//` left in a root would never match.
+        for root in $DATA_ROOTS; do
+            _slash_paths "$root"
+            root="$DT_TEXT"
+            case "$root" in
+                [A-Za-z]:/*) _roots="${_roots}/${root%%:*}${root#?:}
+" ;;
+                /[A-Za-z]/*) _roots="${_roots}${root:1:1}:${root:2}
+" ;;
+            esac
+            _roots="${_roots}${root}
+"
+        done
+        DATA_ROOTS="$_roots"
+        _slash_paths "$HOME_DIR"; HOME_DIR="${DT_TEXT%/}"
+    fi
+    IFS="$OLDIFS"
+fi
+
 # DATA_ROOTS is lowercased ONCE here — the single `tr` fork on this path. Doing
 # it inside _add_path cost one fork per path variant (~48 per call, measured at
 # 97ms) for a result that is identical.
@@ -300,22 +356,36 @@ _add_path() {
     esac
 }
 
+_add_store() {  # _add_store <one spelling of a data root>
+    _add_path ref "$1/credentials"
+    _add_path secret "$1/machines/*/secrets"
+    _add_path secret "$1/secrets"
+    _add_path root "$1"
+    _add_path abs "$1/credentials"
+    _add_path abs "$1/machines/*/secrets"
+    _add_path abs "$1/secrets"
+}
+
 OLDIFS="$IFS"
 IFS='
 '
 for root in $DATA_ROOTS; do
     [ -n "$root" ] || continue
     for variant in "$root" "${root/#$HOME_LC/\~}" "${root/#$HOME_LC/\$home}"; do
-        _add_path ref "$variant/credentials"
-        _add_path secret "$variant/machines/*/secrets"
-        _add_path secret "$variant/secrets"
-        _add_path root "$variant"
-        _add_path abs "$variant/credentials"
-        _add_path abs "$variant/machines/*/secrets"
-        _add_path abs "$variant/secrets"
+        _add_store "$variant"
     done
+    # `"$HOME"/...`: the quote closes before the slash.
+    if [ "$WIN_PATHS" = 1 ] && [ -n "$HOME_LC" ]; then
+        case "$root" in "$HOME_LC"/*) _add_store "\"\$home\"${root#"$HOME_LC"}" ;; esac
+    fi
 done
 IFS="$OLDIFS"
+# `$APPDATA/...` names the default Windows store without spelling its directory.
+if [ "$WIN_PATHS" = 1 ] && [ -n "${APPDATA:-}" ]; then
+    for variant in "\$appdata" "\${appdata}" "\"\$appdata\"" "\"\${appdata}\""; do
+        _add_store "$variant/dev-team-agents/data"
+    done
+fi
 # The v2 plaintext file, wherever it sits: unmigrated projects still have one,
 # and this repository carries one at its own root. Matched by basename because
 # it holds VALUES and there is no benign reason to dump it — the sanctioned read
@@ -489,6 +559,7 @@ _sweep_root() {
 # `add` must be the FIRST non-flag token after `git` (allowing the `-C <dir>` and
 # `-c <cfg>` pairs), so a commit message that merely quotes the words
 # `add -f credentials.local.json` is not mistaken for the command itself.
+# Named miss: a store path spelled with backslashes is not recognised here, because `seg_tok` has them blanked.
 _git_add_force() {
     local t old="$IFS" stage=git skip=0
     local force=0 sweep_all=0 prot_named=0 targets="" root
@@ -678,10 +749,16 @@ for seg in $SEGMENTS; do
             esac ;;
     esac
 
+    # The copy the store paths are matched against (see WINDOWS SPELLINGS).
+    seg_path="$seg"
+    if [ "$WIN_PATHS" = 1 ]; then
+        case "$seg" in *\\*|*//*) _slash_paths "$seg"; seg_path="$DT_TEXT" ;; esac
+    fi
+
     seg_kind=""
-    if _matches "$SECRET_PATHS" "$seg"; then
+    if _matches "$SECRET_PATHS" "$seg_path"; then
         seg_kind="secret"
-    elif _matches "$REF_PATHS" "$seg"; then
+    elif _matches "$REF_PATHS" "$seg_path"; then
         seg_kind="ref"
     fi
 
@@ -691,7 +768,7 @@ for seg in $SEGMENTS; do
     case "$seg" in *'<'*) seg_redir=1 ;; esac
 
     # The protected name is the needle, not the file being opened.
-    if [ -n "$seg_kind" ] && _search_is_needle "$seg_tok" "$seg"; then
+    if [ -n "$seg_kind" ] && _search_is_needle "$seg_tok" "$seg_path"; then
         continue
     fi
 
@@ -713,7 +790,7 @@ for seg in $SEGMENTS; do
     # on its own is deliberately NOT protected — reading `preferences.json` out of it
     # is legitimate and frequent, and warning on that is the noise that gets a hook
     # switched off — so the search term has to be there too for this to fire.
-    if _matches "$ROOT_PATHS" "$seg"; then
+    if _matches "$ROOT_PATHS" "$seg_path"; then
         if _has_verb "$seg_tok" "$ENUM_VERBS" || _has_verb "$seg_tok" "$DUMP_VERBS"; then
             case "$seg" in
                 *credential*|*secret*) _escalate warn sweep ;;
