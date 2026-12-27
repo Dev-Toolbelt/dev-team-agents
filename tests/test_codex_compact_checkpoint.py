@@ -145,6 +145,26 @@ class CodexCompactCheckpointTest(unittest.TestCase):
         with mock.patch.object(module.subprocess, "run", return_value=result):
             self.assertIsNone(module.mcp_flags("codex", 1))
 
+    def test_windows_takes_the_resolved_codex_never_a_which_hit_in_the_project(self):
+        node = ["C:\\Program Files\\nodejs\\node.exe", "C:\\npm\\codex.js"]
+        with mock.patch.dict(os.environ), mock.patch.object(module.provider_binary, "is_windows", return_value=True), \
+                mock.patch.object(module.shutil, "which", return_value=".\\codex.EXE"), \
+                mock.patch.object(module.provider_binary, "resolve", return_value=(node, None)) as resolve:
+            os.environ.pop("DEVTEAM_CODEX_BIN", None)
+            self.assertEqual(module.codex_prefix("C:\\project"), node)
+            resolve.assert_called_once_with("codex", avoid=("C:\\project",))
+            resolve.return_value = (None, "not-found")
+            self.assertIsNone(module.codex_prefix("C:\\project"))
+        self.assertEqual(module.command(node, "model", Path("s"), Path("a"), [])[:3], node + ["exec"])
+
+    def test_windows_override_must_be_an_absolute_program(self):
+        real = "C:\\Program Files\\codex\\codex.exe"
+        cases = {real: [real], "codex.exe": None, ".\\codex.exe": None, "\\codex.exe": None, "C:\\x\\codex.cmd": None}
+        with mock.patch.object(module.provider_binary, "is_windows", return_value=True):
+            for override, expected in cases.items():
+                with self.subTest(override), mock.patch.dict(os.environ, {"DEVTEAM_CODEX_BIN": override}):
+                    self.assertEqual(module.codex_prefix("C:\\project"), expected)
+
     def test_remaining_never_extends_an_expired_deadline(self):
         with mock.patch.object(module.time, "monotonic", return_value=101.0):
             self.assertLessEqual(module.remaining(100.0), 0)

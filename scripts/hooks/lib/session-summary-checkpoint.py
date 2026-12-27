@@ -13,8 +13,10 @@ from pathlib import Path
 
 LIB = Path(__file__).resolve().parents[2] / "lib"
 sys.path.insert(0, str(LIB))
-from devteam import jsonio, lock, memory, tasks  # noqa: E402
+from devteam import jsonio, lock, memory, nocwd, tasks  # noqa: E402
 from devteam.errors import ConflictError  # noqa: E402
+
+nocwd.protect()  # the opencode plugin runs this without python.sh
 
 FIELDS = ("Objective", "Stopped at", "Files involved", "What changed", "Failures and why", "Next step")
 PROVIDERS = ("claude", "codex", "opencode")

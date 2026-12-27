@@ -6,6 +6,8 @@
 
 **Update (2026-12-26):** D1 and D2 are fixed in code on branch `fix/windows-bash-and-titles`, pending a check on a real Windows machine.
 
+**Update (2026-12-27):** D6 (a planted `git.exe` or `bash.exe` in the project, see ADR-0026 amendment 2026-12-27) is fixed in code on branch `fix/windows-planted-executables`, pending a check on a real Windows machine. The manual test is row 8a below.
+
 **Conclusion:** the local code is not ready for a Windows release. Its two likely defects (D1, D2) are fixed in code and still need a real Windows check, and CI does not cover the environment catalog, most Docker commands or the hooks on Windows.
 
 ## What was compared
@@ -28,6 +30,7 @@ D1 and D2 were read twice, independently; their text and line numbers below are 
 | D3 | The autopilot guard does not cover a `PowerShell` tool, nor `Set-Content`, `Out-File` or `Remove-Item`. It also drops backslashes from paths. | `scripts/lib/autopilot_guard.py:215`, `:367`, `:437` | Main; the shell-tool gap is also in production |
 | D4 | Claude ask rules and the hook matcher cover `Bash` only. Whether Claude Code offers a PowerShell tool by default was not verified. | `scripts/lib/devteam/permissions.py:113`, `scripts/install.sh:746` | Production |
 | D5 | Codex skill links are recognised only with forward slashes, so a `C:\...\.codex\skills\...` link would not activate autopilot. The plain command would. The link format Codex uses on Windows is unverified. | `scripts/lib/devteam/autopilot.py`, `_codex_mention` | `codex/autopilot-local` |
+| D6 | **Fixed in code, unchecked on Windows.** A `git.exe` or `bash.exe` shipped in a cloned project's folder could run, because Windows searches the current folder before PATH. The CLI, its installers and the opencode plugin now set `NoDefaultCurrentDirectoryInExePath` for their own processes, filter the project out of their PATH search, and start git by absolute path. | `scripts/lib/devteam/nocwd.py`, `scripts/lib/python.sh`, `scripts/lib/devteam/shells.py`, `opencode/plugin/dev-team-agents.ts` | Main |
 
 ## Automated coverage on Windows
 
@@ -67,6 +70,7 @@ Use a VM snapshot or a spare Windows user, with an accent or a space in the user
 | 6 | Docker Desktop | `devteam docker status --path . --json`; preview `devteam docker up --path . --json`; run `devteam docker up --apply --path . --project <name> --expect <digest>` in two terminals at once; then `devteam docker down --path . --project <name>` | Stack attributed to the checkout; the second start gets `up_in_progress`; volumes stay | Main |
 | 7 | Cleanup and `/devteam:teardown` | In a disposable repository, use a merged worktree idle for over 7 days: once free, once held open by a terminal or editor | Removed when free; a clear failure and no half-deleted folder when held | Main |
 | 8 | Isolated worktree stack | Set `worktree_docker_isolate` to `true` and keep the main stack running with published ports. Create a worktree through a devteam task, then finalize it | Both stacks run with no port conflict; finalizing removes only the worktree's containers and keeps volumes unless the user agrees to remove them | `infra/shared-worktree-services` |
+| 8a | Planted executables (D6) | In a disposable clone, copy any program (for example `where.exe`) to `git.exe` and `bash.exe` in the repository root. From that folder run `devteam doctor --path .`, then start opencode from PowerShell, send a prompt and make an edit. | The copies never run: a planted program's output (a list of file names, not `git version`) does not appear in `devteam doctor`, and the plugin's hooks still run under the real Git Bash. `test_windows_planted_executables` must pass in the `windows-latest` Python shards of `ci.yml` | Main |
 
 Repeat test 8 with a repository under an accented path, a relative bind mount such as `./src` (not to be reported as outside the worktree), a Docker socket mount (to be blocked) and `exec <service> /some/path` (Git Bash may rewrite that path).
 

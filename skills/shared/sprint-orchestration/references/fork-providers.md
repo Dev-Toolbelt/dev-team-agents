@@ -43,6 +43,8 @@ fi
 title="$(python3 -I -X utf8 -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]))' "$graph_json" "$stem")" &&
   title="${title%"$(printf '\r')"}" && [ -n "$title" ] || { echo "no title for $stem: do not fork" >&2; exit 1; }
 brief="$(cat "$brief_file")"
+# The child runs the user's commands, so it must not inherit the setting the helper added on Windows.
+if [ -n "${DEVTEAM_SET_NOCWD:-}" ]; then unset DEVTEAM_SET_NOCWD NoDefaultCurrentDirectoryInExePath; fi
 ```
 
 ## Claude Code (`claude`)
@@ -119,6 +121,7 @@ The title value is built in a shell that ran the helper lines of the launch bloc
 ```sh
 title_json="$(python3 -I -c 'import json,sys; print(json.dumps({"title": sys.argv[1]}))' "$title")" &&
   title_json="${title_json%"$(printf '\r')"}" && [ -n "$title_json" ] || { echo "no title value: do not set the title" >&2; exit 1; }
+if [ -n "${DEVTEAM_SET_NOCWD:-}" ]; then unset DEVTEAM_SET_NOCWD NoDefaultCurrentDirectoryInExePath; fi   # as above
 ```
 
 Whether the child's permissions equal the parent's was not compared, so say so under the table before

@@ -27,6 +27,7 @@ from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
+from . import nocwd
 from .console import stdin_is_console as _stdin_is_console
 from .output import Emitter
 
@@ -2737,7 +2738,7 @@ def cmd_cred_local_exec(args, emitter):
     values = credentials_local.group_environment(
         root, args.pointer, project_id, allow_production=args.production
     )
-    child_env = dict(os.environ)
+    child_env = nocwd.user_env()
     child_env.update(values)
     import subprocess as _subprocess
 

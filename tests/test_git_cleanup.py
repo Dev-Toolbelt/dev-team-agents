@@ -87,7 +87,7 @@ class CleanupCase(base.GitCase):
         for target in (
             unittest.mock.patch.object(integrations, "link_config", side_effect=lambda *a, **k: self.link),
             unittest.mock.patch.object(integrations, "ready", side_effect=self._ready),
-            unittest.mock.patch.object(git_read, "_which", side_effect=lambda n: None if n == "gh" else real_which(n)),
+            unittest.mock.patch.object(git_read, "_which", side_effect=lambda n, *a: None if n == "gh" else real_which(n, *a)),
             unittest.mock.patch.object(docker, "probe", side_effect=lambda **k: FakeEngine(*self.engine)),
             unittest.mock.patch.object(docker, "list_containers", side_effect=self._list),
             unittest.mock.patch.object(worktree_use, "hosts_in", side_effect=lambda paths, deadline=None: self.hosts),
