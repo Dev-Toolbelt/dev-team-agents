@@ -49,3 +49,7 @@ The fix sits at the three choke points where Windows diverges — choosing the i
 - The Codex hook command's `cmd /C` outer-quote form (`""<bash>" -c "<walk>""`) is unit-tested but not yet smoke-tested on a real Windows host running Codex. Mitigation: a real-host smoke test is pending before Windows Codex support is announced.
 - When no Git Bash is found, `install-codex` warns and writes a bare `bash` into the hook command, which can resolve to the WSL launcher. Mitigation: the warning names the cause; installing Git for Windows and re-running the installer fixes it.
 - A new shell script that calls `python3` without sourcing `scripts/lib/python.sh` works on POSIX and fails only on Windows. Mitigation: source it from the dispatcher or library the script is reached through.
+
+## Amendment (2026-12-27)
+
+Decision 1 now also covers the plugin hooks and the opencode plugin. Where Git Bash is found, the opencode plugin and the Codex hook commands use its absolute `Git\bin\bash.exe`. Where it is not found, the Codex installer warns and writes a bare `bash` into the hook command, which can resolve to the WSL launcher, and opencode warns once and runs without hooks (opencode 2.x: stderr only). A Windows project already bound for Codex must run `devteam sync` to pick up the absolute path. `devteam doctor` does not report a stale command.
