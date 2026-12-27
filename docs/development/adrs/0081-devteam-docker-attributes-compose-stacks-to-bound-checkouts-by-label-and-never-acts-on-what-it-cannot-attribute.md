@@ -218,3 +218,16 @@ that ADR's conditions.
 
 **One start at a time.** `docker up --apply` takes a lock per compose project name. A second call for the
 same name is refused with exit 4, `up_in_progress`, and starts nothing.
+
+### 2026-12-26 — shared services of worktree stacks
+
+[ADR-0131](0131-isolated-worktree-stacks-share-data-services-through-a-separate-compose-project.md) amends rules 2 and 5.
+
+**Rule 2.** The per-repository shared project is the one compose project the CLI acts on that belongs to no
+checkout. Its `working_dir` label is the project's machine-local folder. The CLI recognises it only when that
+label, its `io.devteam.shared` and `io.devteam.project` labels and its name all match, and only the
+`devteam docker shared` leaves act on it.
+
+**Rule 5.** `MACHINE_LOCAL_RECORDS` gains `shared-services.json`. It records which worktree holds which database,
+which the engine cannot tell once a stack is down. It records nothing about what is running, which every command
+still reads from the engine.

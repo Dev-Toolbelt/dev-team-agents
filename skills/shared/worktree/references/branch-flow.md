@@ -99,10 +99,10 @@ Point every tool call at the worktree path, not the main repo root.
 
 If `worktree_docker_isolate` is `true` **and** the project uses Docker Compose,
 bring up an **isolated compose stack** for this worktree so it never touches the
-main project's containers, volumes, or ports.
+main project's containers, volumes, or host ports.
 
 **Load `references/docker-isolation.md`** for the full protocol (isolated compose
-project naming, ports-off override, exec, and safe teardown). Do not reuse the
+project naming, ports-off override, pre-start check, exec, and safe teardown). Do not reuse the
 main stack's containers for worktree work when isolation is enabled.
 
 ---
@@ -153,7 +153,9 @@ git -C "$WT" status --porcelain
 #    reports a clean tree.
 
 # 5. Teardown — ONLY the worktree's own infrastructure
-#    (isolated Docker stack: see references/docker-isolation.md → Teardown)
+#    (isolated Docker stack: references/docker-isolation.md → Step 6, BEFORE removing
+#    the folder; volumes are kept unless the user says to remove them, and the folder stays
+#    while a container of the stack remains)
 git worktree remove "$WT"
 git branch -d "$BRANCH"
 rm -f .dev-team-agents/.worktree-session
@@ -162,7 +164,7 @@ rm -f .dev-team-agents/.worktree-session
 Use `git worktree remove --force` only when the user explicitly requests it — this bypasses the dirty-worktree guard, so confirm the user knows uncommitted content will be lost.
 
 > **Safety:** teardown removes the worktree, its branch, and its **isolated** Docker
-> stack only. Never run `docker compose down` without the isolated `-p <project>`,
+> stack only. Never run `docker compose down` without `-p "${COMPOSE_PROJECT_NAME:?}"`,
 > and never delete the base branch or the main stack. **Never run `git worktree
 > remove` on a worktree with uncommitted changes** — check `git status --porcelain`
 > first, every time, even on a routine finalization.

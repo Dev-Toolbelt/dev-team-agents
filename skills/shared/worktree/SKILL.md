@@ -90,7 +90,8 @@ BRANCH=<context>/<brief-title>
 BASE=<base-branch>
 
 # Docker containers (if worktree_docker_isolate and compose is up)
-docker compose -p "$COMPOSE_PROJECT_NAME" ps --format "table {{.Name}}\t{{.Status}}" 2>/dev/null
+# first run the variables block of references/docker-isolation.md → Step 2, in this same call
+docker compose -p "${COMPOSE_PROJECT_NAME:?}" ps --format "table {{.Name}}\t{{.Status}}" 2>/dev/null
 ```
 
 - The line is a plain line of the closing message: no quiz, no box-drawing characters, no table.
