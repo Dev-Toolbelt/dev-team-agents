@@ -7,7 +7,11 @@ prose, so these tests pin headings, table rows, field names and flags, not sente
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,8 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from devteam_support import REPO_ROOT, make_git_project, rmtree  # noqa: E402
-from devteam import backlog, instruction_setup, providers  # noqa: E402
+from devteam_support import REPO_ROOT, make_git_project, requires_bash, rmtree  # noqa: E402
+from devteam import backlog, instruction_setup, providers, shells  # noqa: E402
 from devteam import project as identity  # noqa: E402
 from test_sprint_orchestration_render import RENDERER, command_body  # noqa: E402
 
@@ -154,6 +158,113 @@ class ProviderParityTest(unittest.TestCase):
                                    "devteam autopilot start"):
                         self.assertIn(anchor, mode)
                     self.assertNotRegex(body, BYPASS)
+
+
+#: A stand-in for Python on Windows: unless ``-X utf8`` is asked for, files are read and written as
+#: cp1252, and ``print`` ends a line with ``\r\n``. The host's own default may already be UTF-8.
+FAKE_PYTHON = """\
+import builtins, functools, sys
+args = sys.argv[1:]
+encoding = "cp1252"
+while args[0] != "-c":
+    if args[:2] == ["-X", "utf8"]:
+        encoding, args = "utf-8", args[2:]
+    else:
+        args = args[1:]
+builtins.open = functools.partial(builtins.open, encoding=encoding)
+sys.stdout.reconfigure(encoding=encoding, newline="\\r\\n")
+sys.argv = ["-c"] + args[2:]
+exec(args[1])
+"""
+
+
+@requires_bash()
+class TitleSnippetTest(unittest.TestCase):
+    TITLE = "Sprint 1: \u00cdndice \u2014 \u00e7\u00e3o"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(rmtree, self.tmp)
+        self.project = make_git_project(self.tmp / "project")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.tmp / "fake.py").write_text(FAKE_PYTHON, encoding="utf-8")
+        graph = {"nodes": [{"id": "s1", "session_title": self.TITLE}]}
+        (self.tmp / "graph.json").write_text(json.dumps(graph, ensure_ascii=False), encoding="utf-8")
+        (self.tmp / "brief").write_text("brief", encoding="utf-8")
+        text = (SKILL_DIR / "references" / "fork-providers.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"(?ms)^```sh\n(.*?)^```$", text)
+        (self.snippet,) = [block for block in blocks if re.search(r'(?m)^title="\$\(', block)]
+        (self.json_snippet,) = [block for block in blocks if 'title_json="$(' in block]
+
+    def command(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def fake(self, name, before=""):
+        run = "exec {} {} \"$@\"".format(shlex.quote(sys.executable), shlex.quote(str(self.tmp / "fake.py")))
+        self.command(name, before + run)
+
+    def run_snippet(self, snippet, shell=None, value="title", **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("DTA_", "DEVTEAM_", "PYTHON", "BASH_FUNC_"))}
+        env.update(PATH="{}{}{}".format(self.bin, os.pathsep, env["PATH"]),
+                   graph_json=str(self.tmp / "graph.json"), stem="s1", brief_file=str(self.tmp / "brief"))
+        env.update(extra)
+        script = snippet + '\nprintf %s "${}"'.format(value)
+        return subprocess.run([shell or shells.bash_path(), "-c", script], cwd=self.project, env=env, capture_output=True)
+
+    def title_of(self, snippet, **extra):
+        return self.run_snippet(snippet, **extra).stdout.decode("utf-8", "replace")
+
+    def test_the_title_survives_a_windows_default_encoding_and_line_ending(self):
+        self.fake("python3")
+        others = [shutil.which(name) for name in ("sh", "zsh")]
+        for shell in [None] + [found for found in others if found]:
+            with self.subTest(shell=shell or "bash"):
+                self.assertEqual(self.title_of(self.snippet, shell=shell), self.TITLE)
+
+    def test_the_stand_in_catches_a_snippet_without_utf8_mode_or_the_cr_strip(self):
+        self.fake("python3")
+        self.assertNotEqual(self.title_of(self.snippet.replace(" -X utf8", "")), self.TITLE)
+        strip = """title="${title%"$(printf '\\r')"}" && """
+        self.assertIn(strip, self.snippet)
+        self.assertEqual(self.title_of(self.snippet.replace(strip, "")), self.TITLE + "\r")
+
+    def test_a_failed_or_empty_title_stops_before_the_fork(self):
+        self.fake("python3")
+        empty = {"nodes": [{"id": "s1", "session_title": ""}]}
+        for case, extra in (("failure", {"stem": "missing"}), ("empty", {"graph_json": str(self.tmp / "empty.json")})):
+            (self.tmp / "empty.json").write_text(json.dumps(empty), encoding="utf-8")
+            with self.subTest(case=case):
+                result = self.run_snippet(self.snippet + "\necho forked", **extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(b"forked", result.stdout)
+
+    def test_the_title_value_is_json_without_a_cr_and_stops_on_a_failure(self):
+        self.fake("python3")
+        result = self.run_snippet(self.json_snippet, value="title_json", title="Sprint 1")
+        self.assertEqual(result.stdout, b'{"title": "Sprint 1"}')
+        self.command("python3", "exit 1")
+        self.assertNotEqual(self.run_snippet(self.json_snippet, value="title_json", title="x").returncode, 0)
+
+    def test_a_helper_outside_a_git_checkout_is_not_sourced(self):
+        self.fake("python3")
+        outside = self.tmp / "outside"
+        lib = outside / ".dev-team-agents" / "scripts" / "lib"
+        lib.mkdir(parents=True)
+        (lib / "python.sh").write_text("exit 7\n", encoding="utf-8")
+        self.project = outside
+        self.assertEqual(self.title_of(self.snippet, GIT_CEILING_DIRECTORIES=str(self.tmp)), self.TITLE)
+
+    def test_the_py_launcher_receives_the_flags_when_python3_is_broken(self):
+        lib = self.project / ".dev-team-agents" / "scripts" / "lib"
+        lib.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / "scripts" / "lib" / "python.sh", lib / "python.sh")
+        for name in ("python3", "python"):
+            self.command(name, "exit 49")
+        self.fake("py", before='[ "$1" = -3 ] || exit 2\nshift\n')
+        self.assertEqual(self.title_of(self.snippet, DEVTEAM_PLATFORM="win32"), self.TITLE)
 
 
 class ChildBriefTest(unittest.TestCase):

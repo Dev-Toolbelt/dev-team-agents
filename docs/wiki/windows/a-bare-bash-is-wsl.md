@@ -13,7 +13,7 @@ The WSL launcher is not Git Bash. It runs the script inside a Linux distribution
 
 ## The rule
 
-Resolve an **absolute** Git Bash and run that: `devteam.shells.bash_path, shutil.which()`. On POSIX it is just `shutil.which("bash")`. On Windows it takes the PATH hit only when it is outside `\windows\system32\` and `\windowsapps\`, else the Git for Windows default folders, else `None`. Plugin runtimes, the opencode/Codex installers (`providers._run_installer`, `require_tools`) and the Codex hook command (`codex_hooks_merge.windows_command`) all go through it. The reuse rule `bash_path_resolution` in `docs/development/reuse-guidelines.md` enforces it.
+Resolve an **absolute** Git Bash and run that: `devteam.shells.bash_path, shutil.which()`. On POSIX it is just `shutil.which("bash")`. On Windows it takes the PATH hit only when it is outside `\windows\system32\` and `\windowsapps\`, else the Git for Windows default folders, else `None`. Plugin runtimes, the opencode/Codex installers (`providers._run_installer`, `require_tools`) and the Codex hook command (`codex_hooks_merge.windows_command`) all go through it. The opencode plugin is TypeScript, where Node's `spawn("bash")` has the same trap, so `opencode/plugin/dev-team-agents.ts` ports the resolution (`findGitBash`), pinned to it by `tests/fixtures/git_bash_resolution.json`. The reuse rule `bash_path_resolution` in `docs/development/reuse-guidelines.md` enforces it.
 
 ## Gotchas
 

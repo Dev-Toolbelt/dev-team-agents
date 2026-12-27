@@ -1,8 +1,9 @@
 """devteam.shells — the bash a shell script runs with, never WSL's launcher on Windows."""
 
+import json
 import unittest
 
-import devteam_support  # noqa: F401  (puts scripts/lib on sys.path)
+from devteam_support import REPO_ROOT  # also puts scripts/lib on sys.path
 from devteam import shells
 
 GIT = "C:\\Program Files\\Git\\bin\\bash.exe"
@@ -31,6 +32,15 @@ class BashPathTest(unittest.TestCase):
 
     def test_windows_without_git_bash_finds_nothing_rather_than_wsl(self):
         self.assertIsNone(shells.bash_path(windows=True, which=which(WSL), environ={}, isfile=lambda p: False))
+
+    def test_the_case_table_shared_with_the_opencode_plugin(self):
+        table = REPO_ROOT / "tests" / "fixtures" / "git_bash_resolution.json"
+        for case in json.loads(table.read_text(encoding="utf-8")):
+            with self.subTest(case["name"]):
+                found = shells.find_git_bash(
+                    which=case["on_path"].get, environ=case["env"], isfile=set(case["files"]).__contains__
+                )
+                self.assertEqual(found, case["expected"])
 
 
 if __name__ == "__main__":

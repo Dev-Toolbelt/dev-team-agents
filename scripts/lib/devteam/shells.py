@@ -76,7 +76,10 @@ GIT_BASH_SEARCH = (
 
 
 def find_git_bash(which=None, environ=None, isfile=os.path.isfile):
-    """An absolute Git Bash, or None. Never WSL's launcher or the Store alias."""
+    """An absolute Git Bash, or None. Never WSL's launcher or the Store alias.
+
+    ``findGitBash`` in ``opencode/plugin/dev-team-agents.ts`` ports this; ``tests/fixtures/git_bash_resolution.json`` pins both.
+    """
     which = shutil.which if which is None else which
     environ = os.environ if environ is None else environ
     # Absolute only, at every step: `shutil.which` on Windows also searches the current
