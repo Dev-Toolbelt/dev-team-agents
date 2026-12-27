@@ -5,7 +5,7 @@
 # ============
 # On a shell tool call whose command runs `git commit`, it runs
 #   gitleaks git --pre-commit --staged --redact
-# in the repository the commit targets. A finding refuses the call (exit 2) with the file,
+# in each repository the command commits to (and the one its last `git -C` names). A finding refuses the call (exit 2) with the file,
 # line and rule of each finding on stderr — never the value: `--redact` masks it, and this
 # script prints only the location fields. With `-a`/`--all` the unstaged diff of tracked
 # files is scanned too, because that is what such a commit records.
@@ -49,16 +49,16 @@ _secret_guard_exit() {
 }
 trap _secret_guard_exit EXIT
 
-INPUT=$(cat 2>/dev/null || true)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat 2>/dev/null || true)"; fi
 
 # Hot path, zero forks: a shell tool, and the word `commit` somewhere in the payload.
 case "$INPUT" in
     *commit*) ;;
     *) exit 0 ;;
 esac
-# Every provider's shell tool: Claude Code `Bash`, Codex `Bash`/`shell`/`exec_command`, opencode
+# Every provider's shell tool: Claude Code `Bash`/`PowerShell`, Codex `Bash`/`shell`/`exec_command`, opencode
 # `bash` — the same alternation 04-task-board.sh uses.
-SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"(Bash|shell|exec_command|bash)"'
+SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"(Bash|PowerShell|shell|exec_command|bash)"'
 [[ "$INPUT" =~ $SHELL_RE ]] || exit 0
 
 # Exact extraction of the command string (see 03-credential-guard.sh for why not greedy). Codex
@@ -69,7 +69,10 @@ if [ -z "$COMMAND" ]; then
         | sed -E 's/"[[:space:]]*,[[:space:]]*"/ /g; s/^[[:space:]]*"//; s/"[[:space:]]*$//')
 fi
 [ -n "$COMMAND" ] || exit 0
-HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)"
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+HOOK_LIB="$(cd "${_HERE}/../lib" 2>/dev/null && pwd)"
 # shellcheck source=../lib/shell-text.sh
 source "$HOOK_LIB/shell-text.sh"
 devteam_unescape_json lines "$COMMAND"
@@ -78,17 +81,58 @@ COMMAND="$DT_TEXT"
 # `git commit`, `git -C <dir> commit`, `git -c k=v commit` — a git invocation whose
 # subcommand is commit, anywhere in a command chain.
 # Global options before the subcommand: `-C <dir>`, `-c k=v`, `--no-pager`, `--git-dir=…`, `-p`.
-GIT_OPTS='([[:space:]]+(-[cC][[:space:]]+[^[:space:]]+|--(git-dir|work-tree|namespace|exec-path)[[:space:]]+[^-[:space:]][^[:space:]]*|--[a-z][a-z-]*(=[^[:space:]]+)?|-[pP]))*'
-COMMIT_RE="(^|[^[:alnum:]_./-])git${GIT_OPTS}[[:space:]]+commit([[:space:]]|\$)"
-printf '%s' "$COMMAND" | grep -qE "$COMMIT_RE" || exit 0
+GIT_OPTS='([[:space:]]+(-[cC][[:space:]]+("[^"]*"|[^[:space:]]+)|--(git-dir|work-tree|namespace|exec-path)[[:space:]]+[^-[:space:]][^[:space:]]*|--[a-z][a-z-]*(=[^[:space:]]+)?|-[pP]))*'
+COMMIT_RE="(^|[^[:alnum:]_.-])git(\.exe)?[\"']?${GIT_OPTS}[[:space:]]+commit([[:space:]]|\$)"
+MATCHES=$(printf '%s' "$COMMAND" | grep -oE "$COMMIT_RE")
+[ -n "$MATCHES" ] || exit 0
 
-# The repository the commit targets: `git -C <dir>` when given, else the hook's own cwd.
-REPO_DIR="."
-C_DIR=$(printf '%s' "$COMMAND" | sed -nE 's/.*git[[:space:]]+-C[[:space:]]+("([^"]+)"|'"'"'([^'"'"']+)'"'"'|([^[:space:]]+)).*/\2\3\4/p' | head -1)
-[ -n "$C_DIR" ] && REPO_DIR="$C_DIR"
-# The work tree's root, absolute: git reports changed paths relative to it.
-REPO_DIR="$(git -C "$REPO_DIR" rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[ -n "$REPO_DIR" ] || exit 0
+# The repositories to scan, each once: that of EVERY matched commit (`-C <dir>` of its own text, else the hook's own
+# cwd), and the last `git -C` of the first line that has one, whatever its subcommand. Every one is judged.
+MAX_REPOS=8
+C_VALUE='("([^"]+)"|'"'"'([^'"'"']+)'"'"'|([^[:space:]]+))'
+C_RE=".*[[:space:]]-C[[:space:]]+${C_VALUE}"
+DIRS=()
+SEEN=$'\n'
+OVER=0
+_add_dir() {
+    case "$SEEN" in *$'\n'"$1"$'\n'*) return ;; esac
+    if [ "${#DIRS[@]}" -ge "$MAX_REPOS" ]; then OVER=1; return; fi
+    SEEN="$SEEN$1"$'\n'
+    DIRS[${#DIRS[@]}]="$1"
+}
+LAST_C=""
+if [[ "$COMMAND" == *-C* ]]; then
+    LAST_C=$(printf '%s' "$COMMAND" | sed -nE "s/.*git[[:space:]]+-C[[:space:]]+${C_VALUE}.*/\2\3\4/p")
+    LAST_C="${LAST_C%%$'\n'*}"
+fi
+[ -n "$LAST_C" ] && _add_dir "$LAST_C"
+while IFS= read -r match; do
+    if [[ "$match" =~ $C_RE ]]; then
+        _add_dir "${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+    else
+        _add_dir "."
+    fi
+done <<< "$MATCHES"
+# A bare `git … commit` with no `git -C` in the line has always had the cwd scanned, `-c k=v -C <dir>` included.
+BARE_COMMIT_RE="(^|[^[:alnum:]_./-])git${GIT_OPTS}[[:space:]]+commit([[:space:]]|\$)"
+if [ -z "$LAST_C" ]; then
+    case "$SEEN" in
+        *$'\n.\n'*) ;;
+        *) [[ "$COMMAND" =~ $BARE_COMMIT_RE ]] && _add_dir "." ;;
+    esac
+fi
+
+# Each work tree's root, absolute: git reports changed paths relative to it. A directory that is none is skipped.
+REPOS=()
+SEEN=$'\n'
+for dir in "${DIRS[@]}"; do
+    root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || continue
+    [ -n "$root" ] || continue
+    case "$SEEN" in *$'\n'"$root"$'\n'*) continue ;; esac
+    SEEN="$SEEN$root"$'\n'
+    REPOS[${#REPOS[@]}]="$root"
+done
+[ "${#REPOS[@]}" -gt 0 ] || [ "$OVER" = 1 ] || exit 0
 
 _find_gitleaks() {
     local candidate
@@ -116,13 +160,20 @@ GITLEAKS="$(_find_gitleaks)" || {
     exit 0
 }
 
+# Past the cap a repository would go unscanned, so the command is refused instead.
+if [ "$OVER" = 1 ]; then
+    VERDICT="refuse"
+    echo "devteam: commit blocked — this command names more than $MAX_REPOS repositories to scan for secrets (ADR-0059). Commit them in separate commands." >&2
+    exit 2
+fi
+
 ALL_FLAG=0
 # `-a`, `-am`, `--all`: tracked changes that are not staged yet are part of this commit.
 printf '%s' "$COMMAND" | grep -qE '[[:space:]](-[[:alpha:]]*a[[:alpha:]]*|--all)([[:space:]"'"'"']|$)' && ALL_FLAG=1
 # `git add … && git commit` in one command: this hook runs before the add, so nothing is staged
 # yet. What the add is about to stage — tracked changes and untracked files — is scanned too.
 ADD_FIRST=0
-printf '%s' "$COMMAND" | grep -qE "(^|[^[:alnum:]_./-])git${GIT_OPTS}[[:space:]]+add([[:space:]]|\$)" && ADD_FIRST=1
+printf '%s' "$COMMAND" | grep -qE "(^|[^[:alnum:]_.-])git(\.exe)?[\"']?${GIT_OPTS}[[:space:]]+add([[:space:]]|\$)" && ADD_FIRST=1
 
 REPORT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/devteam-secret-scan.XXXXXX" 2>/dev/null)" || exit 0
 # shellcheck disable=SC2329,SC2317  # invoked indirectly, by the EXIT trap below.
@@ -143,48 +194,61 @@ _scan() {  # <report-file> <gitleaks subcommand and its arguments…>
 # against a copy of the index (GIT_INDEX_FILE), so one staged scan sees exactly the commit —
 # no file cap, and untracked files nothing adds never count. The copy and any blobs the add
 # writes are the hook's own; the real index is never touched.
-if [ "$ALL_FLAG" = 1 ] || [ "$ADD_FIRST" = 1 ]; then
-    GIT_DIR_ABS="$(git -C "$REPO_DIR" rev-parse --absolute-git-dir 2>/dev/null)" || exit 0
-    TMP_INDEX="$REPORT_DIR/index"
-    if [ -f "$GIT_DIR_ABS/index" ]; then
-        cp "$GIT_DIR_ABS/index" "$TMP_INDEX" 2>/dev/null || exit 0
-    fi
-    ADD_MODE="-u"
-    [ "$ADD_FIRST" = 1 ] && ADD_MODE="-A"
-    GIT_INDEX_FILE="$TMP_INDEX" git -C "$REPO_DIR" add "$ADD_MODE" >/dev/null 2>&1 || exit 0
-    export GIT_INDEX_FILE="$TMP_INDEX"
-fi
-
+#
 # A commit that changes the suppression files themselves is scanned without them: otherwise one
 # commit could add a secret and the fingerprint that silences it. gitleaks reads
 # `<repo>/.gitleaksignore` and `<repo>/.gitleaks.toml` whatever flags it gets, so the staged
 # version of each changed file goes through `gitleaks stdin` from the report directory instead.
-OVERRIDE=0
-if git -C "$REPO_DIR" diff --cached --name-only -- .gitleaksignore .gitleaks.toml 2>/dev/null | grep -q .; then
-    OVERRIDE=1
-    printf '[extend]\nuseDefault = true\n' > "$REPORT_DIR/default.toml"
-fi
-
+#
 # Any exit other than "clean" (0) or "leaks" (3) is gitleaks failing: that scan allows the commit.
+# A repository whose index cannot be prepared is skipped, never the ones after it.
 FOUND=0
-if [ "$OVERRIDE" = 1 ]; then
-    n=0
-    while IFS= read -r -d '' path; do
-        n=$((n + 1))
-        printf '%s\t%s\n' "$n" "$path" >> "$REPORT_DIR/paths.tsv"
-        git -C "$REPO_DIR" show ":$path" 2>/dev/null \
-            | (cd "$REPORT_DIR" && _scan "$REPORT_DIR/file-$n.json" stdin --config "$REPORT_DIR/default.toml")
-        [ $? -eq 3 ] && FOUND=1
-    done < <(git -C "$REPO_DIR" diff --cached --name-only --diff-filter=ACMR -z 2>/dev/null)
-else
-    _scan "$REPORT_DIR/staged.json" git --pre-commit --staged "$REPO_DIR"
-    [ $? -eq 3 ] && FOUND=1
-fi
+FOUND_IN=""
+OVERRIDE=0
+n=0
+r=0
+CALLER_INDEX_SET="${GIT_INDEX_FILE+x}"
+CALLER_INDEX="${GIT_INDEX_FILE-}"
+for REPO_DIR in "${REPOS[@]}"; do
+    r=$((r + 1))
+    if [ -n "$CALLER_INDEX_SET" ]; then export GIT_INDEX_FILE="$CALLER_INDEX"; else unset GIT_INDEX_FILE; fi
+    if [ "$ALL_FLAG" = 1 ] || [ "$ADD_FIRST" = 1 ]; then
+        GIT_DIR_ABS="$(git -C "$REPO_DIR" rev-parse --absolute-git-dir 2>/dev/null)" || continue
+        TMP_INDEX="$REPORT_DIR/index$r"
+        if [ -f "$GIT_DIR_ABS/index" ]; then
+            cp "$GIT_DIR_ABS/index" "$TMP_INDEX" 2>/dev/null || continue
+        fi
+        ADD_MODE="-u"
+        [ "$ADD_FIRST" = 1 ] && ADD_MODE="-A"
+        GIT_INDEX_FILE="$TMP_INDEX" git -C "$REPO_DIR" add "$ADD_MODE" >/dev/null 2>&1 || continue
+        export GIT_INDEX_FILE="$TMP_INDEX"
+    fi
+
+    LEAK=0
+    if git -C "$REPO_DIR" diff --cached --name-only -- .gitleaksignore .gitleaks.toml 2>/dev/null | grep -q .; then
+        OVERRIDE=1
+        printf '[extend]\nuseDefault = true\n' > "$REPORT_DIR/default.toml"
+        while IFS= read -r -d '' path; do
+            n=$((n + 1))
+            printf '%s\t%s\n' "$n" "$path" >> "$REPORT_DIR/paths.tsv"
+            git -C "$REPO_DIR" show ":$path" 2>/dev/null \
+                | (cd "$REPORT_DIR" && _scan "$REPORT_DIR/file-$n.json" stdin --config "$REPORT_DIR/default.toml")
+            [ $? -eq 3 ] && LEAK=1
+        done < <(git -C "$REPO_DIR" diff --cached --name-only --diff-filter=ACMR -z 2>/dev/null)
+    else
+        _scan "$REPORT_DIR/staged$r.json" git --pre-commit --staged "$REPO_DIR"
+        [ $? -eq 3 ] && LEAK=1
+    fi
+    if [ "$LEAK" = 1 ]; then
+        FOUND=1
+        FOUND_IN="$FOUND_IN $REPO_DIR"
+    fi
+done
 [ "$FOUND" = 1 ] || exit 0
 
 # Location fields only. `Secret`/`Match` are redacted already, and are still never printed.
 # python.sh gives Windows Git Bash a working `python3`; without one the refusal still stands.
-PY_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" 2>/dev/null && pwd)"
+PY_LIB="$(cd "${_HERE}/../../lib" 2>/dev/null && pwd)"
 # shellcheck source=scripts/lib/python.sh
 if [ -n "$PY_LIB" ] && [ -f "$PY_LIB/python.sh" ]; then . "$PY_LIB/python.sh" 2>/dev/null || true; fi
 LOCATIONS=$(python3 - "$REPORT_DIR" <<'PY' 2>/dev/null || true
@@ -217,6 +281,7 @@ VERDICT="refuse"
 {
     echo "devteam: commit blocked — gitleaks found what looks like a secret in the changes being committed (ADR-0059):"
     [ -n "$LOCATIONS" ] && printf '%s\n' "$LOCATIONS"
+    [ "${#REPOS[@]}" -gt 1 ] && echo "  Found in:$FOUND_IN"
     echo "  Remove the value and keep it out of the repository (an env var, the credentials store)."
     echo "  If it is not a secret, mark it where a reviewer will see it: a \`gitleaks:allow\` comment on"
     echo "  that line, or its fingerprint in .gitleaksignore (\`gitleaks git --pre-commit --staged --redact -v\` prints it)."

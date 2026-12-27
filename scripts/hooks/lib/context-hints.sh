@@ -22,7 +22,8 @@
 #   1. A hook never disturbs the provider — every function returns 0 and a failure prints nothing.
 #   2. Caps hold per delivery: at most 5 lines and about 1200 characters, each line shown once per session.
 
-_CH_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+_CH_LIB_DIR="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_CH_LIB_DIR" != "${BASH_SOURCE[0]}" ] || _CH_LIB_DIR=.
 # shellcheck source=scripts/hooks/lib/data-dirs.sh
 . "${_CH_LIB_DIR}/data-dirs.sh"
 
@@ -37,13 +38,15 @@ devteam_hints_init() {
     local roots common main
     roots="$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || return 1
     # shellcheck disable=SC2034 # CH_ROOT and CH_MAIN are read by 05-recall.sh
-    CH_ROOT="$(printf '%s\n' "$roots" | sed -n 1p)"
-    common="$(printf '%s\n' "$roots" | sed -n 2p)"
-    common="$(cd "$common" 2>/dev/null && pwd -P)" || return 1
-    main="$(cd "${common}/.." 2>/dev/null && pwd -P)" || return 1
+    CH_ROOT="${roots%%$'\n'*}"
+    common="${roots#*$'\n'}"
+    devteam_realdir_var "$common" || return 1
+    devteam_realdir_var "${DT_DIR}/.." || return 1
+    main="$DT_DIR"
     # shellcheck disable=SC2034
     CH_MAIN="$main"
-    CH_STATE_DIR="$(devteam_state_dir "$main")"
+    devteam_state_dir_var "$main"
+    CH_STATE_DIR="$DT_DIR"
     [ -d "$CH_STATE_DIR" ] || return 1
     return 0
 }
@@ -51,11 +54,8 @@ devteam_hints_init() {
 # The first session key wins, as in task-board.sh: a payload's own id comes before anything a
 # tool echoes back.
 devteam_hints_session_id() {
-    local id
-    id="$(printf '%s' "$1" | grep -oE '"session_?[iI][dD]"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/^[^:]*:[[:space:]]*"//; s/"$//')"
-    if [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
-        printf '%s' "$id"
-    fi
+    devteam_session_id_var "$1"
+    printf '%s' "$DT_SESSION"
 }
 
 # A short mkdir lock around read-modify-write of the queue. A lock still held after ~1 s is

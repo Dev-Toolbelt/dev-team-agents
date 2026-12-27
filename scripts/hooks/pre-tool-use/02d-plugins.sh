@@ -30,7 +30,8 @@ HOOK_PLUGINS=()
 HOOK_PATHS=()
 HOOK_SETTINGS=()
 for settings in "${ENABLED[@]}"; do
-    name="$(basename "$settings" .json)"
+    name="${settings##*/}"
+    name="${name%.json}"
     [[ "$name" =~ $NAME_RE ]] || continue
     hook="$(devteam_plugin_hook "$PLUGINS_DIR/$name" pre_tool_use)"
     [ -n "$hook" ] || continue
@@ -40,7 +41,7 @@ for settings in "${ENABLED[@]}"; do
 done
 [ "${#HOOK_PLUGINS[@]}" -gt 0 ] || exit 0
 
-INPUT=$(cat)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 devteam_plugin_resolve_state_dir "$ROOT" || true
 
 for i in "${!HOOK_PLUGINS[@]}"; do

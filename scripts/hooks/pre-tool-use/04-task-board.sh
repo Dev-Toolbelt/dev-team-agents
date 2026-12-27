@@ -25,7 +25,7 @@
 # Exits 0 always, prints nothing.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 CODEX_RE='"tool_name"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?update_plan"'
 OPENCODE_RE='"tool"[[:space:]]*:[[:space:]]*"todowrite"'
 # Codex 0.160 glues its one known namespace to the tool name with no separator (`collaborationspawn_agent`).
@@ -94,8 +94,11 @@ else
     exit 0
 fi
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 if [ "$MODE" = "direct" ]; then
     SESSION="$(devteam_task_board_session_id "$INPUT")"

@@ -47,11 +47,12 @@ def _payload(provider, command):
         "codex-exec": {"session_id": "s1", "tool_name": "exec_command",
                        "tool_input": {"cmd": ["bash", "-lc", command]}},
         "opencode": {"sessionID": "s1", "tool": "bash", "args": {"command": command}},
+        "claude-powershell": {"session_id": "s1", "tool_name": "PowerShell", "tool_input": {"command": command}},
     }[provider]
 
 
 #: Payload spellings per provider; a provider added to ALL_PROVIDERS without one fails below.
-PROVIDER_PAYLOADS = {"claude": ["claude"], "codex": ["codex", "codex-exec"], "opencode": ["opencode"]}
+PROVIDER_PAYLOADS = {"claude": ["claude", "claude-powershell"], "codex": ["codex", "codex-exec"], "opencode": ["opencode"]}
 SHAPES = sorted(shape for shapes in PROVIDER_PAYLOADS.values() for shape in shapes)
 
 
@@ -127,6 +128,64 @@ class StagedSecretGuardTest(unittest.TestCase):
         (call,) = self.calls()
         self.assertTrue(call.startswith("[index] "), call)
         self.assertIn("--staged", call.split())
+
+    def test_git_exe_and_a_quoted_path_scan_the_repository_named_by_dash_c(self):
+        self.install_shim()
+        outside = self.tmp
+        for command in ('git.exe -C "{}" commit -m x', '& "C:\\Program Files\\Git\\cmd\\git.exe" -C "{}" commit -m x'):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    ["bash", str(GUARD)], cwd=outside, env=dict(self.env, SHIM_MODE="leak"), capture_output=True,
+                    text=True, timeout=60,
+                    input=json.dumps(_payload("claude-powershell", command.format(self.repo))),
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_a_later_git_dash_c_does_not_move_the_scan_off_the_committed_repository(self):
+        self.install_shim()
+        other = self.tmp / "other"
+        other.mkdir()
+        command = 'git -C "{}" commit -m x && git.exe -C "{}" status'.format(self.repo, other)
+        result = subprocess.run(
+            ["bash", str(GUARD)], cwd=self.tmp, env=dict(self.env, SHIM_MODE="leak"), capture_output=True, text=True,
+            timeout=60, input=json.dumps(_payload("claude", command)),
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def install_marker_shim(self):
+        """A scanner that finds a leak only in a repository holding a ``LEAK`` file."""
+        shim = self.shim_dir / "gitleaks"
+        shim.write_text(SHIM.replace('case "${SHIM_MODE:-clean}" in', 'for last in "$@"; do :; done\n'
+                                     'if [ -f "$last/LEAK" ]; then SHIM_MODE=leak; fi\ncase "${SHIM_MODE:-clean}" in'))
+        shim.chmod(0o755)
+
+    def judge_two(self, template, leaking=None):
+        first, second = self.tmp / "a", self.tmp / "b"
+        for repo in (first, second):
+            repo.mkdir(exist_ok=True)
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=self.env, check=True)
+            (repo / "LEAK").unlink(missing_ok=True)
+        if leaking:
+            (self.tmp / leaking / "LEAK").write_text("")
+        command = template.format(a=first, b=second)
+        return subprocess.run(
+            ["bash", str(GUARD)], cwd=self.repo, env=dict(self.env, SHIM_MODE="clean"), capture_output=True, text=True,
+            timeout=60, input=json.dumps(_payload("claude", command)),
+        ).returncode
+
+    def test_every_committed_repository_and_the_last_dash_c_one_are_scanned(self):
+        self.install_marker_shim()
+        two_commits = 'git -C "{a}" commit -m x && git -C "{b}" commit -m y'
+        for command in (two_commits, 'git -C "{a}" commit -m x && git.exe -C "{b}" status'):
+            for leaking, expected in (("a", 2), ("b", 2 if command == two_commits else 0), (None, 0)):
+                with self.subTest(command=command, leaking=leaking):
+                    self.assertEqual(self.judge_two(command, leaking), expected)
+        self.assertEqual(self.judge_two('git commit -m x && git -C "{b}" status', "b"), 2)
+
+    def test_a_command_naming_too_many_repositories_is_refused(self):
+        self.install_shim()
+        command = " && ".join("git -C r{} commit -m x".format(i) for i in range(9))
+        self.assertEqual(self.run_guard("claude", command).returncode, 2)
 
     def test_a_command_that_is_not_a_commit_never_runs_the_scanner(self):
         self.install_shim()

@@ -11,10 +11,13 @@
 # Exits 0 always.
 set -uo pipefail
 
-LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" 2>/dev/null && pwd)" || exit 0
-HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+LIB="$(cd "${_HERE}/../../lib" 2>/dev/null && pwd)" || exit 0
+HOOK_LIB="$(cd "${_HERE}/../lib" 2>/dev/null && pwd)" || exit 0
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # Only what follows the "prompt" key is read, and only a bounded window of it, as in
 # 01-task-board.sh: the path fields before it must not match, and a pasted log must not stall prompts.
 HEAD="${INPUT:0:4096}"

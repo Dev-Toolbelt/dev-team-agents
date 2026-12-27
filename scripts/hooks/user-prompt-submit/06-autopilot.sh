@@ -14,7 +14,7 @@
 unset BASH_ENV ENV
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # Only what follows the "prompt" key, as in 05-recall.sh: path fields before it must not match.
 HEAD="${INPUT:0:4096}"
 BEFORE="${HEAD%%\"prompt\"*}"

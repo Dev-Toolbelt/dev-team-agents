@@ -27,7 +27,7 @@
 # and the opencode plugin turns it into a thrown Error. This runs on EVERY tool call, so the gates are bash
 # string tests; python forks only for a tool that can matter, and (outside the always-on case) only when a
 # run record that is active or paused was written in the last 48 hours. The command is the JSON value of
-# `command` (Claude Code, opencode, Codex Bash), `cmd` (Codex exec_command, a string or an array) and `chars`
+# `command` (Claude Code Bash and PowerShell, opencode, Codex Bash), `cmd` (Codex exec_command, a string or an array) and `chars`
 # (Codex write_stdin), each cut at its own end (a `description` beside it is never read), with every quote
 # and backslash removed (NCOMMAND, by lib/shell-text.sh) before it is matched. SHAPE_RE is
 # autopilot_guard.PREFILTER_WORDS (a test keeps the two equal), matched case-insensitively against that
@@ -39,12 +39,21 @@
 set -uo pipefail
 shopt -s nocasematch
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
-SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|exec_command|write_stdin|shell|local_shell)"'
+SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|PowerShell|exec_command|write_stdin|shell|local_shell)"'
+# PowerShell spellings the words below miss: a short alias of a write cmdlet (devteam/pwsh.py), a write cmdlet or
+# `.NET` file call, a backtick inside a word, an encoded command.
+PS_ALIAS='(ri|rd|del|erase|mi|mv|move|cpi|cp|copy|ren|rni|ni|md|mkdir|sc|ac|clc|tee|si|cli|sp|epcsv)'
+PS_RE="(^|[^[:alnum:]_.-])${PS_ALIAS}([^[:alnum:]_-]|\$)|-content|out-file|-item|tee-object|export-c|start-transcript|io\.(file|directory)"
+# NCOMMAND has lost the backslash of a JSON `\n`, `\r` or `\t`, which glues the letter to an alias at the start of a
+# line (`nri`): the same aliases beside such an escape, read in the raw payload.
+PS_ESCAPE='\\([nrt]|u000[9aAdD])'
+PS_RAW_RE="${PS_ESCAPE}[[:space:]]*${PS_ALIAS}([^[:alnum:]_-]|\$)|(^|[^[:alnum:]_.-])${PS_ALIAS}${PS_ESCAPE}"
+PS_HIDDEN_RE='[[:alnum:]_-]`[[:alnum:]_-]|(powershell|pwsh)(\.exe)?([[:space:]].*)?[[:space:]][-/]e[a-z]*[[:space:]]'
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request|remove_sub_issue|delete_project_item|projects_write|copilot|update_pull_request|pull_request_review|pending_review|pull_request_comment|review_write|create_issue|update_issue|add_issue_comment|add_sub_issue|issue_write|label_write|sub_issue_write|reprioritize_sub_issue|create_label|update_label|add_project_item|update_project_item)[^"]*"'
-SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|gh|issue|label|project|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include)'
+SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|gh|issue|label|project|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include|remove-item|delete)'
 # The guard matches a record name case-folded and without format characters, so the prefilter must not be
 # narrower. `print-orche` is the part of sprint-orchestrations that survives `ſ` for an s and `ﬅ`/`ﬆ` for st
 # (`autopilot-run` survives the same way). A code point HFS+ ignores in a name can split any stem, so a payload
@@ -75,8 +84,13 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     elif [[ "$NCOMMAND" == *environment-* || "$NCOMMAND" == *environment_approval* || "$NCOMMAND" == *approvals* \
         || "$NCOMMAND" == *"remember on this machine"* ]]; then
         ALWAYS=1
+    elif [[ "$NCOMMAND" =~ $PS_HIDDEN_RE ]]; then
+        ALWAYS=1
     fi
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
+    # Only when nothing above asked for the guard: each costs about half a second on a 200 KB command.
+    [ -n "$NEED_RUN" ] || { [[ "$NCOMMAND" =~ $PS_RE ]] && NEED_RUN=1; }
+    [ -n "$NEED_RUN" ] || { [[ "$INPUT" =~ $PS_RAW_RE ]] && NEED_RUN=1; }
     # A substitution in a delivery command is judged during a run (ADR-0089 § 4).
     # shellcheck disable=SC2016 # the literal `$(`, `${` and backtick are what is looked for
     [[ "$NCOMMAND" == *'$('* || "$NCOMMAND" == *'${'* || "$NCOMMAND" == *'`'* ]] && NEED_RUN=1

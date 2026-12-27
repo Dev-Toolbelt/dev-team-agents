@@ -15,7 +15,10 @@ set -uo pipefail
 INPUT="$(head -c 1048577)"
 [ "${#INPUT}" -le 1048576 ] || exit 0
 
-HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+HOOK_LIB="$(cd "${_HERE}/../lib" 2>/dev/null && pwd)" || exit 0
 # shellcheck source=scripts/hooks/lib/edit-payload.sh
 . "$HOOK_LIB/edit-payload.sh" 2>/dev/null || exit 0
 devteam_edit_payload_is_edit "$INPUT" || exit 0
@@ -51,8 +54,9 @@ for P in "${DEVTEAM_EDIT_PATHS[@]}"; do
             # Outside the working tree, or spelled through a symlink (/var for /private/var): resolve the
             # directory — the nearest existing ancestor stands in for one the edit has not created — and
             # find its tree from the real path.
-            DIR="$(dirname "$P")"
-            while [ ! -d "$DIR" ] && [ "$DIR" != "/" ]; do DIR="$(dirname "$DIR")"; done
+            DIR="${P%/*}"
+            [ -n "$DIR" ] || DIR=/
+            while [ ! -d "$DIR" ] && [ "$DIR" != "/" ]; do DIR="${DIR%/*}"; [ -n "$DIR" ] || DIR=/; done
             [ "$DIR" != "/" ] || continue
             REAL="$(cd "$DIR" 2>/dev/null && pwd -P)" || continue
             TREE="$(git -C "$REAL" rev-parse --show-toplevel 2>/dev/null)" || continue

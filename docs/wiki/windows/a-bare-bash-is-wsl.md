@@ -17,6 +17,9 @@ Resolve an **absolute** Git Bash and run that: `devteam.shells.bash_path, shutil
 
 ## Gotchas
 
+- The same trap holds outside Python. A spawn of `bash` from Node or Bun (the opencode plugin) finds WSL's launcher when the provider was started from PowerShell, and every hook and guard failed without blocking. The plugin mirrors `find_git_bash` in TypeScript (`findGitBash`); change both together.
+- `<Git>\usr\bin\bash.exe` is Git Bash but not enough: started directly from PowerShell or `cmd`, it does not put the MSYS tools on PATH, and an inner `exec bash` reaches WSL. Both resolvers return `<Git>\bin\bash.exe` when it exists. A Codex `hooks.json` written with the `usr\bin` one is rewritten by `devteam sync`; `doctor` does not report it (it compares matchers, not commands).
+- A test run from Git Bash hides both: reproduce with a PATH built from the Machine and User values in PowerShell.
 - Tests that drive a shell script through `"bash"` hit the same stub on the runner, which is why they are skipped there (`devteam_support.requires_bash()`).
 - When no Git Bash is found, `install-codex` still writes a bare `bash` into the hook command, with a warning (see ADR-0026, Risks).
 

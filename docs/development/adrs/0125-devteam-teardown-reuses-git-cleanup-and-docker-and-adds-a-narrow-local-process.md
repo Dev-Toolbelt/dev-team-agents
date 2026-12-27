@@ -97,3 +97,14 @@ The contract is [`docs/specs/teardown.md`](../../specs/teardown.md).
 | `compose down -v` | Removes volumes with a fixed name that another stack may own |
 | SIGKILL after a grace period | Can corrupt a local database; the process is reported instead |
 | Dropping the ask rule for merged branches | Weakens a guard that does not depend on the agent (ADR-0032) |
+
+## Amendment (2026-12-27)
+
+On Windows, git cleanup probes a worktree folder by renaming it away and back before it removes it. The reasons are:
+
+- `in_use`: the probe's rename is refused because a process holds the folder. Nothing is removed.
+- `restore_failed`: the folder was renamed away and the rename back still fails after about 4 s of retries. It is reported at once, and the user must restore the folder by hand.
+- `partially_removed`: `git worktree remove` failed after some files were deleted. It is not Windows-only and does not come from the probe. It is reported only when the folder remains and its `.git` link is gone.
+- Any other rename error gives `use_unknown`.
+
+`git worktree remove` can half-delete a folder that a process holds open, so cleanup never relies on it alone for a held folder.

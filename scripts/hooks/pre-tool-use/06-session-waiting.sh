@@ -9,8 +9,11 @@
 # Exits 0 always, prints nothing: the question is never delayed or blocked by its notice.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
 [[ "$INPUT" =~ $QUESTION_RE ]] || exit 0
-printf '%s' "$INPUT" | bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/session-waiting.sh" >/dev/null 2>&1
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+printf '%s' "$INPUT" | bash "$(cd "${_HERE}/.." && pwd)/session-waiting.sh" >/dev/null 2>&1
 exit 0

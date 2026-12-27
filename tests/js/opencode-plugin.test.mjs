@@ -5,11 +5,11 @@ import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, "..", "..")
-const pluginModule = await import(join(repo, "opencode", "plugin", "dev-team-agents.ts"))
+const pluginModule = await import(pathToFileURL(join(repo, "opencode", "plugin", "dev-team-agents.ts")).href)
 const plugin2 = pluginModule.default
 const DevTeamAgents = plugin2.server
 const toolMap = JSON.parse(readFileSync(join(repo, "scripts", "lib", "tool-map.json"), "utf8"))
@@ -383,7 +383,7 @@ const makeStore = (dir) => {
   writeFileSync(join(core, "current"), "9.9.9\n")
   writeFileSync(
     join(lib, "self-heal.sh"),
-    ["#!/usr/bin/env bash", `printf '%s' "$1" > "${dir}/heal.arg"`, `cat > "${dir}/heal.stdin"`, `printf '%s' "$PWD" > "${dir}/heal.pwd"`].join("\n"),
+    ["#!/usr/bin/env bash", `printf '%s' "$1" > "${dir}/heal.arg"`, `cat > "${dir}/heal.stdin"`, `printf '%s' "$(pwd -W 2>/dev/null || pwd)" > "${dir}/heal.pwd"`].join("\n"),
   )
   writeFileSync(join(dir, ".dev-team-agents", "core-dir"), `${core}\n`)
 }
@@ -1452,4 +1452,148 @@ test("2.x: a version without experimental.idle keeps every other hook, and clean
   } finally {
     console.warn = real
   }
+})
+
+const { findGitBash } = plugin2.server
+const filesAre = (...files) => (path) => files.includes(path)
+const WSL_BASH = "C:\\Windows\\System32\\bash.exe"
+const GIT_BIN = "C:\\Program Files\\Git\\bin\\bash.exe"
+const GIT_USR = "C:\\Program Files\\Git\\usr\\bin\\bash.exe"
+
+test("Git Bash discovery skips WSL's launcher, the Store alias and relative PATH entries", () => {
+  const git = "D:\\Git\\cmd\\git.exe"
+  const beside = "D:\\Git\\bin\\bash.exe"
+  const env = { PATH: "C:\\Windows\\System32;D:\\Git\\cmd", ProgramFiles: "C:\\Program Files" }
+  assert.equal(findGitBash(env, filesAre(WSL_BASH, git, beside, GIT_BIN)), beside)
+  assert.equal(findGitBash(env, filesAre(WSL_BASH, GIT_BIN)), GIT_BIN)
+  const alias = "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps"
+  assert.equal(findGitBash({ PATH: alias }, filesAre(`${alias}\\bash.exe`)), null)
+  assert.equal(findGitBash({ PATH: ".;tools" }, () => true), null)
+})
+
+test("Git Bash discovery prefers bin\\bash.exe to the usr\\bin one, and keeps usr\\bin without it", () => {
+  const env = { PATH: "C:\\Program Files\\Git\\usr\\bin" }
+  assert.equal(findGitBash(env, filesAre(GIT_USR, GIT_BIN)), GIT_BIN)
+  assert.equal(findGitBash(env, filesAre(GIT_USR)), GIT_USR)
+})
+
+const onWindowsWith = async (env, run) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")
+  const names = ["PATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA"]
+  const saved = names.map((name) => [name, process.env[name]])
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+  for (const name of names) delete process.env[name]
+  Object.assign(process.env, env)
+  try {
+    return await run()
+  } finally {
+    Object.defineProperty(process, "platform", platform)
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
+
+test("on Windows without Git Bash nothing is spawned or refused, and the user is warned once", async () => {
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED" })
+  const toasts = []
+  const logs = []
+  const stderr = []
+  const client = {
+    app: { log: async ({ body }) => void logs.push(body.message) },
+    tui: { showToast: async ({ body }) => void toasts.push(body) },
+    session: { messages: async () => ({ data: [] }), get: async () => ({ data: { title: "t" } }) },
+  }
+  const real = console.warn
+  console.warn = (message) => stderr.push(message)
+  try {
+    await onWindowsWith({ PATH: "" }, async () => {
+      const plugin = await DevTeamAgents({ client, directory: dir })
+      await bashCall(plugin, "c1")
+      await bashCall(plugin, "c2")
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+  } finally {
+    console.warn = real
+  }
+  assert.equal(ran(dir, "pre-tool-use"), false)
+  assert.equal(toasts.length, 1)
+  assert.equal(toasts[0].variant, "warning")
+  assert.match(toasts[0].message, /hooks and guards are OFF.*Install Git for Windows/)
+  assert.equal(stderr.length, 1)
+  assert.equal(logs.filter((message) => /no Git Bash/.test(message)).length, 1)
+})
+
+test("on Windows the dispatchers run from a PATH whose first bash is WSL's", { skip: process.platform !== "win32" }, async () => {
+  const bash = findGitBash()
+  const root = join(bash, "..", "..")
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED: from PowerShell" })
+  const { plugin } = await load(dir)
+  await onWindowsWith(
+    { PATH: `${process.env.SystemRoot}\\System32;${join(root, "cmd")}`, ProgramFiles: process.env.ProgramFiles },
+    () => assert.rejects(bashCall(plugin), /BLOCKED: from PowerShell/),
+  )
+})
+
+// The same cases run against `find_git_bash` in tests/test_delegated_installers.py: the two finders stay in step.
+const gitBashCases = JSON.parse(readFileSync(join(here, "git-bash-cases.json"), "utf8"))
+
+test("Git Bash discovery agrees with the Python finder on the shared cases", () => {
+  assert.ok(gitBashCases.length > 0)
+  for (const { name, path, env = {}, files, expected } of gitBashCases) {
+    assert.equal(findGitBash({ ...env, PATH: path }, filesAre(...files)), expected, name)
+  }
+})
+
+test("2.x: on Windows without Git Bash, exactly one stderr line says the hooks are off", async () => {
+  const written = []
+  const real = { warn: console.warn, error: console.error }
+  console.warn = console.error = (...args) => written.push(args.join(" "))
+  try {
+    await onWindowsWith({ PATH: "" }, async () => {
+      const { dir, hooks, cleanup } = await setupV2()
+      await hooks["tool.execute.before"](toolEvent("bash", { command: "ls" }))
+      await hooks["tool.execute.before"](toolEvent("bash", { command: "ls" }, "call_2"))
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(ran(dir, "pre-tool-use"), false)
+      cleanup()
+    })
+  } finally {
+    Object.assign(console, real)
+  }
+  assert.equal(written.length, 1, written.join("\n"))
+  assert.match(written[0], /no Git Bash.*hooks and guards are OFF/)
+  assert.equal(written[0].includes("\n"), false)
+})
+
+test("session-start gets its own limit: longer on Windows, the default elsewhere", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const delays = await timersOf(() => plugin.event({ event: { type: "session.created", properties: { info: { id: "s1" } } } }))
+  assert.ok(existsSync(join(dir, "session-start.stdin")), "the hook ran")
+  assert.deepEqual(delays.filter((ms) => ms >= 1000), [process.platform === "win32" ? 20000 : 5000])
+})
+
+test("the prompt and post-tool limits are longer on Windows only", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const windows = process.platform === "win32"
+  const prompted = await timersOf(() =>
+    plugin["chat.message"]({ sessionID: "s1" }, { parts: [{ type: "text", text: "hello there" }] }),
+  )
+  assert.ok(prompted.includes(windows ? 30000 : 12000), String(prompted))
+  const finished = await timersOf(() =>
+    plugin["tool.execute.after"]({ tool: "bash", sessionID: "s1", callID: "c1" }, { output: "ok", metadata: { exit: 0 } }),
+  )
+  assert.ok(finished.includes(windows ? 20000 : 5000), String(finished))
+})
+
+test("the idle hook gets 30 s on Windows and keeps the task-board limit elsewhere", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const delays = await timersOf(() => plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } }))
+  assert.ok(delays.includes(process.platform === "win32" ? 30000 : 12000), String(delays))
 })

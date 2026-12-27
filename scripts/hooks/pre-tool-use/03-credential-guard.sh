@@ -59,11 +59,13 @@ _cred_guard_exit() {
 }
 trap _cred_guard_exit EXIT
 
-INPUT=$(cat 2>/dev/null || true)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat 2>/dev/null || true)"; fi
 
+PS_TOOL=0
 case "$INPUT" in
     *'"tool_name":"Bash"'*|*'"tool_name": "Bash"'*) ;;
     *'"tool":"bash"'*|*'"tool": "bash"'*) ;;
+    *'"tool_name":"PowerShell"'*|*'"tool_name": "PowerShell"'*) PS_TOOL=1 ;;
     *) exit 0 ;;
 esac
 
@@ -146,11 +148,16 @@ NL='
 # line break; backslash-newline is a line continuation, not a separator; a shell-escaped space
 # (`Application\ Support`) matches the same path as `"Application Support"` (only backslash-SPACE is
 # collapsed; the other backslashes are left for the store match, see `_slash_paths`).
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+HOOK_DIR="$(cd "${_HERE}/../lib" && pwd)"
 # shellcheck source=../lib/shell-text.sh
 source "$HOOK_DIR/shell-text.sh"
 devteam_unescape_json shell "$COMMAND"
 LC="$(printf '%s' "$DT_TEXT" | tr '[:upper:]' '[:lower:]')" || LC="$DT_TEXT"
+# In PowerShell a backslash only separates path parts. In bash it escapes (`\cat`), so only this tool's text changes.
+[ "$PS_TOOL" = 1 ] && LC="$(printf '%s' "$LC" | tr '\\' '/')"
 
 # HEREDOC BODIES ARE DATA. They are dropped here, before anything splits the
 # command, because a body is prose: a markdown table row or a `;` in a sentence
@@ -390,8 +397,10 @@ _add_path secret "credentials.local.json"
 # size — worth a note, never a block. Anything not listed is silent: `chmod`,
 # `touch`, `test -f`, `realpath` and friends are deliberately absent, because a
 # health check legitimately runs them and a nag there is pure noise.
-DUMP_VERBS="cat bat less more head tail nl tac strings xxd od hexdump base64 grep egrep fgrep rg ag ack jq yq awk sed perl ruby php node python python3 tee cp mv rsync scp sftp tar zip gzip curl wget openssl pbcopy xclip xsel read mapfile readarray source eval export diff cmp dd open code subl cursor"
+DUMP_VERBS="cat bat less more head tail nl tac strings xxd od hexdump base64 grep egrep fgrep rg ag ack jq yq awk sed perl ruby php node python python3 tee cp mv rsync scp sftp tar zip gzip curl wget openssl pbcopy xclip xsel read mapfile readarray source eval export diff cmp dd open code subl cursor get-content select-string import-csv copy-item move-item"
 ENUM_VERBS="ls dir find tree stat du wc file rm shasum md5 md5sum sha1sum sha256sum"
+# Short PowerShell aliases, only for that tool: in another shell `type` or `move` is often prose.
+[ "$PS_TOOL" = 1 ] && DUMP_VERBS="$DUMP_VERBS gc type sls cpi copy mi move" && ENUM_VERBS="$ENUM_VERBS get-childitem gci get-item gi"
 
 _has_verb() {
     # IFS is set explicitly, not inherited: the segment loop below runs with
