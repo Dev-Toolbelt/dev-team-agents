@@ -18,7 +18,7 @@ from autopilot_hooks_support import (
     _text, git, codex_hooks_merge,
 )
 from devteam_support import REPO_ROOT, StoreTestCase
-from test_autopilot_cli import (
+from autopilot_cli_support import (
     CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
 )
 
@@ -26,11 +26,8 @@ from devteam import autopilot, hooks, notifications, providers
 
 
 class HookCase(support.HookCase):
-    """`AutopilotCase` carries one test of its own, so discovery runs it once for each base class a module names.
-
-    Only this module names the two (`AutopilotCase` is imported above). `HookCase` is a local subclass because a class
-    bound straight from the support module would make discovery report that module as a test module, which
-    test_python_shards.py refuses.
+    """A local subclass: a class bound straight from the support module would make discovery report that module as a
+    test module, which test_python_shards.py refuses.
     """
 
 
