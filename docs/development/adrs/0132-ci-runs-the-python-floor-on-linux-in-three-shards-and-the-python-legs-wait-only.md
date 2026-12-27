@@ -1,7 +1,7 @@
 # ADR-0132: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
 
 **Date:** 2026-12-27
-**Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 4 and 5) and ADR-0119 (sections 1, 2, 4, 5 and 6)
+**Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 3, 4, 5 and 7) and ADR-0119 (sections 1, 2, 4, 5 and 6)
 **Deciders:** dev-team-agents maintainers; `software-architect`; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/python-timings-*.json`, `tests/test_ci_runs.py`, `tests/test_python_shards.py`, `tests/test_autopilot_cli*.py`, `tests/autopilot_cli_support.py`, `tests/json_contract_support.py`, `tests/test_json_contract_sweep_bound_*.py`
 
@@ -84,6 +84,8 @@ Pending the draft PR. The measured times are recorded here even if they miss the
 - Linux runs no Python 3.x leg and no provider contracts, so Linux defects specific to either are still
   not caught.
 - Nine jobs repeat the set-up instead of six, and Windows asks for four runners instead of three.
+- The committed timings of the split modules, and part of the Ubuntu file, are estimates until the draft PR's artifacts replace them.
+- `python-gate` can be green in a run that is red only because of an app job. It breaks nothing, because it is a label and not a required check.
 - The job names change (`shard 1/3`, `ubuntu-24.04`). A maintainer must update any ruleset that names the
   old jobs.
 

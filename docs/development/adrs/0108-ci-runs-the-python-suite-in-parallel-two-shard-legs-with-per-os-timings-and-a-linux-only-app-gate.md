@@ -1,7 +1,7 @@
 # ADR-0108: CI runs the Python suite in parallel two-shard legs with per-OS timings, behind a Linux-only app gate
 
 **Date:** 2026-12-15
-**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 4 and 5 amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md)
+**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 3, 4, 5 and 7 amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md)
 **Deciders:** dev-team-agents maintainers; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/03-python.sh`, `.github/scripts/ci/05-app.sh`, `.github/scripts/ci/python_shards.py`, `.github/scripts/ci/python-timings.json`, `.github/scripts/ci/python-timings-ubuntu.json`, `.github/scripts/ci/python-timings-windows.json`, `.github/scripts/ci/python-timings-macos.json`, `.github/scripts/ci/provider/run-contracts.sh`, `tests/test_ci_runs.py`, `tests/test_python_shards.py`, `tests/test_app_checks_mode.py`, `tests/json_contract_support.py`, `tests/test_json_contract_sweep_*.py`
 
@@ -46,6 +46,8 @@ not an option.
 3. **The floor module is split.** `test_json_contract` becomes the discovery and surface checks plus
    one module per sweep state (`test_json_contract_sweep_empty|unbound|bound`), sharing
    `tests/json_contract_support.py`. The assertions are unchanged.
+
+   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The bound state is three modules, `test_json_contract_sweep_bound_1` to `_3`, so the sweep runs as five modules: empty, unbound and the three bound parts. The assertions are unchanged.
 4. **Two shards per leg, not four.** With modules running in parallel a leg needs half the shards, and
    every shard repeats about 30 seconds of set-up. All legs, including the Linux 3.9 floor, use
    `shard: [1, 2]`. macOS asks for two runners instead of four.
@@ -88,6 +90,8 @@ not an option.
    spread the queue, was tested and discarded: on the first run of this decision (run 49658047913)
    the job never started, with GitHub's annotation `The configuration 'macos-14-arm64-us-default' is
    not supported`.
+
+   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The macOS 3.x leg now has three shards, all on `macos-latest`, and the 3.9 floor moved to `ubuntu-24.04`. The pool constraint above still holds: no shard runs on `macos-14`.
 8. **Unchanged:** ADR-0079's invariants (a tag runs no CI; a release waits for the main CI run of the
    tagged commit; no run of `main` is cancelled; a retry needs a confirmed runner loss), the gates,
    fail-fast matrices, `python-gate` as a label, and every provider in the `PROVIDERS` list of the macOS
