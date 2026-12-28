@@ -13,9 +13,13 @@
 # A path nobody recorded (a shell edit, a capped record) stays. Without a session id the
 # checkout-wide set is used unchanged, which also blames a path another session left dirty.
 #
-# Patterns are globs (`*`, `?`) converted to anchored regular expressions and matched
-# against repo-relative paths by grep; `*` also crosses `/`. They are never evaluated,
-# expanded against the disk, or handed to bash's own glob matcher.
+# Patterns are globs (`*`, `?`), anchored, matched against repo-relative paths; `*` also
+# crosses `/`. They are never evaluated, expanded against the disk, or handed to bash's own
+# glob matcher.
+#
+# A fork costs ~17 ms in Git Bash, so each grep reads every ADR in one call and only an ADR
+# that declares patterns costs one process more, a `grep -E` of its own; none does when no
+# touched path matches any pattern at all.
 #
 # Exit 2 reaches the agent in the same session, once per distinct set of matches
 # (`lib/warn-once.sh`, marker `.adr-scope-warned`, or `.adr-scope-warned.<session>` when the
@@ -73,6 +77,12 @@ ADR_DIR="$(cd "$REPO_ROOT" && bash "$NEW_ADR" --dir 2>/dev/null)" || exit 0
 MAX_PATTERNS=50
 MAX_PATTERN_LEN=200
 MAX_LINE_LEN=2000
+# `read` takes a pipe one byte at a time, so a multi-megabyte line is cut before it gets
+# there: in bytes (`cut -c` on BSD fails on invalid UTF-8), with room for a 255-byte name and
+# MAX_LINE_LEN four-byte characters, so the character caps below still decide.
+MAX_RECORD_BYTES=$((MAX_LINE_LEN * 4 + 512))
+# Above this many patterns the combined prefilter grep costs more than the per-ADR greps.
+MAX_PREFILTER_PATTERNS=500
 # A literal backtick: the patterns are the code spans of the Markdown line.
 TICK=$'\x60'
 MATCHES=""
@@ -90,42 +100,171 @@ sanitize() {
 # and `?` becomes `.`. Matching then runs in grep's regex engine, never in bash's glob
 # matcher, which backtracks exponentially on patterns like `*a*a*a*a*b` (bash 3.2) or
 # nested `+(…)` groups (bash 4.1+ inside `[[`) and would stall every Stop.
+# Converts every glob on stdin, one per line, in one process.
 glob_to_ere() {
-    printf '^%s$' "$(printf '%s' "$1" | LC_ALL=C sed -e 's/[].[^$\\+(){}|]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g')"
+    LC_ALL=C sed -e 's/[].[^$\\+(){}|]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g' -e 's/^/^/' -e 's/$/$/'
 }
 
-for adr in "$REPO_ROOT/$ADR_DIR"/*.md; do
+# The filename is printed to the agent: only printable ASCII is accepted, which rules out
+# newlines, escapes and bidi overrides alike. `|` is the record separator below. LC_ALL=C
+# makes the ranges mean bytes; the file list is expanded first, so ADR order still follows
+# the user's locale.
+files=("$REPO_ROOT/$ADR_DIR"/*.md)
+lc_was_set="${LC_ALL+x}"
+lc_old="${LC_ALL:-}"
+LC_ALL=C
+names=()
+name_re='^((adr|ADR)-)?[0-9]+-'
+touched_lines=$'\n'"$DEVTEAM_TOUCHED_PATHS"$'\n'
+for adr in "${files[@]}"; do
     [ -f "$adr" ] && [ ! -L "$adr" ] || continue
-    name="$(basename "$adr")"
-    # The filename is printed to the agent: only printable ASCII is accepted, which rules
-    # out newlines, escapes and bidi overrides alike. `|` is the record separator below.
-    # The trailing `x` keeps command substitution from stripping a leftover newline.
-    [ "$(printf '%s' "$name" | LC_ALL=C tr -d ' -~'; printf x)" = x ] || continue
-    case "$name" in *'|'*) continue ;; esac
-    printf '%s\n' "$name" | grep -qE '^((adr|ADR)-)?[0-9]+-' || continue
-    rel="$ADR_DIR/$name"
-    printf '%s\n' "$DEVTEAM_TOUCHED_PATHS" | grep -qxF "$rel" && continue
-    grep -qE '^\*\*Status(:\*\*|\*\*:)[[:space:]]*Accepted' "$adr" 2>/dev/null || continue
-    line="$(grep -m1 -E '^\*\*Applies to(:\*\*|\*\*:)' "$adr" 2>/dev/null || true)"
-    [ -n "$line" ] || continue
-    line="${line:0:$MAX_LINE_LEN}"
+    name="${adr##*/}"
+    case "$name" in *[!\ -~]* | *'|'*) continue ;; esac
+    [[ "$name" =~ $name_re ]] || continue
+    # An ADR touched this session is skipped. The expansion is quoted, so it is compared
+    # literally: no glob comes from the repository.
+    case "$touched_lines" in *$'\n'"$ADR_DIR/$name"$'\n'*) continue ;; esac
+    names+=("./$name")
+done
+if [ -n "$lc_was_set" ]; then LC_ALL="$lc_old"; else unset LC_ALL; fi
+[ "${#names[@]}" -gt 0 ] || exit 0
 
-    exprs=()
-    while IFS= read -r p; do
-        [ -n "$p" ] && [ "${#p}" -le "$MAX_PATTERN_LEN" ] || continue
-        exprs+=(-e "$(glob_to_ere "$p")")
-        [ "${#exprs[@]}" -ge $((MAX_PATTERNS * 2)) ] && break
-    done < <(printf '%s\n' "$line" | grep -oE "${TICK}[^${TICK}]+${TICK}" | tr -d "$TICK" | tr -d '\000-\011\013-\037')
-    [ "${#exprs[@]}" -gt 0 ] || continue
+# One grep over the ADRs in FILES, run inside the directory so the names stay short. Not
+# through xargs: it counts the environment against a small limit on Windows, and the exported
+# touched-path list alone can exceed it, which would end the check unseen.
+grep_adrs() {
+    (cd "$REPO_ROOT/$ADR_DIR" && grep "$@" "${FILES[@]}" 2>/dev/null) || true
+}
 
-    hits="$(printf '%s\n' "$DEVTEAM_TOUCHED_PATHS" | grep -E "${exprs[@]}" 2>/dev/null | head -n 10 || true)"
+FILES=("${names[@]}")
+accepted=()
+while IFS= read -r name; do
+    accepted+=("$name")
+done < <(grep_adrs -lE --null '^\*\*Status(:\*\*|\*\*:)[[:space:]]*Accepted' | tr '\000' '\n')
+[ "${#accepted[@]}" -gt 0 ] || exit 0
+
+# `--null` ends the filename with a NUL, which bash cannot hold, so it becomes SEP (not \001,
+# which bash 3.2 uses internally). A line without it is grep's "Binary file matches" notice,
+# and that ADR is not read.
+SEP=$'\002'
+FILES=("${accepted[@]}")
+cands=()
+lines=()
+while IFS= read -r rec; do
+    case "$rec" in *"$SEP"*) ;; *) continue ;; esac
+    line="${rec#*"$SEP"}"
+    cands+=("${rec%%"$SEP"*}")
+    lines+=("${line:0:$MAX_LINE_LEN}")
+done < <(grep_adrs -m1 -HE --null '^\*\*Applies to(:\*\*|\*\*:)' | tr '\000' '\002' |
+    LC_ALL=C cut -b "1-$MAX_RECORD_BYTES")
+[ "${#cands[@]}" -gt 0 ] || exit 0
+
+# `<candidate number> <glob>`, in ADR order; MAX_PATTERNS counts only the globs that pass
+# the length limit.
+patterns=()
+last=0
+kept=0
+while IFS= read -r rec; do
+    n="${rec%%:*}"
+    p="${rec#*:}"
+    [ -n "$p" ] && [ "${#p}" -le "$MAX_PATTERN_LEN" ] || continue
+    [ "$n" = "$last" ] || { last="$n"; kept=0; }
+    [ "$kept" -lt "$MAX_PATTERNS" ] || continue
+    kept=$((kept + 1))
+    patterns+=("$n $p")
+done < <(printf '%s\n' "${lines[@]}" | grep -noE "${TICK}[^${TICK}]+${TICK}" | tr -d "$TICK"'\000-\011\013-\037')
+[ "${#patterns[@]}" -gt 0 ] || exit 0
+
+eres=()
+while IFS= read -r ere; do
+    eres+=("$ere")
+done < <(printf '%s\n' "${patterns[@]#* }" | glob_to_ere)
+
+# Most sessions touch nothing governed, which one grep with every pattern settles. Its time
+# grows with the square of the pattern count, so a large set goes straight to the greps below.
+# Only status 1 (no line selected) ends the check: an error leaves it to them too.
+if [ "${#eres[@]}" -le "$MAX_PREFILTER_PATTERNS" ]; then
+    status=0
+    grep -qE -f <(printf '%s\n' "${eres[@]}") <<<"$DEVTEAM_TOUCHED_PATHS" 2>/dev/null || status=$?
+    [ "$status" != 1 ] || exit 0
+fi
+
+# One grep per ADR that declares patterns. Each NUL-ended record is the candidate number
+# followed by that ADR's hits.
+match_adrs() {
+    local k=0 n exprs
+    while [ "$k" -lt "${#patterns[@]}" ]; do
+        n="${patterns[$k]%% *}"
+        exprs=()
+        while [ "$k" -lt "${#patterns[@]}" ] && [ "${patterns[$k]%% *}" = "$n" ]; do
+            exprs+=(-e "${eres[$k]}")
+            k=$((k + 1))
+        done
+        printf '%s\n' "$n"
+        grep -m 10 -E "${exprs[@]}" <<<"$DEVTEAM_TOUCHED_PATHS" 2>/dev/null || true
+        printf '\0'
+    done
+}
+
+hit_lines=()
+hit_owners=()
+while IFS= read -r -d '' rec; do
+    n="${rec%%$'\n'*}"
+    hits="${rec#*$'\n'}"
+    while [ "${hits%$'\n'}" != "$hits" ]; do hits="${hits%$'\n'}"; done
     [ -n "$hits" ] || continue
-
-    title="$(grep -m1 '^# ' "$adr" 2>/dev/null | sed 's/^# //' | sanitize | tr -d '|' || true)"
-    MATCHES="${MATCHES}${rel}|${title:-$name}"$'\n'
     while IFS= read -r h; do
-        [ -n "$h" ] && MATCHES="${MATCHES}  - ${h}"$'\n'
-    done < <(printf '%s\n' "$hits" | sanitize)
+        hit_lines+=("$h")
+        hit_owners+=("$n")
+    done <<<"$hits"
+done < <(match_adrs)
+[ "${#hit_lines[@]}" -gt 0 ] || exit 0
+
+clean=()
+while IFS= read -r h; do
+    clean+=("$h")
+done < <(printf '%s\n' "${hit_lines[@]}" | sanitize)
+
+FILES=()
+last=0
+for n in "${hit_owners[@]}"; do
+    [ "$n" = "$last" ] || FILES+=("${cands[$((n - 1))]}")
+    last="$n"
+done
+
+# The first `# ` line of each matched ADR, in the same order; one without it has no record.
+titled=()
+heads=()
+while IFS= read -r rec; do
+    case "$rec" in *"$SEP"*) ;; *) continue ;; esac
+    titled+=("${rec%%"$SEP"*}")
+    heads+=("${rec#*"$SEP"}")
+done < <(grep_adrs -m1 -H --null '^# ' | tr '\000' '\002' | LC_ALL=C cut -b "1-$MAX_RECORD_BYTES")
+titles=()
+if [ "${#heads[@]}" -gt 0 ]; then
+    while IFS= read -r line; do
+        titles+=("$line")
+    done < <(printf '%s\n' "${heads[@]}" | sed 's/^# //' | sanitize | tr -d '|')
+fi
+
+k=0
+t=0
+last=0
+while [ "$k" -lt "${#hit_lines[@]}" ]; do
+    n="${hit_owners[$k]}"
+    if [ "$n" != "$last" ]; then
+        last="$n"
+        name="${cands[$((n - 1))]}"
+        title=""
+        if [ "$t" -lt "${#titled[@]}" ] && [ "${titled[$t]}" = "$name" ]; then
+            title="${titles[$t]:-}"
+            t=$((t + 1))
+        fi
+        name="${name#./}"
+        MATCHES="${MATCHES}${ADR_DIR}/${name}|${title:-$name}"$'\n'
+    fi
+    [ -z "${clean[$k]:-}" ] || MATCHES="${MATCHES}  - ${clean[$k]}"$'\n'
+    k=$((k + 1))
 done
 
 [ -n "$MATCHES" ] || exit 0

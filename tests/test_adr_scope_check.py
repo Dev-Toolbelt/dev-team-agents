@@ -7,8 +7,9 @@ same environment variables the Stop dispatcher exports.
 
 import os
 import subprocess
+from unittest import mock
 
-from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_bash
+from devteam_support import BASH, REPO_ROOT, StoreTestCase, make_git_project, requires_bash
 
 from devteam import providers
 
@@ -50,7 +51,7 @@ class AdrScopeCheckTest(StoreTestCase):
         )
         env.pop("DEVTEAM_NO_CHANGES", None)
         # The timeout is part of the contract: a crafted pattern must never stall a Stop.
-        result = subprocess.run(["bash", str(HOOK)], cwd=str(cwd or self.repo), env=env,
+        result = subprocess.run([BASH, str(HOOK)], cwd=str(cwd or self.repo), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         return result.returncode, result.stderr.decode()
 
@@ -104,7 +105,7 @@ class AdrScopeCheckTest(StoreTestCase):
 
         def warn(cwd, *extra):
             script = '. "$1"; shift; devteam_warn_once "$@"'
-            return subprocess.run(["bash", "-c", script, "bash", str(lib), ".probe-warned", "same", *extra],
+            return subprocess.run([BASH, "-c", script, "bash", str(lib), ".probe-warned", "same", *extra],
                                   cwd=str(cwd), env=env, timeout=20).returncode
 
         self.assertEqual(warn(self.repo, "--shared"), 0)
@@ -187,3 +188,122 @@ class AdrScopeCheckTest(StoreTestCase):
         code, err = self.run_hook("scripts/lib/devteam/glob", "src/x.py")
         self.assertEqual(code, 2)
         self.assertNotIn("scripts/lib/devteam/glob", err)
+
+    def hits(self, err):
+        return [line[4:] for line in err.splitlines() if line.startswith("  - ")]
+
+    def test_crlf_line_endings(self):
+        (self.repo / ADR_DIR / "0001-crlf.md").write_bytes(
+            b"# ADR: crlf\r\n\r\n**Status:** Accepted\r\n**Applies to:** `src/x.py`\r\n")
+        code, err = self.run_hook("src/x.py")
+        self.assertEqual(code, 2)
+        self.assertNotIn("\r\r", err)
+        self.assertIn(" \u2014 ADR: crlf\n", err.replace("\r\n", "\n"))
+
+    def test_the_pattern_cap_counts_only_patterns_within_the_length_limit(self):
+        too_long = ["`%s`" % ("z" * 201)] * 5  # the whole line stays under MAX_LINE_LEN
+        valid = ["`n/%d`" % i for i in range(1, 52)]
+        self.write_adr("0001-many.md", applies=", ".join(too_long + valid))
+        self.assertEqual(self.hits(self.run_hook("n/50", "n/51")[1]), ["n/50"])
+
+    def test_a_pattern_of_200_characters_is_kept(self):
+        self.write_adr("0001-long.md", applies="`%s*`" % ("a" * 199))
+        self.assertEqual(self.run_hook("a" * 199)[0], 2)
+        self.write_adr("0001-long.md", applies="`%s*`" % ("b" * 200))
+        self.assertEqual(self.run_hook("b" * 200), (0, ""))
+
+    def test_hits_are_capped_per_adr_and_adrs_keep_name_order(self):
+        for name in ("0002-b.md", "0001-a.md", "0003-c.md"):
+            self.write_adr(name, applies="`h/*`")
+        touched = ["h/%02d" % i for i in range(25)]
+        err = self.run_hook(*touched)[1]
+        self.assertEqual(self.hits(err), touched[:10] * 3)
+        order = [err.index("%s/%s" % (ADR_DIR, n)) for n in ("0001-a.md", "0002-b.md", "0003-c.md")]
+        self.assertEqual(order, sorted(order))
+
+    def test_a_missing_title_falls_back_to_the_file_name(self):
+        (self.repo / ADR_DIR / "0001-bare.md").write_text(
+            "**Status:** Accepted\n**Applies to:** `src/*`\n", encoding="utf-8")
+        self.write_adr("0002-titled.md", applies="`src/*`")
+        err = self.run_hook("src/x")[1]
+        self.assertIn("0001-bare.md \u2014 0001-bare.md", err)
+        self.assertIn("0002-titled.md \u2014 ADR: 0002-titled.md", err)
+
+    def test_wildcards_around_literals(self):
+        self.write_adr("0001-glob.md", applies="`a?c`, `x*?*y`, `ab*ab`, `p*q?r*`")
+        matching = ["abc", "x-y", "abab", "pzzq/r/s"]
+        err = self.run_hook("ac", "abbc", "xy", "aba", "pqr", *matching)[1]
+        self.assertEqual(self.hits(err), matching)
+
+    def test_a_question_mark_is_one_character_of_a_non_ascii_path(self):
+        probe = subprocess.run([BASH, "-c", "printf '\\303\\251\\n' | LC_ALL=C.UTF-8 grep -qx ."], timeout=20)
+        if probe.returncode != 0:
+            self.skipTest("no C.UTF-8 locale")
+        self.write_adr("0001-u.md", applies="`src/?.py`")
+        self.write_adr("0002-ascii.md", applies="`lib/*`")
+        with mock.patch.dict(os.environ, {"LC_ALL": "C.UTF-8"}):
+            code, err = self.run_hook("src/\u00e9.py", "src/\u00e9\u00e9.py", "lib/a")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.hits(err), ["src/\u00e9.py", "lib/a"])
+
+    def count_processes(self, patterned, plain=0):
+        """How many external commands one run starts, counted by PATH shims.
+
+        ``patterned`` ADRs declare paths; ``plain`` ones have no `Applies to` line.
+        """
+        shims, log = self.tmp / "shims", self.tmp / "calls"
+        shims.mkdir(exist_ok=True)
+        log.write_bytes(b"")
+        for old in (self.repo / ADR_DIR).glob("*.md"):
+            old.unlink()
+        for index in range(patterned + plain):
+            applies = "`src/*`, `lib/?.py`, `docs/*.md`" if index < patterned else None
+            self.write_adr("%04d-n.md" % index, applies=applies)
+        # The shims are written and put on PATH by bash itself: Git Bash rewrites a PATH
+        # given from outside.
+        script = (
+            'set -e; for c in awk basename cat cut dirname git grep head sed sort tr; do '
+            'real="$(command -v "$c")"; '
+            'printf \'#!/bin/sh\\necho %s >> "$SHIM_LOG"\\nPATH="$SHIM_PATH" exec "%s" "$@"\\n\' "$c" "$real" '
+            '> "$1/$c"; chmod +x "$1/$c"; done; '
+            'export SHIM_PATH="$PATH"; PATH="$(cd "$1" && pwd):$PATH" exec "$BASH" "$2"'
+        )
+        env = dict(os.environ, USER_DATA_DIR=str(self.tmp / ("state-%d-%d" % (patterned, plain))), SHIM_LOG=log.as_posix(),
+                   DEVTEAM_TOUCHED_COMPUTED="1", DEVTEAM_TOUCHED_PATHS="src/a.py\nlib/b.py")
+        env.pop("DEVTEAM_NO_CHANGES", None)
+        result = subprocess.run([BASH, "-c", script, "bash", shims.as_posix(), HOOK.as_posix()],
+                                cwd=str(self.repo), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=60)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        return len(log.read_text().split())
+
+    def test_an_adr_without_patterns_starts_no_process(self):
+        one = self.count_processes(1)
+        self.assertGreater(one, 0)
+        self.assertEqual(self.count_processes(1, plain=29), one)
+
+    def test_an_adr_with_patterns_starts_at_most_one_process(self):
+        one = self.count_processes(1)
+        self.assertLessEqual(self.count_processes(30) - one, 29)
+
+    def test_a_multi_megabyte_line_does_not_stall_the_check(self):
+        # `read` takes a pipe one byte at a time; run_hook's timeout is the bound.
+        huge = "z" * 5_000_000
+        (self.repo / ADR_DIR / "0001-title.md").write_text(
+            "# T%s\n\n**Status:** Accepted\n**Applies to:** `src/*`\n" % huge, encoding="utf-8")
+        self.write_adr("0002-line.md", applies="`lib/*` " + huge)
+        code, err = self.run_hook("src/x.py", "lib/y.py")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.hits(err), ["src/x.py", "lib/y.py"])
+
+    def test_a_set_past_the_prefilter_limit_still_matches(self):
+        for adr in range(11):  # 550 patterns; the combined grep stops at 500
+            self.write_adr("%04d-n.md" % adr, applies=", ".join("`m%d/%d/*`" % (adr, i) for i in range(50)))
+        code, err = self.run_hook("m10/49/a.py", "other.py")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.hits(err), ["m10/49/a.py"])
+        self.assertEqual(self.run_hook("other.py"), (0, ""))
+
+    def test_a_non_ascii_path_matches_a_star(self):
+        self.write_adr("0001-u.md", applies="`src/*.py`")
+        self.assertEqual(self.hits(self.run_hook("src/\u00e9.py", "lib/\u00e9")[1]), ["src/\u00e9.py"])
