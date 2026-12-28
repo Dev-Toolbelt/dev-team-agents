@@ -523,7 +523,9 @@ const bridge: DevteamBridge = {
   saveToolResults: (projectPath: string, workflow: string) =>
     ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow)),
   revealToolFolder: (projectPath: string) => ipcRenderer.invoke(CHANNELS.revealToolFolder, text(projectPath)),
-  workflowResume: (projectPath: string, workflow?: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath), workflowName(workflow)),
+  // A run id that is not text is sent as an empty one, which main refuses: dropping it would resume whatever run is current.
+  workflowResume: (projectPath: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath), workflowName(workflow), runId === undefined ? null : (text(runId) ?? '')),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),
   workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) =>
     ipcRenderer.invoke(CHANNELS.workflowAnswer, text(projectPath), text(step), text(choice), text(notes)),

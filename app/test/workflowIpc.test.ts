@@ -97,7 +97,8 @@ afterEach(async () => {
     for (const supervisor of all) supervisor.stopAll();
     for (const supervisor of all) await vi.waitFor(() => expect(supervisor.anyRunning()).toBe(false), { timeout: 5000 });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    // Windows keeps a child's working folder busy until the process is gone, which follows its end line.
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -893,15 +894,38 @@ describe.skipIf(skip)('kit images and saves', () => {
 });
 
 describe('resume by workflow name', () => {
-  async function resumed(name: string) {
-    const { handlers, argvs, supervisor } = harness({ record: true });
+  const CURRENT = '0123456789abcdef';
+  const OLDER = 'fedcba9876543210';
+
+  async function resumed(name: string, runId?: unknown) {
+    const { handlers, argvs, supervisor, gated } = harness({ record: true, env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT } });
     await handlers.chooseWorkflowFolder();
-    const answer = await handlers.workflowResume(project, name);
+    const answer = await handlers.workflowResume(project, name, runId);
     await handlers.workflowStop(project);
     await vi.waitFor(() => expect(supervisor.isRunning(project)).toBe(false), { timeout: 5000 });
     const calls = await argvs();
-    return { answer, status: calls.find((entry) => entry[1] === 'status'), run: calls.find((entry) => entry[1] === 'run') };
+    return { answer, gated, status: calls.find((entry) => entry[1] === 'status'), run: calls.find((entry) => entry[1] === 'run') };
   }
+
+  it.each(['static-site', 'logo-kit'])('resumes %s when the run asked for is the current one', async (name) => {
+    const { answer, run } = await resumed(name, CURRENT);
+    expect(answer).toMatchObject({ started: true });
+    expect(run).toContain('--resume');
+  });
+
+  it.each(['static-site', 'logo-kit'])('refuses an older run of %s that a newer one replaced, before starting anything', async (name) => {
+    const { answer, gated, run } = await resumed(name, OLDER);
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('A newer run replaced this one') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each(['', '--x', 5])('refuses %j as a run id before reading any record', async (runId) => {
+    const { answer, status, run } = await resumed('static-site', runId);
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('not a run this app knows') });
+    expect(status).toBeUndefined();
+    expect(run).toBeUndefined();
+  });
 
   it('resumes a project workflow from the project record, with its repository and visibility', async () => {
     const { answer, status, run } = await resumed('static-site');

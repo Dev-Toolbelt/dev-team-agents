@@ -522,7 +522,7 @@ export interface WorkflowHandlers {
   readonly stopClarifyChecks: () => void;
   readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
   readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
-  readonly workflowResume: (projectPath: unknown, workflow?: unknown) => Promise<WorkflowStartAnswer>;
+  readonly workflowResume: (projectPath: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
@@ -1608,11 +1608,13 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    workflowResume: async (projectPath, workflowName): Promise<WorkflowStartAnswer> => {
+    workflowResume: async (projectPath, workflowName, runIdRaw): Promise<WorkflowStartAnswer> => {
       const folder = folderOf(projectPath);
       if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
       const name = workflowFlagOf(workflowName);
       if (name === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
+      const runId = runIdOf(runIdRaw);
+      if (runId === false) return { started: false, message: tx('dialog.runs.badRun') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
@@ -1634,8 +1636,15 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const status = await workflowStatus(read, folder, tool);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
+      if (record === null)
+        return {
+          started: false,
+          message: tx('dialog.workflow.noEarlierRun'),
+        };
+      // One current record per project and per tool, while the history lists past runs too: an older row must not continue a newer run.
+      if (runId !== undefined && record.run_id !== runId) return { started: false, message: tx('dialog.workflow.runReplaced') };
       // The project keeps one record: one of another workflow is not the run that was asked for.
-      if (record === null || (name !== undefined && record.workflow !== name))
+      if (name !== undefined && record.workflow !== name)
         return {
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
@@ -1933,7 +1942,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.toolClarifyCancel, (event: IpcMainInvokeEvent, checkId: unknown) => handlers.toolClarifyCancel(checkId, event.sender.id));
   handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
-  handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown) => handlers.workflowResume(path, workflow));
+  handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown, runId: unknown) => handlers.workflowResume(path, workflow, runId));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
   handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>
     handlers.workflowAnswer(path, step, choice, notes),

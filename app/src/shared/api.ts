@@ -2383,8 +2383,11 @@ export interface DevteamBridge {
   readonly saveToolResults: (projectPath: string, workflow: string) => Promise<WorkflowSaveAnswer>;
   /** Reveals a run folder `toolStart` answered with in the file manager. */
   readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
-  /** Continues the folder's last run at the first step that is not done. */
-  readonly workflowResume: (projectPath: string, workflow?: string) => Promise<WorkflowStartAnswer>;
+  /**
+   * Continues the folder's last run at the first step that is not done. With `runId`, the run the user
+   * picked: refused when a newer run has replaced it as the folder's last one.
+   */
+  readonly workflowResume: (projectPath: string, workflow?: string, runId?: string) => Promise<WorkflowStartAnswer>;
   /**
    * Closes the run's stream after writing `cancel`; the CLI ends it as `stdin-closed`. On a run paused on an approval it
    * releases the project instead, so the next queued run starts. A no-op otherwise.

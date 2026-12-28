@@ -126,7 +126,7 @@ function RowActions({ row }: { row: HistoryRow }) {
   return (
     <div className="flex items-center justify-end gap-1.5">
       {tone === 'waiting' && resumable ? (
-        <Button type="button" size="sm" onClick={() => void runs.resumeRun(entry.path, entry.workflow)}>
+        <Button type="button" size="sm" onClick={() => void runs.resumeRun(entry.path, entry.workflow, entry.run_id)}>
           {t('runs.table.resume')}
         </Button>
       ) : null}
@@ -160,7 +160,7 @@ function RowActions({ row }: { row: HistoryRow }) {
               {t('runs.table.runAgain')}
             </DropdownMenuItem>
           ) : null}
-          {resumable && tone !== 'waiting' ? <DropdownMenuItem onSelect={() => void runs.resumeRun(entry.path, entry.workflow)}>{t('runs.table.resume')}</DropdownMenuItem> : null}
+          {resumable && tone !== 'waiting' ? <DropdownMenuItem onSelect={() => void runs.resumeRun(entry.path, entry.workflow, entry.run_id)}>{t('runs.table.resume')}</DropdownMenuItem> : null}
           {standalone ? (
             <>
               <DropdownMenuItem disabled={folderGone || zipping} title={folderGone ? t('runs.table.folderGone') : undefined} onSelect={() => void download()}>

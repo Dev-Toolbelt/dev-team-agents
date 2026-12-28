@@ -136,7 +136,7 @@ switch (args[1]) {
             ok: true,
             run: args.includes('--workflow') ? {
               workflow: args[args.indexOf('--workflow') + 1],
-              run_id: 't1',
+              run_id: process.env.FAKE_WORKFLOW_RECORD_RUN_ID ?? 't1',
               provider: 'claude',
               repository: null,
               visibility: null,
@@ -144,7 +144,7 @@ switch (args[1]) {
               resumable: true,
             } : {
               workflow: 'static-site',
-              run_id: 'r1',
+              run_id: process.env.FAKE_WORKFLOW_RECORD_RUN_ID ?? 'r1',
               provider: 'claude',
               repository: 'acme/site',
               visibility: 'private',
