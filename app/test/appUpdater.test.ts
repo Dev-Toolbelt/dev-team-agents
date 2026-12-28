@@ -105,6 +105,15 @@ describe('AppUpdateService', () => {
       expect(service.snapshot()).toEqual({ kind: 'available', version: '0.14.0' });
     });
 
+    it('offers Windows one that carries latest.yml', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ platform: 'win32', currentVersion: '0.13.1' }), port, () => Promise.resolve([flagged('0.14.0', ['latest.yml']), flagged('0.13.1', ['latest.yml'])]));
+      await service.check();
+      expect(port.setFeedURL).toHaveBeenCalledWith(feed('0.14.0'));
+      port.emit('update-available', { version: '0.14.0' });
+      expect(service.snapshot()).toEqual({ kind: 'available', version: '0.14.0' });
+    });
+
     it.each([[[]], [['latest.yml']]])('does not offer one whose assets are %j on macOS', async (assets) => {
       const port = updater();
       const service = new AppUpdateService(runtime({ currentVersion: '0.13.1' }), port, () => Promise.resolve([flagged('0.14.0', assets), flagged('0.13.1')]));

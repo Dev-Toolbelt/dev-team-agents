@@ -44,7 +44,17 @@ the publisher and an update release that carries verified platform metadata from
    > drops the flag only when both platforms are signed. With Windows unsigned, excluding flagged
    > releases meant a signed macOS build was never offered an update. The metadata is attached only
    > after that platform's signature was verified (item 5), and `electron-updater` still verifies
-   > the download. To withdraw a release, see the
+   > the download.
+   >
+   > A flagged release without this platform's metadata is not eligible, on purpose. A signed build
+   > can therefore report `current` while such a newer version exists. When no release is eligible,
+   > it reports `unsupported` with reason `release`, as Windows does while every release is flagged
+   > and carries only macOS metadata.
+   >
+   > The flag is therefore no longer a hold. Publishing a flagged release with macOS-signed metadata
+   > delivers it to signed Macs, and installs it unattended where `automaticUpdates` is on.
+   >
+   > To withdraw a release, see the
    > [integrated updater contract](../integrated-updater-contract.md).
 4. Every packaged build may perform read-only discovery and report a newer signed application
    release. Download and installation are enabled only when the running artifact was itself verified

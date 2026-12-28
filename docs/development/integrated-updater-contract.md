@@ -107,7 +107,10 @@ ADR-0087 § 3).
 
 To withdraw a release, return it to draft or delete it. Flagging it as a pre-release again does not
 hide it from signed builds, and removing only the metadata works only while the release is flagged.
-Machines that already updated need a higher fixed version, because the updater never downgrades.
+Do not re-run the `app-publish` job of a withdrawn release: it publishes a draft again, and recreates a
+deleted release while the tag exists. When you delete the release, delete the tag with it. An app
+already in the `ready` state can still install the withdrawn version. Machines that already updated
+need a higher fixed version, because the updater never downgrades.
 
 ## Consent and scheduling
 

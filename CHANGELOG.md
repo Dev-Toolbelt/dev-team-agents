@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Desktop app 0.15.0.** It ships the canvas, board and git cleanup changes and the Windows run fixes listed under 2.61.0.
 
 ### Fixed
-- **A signed desktop app is offered app releases published as GitHub pre-releases (ADR-0087 amendment).** Until both platforms are signed, app releases carry that flag so that the latest GitHub release stays the CLI (ADR-0028), and a signed, stable build ignored every one of them. A release whose tag has no suffix is now offered when it carries this platform's updater metadata. An up-to-date Mac reports that it is current. **Macs that already have the app installed need one manual download of the first release that includes this fix** (0.14.0 and earlier do not): the old filter is inside the installed app, so it cannot offer itself the fix.
+- **A signed desktop app is offered app releases published as GitHub pre-releases (ADR-0087 amendment).** Until both platforms are signed, app releases carry that flag so that the latest GitHub release stays the CLI (ADR-0028), and a signed, stable build ignored every one of them. A release whose tag has no suffix is now offered when it carries this platform's updater metadata. An up-to-date Mac reports that it is current. **Macs on 0.14.0 or earlier need one manual download of 0.15.0, because the old filter is inside the installed app.**
 
 ## [2.61.0] - 2026-12-28
 
