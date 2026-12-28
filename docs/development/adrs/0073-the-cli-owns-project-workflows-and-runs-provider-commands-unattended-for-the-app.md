@@ -219,6 +219,20 @@ record gain `written`. `export` gains a second form, `export --written`, which w
 `written` list as a zip or into a new folder. A tool run in a project holds this section's run lock;
 a standalone run holds the lock of its own run folder.
 
+**Amended 2026-12-28 (baseline after a bind).** A bind or `sync` that moves a project with an unfinished
+run moves that run's protected-files baseline with it, so a resume is not refused for a version change
+alone (`scripts/lib/devteam/run_baseline.py`, called by `bind.py` before the first write and after the bind).
+The stored baseline is replaced only when all three hold: the project matched it before the bind's first
+write; every protected path that differs afterwards is one the bind's own manifest accounts for; and the
+run locks of every checkout of the project are held. The run's own bind (`around_own_bind`) follows the
+same rule. Accepted without a check: the instruction files and each provider's shared configuration
+(`INSTRUCTION_FILES`, `SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`). The user owns
+part of each, the bind merges into them, and their content cannot be compared with the core, so a change to
+them made while the bind runs is accepted with it. Still refused, the stored baseline left as it was: drift
+from the stored baseline before the bind, a path the bind does not account for, a lock held by another
+process, a baseline without the current snapshot version, and any error. The refresh never decides whether
+the bind succeeds; an error is a warning. A refused resume is the state before this amendment.
+
 ### 4. Step 1 is built in and uses no provider
 
 > Amended by ADR-0093: the project step also writes the framework instruction blocks (`configure` sub-step). The files that sub-step writes ride in the bootstrap commit too, so it holds what the bind, the `configure` sub-step and the health check wrote.
@@ -474,6 +488,16 @@ though only Codex reaches it on Windows today.
 **Verified on Windows (2026-12-27).** The three standalone tools completed on native Windows with Codex
 0.175.0 and the elevated sandbox. `static-site` is still not verified there and must not be described as
 working until a run has passed.
+
+**Amended 2026-12-28 (read check).** On Windows, the Codex sandbox check of a project that reaches the core
+through a link gets a second stage. After the sandboxed no-op, one core file is read from inside the sandbox
+(`sandbox_check.read` in `headless-run.json`), every 5 seconds for up to 90 seconds. On a pass, every probe's
+Job Object stays open until the session ends; on a failure it is ended at once. A harness the sandbox cannot read ends the step, or the pre-run check,
+before the model session, with the folder and the fix, and no marker. A project that holds real copies of the
+harness is not probed. A command that needs a skill or script it cannot read ends with the reason and no
+marker, and never guesses the file's content (`interaction-patterns` § Unattended run, "Unreadable harness").
+Decision and rejected alternatives: ADR-0135. Restoring read access to `core` is decided there and not built:
+no command in this amendment exists yet.
 
 ### 7. Unattended Run is a canonical rule with one home
 

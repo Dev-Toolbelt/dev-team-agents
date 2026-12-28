@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A failed pre-run check shows the tool's own words.** When a check ends without a result, the form shows what the tool said under "What the tool said", redacted and cut to 1000 characters. The message above it still says why the check stopped.
+
+### Fixed
+- **The app resumes a project workflow by its name.** Resume from the run list or the run detail works for a project workflow such as `static-site`, as it already did for a tool. An unknown name is still refused.
+- **A run that a newer run replaced cannot be resumed.** The app refuses to resume it.
+- **Harness read check on Windows.** Before a Codex session, devteam checks that the sandbox can read the bound devteam core. When it cannot, the workflow step or pre-run check stops before the model session, names the folder, and says to run `devteam bind --mode copy`. Before, the session started, and the failure appeared later with no reason. Verified on Codex 0.175.0 on Windows with a link bind and a core the sandbox could not read (ADR-0135).
+- **The sandbox check no longer ends Codex's helper early.** The check's processes stay open until the session ends, because Codex's background helper may still be granting read access.
+- **A command stops instead of guessing when it cannot read a file it needs.** A skill, reference or script the command must read that cannot be read ends the run with the reason and no result marker. The session no longer writes a path or format from memory.
+- **Resume after an update.** A run interrupted before `devteam bind` or `devteam sync` can resume after it, when the bind changed only the files it manages. A run whose protected files changed some other way still refuses to resume.
+- **`devteam bind` works again on a project already in copy mode.** A second bind, in copy or link mode, was refused as a v2 vendored install and pointed to `devteam migrate`. Old `agents/`, `commands/` and `CLAUDE-md/` folders beside a copy bind are still refused.
+
 ## [2.61.0] - 2026-12-28
 
 ### Added
