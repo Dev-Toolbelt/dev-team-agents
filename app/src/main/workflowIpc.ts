@@ -1611,8 +1611,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     workflowResume: async (projectPath, workflowName): Promise<WorkflowStartAnswer> => {
       const folder = folderOf(projectPath);
       if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
-      const tool = workflowFlagOf(workflowName);
-      if (tool === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
+      const name = workflowFlagOf(workflowName);
+      if (name === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
@@ -1622,15 +1622,20 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if ((runFolders.get(folder) ?? historyFolders.get(folder))?.destination === 'standalone') return { started: false, message: tx('dialog.workflow.noEarlierRun') };
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
-      // A tool that ran in a project keeps its own record; without its name the project's own record is read.
-      if (tool !== undefined) {
-        const unlisted = await toolListed(read, tool);
-        if (unlisted !== null) return { started: false, message: unlisted };
+      // The run list and detail name project workflows as well as tools, so the CLI's definitions say which this is.
+      // A tool that ran in a project keeps its own record; otherwise the project's own record is read.
+      let tool: string | undefined;
+      if (name !== undefined) {
+        const definition = await definitionOf(read, name);
+        if (typeof definition === 'string') return { started: false, message: definition };
+        if (definition === null) return { started: false, message: tx('dialog.workflow.notListed') };
+        if (definition.kind === 'tool') tool = name;
       }
       const status = await workflowStatus(read, folder, tool);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
-      if (record === null)
+      // The project keeps one record: one of another workflow is not the run that was asked for.
+      if (record === null || (name !== undefined && record.workflow !== name))
         return {
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),

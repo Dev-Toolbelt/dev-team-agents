@@ -28,6 +28,17 @@ vi.mock('../src/main/clarifyAnswers.js', async (importOriginal) => {
   };
 });
 
+// Windows cannot spawn the fake CLI by its shebang: node runs it, so the resume-by-name tests run there too.
+vi.mock('../src/cli/launch.js', async (importOriginal) => {
+  const original = await importOriginal<typeof LaunchModule>();
+  return {
+    ...original,
+    launchCommand: (...call: Parameters<typeof original.launchCommand>) =>
+      process.platform === 'win32' && call[0].endsWith('.mjs') ? { command: process.execPath, args: [call[0], ...call[1]] } : original.launchCommand(...call),
+  };
+});
+
+import type * as LaunchModule from '../src/cli/launch.js';
 import type { CliContext } from '../src/cli/operations.js';
 import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
@@ -878,6 +889,39 @@ describe.skipIf(skip)('kit images and saves', () => {
     expect(second).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('already in progress') });
     expect(await first).toEqual({ saved: true });
     expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png')).toEqual({ saved: true });
+  });
+});
+
+describe('resume by workflow name', () => {
+  async function resumed(name: string) {
+    const { handlers, argvs, supervisor } = harness({ record: true });
+    await handlers.chooseWorkflowFolder();
+    const answer = await handlers.workflowResume(project, name);
+    await handlers.workflowStop(project);
+    await vi.waitFor(() => expect(supervisor.isRunning(project)).toBe(false), { timeout: 5000 });
+    const calls = await argvs();
+    return { answer, status: calls.find((entry) => entry[1] === 'status'), run: calls.find((entry) => entry[1] === 'run') };
+  }
+
+  it('resumes a project workflow from the project record, with its repository and visibility', async () => {
+    const { answer, status, run } = await resumed('static-site');
+    expect(answer).toMatchObject({ started: true });
+    expect(status).not.toContain('--workflow');
+    expect(run).toEqual(['workflow', 'run', 'static-site', '--path', project, '--provider', 'claude', '--repo', 'acme/site', '--visibility', 'private', '--resume']);
+  });
+
+  it('resumes a tool from its own record, with no repository', async () => {
+    const { answer, status, run } = await resumed('logo-kit');
+    expect(answer).toMatchObject({ started: true });
+    expect(status).toContain('logo-kit');
+    expect(run).toEqual(['workflow', 'run', 'logo-kit', '--path', project, '--provider', 'claude', '--resume']);
+  });
+
+  it('refuses a name no definition has, before reading any record', async () => {
+    const { answer, status, run } = await resumed('unknown');
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('not one the CLI lists') });
+    expect(status).toBeUndefined();
+    expect(run).toBeUndefined();
   });
 });
 
