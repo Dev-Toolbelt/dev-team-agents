@@ -26,5 +26,10 @@
   {"name": "ProgramFiles(x86) default", "path": "", "env": {"ProgramFiles(x86)": "C:\\Program Files (x86)"}, "files": ["C:\\Program Files (x86)\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files (x86)\\Git\\bin\\bash.exe"},
   {"name": "ProgramW6432 default", "path": "", "env": {"ProgramW6432": "C:\\Program Files"}, "files": ["C:\\Program Files\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files\\Git\\bin\\bash.exe"},
   {"name": "per-user install", "path": "", "env": {"LOCALAPPDATA": "C:\\Users\\x\\AppData\\Local"}, "files": ["C:\\Users\\x\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"], "expected": "C:\\Users\\x\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"},
-  {"name": "nothing installed", "path": "C:\\Windows", "env": {"ProgramFiles": "C:\\Program Files"}, "files": [], "expected": null}
+  {"name": "nothing installed", "path": "C:\\Windows", "env": {"ProgramFiles": "C:\\Program Files"}, "files": [], "expected": null},
+  {"name": "quotes inside a PATH entry are removed", "path": "C:\\\"Program Files\"\\Git\\cmd", "env": {}, "files": ["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files\\Git\\bin\\bash.exe"], "expected": "C:\\Program Files\\Git\\bin\\bash.exe"},
+  {"name": "a quoted project entry is refused", "project": "D:\\proj", "path": "D:\\\"proj\"\\bin;D:\\real", "env": {}, "files": ["D:\\proj\\bin\\bash.exe", "D:\\real\\bash.exe"], "expected": "D:\\real\\bash.exe"},
+  {"name": "the project spelled with the long path prefix is refused", "project": "D:\\proj", "path": "\\\\?\\D:\\proj\\bin;D:\\real", "env": {}, "files": ["\\\\?\\D:\\proj\\bin\\bash.exe", "D:\\real\\bash.exe"], "expected": "D:\\real\\bash.exe"},
+  {"name": "the project spelled as a local administrative share is refused", "project": "D:\\proj", "path": "\\\\localhost\\d$\\proj\\bin;D:\\real", "env": {}, "files": ["\\\\localhost\\d$\\proj\\bin\\bash.exe", "D:\\real\\bash.exe"], "expected": "D:\\real\\bash.exe"},
+  {"name": "the project spelled with a trailing dot is refused", "project": "D:\\proj", "path": "D:\\proj.\\bin;D:\\real", "env": {}, "files": ["D:\\proj.\\bin\\bash.exe", "D:\\real\\bash.exe"], "expected": "D:\\real\\bash.exe"}
 ]

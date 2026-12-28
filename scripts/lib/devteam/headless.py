@@ -536,21 +536,25 @@ def with_git_bash(env, avoid=(), platform=None, fs=None):
 
     A bare ``bash`` there is System32's WSL launcher, which fails inside a tool's sandbox, and every
     devteam command runs scripts with ``bash``. The folder comes from the one resolver (``shells``,
-    ADR-0026), looked up on the same filtered PATH a launch uses, and is never one inside ``avoid``.
-    PATH stays as it is when its first ``bash`` is not the WSL launcher or the Store alias, when there
-    is no Git Bash, or when its folder would take the place of another installation's git, node or python.
+    ADR-0026), and is never one inside ``avoid`` or a repository around it.
+    PATH stays as it is when its first ``bash`` is outside those folders and is not the WSL launcher or
+    the Store alias, when there is no Git Bash, or when its folder would take the place of another
+    installation's git, node or python.
     """
     path = _env_value(env, "PATH")
     if not provider_binary.is_windows(platform) or path is None:
         return env
     fs = fs or provider_binary._RealFs
 
-    def which(name):
-        prefix, failure = provider_binary.resolve(name, platform="win32", path=path, avoid=avoid, fs=fs)
+    trusted = shells.avoided_folders(avoid)
+
+    def first_bash(folders):
+        prefix, failure = provider_binary.resolve("bash", platform="win32", path=path, avoid=folders, fs=fs)
         return None if failure else prefix[0]
 
-    first = which("bash")
-    if first is not None and not shells._is_wsl_stub(first):
+    # What the child would start, and what it may start: they differ for one in a repository around the run folder.
+    first = first_bash(avoid)
+    if first is not None and first == first_bash(trusted) and not shells._is_wsl_stub(first):
         return env
     # The resolver walks this PATH itself, past a rejected hit; the default install folders come from os.environ.
     bash = shells.find_git_bash(environ=ChainMap({"PATH": path}, os.environ), isfile=fs.isfile, avoid=avoid,
@@ -558,9 +562,9 @@ def with_git_bash(env, avoid=(), platform=None, fs=None):
     if bash is None:
         return env
     folder = ntpath.dirname(bash)
-    if not provider_binary.with_filtered_path({"PATH": folder}, avoid, "win32", fs=fs)["PATH"]:
+    if not provider_binary.with_filtered_path({"PATH": folder}, trusted, "win32", fs=fs)["PATH"]:
         return env
-    entries = [entry.strip().strip('"') for entry in path.split(";") if entry.strip()]
+    entries = [entry.strip().replace('"', "") for entry in path.split(";") if entry.strip()]
     install = ntpath.normcase(ntpath.dirname(folder)).rstrip("\\") + "\\"
 
     def holds(entry, program):
@@ -569,7 +573,9 @@ def with_git_bash(env, avoid=(), platform=None, fs=None):
     for program in _NOT_SHADOWED:
         if not holds(folder, program):
             continue
-        current = next((entry for entry in entries if holds(entry, program)), None)
+        # A program in a refused folder does not keep the reorder from happening.
+        current = next((entry for entry in entries if holds(entry, program) and provider_binary.with_filtered_path(
+            {"PATH": entry}, trusted, "win32", fs=fs)["PATH"]), None)
         if current is not None and not (ntpath.normcase(current).rstrip("\\") + "\\").startswith(install):
             return env
     result = {key: value for key, value in env.items() if key.upper() != "PATH"}

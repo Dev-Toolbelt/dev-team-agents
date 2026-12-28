@@ -87,6 +87,12 @@ def _repositories_of(folder):
         current = parent
 
 
+def avoided_folders(avoid):
+    """``avoid`` plus every repository around each of its folders: what a lookup for a project stays out of."""
+    folders = [str(folder) for folder in avoid if folder]
+    return folders + [root for folder in folders for root in _repositories_of(folder)]
+
+
 def _path_search(which, environ, avoid, platform, cwd, fs, home):
     """``(hits, blocked)`` as ``provider_binary.exe_search``; a ``which`` seam gives one hit, unfiltered."""
     if which is not None:
@@ -96,8 +102,7 @@ def _path_search(which, environ, avoid, platform, cwd, fs, home):
                 yield found
 
         return hits, lambda path: False
-    folders = [str(folder) for folder in avoid if folder]
-    folders += [root for folder in list(folders) for root in _repositories_of(folder)]
+    folders = avoided_folders(avoid)
     # An MSYS or Cygwin Python sees a ``:``-separated PATH of ``/c/...`` entries.
     win = not (platform or sys.platform).startswith(("msys", "cygwin"))
     return provider_binary.exe_search(environ, folders, win, cwd, fs, home)

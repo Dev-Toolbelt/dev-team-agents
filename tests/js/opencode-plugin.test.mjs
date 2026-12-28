@@ -1511,7 +1511,7 @@ const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}
 }
 for (const entry of bashTable) {
   test(`Windows bash resolution matches shells.py: ${entry.name}`, async () => {
-    const { plugin } = await load(makeProject())
+    const { plugin } = await load(entry.project ?? makeProject())
     const env = { ...entry.env, Path: entry.path }
     await onPlatform({ env, files: entry.files }, async ({ spawned }) => {
       await bashCall(plugin)

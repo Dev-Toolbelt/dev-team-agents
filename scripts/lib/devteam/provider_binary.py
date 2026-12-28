@@ -254,7 +254,8 @@ def _path_entries(path, cwd, avoid, fs, win=True, home=None):
     gate = _Filter(cwd, avoid, fs, win, home)
     kept = []
     for raw in (path or "").split(";" if win else ":"):
-        entry = raw.strip().strip('"') if win else raw
+        # Every quote goes before the filter, as in the opencode plugin: `C:\"Program Files"\x` is one folder.
+        entry = raw.strip().replace('"', "") if win else raw
         if not entry or not (_win_absolute(entry) if win else posixpath.isabs(entry)):
             continue
         if gate.entry_blocked(entry):

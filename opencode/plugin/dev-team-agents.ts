@@ -214,7 +214,21 @@ const isWslStub = (path: string): boolean => {
   const normalized = path.replace(/\//g, "\\").toLowerCase()
   return WSL_STUBS.some((stub) => normalized.includes(stub))
 }
-const comparable = (path: string): string => winPath.normalize(path).replace(/\\+$/, "").toLowerCase()
+// The spellings that name the same place, as `_win_alias` of provider_binary.py: `\\?\`, `\\localhost\c$`, trailing dots.
+const HOST_ALIASES = ["localhost", "127.0.0.1", "::1", ".", "?"]
+const withoutAlias = (path: string): string => {
+  let text = path.replace(/\//g, "\\")
+  const lowered = text.toLowerCase()
+  if (lowered.startsWith("\\\\?\\unc\\")) text = `\\\\${text.slice(8)}`
+  else if (lowered.startsWith("\\\\?\\") || lowered.startsWith("\\\\.\\")) text = text.slice(4)
+  let parts = text.split("\\")
+  if (parts.length > 3 && !parts[0] && !parts[1] && HOST_ALIASES.includes(parts[2].toLowerCase()) && /^[a-z]\$$/i.test(parts[3])) {
+    parts = [`${parts[3][0]}:`, ...parts.slice(4)]
+    if (parts.length === 1) parts.push("")
+  }
+  return parts.map((p) => (p === "." || p === ".." || p.endsWith(":") ? p : p.replace(/[. ]+$/, "") || p)).join("\\")
+}
+const comparable = (path: string): string => winPath.normalize(withoutAlias(path)).replace(/\\+$/, "").toLowerCase()
 const isWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}\\`)
 // The path as written and as resolved: a link outside a folder can point into it.
 const spellings = (path: string): string[] => {

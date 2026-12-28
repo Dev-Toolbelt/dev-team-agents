@@ -47,7 +47,10 @@ class BashPathTest(unittest.TestCase):
         cases = json.loads(table.read_text(encoding="utf-8"))
         self.assertTrue(cases)
         for case in cases:
-            folders, files = [f for f in case["path"].split(";") if f], set(case["files"])
+            if "project" in case:
+                continue  # the `which` seam hands over one unfiltered hit; the walk below filters
+            folders = [f.replace('"', "") for f in case["path"].split(";") if f]
+            files = set(case["files"])
 
             def which(name, folders=folders, files=files):
                 # `shutil.which` on Windows, over the case's files: the first folder on PATH that has it.
@@ -66,7 +69,7 @@ class BashPathTest(unittest.TestCase):
                 environ = dict(case["env"], Path=case["path"])
                 found = shells.find_git_bash(
                     environ=environ, isfile=disk.isfile, fs=disk, platform="win32",
-                    cwd="D:\\project", home="C:\\Users\\u",
+                    avoid=(case.get("project"),), cwd="D:\\project", home="C:\\Users\\u",
                 )
                 self.assertEqual(found and ntpath.normcase(found),
                                  case["expected"] and ntpath.normcase(case["expected"]))
