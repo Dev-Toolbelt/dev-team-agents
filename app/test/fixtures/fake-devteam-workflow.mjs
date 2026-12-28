@@ -14,6 +14,9 @@
  * `workflow export` answers like the CLI and fails (exit 1, the CLI's JSON error document) when
  * `FAKE_WORKFLOW_EXPORT_FAIL` is set; `FAKE_WORKFLOW_EXPORT_DELAY_MS` holds it for that long first.
  * `FAKE_WORKFLOW_ROOT` is the folder `workflow artifact` reports documents in.
+ * With `FAKE_WORKFLOW_RECORD`, `workflow status` answers a record: `FAKE_WORKFLOW_RECORD_RUN_ID` and
+ * `FAKE_WORKFLOW_RECORD_WORKFLOW` override its ids, `FAKE_WORKFLOW_RECORD_RESUMABLE` (`true`/`false`) its `resumable`.
+ * Unset, the project's record carries no `resumable`, like an older CLI's.
  * A tool run (`run logo-kit`) names its folder on the `run` line like the CLI (ADR-0092): with
  * `--standalone` it is `FAKE_WORKFLOW_RUN_FOLDER` and `destination` is `standalone`; with `--path` it is that
  * path and `destination` is `project`. `--standalone` with `FAKE_WORKFLOW_MODE=wait` holds the run after the line.
@@ -55,6 +58,12 @@ const mode = process.env.FAKE_WORKFLOW_MODE ?? 'complete';
 const root = process.env.FAKE_WORKFLOW_ROOT ?? '/nowhere';
 
 const FEATURES = process.env.FAKE_WORKFLOW_FEATURES ? { features: process.env.FAKE_WORKFLOW_FEATURES.split(',') } : {};
+
+// What a test changes in the record that the status call answers.
+const override = {
+  ...(process.env.FAKE_WORKFLOW_RECORD_WORKFLOW ? { workflow: process.env.FAKE_WORKFLOW_RECORD_WORKFLOW } : {}),
+  ...(process.env.FAKE_WORKFLOW_RECORD_RESUMABLE ? { resumable: process.env.FAKE_WORKFLOW_RECORD_RESUMABLE === 'true' } : {}),
+};
 
 const STEPS = [
   { id: 'project', title: 'Project setup', approx_minutes: 2, kind: 'builtin' },
@@ -142,6 +151,7 @@ switch (args[1]) {
               visibility: null,
               steps: [{ id: 'logo-kit', status: 'interrupted', started_at: 1790000000, finished_at: null, message: null }],
               resumable: true,
+              ...override,
             } : {
               workflow: 'static-site',
               run_id: process.env.FAKE_WORKFLOW_RECORD_RUN_ID ?? 'r1',
@@ -152,6 +162,7 @@ switch (args[1]) {
                 { id: 'project', status: 'done', started_at: 1790000000, finished_at: 1790000100, message: null },
                 { id: 'brief', status: 'interrupted', started_at: 1790000100, finished_at: null, message: null },
               ],
+              ...override,
             },
           }
         : { ok: true, run: null },

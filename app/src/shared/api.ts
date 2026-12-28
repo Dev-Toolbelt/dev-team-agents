@@ -3495,6 +3495,8 @@ export interface WorkflowRunRecord {
   readonly steps: readonly WorkflowRecordStep[];
   /** Whether `workflow run --resume` continues this run: not finished, or recorded by an older version of the workflow. */
   readonly resumable: boolean;
+  /** Set when the CLI sent no `resumable` (an older one): `resumable` is then `false` without meaning it. */
+  readonly resumableUnreported?: true;
   /** ADR-0094. `label` and `origin` are `null` / absent from a record written before them. */
   readonly label?: string | null;
   readonly origin?: WorkflowOrigin;

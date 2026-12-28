@@ -897,8 +897,8 @@ describe('resume by workflow name', () => {
   const CURRENT = '0123456789abcdef';
   const OLDER = 'fedcba9876543210';
 
-  async function resumed(name: string, runId?: unknown) {
-    const { handlers, argvs, supervisor, gated } = harness({ record: true, env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT } });
+  async function resumed(name: string, runId?: unknown, env: Record<string, string> = {}) {
+    const { handlers, argvs, supervisor, gated } = harness({ record: true, env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT, ...env } });
     await handlers.chooseWorkflowFolder();
     const answer = await handlers.workflowResume(project, name, runId);
     await handlers.workflowStop(project);
@@ -916,6 +916,26 @@ describe('resume by workflow name', () => {
   it.each(['static-site', 'logo-kit'])('refuses an older run of %s that a newer one replaced, before starting anything', async (name) => {
     const { answer, gated, run } = await resumed(name, OLDER);
     expect(answer).toMatchObject({ started: false, message: expect.stringContaining('A newer run replaced this one') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each(['static-site', 'logo-kit'])('refuses a run of %s that can no longer continue, before starting anything', async (name) => {
+    const { answer, gated, run } = await resumed(name, CURRENT, { FAKE_WORKFLOW_RECORD_RESUMABLE: 'false' });
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('can no longer be resumed: it has finished') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each([{ FAKE_WORKFLOW_RECORD_RESUMABLE: 'true' }, {}] as Record<string, string>[])('resumes a project run the record does not call finished (%j, none being an older CLI)', async (env) => {
+    const { answer, run } = await resumed('static-site', CURRENT, env);
+    expect(answer).toMatchObject({ started: true });
+    expect(run).toContain('--resume');
+  });
+
+  it.each([undefined, CURRENT])('refuses a current record of another workflow (run id %s), before starting anything', async (runId) => {
+    const { answer, gated, run } = await resumed('static-site', runId, { FAKE_WORKFLOW_RECORD_WORKFLOW: 'logo-kit' });
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('no earlier run') });
     expect(gated).not.toHaveBeenCalled();
     expect(run).toBeUndefined();
   });

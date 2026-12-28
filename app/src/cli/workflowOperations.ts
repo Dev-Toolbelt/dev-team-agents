@@ -397,6 +397,7 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     answers: recordedAnswers(raw['answers']),
     steps,
     resumable: raw['resumable'] === true,
+    ...(typeof raw['resumable'] === 'boolean' ? {} : { resumableUnreported: true as const }),
     ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : raw['label'] === null ? { label: null } : {}),
     ...(oneOf(ORIGINS, raw['origin']) !== null ? { origin: oneOf(ORIGINS, raw['origin']) as WorkflowOrigin } : {}),
     ...(stopCause(raw['stop_cause']) !== undefined ? { stop_cause: stopCause(raw['stop_cause']) as WorkflowStopCause | null } : {}),

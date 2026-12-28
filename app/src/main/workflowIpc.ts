@@ -1649,6 +1649,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
         };
+      // For a completed run `--resume` starts a new one instead of refusing, so a stale row stops here.
+      if (runId !== undefined && !record.resumable && record.resumableUnreported !== true) return { started: false, message: tx('dialog.workflow.notResumable') };
       if (record.provider === null || (tool === undefined && record.repository === null))
         return {
           started: false,
