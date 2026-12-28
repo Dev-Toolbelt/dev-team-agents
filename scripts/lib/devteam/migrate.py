@@ -220,20 +220,22 @@ def vendored_paths(found):
 def leftover_trees(project_root):
     """The v2 trees still vendored under ``.dev-team-agents/``, or ``[]``.
 
-    Empty for a project registered in vendored mode: a v3 `--mode vendored` bind puts
-    the same trees in the same place on purpose, and reporting it as a leftover would
-    tell the user to quarantine the one layout they chose. `bind`'s refusal reads it;
-    `doctor`, which also reports a pre-root install, reads `leftover_installs`.
+    A registered vendored- or copy-mode bind puts real trees there on purpose, and
+    reporting them would tell the user to quarantine the layout they chose. A vendored
+    bind owns every tree; a copy bind writes only ``bind.RUNTIME_TREES``, so an
+    ``agents/`` or ``commands/`` beside it is still a leftover. `bind`'s refusal reads
+    this; `doctor`, which also reports a pre-root install, reads `leftover_installs`.
     """
     found = detect(project_root)
     if not found["is_v2"] or found["layout"] != LAYOUT_ROOT:
         return []
     identity = project.load(project_root)
-    if identity is not None:
-        entry = registry.get(identity["project_id"])
-        if entry is not None and entry.get("mode") == "vendored":
-            return []
-    return found["vendored_trees"]
+    entry = registry.get(identity["project_id"]) if identity is not None else None
+    if not _bind_owns_root_tree(entry):
+        return found["vendored_trees"]
+    if entry.get("mode") == "vendored":
+        return []
+    return [name for name in found["vendored_trees"] if name not in bind_module.RUNTIME_TREES]
 
 
 #: Bind modes that write real trees at `.dev-team-agents/<name>` themselves.

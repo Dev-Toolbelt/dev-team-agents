@@ -222,6 +222,22 @@ class LinkToCopyTest(UpdateCase):
     def bind_copy(self, root):
         return self.run_cli("bind", str(root), "--mode", "copy", "--no-tools")
 
+    def test_the_bind_command_runs_again_on_a_copy_bind(self):
+        """copy to copy, copy to link and link to copy to link, each keeping the run resumable."""
+        sequences = (("copy", ("copy", "copy")), ("copy", ("link",)), ("link", ("copy", "link")))
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            for number, (first, then) in enumerate(sequences):
+                with self.subTest(provider=provider, first=first, then=then):
+                    root, project_id = self.bound("again-{}-{}".format(provider, number), provider, first)
+                    record = seed_record(root)
+                    for mode in then:
+                        code, _, stderr = self.run_cli("bind", str(root), "--mode", mode, "--no-tools")
+                        self.assertEqual(code, 0, stderr)
+                        self.assertNotIn("protected-files baseline", stderr)
+                        self.assertEqual(bind.read_manifest(project_id)["mode"], mode)
+                        self.assertEqual(drift(root, record), [])
+
     def test_an_unfinished_run_follows_a_rebind_to_copies(self):
         for provider in providers.ALL_PROVIDERS:
             self.require_tools(provider)
