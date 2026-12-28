@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from devteam_support import REPO_ROOT, StoreTestCase, requires_bash, requires_posix_modes, requires_shebangs
+from devteam_support import BASH, REPO_ROOT, StoreTestCase, requires_bash, requires_posix_modes, requires_shebangs
 
 from devteam import branch_overlap, providers
 
@@ -692,6 +692,42 @@ class PathsTest(unittest.TestCase):
         # Assert
         for name in (branch_overlap.CACHE_NAME, branch_overlap.STAMP_NAME, branch_overlap.LOCK_NAME):
             self.assertTrue(paths.is_machine_local_record(name), name)
+
+
+@unittest.skipUnless(os.name == "nt" and BASH is not None, "Windows path spellings need Git Bash on Windows")
+class WindowsEditHookTest(World):
+    queued = EditHookTest.queued
+    hint_text = EditHookTest.hint_text
+
+    def respelled(self, payload, path):
+        """``payload`` naming ``path`` where its builder put ``f.txt``, in a path field or a patch header."""
+        if isinstance(payload, dict):
+            return {k: self.respelled(v, path) for k, v in payload.items()}
+        if payload == str(self.root / "f.txt"):
+            return path
+        return payload.replace("File: f.txt", "File: " + path) if isinstance(payload, str) else payload
+
+    def test_a_file_named_with_a_windows_path_gets_the_hint_for_every_provider(self):
+        # Arrange
+        self.assertEqual(set(EDIT_PAYLOADS), set(providers.ALL_PROVIDERS))
+        self.mate_branch("feature/x", {"f.txt": (40, 60)})
+        self.refresh("--force")
+        self.edit_working("f.txt", 50, 55)
+        native = str(self.me.resolve() / "f.txt")
+        spellings = (native, "/" + native[0].lower() + native[2:].replace("\\", "/"))
+        for provider in providers.ALL_PROVIDERS:
+            for tool, build in EDIT_PAYLOADS[provider].items():
+                for n, path in enumerate(spellings):
+                    with self.subTest(provider=provider, tool=tool, path=path):
+                        session = "w-{}-{}-{}".format(provider, tool, n)
+                        payload = self.respelled(build(self.root, "f.txt", session), path)
+                        self.assertIn(json.dumps(path)[1:-1], json.dumps(payload))
+                        # Act
+                        result = subprocess.run([BASH, str(HOOK)], input=json.dumps(payload), cwd=str(self.me),
+                                                env=self.env, capture_output=True, text=True, timeout=60)
+                        # Assert
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("feature/x", self.hint_text(provider, result.stdout, session))
 
 
 if __name__ == "__main__":

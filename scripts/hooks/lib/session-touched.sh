@@ -106,6 +106,9 @@ _devteam_st_path_ok() {
     local p="$1"
     [ -n "$p" ] && [ "${#p}" -le "$DEVTEAM_SESSION_TOUCHED_MAX_PATH" ] || return 1
     case "$p" in /* | ../* | */../* | */.. | ..) return 1 ;; esac
+    case "${BASH_VERSINFO[5]:-}" in
+        *-msys* | *-cygwin*) case "$p" in [A-Za-z]:*) return 1 ;; esac ;;
+    esac
     local LC_ALL=C
     case "$p" in *[$'\001'-$'\037'$'\177']*) return 1 ;; esac
     return 0
