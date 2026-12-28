@@ -26,14 +26,18 @@ The maintainer who pushes `main` works on a Mac that can run them.
    app tests (`APP_CHECKS=tests-only`), the full Python suite and the contracts of every provider, with the
    CI scripts of the commit under test. The CI jobs that never ran on macOS, lint among them, stay in CI only.
 3. **The gate tests a commit, not a checkout.** It clones the repository to a temporary folder at that commit.
+   The clone copies the objects instead of hard-linking them, so nothing under test can change the repository's own
+   objects. The copy takes about 337 MB and is deleted after the run.
    Each part gets an allowlisted environment and its own `HOME` and temp folder. The parts run one at a time,
    and only one gate runs per repository.
-4. **A pass is recorded by tree.** The record lives in the shared git directory and is valid only for the tree,
-   Python version and macOS version that produced it. A merge commit with the same content needs no new run. A
+4. **A pass is recorded by tree.** The record lives in the shared git directory and is valid only for the tree
+   and the Python, macOS and bash versions that produced it. A merge commit with the same content needs no new run. A
    failed run records nothing and removes an older pass of that tree.
 5. **A `pre-push` hook requires the pass** for `refs/heads/main` and for release tags (`v*.*.*`, `app-v*.*.*`).
    With no valid pass it runs the gate, then lets the push go on. No other branch is gated. The hook is
-   contributor-only, installed by `helpers/mac-gate.sh install`, and does nothing away from macOS.
+   contributor-only, installed by `helpers/mac-gate.sh install`, and does nothing away from macOS. `install`
+   accepts `core.hooksPath` only when it is unset or points at the repository's own hooks folder. The hook refuses the
+   push when it cannot find its own files.
 6. **A release needs a `macos-gate` status.** For a release tag the hook also checks that the commit is on the
    remote's `main`, then posts the commit status `macos-gate` with state `success`. The `ci-passed` job runs
    `ci_runs.py require-status` before `wait-green`, so a tag without the status fails before any build.
@@ -63,6 +67,9 @@ sessions active:
 The first run explains two rules of the script. A temp folder named `python` made the hook guards under test
 read a path as an interpreter, so the folders have neutral names. Six renderer tests missed their timeouts beside
 the Python suite, so the parts run one at a time.
+
+The second run predates the merge of `main` into this branch, so its time does not cover the tests that came with
+it.
 
 The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been measured.
 
@@ -101,14 +108,19 @@ The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been meas
 ### Neutral
 - `ci-retry.yml` stays. A runner can be lost on any system, and `app-build-mac` still asks for macOS.
 - The three Python shards stay, on Windows and on the Linux 3.9 floor. The gate does not use shards.
-- `python-timings-macos.json` stays, because the gate orders the modules with it. CI no longer refreshes it.
+- `python-timings-macos.json` stays, because the gate orders the modules with it. Nothing refreshes it
+  now: CI has no macOS shard to measure, and the gate does not write timings.
 
 ## Risks
 
-- **The gate runs the code of `main` on the maintainer's own account.** The clean environment hides tokens and
-  settings and is not a sandbox. Review outside contributions before merging them locally.
+- **The gate runs the code of `main` on the maintainer's own account.** The clean environment is not
+  a sandbox. It passes no environment variable outside the allowlist and gives each part an empty `HOME`, and git
+  inside the parts cannot use SSH. The code can still read any file the account can: a direct `ssh` call reads the
+  real `~/.ssh`, because it does not use `HOME` to find it. Review outside contributions before merging them locally.
 - **The installed hook is a copy.** It does not follow later changes to the gate scripts until `install` runs again;
   `mac-gate.sh status` reports the difference.
+- **Moving the repository breaks the hook's paths.** An absolute `core.hooksPath` still names the old folder. `status`
+  reports it; correct it and run `install` again.
 
 ## Revisit when
 

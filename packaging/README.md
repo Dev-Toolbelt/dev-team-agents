@@ -176,7 +176,7 @@ put the demo account in the repository-level secrets, which the release jobs rea
 
 | Release | You push | The workflow produces | You do by hand |
 |---------|----------|-----------------------|----------------|
-| Framework + CLI | `vX.Y.Z` | the macOS verification, the tap publish, the Windows CLI installers on the release, and the CLI's **winget manifests** (validated) as the artifact `winget-manifests-Devteam-X.Y.Z` | submit the winget manifests (below) |
+| Framework + CLI | `vX.Y.Z` | the formula check (on Linux), the tap publish, the Windows CLI installers on the release, and the CLI's **winget manifests** (validated) as the artifact `winget-manifests-Devteam-X.Y.Z` | submit the winget manifests (below) |
 | Desktop app | `app-vX.Y.Z` (must equal `app/package.json`'s `version`; `release-guard.mjs` enforces it) | the dmg and NSIS installers, `SHA256SUMS.txt`, a GitHub release (prerelease unless **both** platforms are verified signed). Only if the dmg passed `stapler` + `spctl`: the cask as `homebrew-cask-devteam-app`. Only if every installer verified Authenticode `Valid`: `winget-manifests-DevteamApp-X.Y.Z` | copy the cask to `Casks/devteam-app.rb` in the tap; submit the app's winget manifests **after** the CLI's (its manifest depends on `DevToolbelt.Devteam`) |
 
 ### Submitting to winget (manual, the exact command)

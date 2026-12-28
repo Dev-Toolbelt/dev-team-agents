@@ -58,6 +58,8 @@ decision, not a statement that Linux is out of scope. Linux keeps the gates, `sl
 `tests/test_ci_runs.py` and `tests/test_python_shards.py` hold the shape: the matrix, the floor
 platform, the one macOS provider step, and the list of providers against `ALL_PROVIDERS`.
 
+> **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** There is no macOS provider step. The tests check the one Linux job and the list in `helpers/mac-gate.sh`.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
@@ -86,6 +88,7 @@ platform, the one macOS provider step, and the list of providers against `ALL_PR
   interpreter version may balance less well until a timings refresh.
 - Linux-specific defects in the Python suite and in the provider contracts are no longer caught by CI.
   A maintainer who changes Linux-only behaviour must test it locally.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** CI catches Linux defects in the provider contracts again.
 - If a ruleset names `Python 3.x (ubuntu-latest, …)` or `Provider contract (…)`, that check never
   reports and the ruleset must be updated by a maintainer.
 

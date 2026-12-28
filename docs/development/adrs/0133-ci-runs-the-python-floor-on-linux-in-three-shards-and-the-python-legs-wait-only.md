@@ -44,6 +44,7 @@ Three things in the workflow add to the time:
 3. **Each leg has three shards.** There are nine Python jobs: Windows 3.x, macOS 3.x and the Linux 3.9
    floor, three each. All legs share one `PY_SHARDS` value. A run asks for four macOS runners instead of
    five: three Python shards and one app leg.
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** The macOS leg is removed. Six Python jobs remain, Windows 3.x and the Linux 3.9 floor, three each.
 4. **The two largest modules are split into three each.** `test_autopilot_cli` becomes the core, stop
    and delivery modules. `test_json_contract_sweep_bound` becomes three modules that each run every third
    command, and a test checks that together they cover every command exactly once.
@@ -98,6 +99,7 @@ Run 52193260730 of the draft PR, before `main` was merged in. It ended green on 
 - No macOS leg runs Python 3.9. A defect that needs both macOS and 3.9 is not caught by CI.
 - Linux runs no Python 3.x leg and no provider contracts, so Linux defects specific to either are still
   not caught.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** One Linux job runs the provider contracts again. Linux still has no Python 3.x leg.
 - Nine jobs repeat the set-up instead of six, and Windows asks for four runners instead of three.
 - The committed timings predate the merge of `main`; modules added there get the median weight until the files are refreshed.
 - `python-gate` can be green in a run that is red only because of an app job. It breaks nothing, because it is a label and not a required check.

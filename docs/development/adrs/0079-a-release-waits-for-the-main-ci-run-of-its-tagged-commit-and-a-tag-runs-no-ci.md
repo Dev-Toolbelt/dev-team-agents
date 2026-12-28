@@ -107,6 +107,7 @@ The per-job tag validation inside the release jobs stays as a second check that 
   The release is stricter than before, since it can no longer publish beside a red CI.
   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** CI no longer covers macOS. The `macos-gate` status is the maintainer's statement that the local gate passed.
 - A burst of merges runs one full CI per commit, macOS included, because no `main` run is cancelled.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** That CI run no longer includes macOS.
 - `ci-retry.yml` acts only once it is on the default branch, since `workflow_run` runs the default
   branch's copy. Whether a re-run requested with `GITHUB_TOKEN` fires `workflow_run` again, so that
   attempts 2 to 4 chain, is not confirmed; if it does not, one automatic retry happens and

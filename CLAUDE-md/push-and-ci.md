@@ -31,6 +31,8 @@ bash helpers/mac-gate.sh uninstall          # removes the hook, restores a chain
 - One install covers every worktree of the clone. Without `--chain`, an existing hook makes it stop and change nothing.
 - **Run `install` again after the gate scripts change.** The hook runs copies stored in the git directory, not the checkout's files. `status` says when a copy differs.
 - The gate needs the Node version in `app/.nvmrc`. If it is missing, the gate stops and prints the `nvm install` command.
+- `install` accepts `core.hooksPath` only when it is unset or points at this repository's own hooks folder.
+- **After moving the repository**, run `status`. If it reports a stale `core.hooksPath`, unset it (`git config --unset core.hooksPath`), then run `install` again.
 - On Linux and Windows `install` does nothing.
 
 ### What a push does
@@ -41,7 +43,9 @@ bash helpers/mac-gate.sh uninstall          # removes the hook, restores a chain
 | `vX.Y.Z` or `app-vX.Y.Z` tag | Refuses a commit that is not on the remote's `main`, runs the gate if there is no pass, then posts the commit status `macos-gate`. Needs `gh` signed in |
 | Any other branch, or a deletion | Nothing |
 
-The last measured run took about 26 minutes (1572 s, 10 cores, other sessions active). `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python and macOS versions that produced it, so updating either one means a new run.
+The last measured run took about 26 minutes (1572 s, 10 cores, other sessions active), before the latest merge of `main`. Each run copies the repository's objects to a temporary folder, about 337 MB, and deletes it at the end. `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python, macOS and bash versions that produced it, so updating any of them means a new run.
+
+The gate is not a sandbox: it runs the commit's code on your account. Each part gets an empty `HOME` and few environment variables, and its git cannot use SSH, but a direct `ssh` call still reads your real `~/.ssh`. Review outside contributions before running it on them.
 
 To avoid waiting inside the push, run `bash helpers/mac-gate.sh run` on the commit first. An agent starts it in the background, because a foreground command stops at 10 minutes. `git push --no-verify` skips the hook; an agent never uses it.
 
@@ -59,6 +63,7 @@ These are two commands. A single push with both is refused, because the commit i
 | Case | What to do |
 |------|------------|
 | The push fails with a closed connection after the gate passed | Push again. Git opened the connection before the gate ran, and the recorded pass lets the second push go at once |
+| The hook says its own files are missing | It refuses the push. Run `bash helpers/mac-gate.sh install` again |
 | The gate fails | Read the log path it prints, fix the cause and push again. The failed run removed any older pass for that tree |
 | A tag reached GitHub without the status (hook not installed, `--no-verify`, or a tag created on GitHub) | `ci-passed` stops and nothing is built. With the hook installed, delete the remote tag (`git push origin :refs/tags/vX.Y.Z`, after the user confirms) and push the tag again |
 | A pull request was merged in the GitHub interface | No hook ran, so `main` has no macOS result for that commit. Fetch `main` and run `bash helpers/mac-gate.sh run origin/main`. A release tag on that commit runs the gate anyway |

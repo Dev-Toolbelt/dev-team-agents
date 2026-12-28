@@ -1,20 +1,20 @@
 """Coverage for `helpers/mac-gate.sh` and `helpers/git-hooks/pre-push` (ADR-0134).
 
 Every case runs in a throwaway repository whose three CI scripts are committed stubs, with fake
-`node`, `python3`, `uname`, `sw_vers`, `getconf` and `gh` first on PATH, so no macOS is needed.
-The gate rebuilds PATH from fixed directories for what it runs; it puts node's directory first,
-and the fakes live beside the fake node, so they stay in front there too. Every remote is a local
+`node`, `uname`, `sw_vers`, `getconf` and `gh` first on PATH, so no macOS is needed.
+The gate rebuilds PATH from fixed directories for what it runs and takes only node from the fakes,
+so python3 and bash there are the machine's own. Every remote is a local
 path (a github.com URL is redirected to one) and git may use the file protocol only.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -29,7 +29,6 @@ ZERO = "0" * 40
 
 FAKES = {
     "node": 'echo v' + NODE,
-    "python3": 'case "$*" in *python_version*) cat {t}/pyver; exit 0 ;; esac\nexec {python} "$@"',
     "uname": "cat {t}/os",
     "sw_vers": "cat {t}/macver",
     "getconf": 'case "$1" in DARWIN_USER_TEMP_DIR) echo {t}/work/ ;; *) echo 2 ;; esac',
@@ -40,9 +39,9 @@ FAKES = {
 PARTS = {
     ".github/scripts/ci/03-python.sh": (
         'env >{t}/env.python\npwd >{t}/clonedir\ngit remote >{t}/remotes\n'
-        'if [ -f {t}/hold ]; then : >{t}/started; while [ -f {t}/hold ]; do sleep 0.1; done; fi\n'
+        'if [ -f {t}/hold ]; then echo $$ >{t}/partpid; : >{t}/started; while [ -f {t}/hold ]; do sleep 0.1; done; fi\n'
         '[ ! -f fail-python ]'),
-    ".github/scripts/ci/05-app.sh": 'env >{t}/env.app\n[ ! -f fail-app ]',
+    ".github/scripts/ci/05-app.sh": 'env >{t}/env.app\n[ ! -f {t}/fail-app ] && [ ! -f fail-app ]',
     ".github/scripts/ci/provider/run-contracts.sh": 'env >{t}/env.contracts\n[ ! -f fail-contracts ]',
 }
 
@@ -58,10 +57,9 @@ class GateTestCase(unittest.TestCase):
             (self.t / name).mkdir()
         self.say("os", "Darwin")
         self.say("macver", "26.5.0")
-        self.say("pyver", "3.14.0")
-        quoted = {"t": shlex.quote(str(self.t)), "python": shlex.quote(sys.executable)}
+        quoted = {"t": shlex.quote(str(self.t))}
         for name, body in FAKES.items():
-            self.script(self.t / "shim" / name, body.replace("{t}", quoted["t"]).replace("{python}", quoted["python"]))
+            self.script(self.t / "shim" / name, body.replace("{t}", quoted["t"]))
         self.env = {
             "PATH": str(self.t / "shim") + os.pathsep + os.environ["PATH"],
             "HOME": str(self.t / "home"), "TMPDIR": str(self.t / "tmp"), "LANG": "en_US.UTF-8",
@@ -137,22 +135,28 @@ class RecordTest(GateTestCase):
         self.gate("run")
         self.assertEqual(self.passes(), [self.tree()])
         record = (self.repo / ".git" / "mac-gate" / "passes" / self.tree()).read_text(encoding="utf-8")
-        for line in ("tree=" + self.tree(), "python=3.14.0", "macos=26.5.0"):
+        for line in ("tree=" + self.tree(), "macos=26.5.0"):
             self.assertIn(line + "\n", record)
+        for key in ("python", "bash"):
+            self.assertRegex(record, r"(?m)^%s=\d+\.\d+" % key)
         self.commit("same tree")
         self.gate("check", "HEAD")
         self.write("other", "x")
         self.commit("other tree")
         self.gate("check", "HEAD", expect=1)
 
-    def test_another_python_or_macos_version_invalidates_the_pass(self):
+    def test_another_python_macos_or_bash_version_invalidates_the_pass(self):
         self.gate("run")
-        for name, new, old in (("pyver", "3.15.0", "3.14.0"), ("macver", "27.0", "26.5.0")):
-            with self.subTest(name):
-                self.say(name, new)
+        record = self.repo / ".git" / "mac-gate" / "passes" / self.tree()
+        original = record.read_text(encoding="utf-8")
+        for key in ("python", "bash"):
+            with self.subTest(key):
+                record.write_text(re.sub(r"(?m)^%s=.*$" % key, key + "=0.0", original), encoding="utf-8")
                 self.gate("check", "HEAD", expect=1)
-                self.say(name, old)
+                record.write_text(original, encoding="utf-8")
                 self.gate("check", "HEAD")
+        self.say("macver", "27.0")
+        self.gate("check", "HEAD", expect=1)
 
     def test_ensure_does_not_run_again_and_run_does(self):
         self.gate("run")
@@ -180,8 +184,7 @@ class RecordTest(GateTestCase):
     def test_a_failing_rerun_removes_the_older_pass(self):
         self.gate("run")
         # Same commit, so same tree: only the outcome of the parts differs.
-        self.script(self.t / "shim" / "bash", '[ "$1" != .github/scripts/ci/05-app.sh ] || exit 1\nexec %s "$@"'
-                    % shlex.quote(BASH))
+        self.say("fail-app", "x")
         self.gate("run", expect=1)
         self.assertEqual(self.passes(), [])
 
@@ -199,7 +202,9 @@ class RecordTest(GateTestCase):
         for part in ("python", "app", "contracts"):
             with self.subTest(part=part):
                 seen = dict(line.split("=", 1) for line in self.read("env." + part).splitlines() if "=" in line)
-                self.assertEqual([k for k in seen if k in leaks or k.startswith(("GIT_", "DEVTEAM_"))], [])
+                self.assertEqual([k for k in seen if k in leaks or k.startswith(("GIT_", "DEVTEAM_"))],
+                                 ["GIT_SSH_COMMAND"])
+                self.assertEqual(seen["GIT_SSH_COMMAND"], "false")
                 self.assertNotEqual(seen["HOME"], self.env["HOME"])
                 self.assertEqual(seen["CI"], "true")
         self.assertIn("APP_CHECKS=tests-only\n", self.read("env.app"))
@@ -229,6 +234,22 @@ class RecordTest(GateTestCase):
                 seen = dict(line.split("=", 1) for line in self.read("env." + part).splitlines() if "=" in line)
                 for key in ("HOME", "TMPDIR", "PWD"):
                     self.assertNotIn("python", seen[key])
+
+    def test_the_copy_shares_no_object_file_with_the_source(self):
+        objects = self.repo / ".git" / "objects"
+
+        def snapshot():
+            return {p: (p.stat().st_mode, p.stat().st_ino) for p in objects.rglob("*") if p.is_file()}
+
+        inodes = shlex.quote(str(self.t / "inodes"))
+        self.write(".github/scripts/ci/05-app.sh", "find .git/objects -type f -exec ls -i {} + >%s" % inodes)
+        self.commit("list the copy's objects")
+        before = snapshot()
+        self.gate("run")
+        copied = {int(line.split()[0]) for line in self.read("inodes").splitlines()}
+        self.assertTrue(copied)
+        self.assertEqual(copied & {inode for _, inode in before.values()}, set())
+        self.assertEqual(snapshot(), before)
 
     def test_a_missing_node_version_stops_with_the_install_command(self):
         self.write("app/.nvmrc", "1.2.3")
@@ -277,12 +298,20 @@ class LockTest(GateTestCase):
         self.assertEqual(second.wait(timeout=60), 0, self.read("second"))
         self.assertIn("pass already recorded", self.read("second"))
 
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
     def test_an_interrupted_gate_cleans_up_and_records_nothing(self):
         self.say("hold", "x")
         process = self.start("first")
         self.wait_for(lambda: (self.t / "started").exists())
         process.send_signal(signal.SIGTERM)
         self.assertEqual(process.wait(timeout=60), 143, self.read("first"))
+        self.assertFalse(self.alive(int(self.read("partpid"))), "the running part must be stopped")
         self.assertEqual(os.listdir(self.t / "work"), [])
         self.assertEqual(self.passes(), [])
 
@@ -342,25 +371,51 @@ class InstallTest(GateTestCase):
         self.commit("bad")
         self.assertNotEqual(self.git("push", "-q", "origin", "main", cwd=self.t / "wt", check=False).returncode, 0)
 
-    def test_hooks_path_must_be_absolute(self):
-        self.git("config", "core.hooksPath", ".husky")
-        self.gate("install", expect=1)
-        shared = self.t / "shared-hooks"
-        self.git("config", "core.hooksPath", str(shared))
+    def test_hooks_path_must_be_unset_or_this_repository_hooks(self):
+        for value in (".husky", str(self.t / "shared-hooks")):
+            with self.subTest(value):
+                self.git("config", "core.hooksPath", value)
+                self.assertIn("--unset core.hooksPath", self.gate("install", expect=1).output)
+                self.assertIn("--unset core.hooksPath", self.gate("status").output)
+                self.assertFalse(self.hook.exists())
+        self.git("config", "core.hooksPath", str(self.hook.parent))
         self.gate("install")
-        self.assertTrue(os.access(shared / "pre-push", os.X_OK))
+        self.assertTrue(os.access(self.hook, os.X_OK))
 
-    def test_a_shared_hooks_directory_gates_only_its_own_repository(self):
-        shared = self.t / "shared-hooks"
-        self.git("config", "core.hooksPath", str(shared))
+    def assert_push_is_gated(self, directory):
+        self.write("fail-app", "x")
+        self.git("add", "-A", cwd=directory)
+        self.git("commit", "-q", "-m", "bad", cwd=directory)
+        done = self.bash("-c", 'cd "$1" && git push origin main', "-", str(directory), cwd=self.t)
+        self.assertNotEqual(done.returncode, 0, done.output)
+        self.assertIn("the gate failed", done.output)
+
+    def test_a_path_typed_in_another_letter_case_is_still_gated(self):
+        variant = self.t / "REPO"
+        if not variant.exists():
+            self.skipTest("the file system is case-sensitive")
         self.gate("install")
-        second = self.t / "second"
-        self.git("init", "-q", str(second), cwd=self.t)
-        line = "a %s refs/heads/main %s\n" % ("1" * 40, ZERO)
-        done = self.bash(shared / "pre-push", "o", "u", cwd=second, stdin=line)
-        self.assertEqual(done.returncode, 0, done.output)
-        self.git("config", "core.hooksPath", str(shared), cwd=second)
-        self.gate("install", expect=1, cwd=second)
+        self.assert_push_is_gated(variant)
+
+    def move_repo(self):
+        self.repo.rename(self.t / "moved")
+        self.repo = self.t / "moved"
+        self.hook = self.repo / ".git" / "hooks" / "pre-push"
+
+    def test_a_moved_repository_is_still_gated_and_can_be_reinstalled(self):
+        self.gate("install")
+        self.move_repo()
+        self.assert_push_is_gated(self.repo)
+        self.gate("install")
+
+    def test_a_hooks_path_left_stale_by_a_move_is_reported(self):
+        self.git("config", "core.hooksPath", str(self.hook.parent))
+        self.gate("install")
+        self.move_repo()
+        self.assertIn("would not run the gate's hook", self.gate("status").output)
+        self.gate("install", expect=1)
+        self.git("config", "--unset", "core.hooksPath")
+        self.gate("install")
 
     def test_away_from_macos_nothing_is_installed_run_or_refused(self):
         original = self.foreign_hook()
@@ -403,6 +458,19 @@ class PushTest(GateTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("the gate failed", output)
         self.assertFalse(self.remote_has("refs/heads/main"))
+
+    def test_a_source_typed_with_spaces_is_still_gated(self):
+        self.write("fail-app", "x")
+        self.commit("bad")
+        code, output = self.push("HEAD@{0 seconds ago}:refs/heads/main")
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("the gate failed", output)
+        head = self.git("rev-parse", "HEAD")
+        lines = "(delete) %s refs/heads/main %s\nHEAD@{1 second ago} %s refs/heads/main %s\n" % (
+            ZERO, head, head, ZERO)
+        done = self.bash(self.hook, "origin", "x", stdin=lines)
+        self.assertNotEqual(done.returncode, 0, done.output)
+        self.assertEqual(done.output.count("the gate failed"), 1, done.output)
 
     def test_a_deletion_of_main_is_not_gated(self):
         done = self.bash(self.hook, "origin", "x", stdin="(delete) %s refs/heads/main %s\n" % (ZERO, ZERO))

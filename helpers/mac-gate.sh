@@ -11,7 +11,7 @@
 #   mac-gate.sh uninstall           Remove the hook and restore the chained one.
 #
 # State lives in <git common dir>/mac-gate, shared by every linked worktree. A pass is keyed by
-# tree SHA and is valid only for the Python and macOS versions that produced it.
+# tree SHA and is valid only for the Python, macOS and bash versions that produced it.
 # PY_JOBS (a number or "auto") overrides the Python parallelism. Nothing else alters what runs:
 # the three parts are the scripts of the commit under test.
 set -euo pipefail
@@ -61,8 +61,8 @@ drop_git_env() {
 
 NODE_WANT=""
 NODE_BIN=""
-GATE_PATH="$BASE_PATH"
 PY_VERSION=""
+BASH_VER=""
 MAC_VERSION=""
 
 find_node() {
@@ -87,11 +87,14 @@ require_node() {
   die "node $NODE_WANT is not installed. Install it with: nvm install $NODE_WANT  (your default node is not changed)"
 }
 
+# Resolved on BASE_PATH only, never node's folder, so the versions do not depend on the shell
+# that asks. The parts find the same python3 and bash.
 detect_toolchain() {
   find_node || true
-  GATE_PATH="${NODE_BIN:+$NODE_BIN:}$BASE_PATH"
-  PY_VERSION="$(env -i PATH="$GATE_PATH" python3 -I -c 'import platform; print(platform.python_version())')" \
-    || die "python3 not found on $GATE_PATH."
+  PY_VERSION="$(env -i PATH="$BASE_PATH" python3 -I -c 'import platform; print(platform.python_version())')" \
+    || die "python3 not found on $BASE_PATH."
+  # shellcheck disable=SC2016 # expanded by the bash being asked
+  BASH_VER="$(env -i PATH="$BASE_PATH" bash -c 'echo "$BASH_VERSION"')" || die "bash not found on $BASE_PATH."
   MAC_VERSION="$(sw_vers -productVersion)" || die "sw_vers failed."
 }
 
@@ -117,14 +120,19 @@ pass_is_valid() {
     REASON="recorded on macOS $got, now $MAC_VERSION"
     return 1
   fi
+  got="$(field "$record" bash)"
+  if [ "$got" != "$BASH_VER" ]; then
+    REASON="recorded with bash $got, now $BASH_VER"
+    return 1
+  fi
 }
 
 write_record() {
   local tmp
   mkdir -p "$STATE/passes"
   tmp="$(mktemp "$STATE/passes/.tmp.XXXXXX")"
-  printf 'tree=%s\ncommit=%s\npython=%s\nmacos=%s\ndate=%s\nduration_seconds=%s\n' \
-    "$TREE" "$COMMIT" "$PY_VERSION" "$MAC_VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >"$tmp"
+  printf 'tree=%s\ncommit=%s\npython=%s\nmacos=%s\nbash=%s\ndate=%s\nduration_seconds=%s\n' \
+    "$TREE" "$COMMIT" "$PY_VERSION" "$MAC_VERSION" "$BASH_VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >"$tmp"
   mv -f "$tmp" "$STATE/passes/$TREE"
 }
 
@@ -135,9 +143,9 @@ write_record() {
 take_lock() {
   mkdir -p "$STATE"
   exec 9>>"$STATE/lock"
-  if ! env -i PATH="$GATE_PATH" python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null; then
+  if ! env -i PATH="$BASE_PATH" python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null; then
     say "another gate is running (pid $(cat "$STATE/lock.pid" 2>/dev/null || echo '?')); waiting for it."
-    env -i PATH="$GATE_PATH" python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)' \
+    env -i PATH="$BASE_PATH" python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)' \
       || die "could not take the lock."
   fi
   echo "$$" >"$STATE/lock.pid"
@@ -149,9 +157,23 @@ WORK=""
 LOGS=""
 PIDS=""
 
-stop_parts() {
+parts_alive() {
   local pid
+  for pid in $PIDS; do
+    if kill -0 -- "-$pid" 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# Nothing may still be writing when the folder is removed and the lock released.
+stop_parts() {
+  local pid tries=0
   for pid in $PIDS; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  while parts_alive && [ "$tries" -lt 50 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  for pid in $PIDS; do kill -KILL -- "-$pid" 2>/dev/null || true; done
   PIDS=""
 }
 
@@ -179,7 +201,7 @@ clean_env() {
   shift
   mkdir -p "$WORK/$dir/home" "$WORK/$dir/tmp"
   env -i \
-    PATH="$GATE_PATH" HOME="$WORK/$dir/home" TMPDIR="$WORK/$dir/tmp" \
+    PATH="$WORK/p0/tools:$BASE_PATH" GIT_SSH_COMMAND=false HOME="$WORK/$dir/home" TMPDIR="$WORK/$dir/tmp" \
     USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash LANG=en_US.UTF-8 CI=true \
     npm_config_cache="$STATE/npm-cache" \
     "$@"
@@ -211,6 +233,15 @@ py_jobs() {
   printf '%s' "$jobs"
 }
 
+# Only node and its launchers: anything else in that folder would shadow BASE_PATH.
+link_node_tools() {
+  local name
+  mkdir -p "$WORK/p0/tools"
+  for name in node npm npx corepack; do
+    [ ! -x "$NODE_BIN/$name" ] || ln -s "$NODE_BIN/$name" "$WORK/p0/tools/$name"
+  done
+}
+
 run_gate() {
   local start=$SECONDS base failed="" name
   require_node
@@ -228,8 +259,11 @@ run_gate() {
   LOGS="$STATE/logs/$(date +%Y%m%d-%H%M%S)-$$"
   mkdir -p "$LOGS" "$STATE/npm-cache"
 
-  say "gate for commit $COMMIT (tree $TREE), node $NODE_WANT, Python $PY_VERSION, macOS $MAC_VERSION"
-  clean_env git git clone --quiet --no-checkout "$COMMON" "$WORK/repo" || die "clone failed."
+  say "gate for commit $COMMIT (tree $TREE), node $NODE_WANT, Python $PY_VERSION, macOS $MAC_VERSION, bash $BASH_VER"
+  link_node_tools
+  # Hard links would share object files with the source: cleanup's chmod, or a test, would
+  # then change the real repository.
+  clean_env git git clone --quiet --no-hardlinks --no-checkout "$COMMON" "$WORK/repo" || die "clone failed."
   clean_env git git -C "$WORK/repo" checkout --quiet --detach "$COMMIT" || die "checkout of $COMMIT failed."
   # Nothing under test may reach back into the source repository.
   clean_env git git -C "$WORK/repo" remote remove origin
@@ -286,15 +320,19 @@ cmd_check() {
 # ── Hook ────────────────────────────────────────────────────────────────────
 
 HOOKS_DIR=""
+HOOKS_PROBLEM=""
 
+# The hook lives in <common dir>/hooks and nowhere else, so it finds the gate from its own path.
 find_hooks_dir() {
   local configured
+  HOOKS_DIR="$COMMON/hooks"
+  HOOKS_PROBLEM=""
   configured="$(git config --path --get core.hooksPath || true)"
   case "$configured" in
-    "") HOOKS_DIR="$COMMON/hooks" ;;
-    /*) HOOKS_DIR="${configured%/}" ;;
-    *) die "core.hooksPath is relative ('$configured'), so each worktree has its own hooks and one install cannot cover them. Make it absolute or unset it." ;;
+    "") return 0 ;;
+    /*) if [ "${configured%/}" = "$HOOKS_DIR" ] || [ "$configured" -ef "$HOOKS_DIR" ]; then return 0; fi ;;
   esac
+  HOOKS_PROBLEM="core.hooksPath is '$configured', not $HOOKS_DIR, so git would not run the gate's hook. Unset it with: git config --unset core.hooksPath"
 }
 
 is_ours() { [ -f "$1" ] && grep -qxF "$MARKER" "$1"; }
@@ -304,21 +342,18 @@ write_hook() {
   tmp="$(mktemp "$HOOKS_DIR/.mac-gate.XXXXXX")"
   {
     printf '#!/usr/bin/env bash\n%s\n' "$MARKER"
-    printf '# Written by helpers/mac-gate.sh install; remove with: mac-gate.sh uninstall\n'
-    printf 'set -euo pipefail\n'
-    printf 'repo=%q\n' "$COMMON"
-    printf 'chained=%q\n' "$HOOKS_DIR/$CHAINED_NAME"
     cat <<'HOOK'
+# Written by helpers/mac-gate.sh install; remove with: mac-gate.sh uninstall
+set -euo pipefail
+hooks="$(cd "$(dirname "$0")" && pwd)"
+chained="$hooks/pre-push.mac-gate-chained"
+gate="${hooks%/*}/mac-gate/bin/pre-push"
 input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
 cat >"$input"
 if [ -x "$chained" ]; then
   "$chained" "$@" <"$input" || exit $?
 fi
-# A shared core.hooksPath runs this for other repositories too: only this one is gated.
-common="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
-[ "$common" = "$repo" ] || exit 0
-gate="$repo/mac-gate/bin/pre-push"
 if [ ! -f "$gate" ]; then
   echo "mac-gate: $gate is missing; run 'bash helpers/mac-gate.sh install' again." >&2
   exit 1
@@ -366,13 +401,10 @@ cmd_install() {
   fi
   open_repo
   find_hooks_dir
+  [ -z "$HOOKS_PROBLEM" ] || die "$HOOKS_PROBLEM"
   mkdir -p "$HOOKS_DIR"
   hook="$HOOKS_DIR/pre-push"
-  if is_ours "$hook"; then
-    grep -qxF "repo=$(printf '%q' "$COMMON")" "$hook" \
-      || die "$hook belongs to the gate of another repository; not touching it."
-    copy_scripts
-  elif [ -e "$hook" ] || [ -L "$hook" ]; then
+  if ! is_ours "$hook" && { [ -e "$hook" ] || [ -L "$hook" ]; }; then
     [ "$chain" -eq 1 ] || die "$hook already exists. Re-run with: install --chain (it keeps that hook and runs it first)."
     [ ! -e "$HOOKS_DIR/$CHAINED_NAME" ] && [ ! -L "$HOOKS_DIR/$CHAINED_NAME" ] \
       || die "$HOOKS_DIR/$CHAINED_NAME already exists; not overwriting it."
@@ -417,7 +449,7 @@ cmd_status() {
   fi
   detect_toolchain
   say "commit $COMMIT, tree $TREE"
-  say "node ${NODE_WANT:-?} ${NODE_BIN:-(not installed)}; Python $PY_VERSION; macOS $MAC_VERSION"
+  say "node ${NODE_WANT:-?} ${NODE_BIN:-(not installed)}; Python $PY_VERSION; macOS $MAC_VERSION; bash $BASH_VER"
   if pass_is_valid; then
     say "valid pass:"
     sed 's/^/  /' "$STATE/passes/$TREE"
@@ -425,6 +457,7 @@ cmd_status() {
     say "$REASON."
   fi
   hook="$HOOKS_DIR/pre-push"
+  [ -z "$HOOKS_PROBLEM" ] || say "$HOOKS_PROBLEM"
   if is_ours "$hook"; then
     say "hook installed: $hook"
     for name in mac-gate.sh pre-push; do
