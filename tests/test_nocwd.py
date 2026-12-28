@@ -51,7 +51,9 @@ class ProtectTest(CleanEnvTest):
         with self.windows():
             nocwd.protect()
         self.assertEqual(os.environ[nocwd.VARIABLE], "theirs")
-        self.assertEqual(nocwd.user_env()[nocwd.VARIABLE], "theirs")
+        # A copy of os.environ has upper-cased keys on Windows.
+        kept = {key.upper(): value for key, value in nocwd.user_env().items()}
+        self.assertEqual(kept[nocwd.VARIABLE.upper()], "theirs")
 
     def test_ours_is_taken_out_whatever_the_case_of_the_keys(self):
         env = {nocwd.VARIABLE.upper(): "1", nocwd.MARKER: "1", "Path": "x"}
