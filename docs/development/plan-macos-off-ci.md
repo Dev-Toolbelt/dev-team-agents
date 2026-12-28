@@ -96,11 +96,15 @@ The source is `helpers/git-hooks/pre-push`, installed by `helpers/mac-gate.sh in
 strips `helpers/`. An existing hook is never overwritten; `--chain` keeps it and runs it first with the same
 input. On Linux and Windows, `install` says it is not needed and the hook exits 0.
 
-### 5. Expected duration
+### 5. Measured duration
 
-About 22 minutes. This is calculated, not measured: `python-timings-macos.json` sums to 7,909 s, which gives
-22.0 minutes with six parallel jobs. The app tests (8.6 minutes) and the contracts (1.6 minutes) run beside
-them. These are hosted-runner speeds, so the Mac may differ. Step 5 measures it.
+About 26 minutes: the gate passed in 1,572 s on commit `81a1ce7`, on this Mac (10 cores, macOS 26.5.1, node
+24.21.0, Python 3.15.0) with other sessions active. The Python suite used six parallel jobs; a higher `PY_JOBS`
+is unmeasured.
+
+An earlier run failed after 1,908 s for two reasons in the gate itself: a temp folder named `python` tripped the
+hook guards under test, and six renderer tests missed their timeouts beside the Python suite. The parts now run
+one at a time, in folders with neutral names.
 
 ### 6. The provider contracts also run on Linux
 
