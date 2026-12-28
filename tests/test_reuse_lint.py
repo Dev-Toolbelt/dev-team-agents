@@ -7,6 +7,7 @@ exit 1, which no provider shows the agent. These tests run the real scripts agai
 throwaway git repository and a scratch state directory — never the developer's own.
 """
 
+import collections
 import os
 import subprocess
 
@@ -16,6 +17,17 @@ from devteam import providers
 
 LINT = REPO_ROOT / "scripts" / "reuse-lint.sh"
 HOOK = REPO_ROOT / "scripts" / "hooks" / "stop" / "03c-reuse-lint.sh"
+
+#: Runs the lint behind PATH shims that log every external command it starts.
+COUNTING_RUN = r'''
+shims="$(cd "$1" && pwd)"; shift
+for c in git awk grep sort find cut tr wc sed basename dirname cat paste head xargs mktemp rm; do
+  real="$(command -v "$c")" || continue
+  printf '#!/bin/sh\necho %s >>"%s/log"\nexec "%s" "$@"\n' "$c" "$shims" "$real" >"$shims/$c"
+  chmod +x "$shims/$c"
+done
+PATH="$shims:$PATH" exec bash "$@"
+'''
 
 #: Whether each provider shows a Stop hook's exit-2 stderr to the agent. The scripts are
 #: provider-agnostic (no provider variable reaches the Stop environment), so every
@@ -266,6 +278,93 @@ class ReuseLintTest(StoreTestCase):
         code, out = self.lint("--validate")
         self.assertEqual(code, 1)
         self.assertIn("cells (max 8)", out)
+
+    def test_untracked_names_that_look_like_options_or_assignments_are_checked(self):
+        self.registry(self.MODAL, "| upl | path-convention | x | `path:*.up=>uploads/` | src | | | |")
+        names = ("u=1.ts", "-lead.up", "sp ace.ts")
+        for rel in names:
+            self.write(rel, "new Modal(\n")
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        for rel in names:
+            self.assertIn("%s: matches 'modal'" % rel, out)
+        self.assertIn("-lead.up: violates 'upl'", out)
+
+    def test_brackets_in_a_name_do_not_borrow_another_files_lines(self):
+        self.registry(self.MODAL)
+        for rel in ("src/x[y].ts", "src/xy.ts"):
+            self.write(rel, "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.write("src/x[y].ts", "x\nclean\n")
+        self.write("src/xy.ts", "x\nnew Modal(\n")
+        out = self.lint()[1]
+        self.assertIn("src/xy.ts: matches", out)
+        self.assertNotIn("src/x[y].ts", out)
+
+    def test_a_renamed_file_is_checked_whole(self):
+        self.registry(self.MODAL)
+        self.write("src/old.ts", "".join("line %d\n" % i for i in range(20)) + "new Modal(\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("config", "diff.renames", "true")
+        self.git("mv", "src/old.ts", "src/new.ts")
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/new.ts: matches 'modal'", out)
+
+    def test_binary_and_empty_files_are_not_scanned(self):
+        self.registry(self.MODAL)
+        (self.repo / "src" / "blob.bin").write_bytes(b"new Modal(\n\0\n")
+        self.write("src/empty.ts", "")
+        self.assertEqual(self.lint(), (0, ""))
+        self.git("add", "-A")
+        self.assertEqual(self.lint(), (0, ""))
+
+    def test_a_long_file_read_before_it_does_not_turn_a_late_nul_file_binary(self):
+        self.registry(self.MODAL)
+        self.write("src/a_long.ts", "x" * 500000 + "\n")
+        (self.repo / "src" / "b_late_nul.ts").write_bytes(b"new Modal(\n" + b"a" * 100000 + b"\n\0\n")
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/b_late_nul.ts: matches", out)
+
+    def test_rows_with_the_same_finding_report_it_once_with_the_first_severity(self):
+        row = "| toast | code-pattern | x | `%s` | src/Modal.tsx | | %s | |"
+        self.registry(row % ("react-hot-toast", "advisory"), row % ("react-hot", "blocking"))
+        self.write("src/a.ts", "import 'react-hot-toast'\n")
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("src/a.ts: matches"), 1, out)
+
+    def _process_counts(self, files):
+        self.setUp()
+        self.registry(self.MODAL, "| upl | path-convention | x | `path:*Upload*=>src/upload/` | src | src/* | | |")
+        for i in range(files):
+            self.write("src/committed%d.ts" % i, "x\n")
+            self.write("src/edited%d.ts" % i, "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(self.repo), stdout=subprocess.PIPE).stdout.decode().strip()
+        for i in range(files):
+            self.write("src/committed%d.ts" % i, "x\nnew Modal(\n")
+        self.git("commit", "-qam", "change")
+        for i in range(files):
+            self.write("src/edited%d.ts" % i, "x\nnew Modal(\n")
+            self.write("src/Upload%d.ts" % i, "new Modal(\n")
+        shims = self.tmp / ("shims%d" % files)
+        shims.mkdir()
+        result = subprocess.run(["bash", "-c", COUNTING_RUN, "_", str(shims), str(LINT)], cwd=str(self.repo),
+                                env=dict(ENV, REUSE_LINT_DIFF_RANGE="%s...HEAD" % base), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out = result.stdout.decode()
+        self.assertEqual(result.returncode, 1, out + result.stderr.decode())
+        self.assertEqual(out.count("matches 'modal'"), 3 * files, out)
+        return collections.Counter((shims / "log").read_text().split())
+
+    def test_process_count_does_not_grow_with_the_number_of_files(self):
+        few = self._process_counts(2)
+        self.assertTrue(few["git"] and few["awk"] and few["grep"], few)
+        self.assertEqual(self._process_counts(40), few)
 
     def test_every_provider_has_a_decided_case(self):
         self.assertEqual(set(SURFACES_FINDING), set(providers.ALL_PROVIDERS))
