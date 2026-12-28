@@ -76,9 +76,14 @@ Run 52193260730 of the draft PR, before `main` was merged in. It ended green on 
 
 - Everything except macOS had finished about 13 minutes after the start.
 - The one macOS shard that got a runner at once finished at 17 minutes.
-- No run without runner loss has been measured. From these durations it would take an estimated 17 to 21
-  minutes, against 28 to 31 before this decision.
-- Runner loss on macOS is now the largest delay, and this decision does not remove it.
+
+Run 52214875360, with `main` merged in, lost no runner. It ended green on its first attempt after 22
+minutes, against 28 to 31 before this decision and 16 to 18 expected.
+
+- One macOS shard started 5 minutes after the others and finished last. The other two macOS shards had
+  finished 20 minutes after the start.
+- Everything except macOS had finished about 15 minutes after the start.
+- The wait for macOS runners is now the largest delay, and this decision does not remove it.
 
 ## Consequences
 
