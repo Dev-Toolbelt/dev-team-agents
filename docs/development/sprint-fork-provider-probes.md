@@ -92,3 +92,23 @@ Each parent held a codeword in its conversation. It was asked to run the launch 
 | Archiving a child from the parent | Claude Desktop, Codex Desktop |
 | A whole sprint merged by the parent | All surfaces |
 | The whole attended flow | Codex Desktop, run by the user |
+
+## Stage 5: forks on Autopilot (not run)
+
+Stage 5 of `docs/development/plan-sprint-forks-on-autopilot.md` probes the grant mechanism of ADR-0133,
+one surface per change, with the user present. Nothing here has been run. A surface is enabled only
+after its probe passed, and the first failed probe leaves that surface disabled. Codex CLI cannot fork.
+
+| # | Probe | Surfaces |
+|---|---|---|
+| 1 | The marker is the first line of the brief, and the fork's UserPromptSubmit hook fires with its own session ID and reads the brief unchanged. A relayed message may carry the prefix `Another Claude session sent a message:`; check it both as the creation prompt and as a message | Claude Desktop, Claude CLI, opencode, Codex Desktop (Codex: the `turn_id` at prompt time) |
+| 2 | The fork is not reported as a sub-agent (no `agent_id`, `agentId` or `parent_id`; opencode has no `parentID`) | All four |
+| 3 | A grant redeems once; a second use of the same brief fails | All four |
+| 4 | The child's `start` is claimed by its own guard hook and binds to its branch and worktree; the guard, a permission denial and the Stop continuation work in the child | All four |
+| 5 | The parent wakes from `children --wait` without its run being paused | All four |
+| 6 | Two dependent sprints finish, with one merge conflict and one parent stopped midway | All four, one surface at a time |
+| 7 | The fence: an ended child session can only read and report, and takes no write until the user types in it or its deadline passes. Check with a write attempt after `end`, before and after a user message, and after a finished background task or other host notice, which must not lift it | All four |
+| 8 | `devteam autopilot delegate --revoke` ends a running child (`stopped`, its commits kept) and revokes an unused grant (`revoked`); the child's turn stops at its next Stop | All four |
+
+Probes 7 and 8 replace the earlier open point about a child stopped mid-turn. Enable no surface until
+they pass as well as probes 1 to 6.

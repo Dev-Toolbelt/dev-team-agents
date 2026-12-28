@@ -71,8 +71,24 @@ Then no new admission is issued and recoverable commits remain in their worktree
 ### Scenario S5: Recognizing the request
 
 Given approved sprints of a scope\
-When the user sends `--orchestrate` with a scope and `--all`, `--orchestrate` with one or more sprints, a scope with `--all` while the saved strategy is `native-forks`, or a plain-language request to orchestrate sprints or run them in forks of this session\
-Then the same attended flow starts for exactly the sprints that were asked for
+When the user sends `--orchestrate` with a scope and `--all`, `--orchestrate` with one or more sprints, a scope with `--all` or two or more sprints while the saved strategy is `native-forks` (the default), or a plain-language request naming several sprints or asking for forks of this session\
+Then the attended flow starts for exactly the sprints that were asked for, unless the interim question in the next two scenarios applies
+
+Given a request that selects forks, carries no `--attended`, no `--orchestrate` and no words saying the user is present and wants forks, while no surface is enabled for forks on Autopilot\
+When the request is recognized\
+Then the agent asks once, with the options "Forks, with me present", "Run them in this session on Autopilot" and "Stop". Where the running provider cannot create a fork (Codex CLI), the forks option is dropped, the in-session Autopilot answer is recommended, and the fork-unavailable question is not asked again; nothing starts before the answer
+
+Given the user answers "Run them in this session on Autopilot"\
+When the command's normal flow resumes\
+Then the picked sprints that can start now run in this session through the in-session flow with its pre-flight and run, a sprint whose predecessor is unfinished is listed as waiting, and no fork starts
+
+Given one sprint without `--orchestrate`, a scope with `--all` and a single unfinished sprint, or several sprints under a stored `worktree` strategy without `--orchestrate`\
+When the command runs\
+Then no fork starts and the in-session flow runs
+
+Given `--orchestrate` with one sprint\
+When the request is recognized\
+Then that sprint runs in a fork, also under a stored `worktree` strategy
 
 Given a request that names no sprint and no scope\
 When more than one scope has unfinished sprints\
@@ -216,6 +232,47 @@ Given the parent session was interrupted\
 When it resumes\
 Then it rebuilds the run from the worktrees, branches, claims, sprint graph and known child sessions before starting anything
 
+### Scenario S17: Enabled surface goes on Autopilot
+
+Given a surface is enabled for forks on Autopilot (`devteam autopilot surfaces --json`)\
+And the request selects two sprints without `--attended` and without words saying the user is present\
+When the command runs\
+Then it asks no interim question, creates every worktree and branch before the first fork, and runs one parent start with one `--branch`/`--worktree` pair and one `--step` per sprint
+
+### Scenario S18: Disabled surface asks, and --orchestrate stays attended
+
+Given no surface is enabled\
+When two sprints are requested without `--attended`, `--orchestrate` or words saying the user is present\
+Then the interim question is asked once, before any worktree exists\
+And with `--orchestrate` the attended flow runs with no question
+
+### Scenario S19: A dependent sprint builds on its predecessor overnight
+
+Given sprint B depends on sprint A, both are in the run, and the surface is enabled\
+When A's child ends `done` and its head matches the recorded `head_end`\
+Then the parent merges A's branch at that commit into B's branch from B's worktree before it delegates B\
+And no merge goes into the base branch
+
+### Scenario S20: A merge conflict parks the dependents only
+
+Given the merge of A into B conflicts\
+When the parent runs the merge\
+Then the verb aborts, B and every sprint that depends on B are parked, and independent sprints keep running
+
+### Scenario S21: Parent paused or ended
+
+Given a run has live children\
+When the user types in the parent session\
+Then no new fork starts and the running children continue\
+And when the user ends the parent, each live child ends as `stopped` and names the parent, its commits stay, and its unused grants are revoked
+
+### Scenario S22: A child whose start is refused does no work
+
+Given a forked child's `start` is refused (`delegation_head_moved`, `delegation_mismatch`, `delegation_invalid` or `parent_inactive`)\
+When the child runs\
+Then it does no work, reports the error code and stops\
+And when the grant expires before the child starts, the parent checks that no child session exists, delegates once more, and parks the sprint after a second failure
+
 ## Attended capability evidence
 
 Only Claude Desktop was observed exchanging live messages with children and waking the parent after each child turn. It also forked and titled them. A finished sprint merged by the parent was not observed. Forks launched from the agent's own shell on the Claude CLI and opencode kept the conversation, committed in their worktree, took the title and continued with an answer. The Claude CLI commit came from children in `auto`; a child in the prompting mode was seen stopping at a prompt, not committing. On the Codex CLI the launch fails inside the sandbox and a headless child cannot commit, so S15 applies there. Codex Desktop is proven only for creating a fork. The record is [sprint-fork-provider-probes](../development/sprint-fork-provider-probes.md).
@@ -235,6 +292,8 @@ Native sidebar grouping and titles are a projection of durable state. Exact visu
 
 ### Amendment Log
 
+- 2026-12-27 | software-architect | Added S17 to S22 for forks on Autopilot (ADR-0133): the route of an enabled surface, the interim question on a disabled one, dependent sprints, conflicts, parent pause and end, and refused children. Disabled on every surface | Implements stages 4 of `docs/development/plan-sprint-forks-on-autopilot.md`
+- 2026-12-27 | software-architect | S5 makes several sprints fork by default, adds the interim question and the in-session Autopilot answer, and fixes the never-fork routes | Amends ADR-0130 and ADR-0061 under the approved plan `docs/development/plan-sprint-forks-on-autopilot.md`, stage 1
 - 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior
 - 2026-12-26 | backend-developer | S8 lets the first of two conflicting requested sprints start; S12 separates a finished turn from a finished sprint; S15 covers the in-session fallback and an active Autopilot run | Scoped review of the attended flow
 - 2026-12-26 | orchestrator | S13 archives the fork session after a confirmed merge | The user asked for it and chose automatic archiving over asking each time or deleting

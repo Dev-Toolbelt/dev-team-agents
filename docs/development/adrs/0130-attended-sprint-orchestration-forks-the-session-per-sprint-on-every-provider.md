@@ -4,6 +4,7 @@
 **Status:** Accepted
 **Deciders:** user, dev-team-agents maintainers
 **Amends:** [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (native fork mode)
+**Amended by:** [ADR-0133](0133-one-autopilot-consent-reaches-forked-sprint-sessions-through-one-use-grants.md) (one-use grants for forks on Autopilot, disabled on every surface; on Autopilot a dependent sprint builds on its predecessor's branch without a separate yes for that merge, while every merge into the base still needs its own)
 **Relates to:** [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md) (Autopilot), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (graph and claims), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (additive JSON)
 **Applies to:** `skills/shared/sprint-orchestration/**`, `commands/sprint.md`
 
@@ -80,6 +81,26 @@ is the same everywhere and can be tested.
   prompting mode explicitly, so a child waits at prompts the user answers by attaching to it. An
   opencode child's permissions were never compared with its parent's; the user is told before the
   first fork.
+
+## Amendment — 2026-12-27: several sprints fork by default
+
+> Stage 1 of the approved plan `docs/development/plan-sprint-forks-on-autopilot.md` amends decisions
+> 3 and 7 above. It changes routing and the shipped default only: no authorization and no Python
+> behavior change.
+
+- The shipped `sprint_execution_strategy` default is `native-forks` (it was `worktree`). A stored
+  value keeps its meaning and is never rewritten.
+- A request that selects two or more sprints forks one sprint per fork: `<scope> --all`, several
+  numbers or paths, or plain language naming several sprints. One sprint runs in the session unless
+  `--orchestrate` asks for a fork, and `--orchestrate` with one sprint forks it. A stored `worktree`
+  strategy keeps the in-session flow, and `<scope> --all` under it keeps its current behavior.
+- Interim question. While no surface is enabled for forks on Autopilot, a request that selects forks
+  without `--attended`, `--orchestrate` or words saying the user is present asks once: forks with the user present, run
+  the sprints in this session on Autopilot, or stop. The question exists because a fork is another
+  session, and the active run's guard covers only the session that started the run. Forks never run
+  on Autopilot in this stage.
+- The route table and the question live in `skills/shared/sprint-orchestration/SKILL.md`, and
+  `commands/sprint.md` points there.
 
 ## Alternatives Considered
 

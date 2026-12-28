@@ -69,7 +69,7 @@ scripts/lib/preferences-defaults.json
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
-  "sprint_execution_strategy": "worktree",
+  "sprint_execution_strategy": "native-forks",
   "sprint_max_parallel": 3,
   "sprint_progress_mode": "quiet",
   "qa_browser": null,
@@ -107,7 +107,7 @@ scripts/lib/preferences-defaults.json
 | `auto_learn_before_commit` | `true` | bool | Executa `/devteam:learn` silenciosamente antes de todo `/devteam:commit`, sem pedir aprovação (`false` = pula por padrão) |
 | `worktree_path` | `".worktrees"` | string | Diretório-raiz onde as worktrees são criadas |
 | `worktree_docker_isolate` | `true` | bool | Se Docker Compose deve ser isolado por worktree |
-| `sprint_execution_strategy` | `"worktree"` | string | Padrão para `/devteam:sprint <escopo> --all`: `worktree` ou `native-forks`. `native-forks` roda forks da sessão em todos os provedores que conseguem criá-los e pergunta como continuar quando um não consegue. `--orchestrate` e pedidos em linguagem natural usam forks independentemente deste valor |
+| `sprint_execution_strategy` | `"native-forks"` | string | Padrão para pedidos que selecionam várias sprints (`/devteam:sprint <escopo> --all`, vários números ou linguagem natural). `native-forks` roda um fork da sessão por sprint e pergunta uma vez antes do primeiro fork enquanto as forks ainda não rodam no Autopilot. `worktree` mantém o comportamento atual de `--all`. Uma sprint sozinha roda na sessão, a menos que `--orchestrate` peça um fork. Nenhum valor inicia uma execução sem supervisão nem autoriza uma integração |
 | `sprint_max_parallel` | `3` | number | Máximo de sprints prontas e sem conflito que a orquestração nativa pode executar ao mesmo tempo (`1`–`16`) |
 | `sprint_progress_mode` | `"quiet"` | string | Se a orquestração nativa mantém o progresso rotineiro silencioso ou o relata de forma detalhada no chat principal |
 | `qa_browser` | `null` | string ou null | Navegador preferido quando o browser do app não está disponível — testes de QA e a conferência visual após trabalho de UI |
@@ -138,7 +138,7 @@ O comportamento de worktree é guiado principalmente por cinco preferências:
 
 | Chave | Padrão | Efeito |
 |-----|---------|--------|
-| `sprint_execution_strategy` | `"worktree"` | Padrão para `/devteam:sprint <escopo> --all`: `worktree` ou `native-forks`. `native-forks` roda forks da sessão em todos os provedores que conseguem criá-los e pergunta como continuar quando um não consegue. `--orchestrate` e pedidos em linguagem natural usam forks independentemente deste valor |
+| `sprint_execution_strategy` | `"native-forks"` | Padrão para pedidos que selecionam várias sprints (`/devteam:sprint <escopo> --all`, vários números ou linguagem natural). `native-forks` roda um fork da sessão por sprint e pergunta uma vez antes do primeiro fork enquanto as forks ainda não rodam no Autopilot. `worktree` mantém o comportamento atual de `--all`. Uma sprint sozinha roda na sessão, a menos que `--orchestrate` peça um fork. Nenhum valor inicia uma execução sem supervisão nem autoriza uma integração |
 | `sprint_max_parallel` | `3` | Limita sprints prontas executando em paralelo; a capacidade real do ambiente e dos recursos pode reduzir o valor |
 | `sprint_progress_mode` | `"quiet"` | Mantém o progresso rotineiro nas interfaces nativas, ou usa `"verbose"` para também mostrar atualizações rotineiras no chat principal |
 

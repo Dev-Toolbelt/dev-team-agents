@@ -1464,7 +1464,7 @@ else
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
-  "sprint_execution_strategy": "worktree",
+  "sprint_execution_strategy": "native-forks",
   "sprint_max_parallel": 3,
   "sprint_progress_mode": "quiet",
   "qa_browser": null,

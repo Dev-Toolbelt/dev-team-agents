@@ -173,8 +173,16 @@ These points concern unattended runs only. The attended part has none: an unprov
   forged selectors, events and direct record writes; it is not a protected IPC or filesystem
   security boundary against arbitrary code running as the same user.
 
+## Forked sprint grants
+
+The grant fields (`delegation_id`, `marker`, `token`, `branch`, `worktree`, `head`, `surface`,
+`expires_at`), the child rows of `devteam autopilot children --json` and the refusal codes are defined
+by ADR-0133 and `CLAUDE-md/cli.md` (autopilot rows). This contract does not repeat them. The token is
+returned once, by `delegate`, and appears only in the child's prompt.
+
 ### Amendment Log
 
+- 2026-12-27 | software-architect | Added the forked sprint grants section, by reference to ADR-0133 and the CLI | Implements stage 4 of `docs/development/plan-sprint-forks-on-autopilot.md`
 - 2026-12-12 | software-architect | Added scoped grants, native child identity, cancellation, and provider capability gating | Implements approved sprint fork orchestration plan
 - 2026-12-26 | software-architect | Added the attended interfaces (`session_title`, readiness, child brief, provider operations, merge checks) and limited the admission contract to unattended Codex runs | Implements the approved plan for orchestrated sprint forks (ADR-0130)
 - 2026-12-26 | backend-developer | Conflict picking, eligible file stems, waiting dependencies, active-run refusal, sixth provider operation, merge of the approved commit ID, heading parsing | Scoped review of the attended flow
