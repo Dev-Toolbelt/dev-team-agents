@@ -35,8 +35,11 @@ if ! [[ "$HEAD" =~ $MCP_RE ]]; then
     [[ "$COMMAND" =~ $CALL_RE ]] || exit 0
 fi
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 devteam_task_board_has_record "$INPUT" || exit 0
 devteam_task_board_event "$INPUT"

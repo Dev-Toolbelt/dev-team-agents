@@ -1,5 +1,6 @@
 ---
 description: Consolidate this session's decisions into docs, wiki, and ADRs
+argument-hint: [--auto] [--dry-run] [--no-commit] [docs] [wiki] [adr] [rule]
 model: haiku
 ---
 

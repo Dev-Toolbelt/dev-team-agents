@@ -11,7 +11,7 @@
 import '../renderer/setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, configure, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,8 +30,6 @@ import { doctorReport, environment, fakeBridge, installBridge, ok, project, work
 import { fillIntake, intakeBridge, ready } from '../renderer/newProjectSupport.js';
 import { RunsShell } from '../renderer/runsSupport.js';
 import { Shell, projectState, sectionButton } from '../renderer/projectShell.js';
-
-configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

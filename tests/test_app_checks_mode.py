@@ -90,7 +90,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("APP_CHECKS: tests-only", cross)
         self.assertNotIn("APP_CHECKS: full", cross)
         listed = re.search(r"os: \[([^\]]+)\]", cross).group(1)
-        self.assertEqual({item.strip() for item in listed.split(",")}, {"windows-latest", "macos-latest"})
+        self.assertEqual({item.strip() for item in listed.split(",")}, {"windows-latest"})
         for job in (linux, cross):
             self.assertIn("bash .github/scripts/ci/05-app.sh", job)
 

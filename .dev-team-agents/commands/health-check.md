@@ -1,5 +1,6 @@
 ---
 description: Validate and repair the dev-team-agents installation
+argument-hint: [providers] [--fix] [--json]
 model: haiku
 ---
 

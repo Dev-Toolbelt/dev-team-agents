@@ -14,7 +14,9 @@
 set -uo pipefail
 
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
-_dta_py="$(dirname "${BASH_SOURCE[0]}")/python.sh"
+_dta_py="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_dta_py" != "${BASH_SOURCE[0]}" ] || _dta_py=.
+_dta_py="$_dta_py/python.sh"
 # shellcheck source=python.sh
 [ -f "$_dta_py" ] && . "$_dta_py"
 
@@ -38,10 +40,19 @@ state_read_pointer() {
     local root="$1" name="$2"
     local pointer="$root/.dev-team-agents/$name"
     [ -f "$pointer" ] || return 1
-    local resolved
-    resolved="$(tr -d '\r\n' < "$pointer")"
-    [ -n "$resolved" ] || return 1
-    echo "$resolved"
+    state_read_pointer_var "$root" "$name" || return 1
+    echo "$DT_DIR"
+}
+
+# The same answer in DT_DIR, starting nothing (hooks ask on every call).
+state_read_pointer_var() {
+    local pointer="$1/.dev-team-agents/$2" line
+    DT_DIR=""
+    [ -f "$pointer" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        DT_DIR="$DT_DIR${line//$'\r'/}"
+    done < "$pointer"
+    [ -n "$DT_DIR" ]
 }
 
 _state_dir_pointer() {

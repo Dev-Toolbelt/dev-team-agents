@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextvars
 import hashlib
 import io
 import json
@@ -45,6 +46,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 from html.parser import HTMLParser
@@ -52,7 +54,7 @@ from types import SimpleNamespace
 from xml.etree import ElementTree
 
 from . import bind as bind_module
-from . import doctor, instruction_setup, integrations, output, project, tools
+from . import doctor, instruction_setup, integrations, output, paths as store_paths, project, tools
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .integrations import github as github_module
 from .integrations import http
@@ -61,6 +63,15 @@ import docs_root  # noqa: E402  (scripts/lib, on sys.path as in check.py)
 
 GIT_TIMEOUT = 120
 PUSH_TIMEOUT = 600
+#: One gitleaks run covers every file of a commit or an export, so it gets longer than one git call.
+SCAN_TIMEOUT = 600
+#: An export's scan gets less: the app gives up on an export after five minutes, and the CLI must fail
+#: and clean up before that.
+EXPORT_SCAN_TIMEOUT = 120
+_SCAN_DEADLINE = contextvars.ContextVar("devteam_scan_deadline", default=SCAN_TIMEOUT)
+#: A private copy folder older than this was left by a killed run: no export or commit lasts this long.
+STALE_AFTER = 24 * 60 * 60
+_SNAPSHOT_NAME = re.compile(r"snapshot-[a-z0-9_]{8}")
 BOOTSTRAP_MESSAGE = "chore: bootstrap project with dev-team-agents"
 GITHUB_FIX = (
     "Connect GitHub in the app's Integrations screen, or run `devteam integration connect github`."
@@ -136,20 +147,166 @@ def _scan_workdir(root):
     return directory
 
 
-def _scan_file(binary, path, workdir):
-    """True when gitleaks flags ``path`` or fails on it (a scan that cannot say is not a pass).
-
-    Pinned gitleaks 8.30.1 flags: ``--config`` is explicit (so ``<target>/.gitleaks.toml`` is never
+def _scan_argv(binary, target, workdir):
+    """Pinned gitleaks 8.30.1 flags: ``--config`` is explicit (so ``<target>/.gitleaks.toml`` is never
     read), ``--gitleaks-ignore-path`` points at an empty folder (so no ``.gitleaksignore`` is read),
     and ``--ignore-gitleaks-allow`` disables inline ``gitleaks:allow`` comments.
     """
-    res = _run_process(
-        [binary, "dir", str(Path(path).resolve()), "--config", str(workdir / "gitleaks.toml"),
-         "--gitleaks-ignore-path", str(workdir / "ignore"), "--ignore-gitleaks-allow",
-         "--redact", "--no-banner", "--no-color", "--log-level", "error", "--exit-code", "3"],
-        workdir,
+    return [binary, "dir", str(Path(target).resolve()), "--config", str(workdir / "gitleaks.toml"),
+            "--gitleaks-ignore-path", str(workdir / "ignore"), "--ignore-gitleaks-allow",
+            "--redact", "--no-banner", "--no-color", "--log-level", "error", "--exit-code", "3"]
+
+
+class ScanIncomplete(EnvError):
+    """The secret scan gave no verdict: nothing may leave, and nothing was found either."""
+
+    def __init__(self):
+        super().__init__("the secret scan could not complete, so nothing was written",
+                         hint="Run it again; `devteam tools install` repairs the scanner.")
+
+
+def _run_scan(argv, cwd, timeout):
+    """``(returncode, stdout)`` of the scanner, ``(None, "")`` when it could not run or outlasted ``timeout``.
+
+    Bounded for the whole process tree (``headless.run_bounded``): a launcher shim's child must not
+    stay behind, holding the pipe, after the deadline.
+    """
+    from . import headless
+
+    try:
+        code, out = headless.run_bounded(argv, str(cwd), _child_env(None), timeout)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None, ""
+    return code, out.decode("utf-8", "replace") if code is not None else ""
+
+
+def _scan_copies(binary, copies, workdir):
+    """The members of ``copies`` that gitleaks flags, from one run over the folder that holds them.
+
+    Every copy is ``<folder>/<number>/<name>``, so no two collide and each keeps the file name that
+    rules and allowlists read. A finding is mapped back by those last three parts, whatever the
+    separators. A scan that does not answer (it did not run or ran too long, another exit code, a
+    report that is not a list, a finding in no known copy, findings that disagree with the exit code)
+    raises ``ScanIncomplete``: a scan that cannot say is not a pass, and not a finding either.
+    """
+    if not copies:
+        return set()
+    folders = {copy.parent.parent for copy in copies}
+    if len(folders) != 1:
+        raise ScanIncomplete()
+    folder = folders.pop()
+    code, report = _run_scan(
+        _scan_argv(binary, folder, workdir) + ["--report-format", "json", "--report-path", "-"],
+        workdir, _SCAN_DEADLINE.get(),
     )
-    return res.returncode != 0
+    if code not in (0, 3):
+        raise ScanIncomplete()
+    try:
+        findings = json.loads(report)
+    except (ValueError, RecursionError):
+        raise ScanIncomplete() from None
+    if not isinstance(findings, list) or bool(findings) != (code == 3):
+        raise ScanIncomplete()
+    known = {(copy.parent.name, copy.name): copy for copy in copies}
+    flagged = set()
+    for finding in findings:
+        path = finding.get("File") if isinstance(finding, dict) else None
+        parts = path.replace("\\", "/").split("/") if isinstance(path, str) else []
+        if len(parts) < 3 or parts[-3] != folder.name or (parts[-2], parts[-1]) not in known:
+            raise ScanIncomplete()
+        flagged.add(known[(parts[-2], parts[-1])])
+    return flagged
+
+
+def _nameable(name):
+    """False for a name that is not valid Unicode: the scanner's report could not be matched to it."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _flagged_bytes(binary, folder, items, workdir):
+    """``(copies, flagged, unnamed)``: write each ``(name, bytes)`` under ``folder``, scan them in one run.
+
+    ``flagged`` holds the indices of the items the scan found something in; ``unnamed`` those held back
+    before it because their name cannot be matched (their copy is None). gitleaks passes over a file
+    that is no longer there without a word, so a copy that is gone or changed after the run raises
+    ``ScanIncomplete``.
+    """
+    copies = []
+    unnamed = set()
+    for index, (name, data) in enumerate(items):
+        base = os.path.basename(name)
+        if not _nameable(base):
+            unnamed.add(index)
+            copies.append(None)
+            continue
+        copy = folder / str(index) / base
+        copy.parent.mkdir()
+        copy.write_bytes(data)
+        copies.append(copy)
+    written = [copy for copy in copies if copy is not None]
+    found = SEAMS.scan(binary, written, workdir) if written else set()
+    flagged = set()
+    for index, (copy, (_, data)) in enumerate(zip(copies, items)):
+        if copy is None:
+            continue
+        try:
+            intact = copy.read_bytes() == data
+        except OSError:
+            intact = False
+        if not intact:
+            raise ScanIncomplete()
+        if copy in found:
+            flagged.add(index)
+    return copies, flagged, unnamed
+
+
+def is_plain(info):
+    """True when an ``lstat`` result is neither a symbolic link nor a Windows reparse point."""
+    return not stat.S_ISLNK(info.st_mode) and not getattr(info, "st_file_attributes", 0) & store_paths._REPARSE_POINT
+
+
+def _remove_plain_tree(path):
+    """Remove a folder of regular files and folders; a link or junction inside it is left, never followed."""
+    with os.scandir(path) as entries:
+        children = [entry.path for entry in entries]
+    for child in children:
+        info = os.lstat(child)
+        if not is_plain(info):
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            _remove_plain_tree(child)
+        else:
+            os.unlink(child)
+    os.rmdir(path)
+
+
+def _sweep_snapshots(workdir):
+    """Remove the copy folders a killed run left behind (a hard kill on Windows cannot be caught).
+
+    Only folders named as ``mkdtemp`` names them here, older than ``STALE_AFTER``, and no link: a
+    live run's folder is far younger. A leftover that cannot be removed is tried again next time.
+    """
+    limit = time.time() - STALE_AFTER
+    try:
+        if not is_plain(os.lstat(str(workdir))):
+            return
+        names = os.listdir(str(workdir))
+    except OSError:
+        return
+    for name in names:
+        if not _SNAPSHOT_NAME.fullmatch(name):
+            continue
+        path = os.path.join(str(workdir), name)
+        try:
+            info = os.lstat(path)
+            if stat.S_ISDIR(info.st_mode) and is_plain(info) and info.st_mtime < limit:
+                _remove_plain_tree(path)
+        except OSError:
+            continue
 
 
 def _github_access():
@@ -169,7 +326,7 @@ def _bind_project(root, provider, emitter, mode="auto"):
 
 SEAMS = SimpleNamespace(
     runner=_run_process, which=shutil.which, github=_github_access, bind=_bind_project,
-    gitleaks=_find_gitleaks, scan=_scan_file,
+    gitleaks=_find_gitleaks, scan=_scan_copies,
 )
 
 
@@ -895,8 +1052,8 @@ def _unstage(root, paths, has_head):
 class BytesScan:
     """The secret scan for bytes already read, used where no file may be read a second time.
 
-    Each item is written to a private folder outside the project and scanned there, then removed.
-    Raises ``EnvError`` when the scanner is missing: a scan that cannot run is not a pass.
+    The items are written to a private folder outside the project, scanned there in one run and
+    removed. Raises ``EnvError`` when the scanner is missing: a scan that cannot run is not a pass.
     """
 
     def __init__(self, root):
@@ -904,18 +1061,19 @@ class BytesScan:
         if self.binary is None:
             raise EnvError("the secret scanner is not installed", hint="Run `devteam tools install`.")
         self.workdir = _scan_workdir(root)
+        _sweep_snapshots(self.workdir)
         self.folder = Path(tempfile.mkdtemp(prefix="snapshot-", dir=str(self.workdir)))
-        self.count = 0
 
-    def flags(self, name, data):
-        self.count += 1
-        copy = self.folder / str(self.count) / os.path.basename(name)
-        copy.parent.mkdir()
+    def flagged(self, items):
+        """The indices of the ``(name, bytes)`` items the scan keeps back; ``ScanIncomplete`` when it cannot say."""
+        folder = Path(tempfile.mkdtemp(prefix="batch-", dir=str(self.folder)))
+        deadline = _SCAN_DEADLINE.set(EXPORT_SCAN_TIMEOUT)
         try:
-            copy.write_bytes(data)
-            return bool(SEAMS.scan(self.binary, copy, self.workdir))
+            _, flagged, unnamed = _flagged_bytes(self.binary, folder, items, self.workdir)
+            return flagged | unnamed
         finally:
-            shutil.rmtree(str(copy.parent), ignore_errors=True)
+            _SCAN_DEADLINE.reset(deadline)
+            shutil.rmtree(str(folder), ignore_errors=True)
 
     def close(self):
         shutil.rmtree(str(self.folder), ignore_errors=True)
@@ -1319,7 +1477,8 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
 
     def skip(rel, why):
         result["skipped"].append(rel)
-        emit({"event": "activity", "message": "{} {}, not committed".format(rel, why), "level": "warn"})
+        shown = rel.encode("utf-8", "replace").decode("utf-8")
+        emit({"event": "activity", "message": "{} {}, not committed".format(shown, why), "level": "warn"})
 
     def refuse(why, hint=None):
         emit({"event": "activity", "level": "warn", "message": "Nothing was committed: {}".format(why)})
@@ -1384,16 +1543,26 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
         return refuse("the secret scanner is not installed", "run `devteam tools install`")
     try:
         workdir = _scan_workdir(root)
+        _sweep_snapshots(workdir)
         snapshot = Path(tempfile.mkdtemp(prefix="snapshot-", dir=str(workdir)))
     except (DevteamError, OSError):
         return refuse("the secret scan could not be prepared")
     try:
+        try:
+            copies, flagged, unnamed = _flagged_bytes(binary, snapshot, chosen, workdir)
+        except ScanIncomplete:
+            # Not the export's wording: the step did write the files, and a resume does not repeat a done step.
+            result["error"] = ("the secret scan could not complete, so these files were not checked for secrets; "
+                               "repair the scanner with `devteam tools install` and check them before committing "
+                               "them by hand.")
+            for rel, _ in chosen:
+                skip(rel, "could not be secret-scanned (the scan did not complete)")
+            return result
         clean = []
-        for index, (rel, data) in enumerate(chosen):
-            copy = snapshot / str(index) / os.path.basename(rel)
-            copy.parent.mkdir()
-            copy.write_bytes(data)
-            if SEAMS.scan(binary, copy, workdir):
+        for index, ((rel, _), copy) in enumerate(zip(chosen, copies)):
+            if index in unnamed:
+                skip(rel, "has a name the secret scan cannot handle")
+            elif index in flagged:
                 skip(rel, "was flagged by the secret scan")
             else:
                 clean.append((rel, copy))

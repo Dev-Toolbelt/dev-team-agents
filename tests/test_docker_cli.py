@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
@@ -1828,6 +1829,65 @@ class UpTest(UpDownCase):
             ("web", "userns_host", None), ("web", "uts_host", None), ("web", "volume_driver_bind", "hostbind"),
         ], key=lambda t: (t[0], t[1], t[2] or "")))
 
+
+
+class WindowsBindSourceTest(unittest.TestCase):
+    """Drive and UNC bind sources are classified like any absolute path, on every OS."""
+
+    WD = "C:\\work\\repo"
+
+    def flags(self, source, working_dir=WD):
+        with unittest.mock.patch.object(docker.os.path, "expanduser", lambda _p: "C:\\Users\\dev"):
+            return [flag for flag, _detail in docker._mount_flags(source, working_dir)]
+
+    def test_a_source_inside_the_checkout_is_not_flagged(self):
+        for source in ("C:\\work\\repo\\src", "C:/work/repo/src", "c:/WORK/Repo/src", "C:\\work\\repo",
+                       "C:\\work\\repo\\a\\..\\src", "\\\\?\\C:\\work\\repo\\src"):
+            self.assertEqual(self.flags(source), [], source)
+        self.assertEqual(self.flags("\\\\server\\share\\repo\\src", "\\\\Server\\Share\\repo"), [])
+
+    def test_escapes_siblings_and_other_places_stay_outside(self):
+        for source in ("C:\\work\\repo-x", "C:\\work\\repo\\..\\other", "C:/work/repo/../../x", "D:\\work\\repo\\src",
+                       "C:\\Windows", "\\\\server\\share\\x", "/c/work/repo/src"):
+            self.assertEqual(self.flags(source), ["bind_outside_checkout"], source)
+
+    def test_home_stays_sensitive_in_any_spelling(self):
+        for source in ("C:\\Users\\dev", "c:/users/DEV/.ssh", "C:\\work\\repo\\..\\..\\Users\\dev\\.aws"):
+            self.assertEqual(self.flags(source), ["sensitive_mount"], source)
+
+    def test_a_drive_root_is_the_host_root(self):
+        for source in ("C:\\", "C:/", "c:", "D:\\", "C:\\work\\..", "\\", "\\\\?\\C:\\"):
+            self.assertEqual(self.flags(source), ["host_root_mount"], source)
+
+    def test_pipes_and_sockets_are_unchanged(self):
+        self.assertEqual(self.flags("\\\\.\\pipe\\docker_engine"), ["npipe_mount"])
+        self.assertEqual(self.flags("C:\\work\\repo\\docker.sock"), ["docker_socket_mount"])
+        self.assertEqual(self.flags("C:\\work\\repo\\a.sock"), ["socket_mount"])
+
+    def test_a_build_context_on_another_drive_is_named_not_raised(self):
+        config = {"services": {"web": {"build": {"context": "D:\\other"}}}}
+        with unittest.mock.patch.object(docker.os.path, "isabs", lambda _p: True), \
+                unittest.mock.patch.object(docker.os.path, "relpath", side_effect=ValueError("mount")):
+            risks = docker.compose_risks(config, self.WD)
+        self.assertEqual([r["detail"] for r in risks], ["D:\\other"])
+
+    def test_a_drive_reference_with_an_at_sign_is_local(self):
+        self.assertFalse(docker._is_remote_ref("C:\\Users\\a@b\\compose.yml"))
+        self.assertTrue(docker._is_remote_ref("git@example.com:org/repo.git"))
+
+    @unittest.skipUnless(os.name == "nt", "a junction exists only on Windows")
+    def test_a_junction_inside_the_checkout_that_leaves_it_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, outside = os.path.join(tmp, "repo"), os.path.join(tmp, "outside")
+            os.mkdir(repo)
+            os.mkdir(outside)
+            subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(repo, "link"), outside],
+                           check=True, capture_output=True)
+            try:
+                self.assertNotEqual(docker._mount_flags(os.path.join(repo, "link"), repo), [])
+                self.assertEqual(docker._mount_flags(os.path.join(repo, "src"), repo), [])
+            finally:
+                os.rmdir(os.path.join(repo, "link"))
 
 
 class DownTest(UpDownCase):

@@ -5,6 +5,7 @@ Drives the real `install-*.sh` scripts against a throwaway git project, so the g
 file, re-render on update/rollback) are checked where they live — in bash.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -352,6 +353,32 @@ class DelegatedInstallerTest(StoreTestCase):
         self.assertEqual(log.read_text(encoding="utf-8").split(), ["opencode", "codex"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("install-opencode.sh failed", result.stderr)
+
+
+class WindowsBashChoiceTest(unittest.TestCase):
+    """Pure choices, so unlike the installer runs above they run on every OS."""
+
+    def test_a_usr_bin_bash_on_path_becomes_the_bin_one_that_sets_the_msys_path(self):
+        usr = "C:\\Program Files\\Git\\usr\\bin\\bash.EXE"
+        wrapper = "C:\\Program Files\\Git\\bin\\bash.exe"
+
+        def find(isfile):
+            return codex_hooks_merge.find_git_bash(
+                which=lambda name: usr if name == "bash" else None, environ={}, isfile=isfile
+            )
+
+        self.assertEqual(find(lambda p: p == wrapper), wrapper)
+        # MSYS2 has no `bin` beside `usr`: its own bash is kept.
+        self.assertEqual(find(lambda p: False), usr)
+
+    def test_a_reinstall_moves_the_managed_windows_commands_to_the_new_bash(self):
+        def groups(bash):
+            return codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=True, bash_path=bash)
+
+        merged = codex_hooks_merge.merge({"hooks": {}}, groups("C:\\Git\\usr\\bin\\bash.EXE"))
+        merged = codex_hooks_merge.merge(merged, groups("C:\\Git\\bin\\bash.exe"))
+
+        self.assertEqual(merged["hooks"], groups("C:\\Git\\bin\\bash.exe"))
 
 
 if __name__ == "__main__":

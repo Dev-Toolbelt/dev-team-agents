@@ -1741,7 +1741,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         emit({"event": "step", "step": entry["id"], "status": "running",
               "started_at": entry["started_at"], "finished_at": None, "message": None})
         if upgraded_from is not None and upgraded_from["id"] == entry["id"]:
-            # On the step itself: the app reads activity per step, and a line with no step is dropped.
+            # On the step itself: a line with no step is about the whole run and is not kept in the run record.
             emit({"event": "activity", "step": entry["id"], "level": "warn",
                   "message": "The workflow gained steps since this run started; it continues from {}, and every "
                              "step from there on runs again.".format(upgraded_from["title"])})
@@ -2553,6 +2553,13 @@ def _check_destination(root, to, overwrite):
     return real_parent, name
 
 
+_TEMP_NAME = re.compile(r"\.devteam-export-[0-9a-f]{16}")
+
+
+def _project_step():
+    return default_seams().project_step
+
+
 class _Target:
     """The destination's parent, held open so the temporary file and the rename stay inside it."""
 
@@ -2570,7 +2577,29 @@ class _Target:
     def _full(self, name):
         return name if self.fd is not None else os.path.join(self.path, name)
 
+    def sweep(self):
+        """Remove the temporary files a killed export left here, and nothing else.
+
+        Only our exact name, a regular file that is no link or reparse point, untouched for longer
+        than any export lasts. Whatever cannot be listed or removed is left alone.
+        """
+        limit = time.time() - _project_step().STALE_AFTER
+        try:
+            names = os.listdir(self.fd if self.fd is not None else self.path)
+        except OSError:
+            return
+        for name in names:
+            if not _TEMP_NAME.fullmatch(name):
+                continue
+            try:
+                info = os.stat(self._full(name), follow_symlinks=False, **self._kw())
+                if stat.S_ISREG(info.st_mode) and _project_step().is_plain(info) and info.st_mtime < limit:
+                    os.unlink(self._full(name), **self._kw())
+            except OSError:
+                continue
+
     def create_temp(self):
+        self.sweep()
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         self.temp = ".devteam-export-{}".format(secrets.token_hex(8))
         return os.fdopen(os.open(self._full(self.temp), flags, 0o666, **self._kw()), "wb")
@@ -2626,6 +2655,23 @@ class _Copy:
         self.total = 0
         self.files = 0
         self.skipped = 0
+        #: ``(path, bytes)`` accepted so far and waiting for the secret scan; nothing is written before it.
+        self.held = []
+
+    def hold(self, rel, data):
+        self.held.append((rel, data))
+
+    def release(self, scan, sink):
+        """Scan everything held in one run, then hand ``sink`` the clean files, the very same bytes."""
+        flagged = scan.flagged(self.held)
+        for index, (rel, data) in enumerate(self.held):
+            if index in flagged:
+                self.files -= 1
+                self.total -= len(data)
+                self.skipped += 1
+            else:
+                sink(rel, data)
+        self.held = []
 
     def allows(self, name, size):
         return Path(name).suffix.lstrip(".").lower() in self.extensions and size <= self.file_bytes
@@ -2716,6 +2762,7 @@ def _zip_sink(zf):
 def _export_vet(root, commit):
     """``(scan, vet)``: what leaves the project in a download gets the checks the kit commit applies.
 
+    ``vet`` judges one file's content; the secret scan runs afterwards over all of them (``_Copy.release``).
     The working files may have changed since that commit, and the user may send the zip on to a client.
     The caller closes ``scan``.
     """
@@ -2730,9 +2777,7 @@ def _export_vet(root, commit):
         if Path(file_name).suffix.lower() == ".webmanifest" and checks.webmanifest_problem(data):
             return "is a web manifest with {}".format(checks.webmanifest_problem(data))
         problem = checks.file_problem(file_name, data, commit["html"]) if commit.get("html") else None
-        if problem:
-            return "is a file with {}".format(problem)
-        return "was flagged by the secret scan" if scan.flags(file_name, data) else None
+        return "is a file with {}".format(problem) if problem else None
 
     return scan, vet
 
@@ -2784,14 +2829,17 @@ def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_nam
                         os.close(opened[0])
                     raise UsageError("{!r} is not an exportable file of {}".format(file, rel))
                 data = copy.read(opened[0], "{}/{}".format(rel, file))
-                if data is None:
+                if data is not None:
+                    copy.files = 1
+                    copy.hold("{}/{}".format(rel, file), data)
+                    copy.release(scan, lambda _, clean: out.write(clean))
+                if not copy.files:
                     raise UsageError("{!r} did not pass the checks an exported file must pass".format(file),
                                      hint="An SVG must be a plain drawing, and no file may hold a secret.")
-                copy.files = 1
-                out.write(data)
             else:
+                _zip_walk(directory, "{}/".format(base.name), 0, copy.hold, copy, {})
                 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-                    _zip_walk(directory, "{}/".format(base.name), 0, _zip_sink(zf), copy, {})
+                    copy.release(scan, _zip_sink(zf))
                 if not copy.files:
                     raise UsageError("{} holds no files to export".format(rel))
         target.publish(overwrite)
@@ -2956,10 +3004,10 @@ def export_written(root, to=None, to_dir=None, overwrite=False, workflow_name=No
             target = _Target(parent, name)
             try:
                 with target.create_temp() as out:
+                    for rel in entries:
+                        _walk_written(root, rel, copy.hold, copy, seen)
                     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-                        sink = _zip_sink(zf)
-                        for rel in entries:
-                            _walk_written(root, rel, sink, copy, seen)
+                        copy.release(scan, _zip_sink(zf))
                     if not copy.files:
                         raise UsageError("the run has no files to export")
                 target.publish(overwrite)
@@ -2974,16 +3022,23 @@ def export_written(root, to=None, to_dir=None, overwrite=False, workflow_name=No
                 raise UsageError("refusing to write inside {}".format(_refused_location(parent, _forbidden_roots(root))),
                                  hint="Choose a folder outside the run folder and the devteam store.")
             name = "{}-{}".format(tool, root.name)
-            try:
+            taken = "{} already exists".format(os.path.join(parent, name))
+            elsewhere = "Nothing was written; choose another folder or rename the existing one."
+            if os.path.lexists(os.path.join(parent, name)):
+                raise ConflictError(taken, hint=elsewhere)
+            for rel in entries:
+                _walk_written(root, rel, copy.hold, copy, seen)
+            clean = []
+            copy.release(scan, lambda rel, data: clean.append((rel, data)))
+            if not clean:
+                raise UsageError("the run has no files to export")
+            try:  # only now: a kill during the scan must not leave a folder that blocks the next export
                 out = _OutDir(parent, name)
             except FileExistsError:
-                raise ConflictError("{} already exists".format(os.path.join(parent, name)),
-                                    hint="Nothing was written; choose another folder or rename the existing one.")
+                raise ConflictError(taken, hint=elsewhere)
             try:
-                for rel in entries:
-                    _walk_written(root, rel, out.write, copy, seen)
-                if not copy.files:
-                    raise UsageError("the run has no files to export")
+                for rel, data in clean:
+                    out.write(rel, data)
             except BaseException:
                 out.close()
                 shutil.rmtree(out.path, ignore_errors=True)  # the folder this call just made, never an older one

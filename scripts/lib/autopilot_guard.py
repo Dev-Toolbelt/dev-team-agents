@@ -20,7 +20,15 @@ The guard is a best-effort defence against an injected or mistaken one-line call
 against a determined agent running as the same OS account: a script, a Makefile target or an
 ``npm run`` entry that does the same thing is not looked into. Every textual test runs on the raw
 command and on a NORMALIZED copy (every ``'``, ``"`` and ``\\`` removed, a line continuation joined), so
-quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` refuses, in this order:
+quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it.
+
+Claude Code's ``PowerShell`` tool is a shell tool like ``Bash``; its command is read with ``\\`` as ``/``
+(``pwsh.as_posix``). EVERY shell command, of any tool, is also read the PowerShell way (``devteam/pwsh.py``),
+since the ``bash`` tool of opencode and Codex runs PowerShell on Windows: write and delete cmdlets with their
+aliases in any case, ``-Rec``-style prefixes, ``&``, ``.exe``, backticks, ``\\`` paths, ``[IO.File]`` writes,
+``cmd /c``, ``pwsh -c``/``-enc`` and ``iex``. That reading only ever ADDS a refusal.
+
+``pre-tool`` refuses, in this order:
 
 1. ALWAYS, run or no run (``<project-root>`` may be empty), for every command the call carries, unless
    the command is ONE simple literal call of an agent ``devteam autopilot`` subcommand or an in-run
@@ -135,7 +143,7 @@ import unicodedata
 # `python3 -I` drops the script's directory; the CLI package sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from devteam import autopilot, autopilot_delegation, project, sprint_consent, sprint_orchestration  # noqa: E402
+from devteam import autopilot, autopilot_delegation, project, pwsh, sprint_consent, sprint_orchestration  # noqa: E402
 from devteam.errors import DevteamError  # noqa: E402
 from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
@@ -241,7 +249,7 @@ PERMISSION_REASON = (
 
 #: Shell tools per provider; Codex ``write_stdin`` types into a running ``exec_command`` session, so its
 #: ``chars`` are judged as a shell command too.
-SHELL_TOOLS = frozenset({"Bash", "bash", "exec_command", "shell", "local_shell", "write_stdin"})
+SHELL_TOOLS = frozenset({"Bash", "bash", "PowerShell", "exec_command", "shell", "local_shell", "write_stdin"})
 #: File-writing tools per provider: Claude Code, the opencode spellings, Codex apply_patch.
 EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write", "edit", "multiedit", "patch", "apply_patch"})
 PATH_KEYS = ("file_path", "filePath", "notebook_path", "path")
@@ -287,6 +295,10 @@ _WGET_WRITE = re.compile(r"\s--(?:method[\s=]+" + _NOT_READ + r"|post-(?:data|fi
 _HTTPIE_WRITE = re.compile(r"\s(?:" + _HTTP_VERBS + r"\s|--raw\b|(?!-)[\w.\[\]-]+(?::=|=(?!=)|@\S))", re.I)
 
 
+#: ``Invoke-RestMethod`` / ``Invoke-WebRequest``: a writing ``-Method``, ``-Body``, ``-InFile`` or ``-Form``.
+_REST_WRITE = re.compile(r"\s-(?:met\w*[\s:=]+['\"]?" + _HTTP_VERBS + r"\b|bod\w*|inf\w*|form\b)", re.I)
+
+
 class _HttpWrite:
     """Whole-text matcher with the ``re.Pattern.search`` shape: the first client word, then the host and a write sign
     each looked up once from there (three linear scans, no lookahead per client match)."""
@@ -304,6 +316,7 @@ _HTTP_API_WRITES = (
     _HttpWrite(r"(?<![\w-])curl\b", _CURL_WRITE),
     _HttpWrite(r"(?<![\w-])wget2?\b", _WGET_WRITE),
     _HttpWrite(r"(?<![\w./-])(?:http|https|xhs?)(?![\w:./-])", _HTTPIE_WRITE),
+    _HttpWrite(r"(?<![\w-])(?:invoke-restmethod|invoke-webrequest|irm|iwr)(?![\w-])", _REST_WRITE),
 )
 _HTTP_API_LABEL = "a write to the GitHub API over HTTP"
 
@@ -320,6 +333,7 @@ EXTRA_SHAPES = (
     (re.compile(r"(?<![\w-])pulumi\s+(?:up|destroy)\b", re.I), "pulumi"),
     (re.compile(r"--prod\b", re.I), "a production deploy"),
     (re.compile(r"--push\b", re.I), "an image push (`--push`)"),
+    (re.compile(r"(?<![\w-])publish-(?:module|script|psresource|az\w+)", re.I), "a PowerShell publish cmdlet"),
 )
 #: The ``gh`` subcommands of a command whose PROGRAM is ``gh`` (``gh_writes``): the noun is the first positional word,
 #: the verb the first positional word after it. The tracker ones are the GitHub adapter's own writes
@@ -348,7 +362,7 @@ _SHELL_KEYWORDS = ("elif", "coproc", "function")
 #: stands for every ``gh`` rule (it replaced a bare ``pr``, which matched more commands).
 PREFILTER_WORDS = SHAPE_WORDS + ("branch", "create", "api", "gh", "issue", "label", "project", "terraform", "kubectl", "helm", "pulumi", "prod",
                                  "rebase", "reset", "rm", "find", "rmtree", "config", "remote", "hook", "gitdir",
-                                 "alias", "credential", "insteadof", "sshcommand", "include")
+                                 "alias", "credential", "insteadof", "sshcommand", "include", "remove-item", "delete")
 #: An MCP tool whose name carries one of these is refused during a run (a draft PR goes through the wrapper).
 MCP_WORDS = ("merge", "push", "release", "publish", "deploy", "create_or_update_file", "update_ref", "create_pull_request",
              "remove_sub_issue", "delete_project_item", "projects_write", "copilot", "update_pull_request",
@@ -473,6 +487,16 @@ _CONFIG_VALUE_OPTIONS = ("-f", "--file", "--blob", "--type", "--default", "--com
 _DESTRUCTIVE = re.compile(r"(?<![\w-])rm\s+(?:[^\n;&|]*\s)?(?:-[a-z]*r[a-z]*|--recursive)\b|(?<![\w-])find\b.*\s(?:-delete\b|-exec(?:dir)?\s+rm\b)|rmtree",
                           re.I | re.S)
 _MOVES = re.compile(r"(?<![\w-])(?:cd|pushd|popd)\b|\s-C\b|--git-dir\b|--work-tree\b")
+#: ``.NET`` file calls PowerShell can make, which no cmdlet name shows.
+_DOTNET_WRITE = re.compile(r"\[(?:system\.)?io\.(?:file|directory)(?:info)?\]\s*::\s*(?:write|append|delete|move|copy|replace|"
+                           r"create|open(?!read|text\b))\w*|\)\s*\.\s*(?:delete|moveto|copyto)\s*\(", re.I)
+_DOTNET_DELETE = re.compile(r"\[(?:system\.)?io\.directory(?:info)?\]\s*::\s*delete|"
+                            r"(?<![\w-])(?:get-item|get-childitem|gi|gci)(?![\w-])[^;\n]{0,400}\)\s*\.\s*delete\s*\(", re.I)
+#: ``.Delete(`` or ``% Delete`` anywhere in a line that also names a folder object, so one in a variable counts too.
+_DOTNET_METHOD_DELETE = re.compile(r"\.\s*delete\s*\(|(?:%|(?<![\w-])foreach-object)\s+delete\b", re.I)
+_DOTNET_FOLDER = re.compile(r"(?<![\w-])(?:get-item|get-childitem|gi|gci|ls|dir|directoryinfo|io\.directory)(?![\w-])", re.I)
+_PS_CONFIG_ASSIGN = re.compile(r"\$\{?env:git_config_(?:global|system)\}?\s*=", re.I)
+_PS_DRIVE = re.compile(r"^[A-Za-z]\w*:")
 
 
 def normalized(command):
@@ -489,7 +513,11 @@ def _texts(command):
 
 def _argv_commands(argv):
     """The commands an argv runs: ``[shell, -c…, script, args…]`` is the script and each later argument, else the
-    joined argv."""
+    joined argv. A PowerShell argv is the joined one and its script, so both are judged."""
+    if len(argv) >= 3 and re.search(r"(?:^|[\\/])(?:powershell|pwsh)(?:\.exe)?\Z", argv[0], re.I):
+        for k in range(1, len(argv) - 1):
+            if len(argv[k]) > 1 and argv[k][0] in "-/" and "command".startswith(argv[k][1:].lower()):
+                return [" ".join(argv), " ".join(argv[k + 1:])]
     if len(argv) >= 3 and os.path.basename(argv[0]) in _SHELLS:
         for k in range(1, len(argv) - 1):
             word = argv[k]
@@ -516,7 +544,72 @@ def _commands_of(payload):
                 found.extend(_argv_commands([str(c) for c in command]))
             elif isinstance(command, str) and command.strip():
                 found.append(command)
+    if _powershell_tool(payload):
+        found = [pwsh.as_posix(c) for c in found]
     return [c for c in dict.fromkeys(found) if c.strip()]
+
+
+def _powershell_tool(payload):
+    return _tool_of(payload).rsplit(".", 1)[-1] == "PowerShell"
+
+
+def _ps_writes(found, command, names, coarse=False):
+    """Whether the PowerShell reading of ``command`` (``found``) writes something ``names`` accepts: a redirect
+    target, an argument of a write cmdlet, a write cmdlet fed by a pipeline or a variable in a line that names it,
+    or a ``.NET`` file call in such a line. ``coarse``: any write at all in a line that names it."""
+    def hit(word):
+        return names(word.replace("\\", "/"))
+
+    named = any(hit(w) for call in found for w in [call.typed] + call.args)
+    writes = False
+    for call in found:
+        if any(hit(t) for t in call.redirects):
+            return True
+        writes = writes or bool(call.redirects)
+        if not call.writes():
+            continue
+        writes = True
+        values = call.values()
+        if any(hit(v) for v in values):
+            return True
+        if named and (not values or call.unknown_target() or any("$" in v for v in values)):
+            return True
+    if not (_DOTNET_WRITE.search(command) or (coarse and writes)):
+        return False
+    return named or hit(command)
+
+
+def _ps_destructive(command, found, ctx):
+    """Why a recursive ``Remove-Item`` (any alias) is refused, else ``None``: the rule of ``_destructive`` with
+    ``\\`` as a separator. A plain one inside a run worktree passes."""
+    if _DOTNET_DELETE.search(command) or (_DOTNET_METHOD_DELETE.search(command) and _DOTNET_FOLDER.search(command)):
+        return "a recursive delete through .NET"
+    removals = [c for c in found if c.name == "remove-item"]
+    fed = any(r.pipeline == c.pipeline and c.name == "get-childitem" and c.recursive() for r in removals for c in found)
+    if not fed and not any(r.recursive() for r in removals):
+        return None
+    if fed or len(found) != 1 or _DOTNET_WRITE.search(command):
+        return "a recursive delete chained with other commands or a change of directory"
+    unknown = "a recursive delete whose targets cannot be shown to be inside the worktree"
+    targets = found[0].targets()
+    if not targets or found[0].redirects:
+        return unknown
+    for word in targets:
+        if "$" in word or word.startswith("@"):
+            return unknown
+        word = word.replace("\\", "/")
+        expanded = None if "{" in word and len(word) > _MAX_BRACE_WORD else _expand_braces(word)
+        if expanded is None:
+            return "a recursive delete through a brace sequence or a brace list too long to check"
+        for target in expanded:
+            # A drive or provider path (``C:``, ``HKLM:``) is only a path of this disk on Windows.
+            drive = _PS_DRIVE.match(target)
+            if drive and not (_is_windows() and len(drive.group()) == 2 and target[2:3] == "/"):
+                return "a recursive delete outside the worktree"
+            problem = _delete_target_problem(target, "rm", ctx["worktrees"], ctx["cwd"])
+            if problem:
+                return problem
+    return None
 
 
 def _command_of(payload):
@@ -1111,13 +1204,16 @@ def _coarse_hook_only(command):
     return None
 
 
+_UNREAD = "a shell command the PowerShell reading could not check"
+
+
 def always_on(kind, payload, root=None):
     """What the call does that no agent may ever do, run or no run; else ``None``."""
     if kind == "shell":
         cwd = _cwd_of(payload)
-        for command in _commands_of(payload):
-            if _agent_call(command, cwd):
-                continue
+        commands = [c for c in _commands_of(payload) if not _agent_call(c, cwd)]
+        # The POSIX checks for every command first, so a fault of the PowerShell reading drops none of them.
+        for command in commands:
             hit = _executes_hook_only(command) or _coarse_hook_only(command)
             if hit:
                 return hit
@@ -1125,6 +1221,23 @@ def always_on(kind, payload, root=None):
             if (_shell_writes(command, _names_records)
                     or (_names_records(text) and _WRITE_INDICATORS.search(_writes_text(text)))):
                 return "a shell write to hook/CLI-owned run records"
+        for command in commands:
+            try:
+                found = pwsh.commands(command)
+                view = pwsh.view(found)
+                hit = _executes_hook_only(view) or _coarse_hook_only(view)
+                if hit:
+                    return hit
+                if _ps_writes(found, command, _names_records, coarse=True):
+                    return "a shell write to hook/CLI-owned run records"
+            except Exception:  # noqa: BLE001 - fail closed: a fault here would also skip the checks that follow
+                return _UNREAD
+        if _powershell_tool(payload):
+            # Respelling the backslashes loses a `\x61`-style escape that python would read.
+            raw = payload.get("tool_input")
+            command = raw.get("command") if isinstance(raw, dict) else None
+            if isinstance(command, str) and not _agent_call(pwsh.as_posix(command), cwd):
+                return _coarse_hook_only(command)
     elif kind == "edit":
         cwd = _cwd_of(payload)
         paths = _edit_paths(payload)
@@ -1223,13 +1336,23 @@ def _runs_approval_hook(command):
 def environment_always_on(kind, payload):
     """What the call does to remembered environment approvals that no agent may do; else ``None``."""
     if kind == "shell":
-        for command in _commands_of(payload):
-            if _agent_call(command, _cwd_of(payload)):
-                continue
+        commands = [c for c in _commands_of(payload) if not _agent_call(c, _cwd_of(payload))]
+        hooked = "a call of the hook that stores environment approvals"
+        written = "a shell write to the environment approval record"
+        for command in commands:
             if _runs_approval_hook(command):
-                return "a call of the hook that stores environment approvals"
+                return hooked
             if _writes_approvals(command):
-                return "a shell write to the environment approval record"
+                return written
+        for command in commands:
+            try:
+                found = pwsh.commands(command)
+                if _runs_approval_hook(pwsh.view(found)):
+                    return hooked
+                if _ps_writes(found, command, _names_approvals):
+                    return written
+            except Exception:  # noqa: BLE001 - fail closed
+                return _UNREAD
     elif kind == "edit":
         cwd = _cwd_of(payload) or os.getcwd()
         for path in _edit_paths(payload):
@@ -2121,7 +2244,8 @@ def classify(command, run, cwd=None):
         return parked
     if not command.strip() or _in_run_cli(command, cwd or run.get("worktree") or os.getcwd()):
         return None
-    tracker = next((what for is_tracker, what in gh_writes(command) if is_tracker), None)
+    tracker = next((what for text in (command, pwsh.view(pwsh.commands(command)))
+                    for is_tracker, what in gh_writes(text) if is_tracker), None)
     return (tracker, TRACKER_MARK) if tracker else None
 
 
@@ -2135,7 +2259,11 @@ def _classify_parked(command, run, cwd):
         return None
     if _in_run_cli(command, cwd):
         return None
-    texts = [_STASH_PUSH.sub("stash", _FLAG_EXCEPTIONS.sub(" ", t)) for t in _texts(command)]
+    calls = pwsh.commands(command)
+    view = pwsh.view(calls)
+    texts = [_STASH_PUSH.sub("stash", _FLAG_EXCEPTIONS.sub(" ", t)) for t in _texts(command) + _texts(view)]
+    if _PS_CONFIG_ASSIGN.search(command):
+        return ("a write to the global or system git config", None)
     if _SUBSTITUTION.search(command) and _SHAPE_PROGRAMS.search(normalized(command)):
         return ("a substitution (`$(…)`, a backtick, `${…}`, `$'…'` or `$\"…\"`) in a git, gh, package or deploy command", None)
     config_text = _EMPTY_CONFIG_ASSIGN.sub(" ", normalized(command))
@@ -2150,10 +2278,10 @@ def _classify_parked(command, run, cwd):
         for pattern, what in EXTRA_SHAPES:
             if pattern.search(text):
                 return (what, None)
-    parked_gh = next((what for is_tracker, what in gh_writes(command) if not is_tracker), None)
+    parked_gh = next((what for text in (command, view) for is_tracker, what in gh_writes(text) if not is_tracker), None)
     if parked_gh:
         return (parked_gh, None)
-    hit = _git_hijack(command)
+    hit = _git_hijack(command) or _git_hijack(view)
     if hit:
         return (hit, None)
     worktrees = _worktrees(run)
@@ -2165,7 +2293,7 @@ def _classify_parked(command, run, cwd):
             hooks.append(_hooks_dirs(worktrees + [cwd]))
         return _git_internal(word, hooks[0], cwd)
 
-    if _shell_writes(command, internal):
+    if _shell_writes(command, internal) or _ps_writes(calls, command, internal):
         return ("a write to a repository's config, hooks or worktree link", None)
     for text in texts:
         names_base = bool(base) and re.search(r"(?<![\w./-]){}(?![\w/-])".format(re.escape(base)), text) is not None
@@ -2173,7 +2301,8 @@ def _classify_parked(command, run, cwd):
             return ("a rebase onto the base branch {}".format(base), None)
         if re.search(r"(?<![\w-])reset\s+--hard\b", text, re.I) and (names_base or _branch(cwd) == base):
             return ("git reset --hard on the base branch", None)
-    hit = _destructive(command, {"worktrees": worktrees or [worktree], "cwd": cwd})
+    ctx = {"worktrees": worktrees or [worktree], "cwd": cwd}
+    hit = _destructive(command, ctx) or _ps_destructive(command, calls, ctx)
     return (hit, None) if hit else None
 
 
@@ -2213,7 +2342,7 @@ def _where(args, payload):
 
 
 #: A working-directory change in the same shell line: the verb then acts on a directory the guard did not judge.
-_CD_BEFORE = re.compile(r"(?<![\w.-])(?:cd|pushd|popd)(?![\w.-])|(?<![\w-])env\s+(?:\S+\s+)*?(?:-C|--chdir)(?![\w-])", re.I)
+_CD_BEFORE = re.compile(r"(?<![\w.-])(?:cd|pushd|popd|chdir|sl|set-location|push-location|pop-location)(?![\w.-])|(?<![\w-])env\s+(?:\S+\s+)*?(?:-C|--chdir)(?![\w-])", re.I)
 
 
 def _unquoted(command):

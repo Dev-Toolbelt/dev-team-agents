@@ -4,17 +4,16 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, dirname } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join, dirname, win32 } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import childProcess from "node:child_process"
 import fs from "node:fs"
 import { EventEmitter } from "node:events"
 import { syncBuiltinESMExports } from "node:module"
-import { win32 } from "node:path"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, "..", "..")
-const pluginModule = await import(join(repo, "opencode", "plugin", "dev-team-agents.ts"))
+const pluginModule = await import(pathToFileURL(join(repo, "opencode", "plugin", "dev-team-agents.ts")).href)
 const plugin2 = pluginModule.default
 const DevTeamAgents = plugin2.server
 const toolMap = JSON.parse(readFileSync(join(repo, "scripts", "lib", "tool-map.json"), "utf8"))
@@ -388,7 +387,7 @@ const makeStore = (dir) => {
   writeFileSync(join(core, "current"), "9.9.9\n")
   writeFileSync(
     join(lib, "self-heal.sh"),
-    ["#!/usr/bin/env bash", `printf '%s' "$1" > "${dir}/heal.arg"`, `cat > "${dir}/heal.stdin"`, `printf '%s' "$PWD" > "${dir}/heal.pwd"`].join("\n"),
+    ["#!/usr/bin/env bash", `printf '%s' "$1" > "${dir}/heal.arg"`, `cat > "${dir}/heal.stdin"`, `printf '%s' "$(pwd -W 2>/dev/null || pwd)" > "${dir}/heal.pwd"`].join("\n"),
   )
   writeFileSync(join(dir, ".dev-team-agents", "core-dir"), `${core}\n`)
 }
@@ -1510,15 +1509,11 @@ const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}
     syncBuiltinESMExports()
   }
 }
-const windowsOf = ({ on_path, env, files }) => {
-  const hits = [on_path.bash, on_path.git].filter(Boolean)
-  return { env: { ...env, Path: hits.map((hit) => win32.dirname(hit)).join(";") }, files: [...files, ...hits] }
-}
-
 for (const entry of bashTable) {
   test(`Windows bash resolution matches shells.py: ${entry.name}`, async () => {
-    const { plugin } = await load(makeProject())
-    await onPlatform(windowsOf(entry), async ({ spawned }) => {
+    const { plugin } = await load(entry.project ?? makeProject())
+    const env = { ...entry.env, Path: entry.path }
+    await onPlatform({ env, files: entry.files }, async ({ spawned }) => {
       await bashCall(plugin)
       assert.deepEqual(spawned.map(fileKey), entry.expected ? [fileKey(entry.expected)] : [])
     })
@@ -1554,6 +1549,7 @@ test("without Git Bash nothing is spawned or blocked, one notice is shown, and a
     assert.equal(toasts.length, 1)
     assert.equal(toasts[0].variant, "warning")
     assert.match(toasts[0].message, /Git Bash was not found.*OFF.*Git for Windows/)
+    assert.equal(toasts[0].duration, 30000)
     assert.equal(logs.filter((l) => l.level === "warn" && /Git Bash was not found/.test(l.message)).length, 1)
     add(bash)
     await bashCall(plugin, "c3")
@@ -1651,6 +1647,12 @@ test("the outer repository of a nested one is skipped too", async () => {
   const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\repo\\tools;D:\\real" }
   const files = ["C:\\repo\\.git", "C:\\repo\\sub\\.git", "C:\\repo\\tools\\bash.exe", REAL_BASH]
   assert.deepEqual(await spawnedOn({ env, files }, "C:\\repo\\sub"), [fileKey(REAL_BASH)])
+})
+
+test("a bin wrapper inside the project is not swapped in for a usr\\bin bash", async () => {
+  const bash = "D:\\Git\\usr\\bin\\bash.exe"
+  const files = [bash, "D:\\Git\\bin\\bash.exe"]
+  assert.deepEqual(await spawnedOn({ env: { Path: "D:\\Git\\usr\\bin" }, files }, "D:\\Git\\bin"), [fileKey(bash)])
 })
 
 test("a PATH entry wrapped in quotes is searched", async () => {
@@ -1798,4 +1800,114 @@ test("a delegation brief reaches the prompt hook with its parentage, unknown fai
   assert.equal((await sent("child", marker)).parent_id, "s1")
   assert.equal((await sent("broken", marker)).parent_id, "unknown")
   assert.equal("parent_id" in (await sent("child", "an ordinary prompt")), false)
+})
+
+const onWindowsWith = async (env, run) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")
+  const names = ["PATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA"]
+  const saved = names.map((name) => [name, process.env[name]])
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+  for (const name of names) delete process.env[name]
+  Object.assign(process.env, env)
+  try {
+    return await run()
+  } finally {
+    Object.defineProperty(process, "platform", platform)
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
+
+test("on Windows without Git Bash nothing is spawned or refused, and the user is warned once", async () => {
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED" })
+  const toasts = []
+  const logs = []
+  const stderr = []
+  const client = {
+    app: { log: async ({ body }) => void logs.push(body.message) },
+    tui: { showToast: async ({ body }) => void toasts.push(body) },
+    session: { messages: async () => ({ data: [] }), get: async () => ({ data: { title: "t" } }) },
+  }
+  const real = console.warn
+  console.warn = (message) => stderr.push(message)
+  try {
+    await onWindowsWith({ PATH: "" }, async () => {
+      const plugin = await DevTeamAgents({ client, directory: dir })
+      await bashCall(plugin, "c1")
+      await bashCall(plugin, "c2")
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+  } finally {
+    console.warn = real
+  }
+  assert.equal(ran(dir, "pre-tool-use"), false)
+  assert.equal(toasts.length, 1)
+  assert.equal(toasts[0].variant, "warning")
+  assert.match(toasts[0].message, /hooks and guards are OFF.*Install Git for Windows/)
+  assert.equal(stderr.length, 1)
+  assert.equal(logs.filter((message) => /Git Bash was not found/.test(message)).length, 1)
+})
+
+test("on Windows the dispatchers run from a PATH whose first bash is WSL's", { skip: process.platform !== "win32" }, async () => {
+  const dir = makeProject()
+  const root = join(plugin2.server.findGitBash([dir]), "..", "..")
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED: from PowerShell" })
+  const { plugin } = await load(dir)
+  await onWindowsWith(
+    { PATH: `${process.env.SystemRoot}\\System32;${join(root, "cmd")}`, ProgramFiles: process.env.ProgramFiles },
+    () => assert.rejects(bashCall(plugin), /BLOCKED: from PowerShell/),
+  )
+})
+
+test("2.x: on Windows without Git Bash, exactly one stderr line says the hooks are off", async () => {
+  const written = []
+  const real = { warn: console.warn, error: console.error }
+  console.warn = console.error = (...args) => written.push(args.join(" "))
+  try {
+    await onWindowsWith({ PATH: "" }, async () => {
+      const { dir, hooks, cleanup } = await setupV2()
+      await hooks["tool.execute.before"](toolEvent("bash", { command: "ls" }))
+      await hooks["tool.execute.before"](toolEvent("bash", { command: "ls" }, "call_2"))
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(ran(dir, "pre-tool-use"), false)
+      cleanup()
+    })
+  } finally {
+    Object.assign(console, real)
+  }
+  assert.equal(written.length, 1, written.join("\n"))
+  assert.match(written[0], /Git Bash was not found.*hooks and guards are OFF/)
+  assert.equal(written[0].includes("\n"), false)
+})
+
+test("session-start gets its own limit: longer on Windows, the default elsewhere", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const delays = await timersOf(() => plugin.event({ event: { type: "session.created", properties: { info: { id: "s1" } } } }))
+  assert.ok(existsSync(join(dir, "session-start.stdin")), "the hook ran")
+  assert.deepEqual(delays.filter((ms) => ms >= 1000), [process.platform === "win32" ? 20000 : 5000])
+})
+
+test("the prompt and post-tool limits are longer on Windows only", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const windows = process.platform === "win32"
+  const prompted = await timersOf(() =>
+    plugin["chat.message"]({ sessionID: "s1" }, { parts: [{ type: "text", text: "hello there" }] }),
+  )
+  assert.ok(prompted.includes(windows ? 30000 : 12000), String(prompted))
+  const finished = await timersOf(() =>
+    plugin["tool.execute.after"]({ tool: "bash", sessionID: "s1", callID: "c1" }, { output: "ok", metadata: { exit: 0 } }),
+  )
+  assert.ok(finished.includes(windows ? 20000 : 5000), String(finished))
+})
+
+test("the idle hook gets 30 s on Windows and keeps the task-board limit elsewhere", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const delays = await timersOf(() => plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } }))
+  assert.ok(delays.includes(process.platform === "win32" ? 30000 : 12000), String(delays))
 })

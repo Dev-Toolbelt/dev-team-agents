@@ -27,11 +27,14 @@ fi
 
 # The value becomes model context on every prompt, so it must be shaped like a language tag and
 # nothing more: at most two subtags, 20 characters, and only the first match in the file.
-LANG_TAG="$(grep -m1 -oE '"language"[[:space:]]*:[[:space:]]*"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}"' "$PREFS" 2>/dev/null \
-    | head -n1 | sed -E 's/.*"([^"]+)"$/\1/')"
+LANG_TAG=""
+lang_re='"language"[[:space:]]*:[[:space:]]*"([A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})"'
+while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $lang_re ]]; then LANG_TAG="${BASH_REMATCH[1]}"; break; fi
+done 2>/dev/null < "$PREFS"
 [ "${#LANG_TAG}" -le 20 ] || exit 0
-case "$(printf '%s' "$LANG_TAG" | tr '[:upper:]' '[:lower:]')" in
-    ""|en|en-*) exit 0 ;;
+case "$LANG_TAG" in
+    ""|[Ee][Nn]|[Ee][Nn]-*) exit 0 ;;
 esac
 
 echo "[DEVTEAM:LANGUAGE] Reply to the user in ${LANG_TAG} — every message, including the last one of a task and any fixed message a command says to output exactly (code, paths, versions, commands, placeholders and emoji stay as written). Only what a command says to output verbatim stays as written. Documents, code comments, commit messages and the session summary stay in English."

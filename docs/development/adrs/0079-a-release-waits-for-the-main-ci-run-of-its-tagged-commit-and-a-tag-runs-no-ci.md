@@ -1,8 +1,8 @@
 # ADR-0079: A release waits for the main CI run of its tagged commit, and a tag runs no CI
 
 **Date:** 2026-11-30
-**Status:** Accepted; amended by ADR-0108
-**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), and [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed)
+**Status:** Accepted; amended by ADR-0108, ADR-0119, ADR-0133 and ADR-0134
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed), [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md) (section 7: `python` waits only for the gates; Consequences: macOS runner requests per run), and [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md) (section 2: a release also needs the `macos-gate` status; sections 5 and 7: one Linux `provider-contracts` job; Consequences: no macOS runner in `ci.yml`)
 **Deciders:** dev-team-agents maintainers; `software-architect`
 **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
@@ -29,6 +29,7 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
    root job of the release `needs` it. It waits up to 90 minutes. A commit `main` never ran CI for is refused after five
    minutes, so **a release is always a commit of `main`**; a hotfix tag on another branch is not
    possible without changing this decision.
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `ci-passed` first runs `ci_runs.py require-status`: the tagged commit also needs a `macos-gate` commit status with state `success`.
 3. **No run of `main` is ever cancelled or superseded.** A push to `main` gets a concurrency group of
    its own commit, so a newer merge cannot take away the verdict a tag depends on. Pull-request runs
    still cancel the run they supersede.
@@ -44,6 +45,7 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
    naming the failed ones. `tests/test_ci_runs.py` checks both lists against `ALL_PROVIDERS`.
    > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** The macOS run is now the last step of Python shard 1, through `provider/run-contracts.sh`; there is no macOS job of its own.
    > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** There is no Linux provider-contract job at all. The macOS step runs every provider in `ALL_PROVIDERS` at Python 3.x, and no other leg runs provider contracts. CI stops exercising Linux provider contracts, a cost decision that leaves Linux installs documented but not tested here.
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** No CI job runs the contracts on macOS. One Linux job runs every provider, and the local Mac gate runs them on macOS.
 6. **The decisions live in a tested script, not in YAML.** `ci_runs.py` holds them as pure functions
    over the GitHub API's JSON; the workflows only call it.
 
@@ -66,6 +68,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `only_runner_loss`, and re-running failed jobs also re-runs the jobs that need them (GitHub docs,
   re-run workflows and jobs).
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** The `provider-contracts` job is removed, so only `python` needs `app-linux`; the two-stage order and the gates are otherwise unchanged.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The second stage is removed: `python` needs only the six gates. A failing `app-linux` still ends the run red, but it no longer stops the Python legs from starting.
 - **Matrices fail fast.** Each matrix sets `fail-fast: true` (it was `false`): the first failing leg
   cancels its siblings. Only the first failing leg of each matrix is reported (an OS, an
   interpreter or a provider); that loss was accepted.
@@ -82,6 +85,8 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `python` and `provider-contracts` need `app`, which needs neither.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** `app` is split into `app-linux` and `app-cross`; `python` and `provider-contracts` need `app-linux`, and each of the two needs exactly the gates.
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** `provider-contracts` no longer exists. `python` is the only matrix that needs `app-linux`, and it needs exactly the gates.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The test now requires `python`, `app-linux` and `app-cross` to need exactly the gates, and fails if any job waits for an app job.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `provider-contracts` exists again as one Linux job. It needs exactly the gates, and no job waits for it.
 
 ### 8. The tag name is checked inside the release (2026-12-10)
 
@@ -96,9 +101,13 @@ The per-job tag validation inside the release jobs stays as a second check that 
 
 - One full CI run per release less, and three macOS runner requests per CI run instead of five.
   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Three macOS runner requests per run now means two Python shards and one app leg.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** Four macOS runner requests per run: three Python shards and one app leg.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `ci.yml` asks for no macOS runner.
 - Coverage is unchanged: the commit a release publishes is the one CI tested, now required to be green.
   The release is stricter than before, since it can no longer publish beside a red CI.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** CI no longer covers macOS. The `macos-gate` status is the maintainer's statement that the local gate passed.
 - A burst of merges runs one full CI per commit, macOS included, because no `main` run is cancelled.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** That CI run no longer includes macOS.
 - `ci-retry.yml` acts only once it is on the default branch, since `workflow_run` runs the default
   branch's copy. Whether a re-run requested with `GITHUB_TOKEN` fires `workflow_run` again, so that
   attempts 2 to 4 chain, is not confirmed; if it does not, one automatic retry happens and
@@ -114,6 +123,7 @@ The per-job tag validation inside the release jobs stays as a second check that 
 - (2026-12-09) A red run shows only the first failing leg of each matrix (an OS, an interpreter or a
   provider), and a red app leg leaves every Python and provider-contract leg `skipped`, unseen until a
   re-run. The other legs need a re-run to be seen.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** A red app leg no longer leaves the Python legs `skipped`; only a red gate does.
 - (2026-12-09) If branch protection or a ruleset is added later, a failed gate leaves the matrix jobs
   `skipped`, and GitHub counts `skipped` as passing for a required check. The required checks must then
   include all six gate jobs and the app legs (`security-scan` above all), or one summary job that fails unless every job

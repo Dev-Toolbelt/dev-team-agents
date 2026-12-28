@@ -2,8 +2,8 @@ name: Retry runner loss
 
 # When a CI or Release run ends in failure, re-run its failed jobs if, and only if, every one
 # of them failed because no hosted runner picked it up ("The job was not acquired by Runner of
-# type hosted even after multiple attempts"). That loss hit the macOS jobs again and again, and
-# each one used to need a manual re-run before a release could finish. Any other failure, a
+# type hosted even after multiple attempts"). Without this, each such loss needs a manual re-run
+# before a release can finish. Any other failure, a
 # failing test above all, is left red. The decision is `retry-runner-loss` in
 # .github/scripts/ci/ci_runs.py, covered by tests/test_ci_runs.py; it stops at attempt 4.
 #

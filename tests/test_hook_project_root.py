@@ -69,6 +69,7 @@ class ProviderParityTest(unittest.TestCase):
 
     def test_the_opencode_plugin_runs_its_hooks_from_the_project_directory(self):
         source = (REPO_ROOT / "opencode" / "plugin" / "dev-team-agents.ts").read_text(encoding="utf-8")
+        # `bash` is a variable: on Windows it is the Git Bash the plugin found, never the WSL one on PATH.
         spawns = re.findall(r"spawn\(bash, bashArgs\(script\), \{([^}]*)\}", source)
         self.assertTrue(spawns, "the plugin no longer spawns its hooks with bash")
         # Every spawn in the file is one of these, so none can run a hook from another folder.

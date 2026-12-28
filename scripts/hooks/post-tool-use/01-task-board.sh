@@ -14,7 +14,7 @@
 # Exits 0 always, prints nothing.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # A shell call, an edit or an MCP call is never ours (02-pr-created.sh handles those): leave before any
 # whole-payload match runs over what can be a very large tool result. The tool name sits in the
 # head of every provider's payload, before the tool's input and output.
@@ -23,7 +23,7 @@ FIRST_TOOL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ "$HEAD" =~ $FIRST_TOOL_RE ]]; then
     # Only the FIRST tool key counts: a later one can sit inside an agent's quoted prompt.
     case "${BASH_REMATCH[2]}" in
-        Bash|bash|mcp__*|Edit|MultiEdit|Write|NotebookEdit|apply_patch|edit|write|multiedit|patch) exit 0 ;;
+        Bash|bash|PowerShell|mcp__*|Edit|MultiEdit|Write|NotebookEdit|apply_patch|edit|write|multiedit|patch) exit 0 ;;
     esac
 fi
 TODO_RE='"tool_name"[[:space:]]*:[[:space:]]*"(TodoWrite|TaskCreate|TaskUpdate)"'
@@ -46,8 +46,11 @@ else
     exit 0
 fi
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 if [ "$MODE" = "todo" ]; then
     devteam_task_board_record "$INPUT" >/dev/null 2>&1

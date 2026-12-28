@@ -12,16 +12,20 @@
 # get the additionalContext nudge as before.
 set -euo pipefail
 
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+HOOK_DIR="$(cd "${_HERE}/../lib" && pwd)"
 # shellcheck source=../lib/touched-paths.sh
 source "$HOOK_DIR/touched-paths.sh"
 # shellcheck source=../lib/shell-text.sh
 source "$HOOK_DIR/shell-text.sh"
 
-INPUT=$(cat)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 
 case "$INPUT" in
     *'"tool_name":"Bash"'*|*'"tool_name": "Bash"'*) ;;
+    *'"tool_name":"PowerShell"'*|*'"tool_name": "PowerShell"'*) ;;
     *'"tool":"bash"'*|*'"tool": "bash"'*) ;;
     *) exit 0 ;;
 esac
@@ -184,7 +188,19 @@ classify() {
 # Each pipeline/list segment is judged on its own, so `cd app && npm test`,
 # `docker exec x sh -c "pnpm test:run"` and `a | b` are all seen as commands.
 is_full_suite() {
-    local cmd="$1" line kept
+    local cmd="$1" line kept bare
+    # No runner name anywhere once the quotes are gone means no line below can name one: answered
+    # without starting tr, sed or awk. Short commands only; bash substitution is slow on long ones.
+    # `cargo` and `pnpm` are covered by `*go*` and `*npm*`.
+    if [ "${#cmd}" -le 4096 ]; then
+        bare=${cmd//\"/}
+        bare=${bare//\'/}
+        bare=${bare//\`/}
+        case "$bare" in
+            *jest*|*vitest*|*pytest*|*py.test*|*phpunit*|*pest*|*rspec*|*python*|*php*|*poetry*|*uv*|*pipenv*|*bundle*|*go*|*gradle*|*flutter*|*make*|*composer*|*npm*|*yarn*|*bun*) ;;
+            *) return 1 ;;
+        esac
+    fi
     cmd=$(printf '%s' "$cmd" | tr -d "\"'\`" \
         | sed -E 's/(^|[[:space:]])(sh|bash|zsh|dash) -c /\n/g; s/&&|\|\||;|\||\$\(|\(|\)/\n/g')
     # Only a line with a runner word can be a full-suite run (classify acts on the basename of a word it finds in the

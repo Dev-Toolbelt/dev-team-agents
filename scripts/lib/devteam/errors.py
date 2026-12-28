@@ -4,7 +4,8 @@ The contract is part of the CLI's public surface: the Electron app and any CI
 script reads it, so a code never changes meaning once released.
 
     0  success
-    1  findings — the command ran and reported a problem it did not fix
+    1  findings — the command ran and reported a problem it did not fix; also a command whose stdout
+       reader closed before the result was written (a change may already have been applied)
     2  usage error — bad arguments, unknown subcommand, malformed client declaration
     3  environment error — no store, no version, unreadable directory, a store whose
        one-time layout migration a declared client may not perform

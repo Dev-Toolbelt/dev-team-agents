@@ -30,9 +30,11 @@
 # Every function returns 0 (or 1 from _read for "no record") and prints nothing on failure.
 
 # shellcheck source=scripts/hooks/lib/data-dirs.sh
-. "$(dirname "${BASH_SOURCE[0]}")/data-dirs.sh"
+_ST_LIB_DIR="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_ST_LIB_DIR" != "${BASH_SOURCE[0]}" ] || _ST_LIB_DIR=.
+. "$_ST_LIB_DIR/data-dirs.sh"
 # shellcheck source=scripts/hooks/lib/context-hints.sh
-. "$(dirname "${BASH_SOURCE[0]}")/context-hints.sh"
+. "$_ST_LIB_DIR/context-hints.sh"
 
 DEVTEAM_SESSION_TOUCHED_DIR_NAME=".session-touched"
 DEVTEAM_SESSION_TOUCHED_MAX_BYTES=262144
@@ -54,44 +56,49 @@ devteam_session_touched_session() {
     devteam_hints_session_id "$1"
 }
 
-# The tree's real root, its main checkout's real root and the state dir, as three lines; nothing on failure.
+# The tree's real root, its main checkout's real root and the state dir, in _ST_ROOT, _ST_MAIN and
+# _ST_STATE; 1 on failure. Remembered for the last tree asked about: every function below needs them.
+_ST_KEY=""
 _devteam_st_roots() {
-    local root="$1" common main state
-    [ -n "$root" ] || return 0
-    common="$(git -C "$root" rev-parse --git-common-dir 2>/dev/null)" || return 0
-    common="$(cd "$root" 2>/dev/null && cd "$common" 2>/dev/null && pwd -P)" || return 0
-    main="$(cd "$common/.." 2>/dev/null && pwd -P)" || return 0
-    root="$(cd "$root" 2>/dev/null && pwd -P)" || return 0
-    state="$(devteam_state_dir "$main" 2>/dev/null || true)"
-    [ -n "$state" ] || return 0
-    printf '%s\n%s\n%s\n' "$root" "$main" "$state"
+    local root="$1" common
+    [ -n "$root" ] || return 1
+    [ "$root" != "$_ST_KEY" ] || return 0
+    _ST_KEY=""
+    common="$(git -C "$root" rev-parse --git-common-dir 2>/dev/null)" || return 1
+    case "$common" in
+        /* | [A-Za-z]:*) ;;
+        *) common="$root/$common" ;;
+    esac
+    devteam_realdir_var "$common" || return 1
+    devteam_realdir_var "$DT_DIR/.." || return 1
+    _ST_MAIN="$DT_DIR"
+    devteam_realdir_var "$root" || return 1
+    _ST_ROOT="$DT_DIR"
+    devteam_state_dir_var "$_ST_MAIN" 2>/dev/null || true
+    _ST_STATE="$DT_DIR"
+    [ -n "$_ST_STATE" ] || return 1
+    _ST_SUFFIX=""
+    if [ "$_ST_ROOT" != "$_ST_MAIN" ]; then
+        _ST_SUFFIX="$(printf '%s' "$_ST_ROOT" | git hash-object --stdin 2>/dev/null)"
+        [ -n "$_ST_SUFFIX" ] && _ST_SUFFIX="@${_ST_SUFFIX:0:12}"
+    fi
+    _ST_KEY="$root"
 }
 
 devteam_session_touched_state_dir() {
-    _devteam_st_roots "$1" | sed -n 3p
+    _devteam_st_roots "$1" || return 0
+    printf '%s\n' "$_ST_STATE"
 }
 
-# The tree's record-name suffix: empty for the main checkout, `@<hash>` for a linked worktree.
-_devteam_st_tree_suffix() {
-    local roots root main tree
-    roots="$(_devteam_st_roots "$1")"
-    [ -n "$roots" ] || return 1
-    root="$(printf '%s\n' "$roots" | sed -n 1p)"
-    main="$(printf '%s\n' "$roots" | sed -n 2p)"
-    [ "$root" = "$main" ] && return 0
-    tree="$(printf '%s' "$root" | git hash-object --stdin 2>/dev/null | cut -c1-12)"
-    [ -n "$tree" ] || return 1
-    printf '@%s' "$tree"
-}
-
-# The record file for <session> in the tree at <tree-root>; prints nothing when it cannot be placed.
+# The record file for <session> in the tree at <tree-root>, in _ST_FILE ("" when it cannot be placed).
+# The name's suffix is empty for the main checkout, `@<hash>` for a linked worktree.
 _devteam_st_file() {
-    local session="$1" root="$2" state suffix
+    local session="$1" root="$2"
+    _ST_FILE=""
     [[ "$session" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 0
-    state="$(devteam_session_touched_state_dir "$root")"
-    [ -n "$state" ] || return 0
-    suffix="$(_devteam_st_tree_suffix "$root")" || return 0
-    printf '%s/%s/%s%s' "$state" "$DEVTEAM_SESSION_TOUCHED_DIR_NAME" "$session" "$suffix"
+    _devteam_st_roots "$root" || return 0
+    [ "$_ST_ROOT" = "$_ST_MAIN" ] || [ -n "$_ST_SUFFIX" ] || return 0
+    _ST_FILE="$_ST_STATE/$DEVTEAM_SESSION_TOUCHED_DIR_NAME/$session$_ST_SUFFIX"
 }
 
 # Only plain repo-relative paths are recorded: no control characters, no absolute or parent-relative path.
@@ -99,7 +106,8 @@ _devteam_st_path_ok() {
     local p="$1"
     [ -n "$p" ] && [ "${#p}" -le "$DEVTEAM_SESSION_TOUCHED_MAX_PATH" ] || return 1
     case "$p" in /* | ../* | */../* | */.. | ..) return 1 ;; esac
-    [ "$(printf '%s' "$p" | LC_ALL=C tr -d '\000-\037\177'; printf x)" = "${p}x" ] || return 1
+    local LC_ALL=C
+    case "$p" in *[$'\001'-$'\037'$'\177']*) return 1 ;; esac
     return 0
 }
 
@@ -122,9 +130,10 @@ devteam_session_touched_prune_markers() {
 devteam_session_touched_record() {
     local session="$1" root="$2" file dir p fresh=0 size
     shift 2
-    file="$(_devteam_st_file "$session" "$root")"
+    _devteam_st_file "$session" "$root"
+    file="$_ST_FILE"
     [ -n "$file" ] || return 0
-    dir="$(dirname "$file")"
+    dir="${file%/*}"
     [ -L "$dir" ] && return 0
     [ -L "$file" ] && return 0
     [ -d "$file" ] && return 0
@@ -133,7 +142,8 @@ devteam_session_touched_record() {
     [ -f "$file" ] || fresh=1
     [ "$fresh" = "1" ] && _devteam_st_prune "$dir" '[A-Za-z0-9]*'
     size=0
-    [ -f "$file" ] && size="$(wc -c <"$file" | tr -d ' ')"
+    [ -f "$file" ] && size="$(wc -c <"$file")"
+    size="${size//[[:space:]]/}"
     [ "${size:-0}" -lt "$DEVTEAM_SESSION_TOUCHED_MAX_BYTES" ] 2>/dev/null || return 0
     for p in "$@"; do
         p="${p#./}"
@@ -152,22 +162,24 @@ _devteam_st_cat() {
 
 devteam_session_touched_read() {
     local file
-    file="$(_devteam_st_file "$1" "$2")"
-    [ -n "$file" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ ! -L "$(dirname "$file")" ] || return 1
+    _devteam_st_file "$1" "$2"
+    file="$_ST_FILE"
+    [ -n "$file" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ ! -L "${file%/*}" ] || return 1
     _devteam_st_cat "$file"
 }
 
 devteam_session_touched_others() {
     local session="$1" root="$2" own dir suffix f name seen=0
-    own="$(_devteam_st_file "$session" "$root")"
+    _devteam_st_file "$session" "$root"
+    own="$_ST_FILE"
     [ -n "$own" ] || return 0
-    dir="$(dirname "$own")"
+    dir="${own%/*}"
     [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
-    suffix="$(_devteam_st_tree_suffix "$root")" || return 0
+    suffix="$_ST_SUFFIX"
     for f in "$dir"/*; do
         [ "$f" != "$own" ] || continue
         [ -f "$f" ] && [ ! -L "$f" ] || continue
-        name="$(basename "$f")"
+        name="${f##*/}"
         if [ -n "$suffix" ]; then
             case "$name" in *"$suffix") ;; *) continue ;; esac
         else

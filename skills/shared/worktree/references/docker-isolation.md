@@ -118,7 +118,7 @@ socket (the Docker socket included) is blocked even read-only.
 <!-- snippet:check -->
 ```bash
 CONFIG=$(docker compose -p "${COMPOSE_PROJECT_NAME:?}" "$@" -f docker-compose.worktree.yml --profile '*' config --format json) || exit 1
-printf '%s' "$CONFIG" | python3 -c '
+printf '%s' "$CONFIG" | python3 -X utf8 -c '
 import json, os, stat, sys
 project, config, blocked = sys.argv[1], json.load(sys.stdin), []
 def real(path):
@@ -185,6 +185,9 @@ docker compose -p "${COMPOSE_PROJECT_NAME:?}" "$@" -f docker-compose.worktree.ym
 ```bash
 docker compose -p "${COMPOSE_PROJECT_NAME:?}" "$@" -f docker-compose.worktree.yml exec <service> <command>
 ```
+
+In Git Bash, prefix this one command with `MSYS_NO_PATHCONV=1` when an argument is an absolute path inside the
+container, or it is rewritten to a Windows path. Never `export` it: git then fails on `/c/...` paths.
 
 Never `docker exec` a main-stack container name for worktree work.
 

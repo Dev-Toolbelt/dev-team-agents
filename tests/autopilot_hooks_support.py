@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from devteam_support import BASH, REPO_ROOT, requires_bash
-from test_autopilot_cli import PROMPT_PAYLOADS, SESSION, AutopilotCase
+from autopilot_cli_support import PROMPT_PAYLOADS, SESSION, AutopilotCase
 
 from devteam import autopilot, project, providers
 

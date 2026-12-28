@@ -3365,7 +3365,8 @@ export type WorkflowEvent =
     }
   | {
       readonly event: 'activity';
-      readonly step: string;
+      /** `null` for a message about the run as a whole (preparing the folder, a warning at start). */
+      readonly step: string | null;
       readonly message: string;
       readonly level: WorkflowActivityLevel;
       /** More than the line says: the command behind a shell line, or a file's full path. Text, redacted by the CLI. */
@@ -3409,7 +3410,8 @@ export interface WorkflowStepState extends WorkflowStepSummary {
 export interface WorkflowActivityEntry {
   /** Increases by one per entry for the whole run, so a renderer can tell which it already has. */
   readonly seq: number;
-  readonly step: string;
+  /** `null` for a message about the run as a whole. */
+  readonly step: string | null;
   readonly message: string;
   readonly level: WorkflowActivityLevel;
   /** What the line opens when clicked; absent when the line already says everything. */

@@ -347,7 +347,7 @@ const CLEANUP_REASONS: ReadonlySet<string> = new Set([
   'merged', 'pr_merged', 'prunable', 'stale', 'no_integration', 'prs_unavailable', 'integration_unavailable', 'pr_list_truncated',
   'open_pr_base', 'recent_activity', 'filters_present', 'unsafe_name', 'activity_unknown', 'open_prs_unavailable', 'not_absolute',
   'git_failed', 'timeout', 'protected', 'protection_unknown', 'autopilot_run_active', 'sprint_run_active', 'session_active',
-  'use_unknown',
+  'use_unknown', 'in_use', 'partially_removed', 'restore_failed',
 ]);
 
 /** The reason the CLI gave, in words; a code the app has no words for is shown as the CLI sent it. */

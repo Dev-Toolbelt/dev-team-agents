@@ -14,8 +14,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
 import { placeOfSection } from './runsSupport.js';
-import type { OperationResult, WorkflowHistory, WorkflowHistoryEntry } from '../../src/shared/api.js';
-import { fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
+import type { OperationResult, WorkflowHistory, WorkflowHistoryEntry, WorkflowRunRecord } from '../../src/shared/api.js';
+import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
 
 afterEach(() => {
   cleanup();
@@ -351,5 +351,46 @@ describe('a folder that is gone', () => {
     await user.click(screen.getByRole('button', { name: 'More actions for Site' }));
     expect(await screen.findByRole('menuitem', { name: 'Resume' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Run again' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a past run with no failed step', () => {
+  const pending: WorkflowRunRecord = { workflow: 'logo-kit', run_id: 'r1', provider: 'claude', repository: null, visibility: null, mode: null, options: {}, answers: {}, steps: [], resumable: false };
+  const open = async (status: 'failed' | 'cancelled') => {
+    const user = userEvent.setup();
+    const fake = bridge(vi.fn(() => Promise.resolve(page([entry('r1', { status })]))));
+    vi.mocked(fake.workflowStatus).mockResolvedValue(ok({ run: pending }));
+    render(<Shell />);
+    await user.click(await screen.findByRole('button', { name: 'Open Logo Kit · r1.png' }));
+  };
+
+  it('reads as failed when the history says it failed before any step', async () => {
+    await open('failed');
+    expect(await screen.findByText('The run failed before its first step finished.')).toBeInTheDocument();
+    expect(screen.getByText('No reason was recorded for this failure.')).toBeInTheDocument();
+  });
+
+  it('stays cancelled when the history says it was cancelled', async () => {
+    await open('cancelled');
+    expect(await screen.findByText('You stopped this run before it finished.')).toBeInTheDocument();
+    expect(screen.queryByText('The run failed before its first step finished.')).not.toBeInTheDocument();
+  });
+});
+
+describe('a zip being saved from the row', () => {
+  it('says Saving until the save answers', async () => {
+    const user = userEvent.setup();
+    const save = deferred<{ saved: false; cancelled: true }>();
+    const fake = bridge(vi.fn(() => Promise.resolve(page([entry('r1')]))));
+    vi.mocked(fake.saveToolResults).mockReturnValue(save.promise);
+    render(<Shell />);
+    await user.click(await screen.findByRole('button', { name: 'More actions for Logo Kit · r1.png' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download .zip' }));
+    expect(await screen.findByText('Saving…')).toBeInTheDocument();
+    await act(() => {
+      save.resolve({ saved: false, cancelled: true });
+      return save.promise.then(() => undefined);
+    });
+    await waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument());
   });
 });

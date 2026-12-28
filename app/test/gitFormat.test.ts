@@ -325,6 +325,13 @@ describe('worktree cleanup badges', () => {
     expect(label('unsafe_name')?.label).toBe('Unsafe name');
   });
 
+  it('words the three Windows probe reasons and the partial removal', async () => {
+    const { cleanupReasonText } = await import('../src/renderer/git/format.js');
+    expect(cleanupReasonText('in_use')).toBe('a program is using its folder; close it and try again');
+    expect(cleanupReasonText('restore_failed')).toBe('the in-use check could not give the folder its name back:');
+    expect(cleanupReasonText('partially_removed')).toBe('the removal failed part-way; this folder was left behind:');
+  });
+
   it('shows nothing for the viewed worktree and a generic label with the raw reason otherwise', async () => {
     const { worktreeCleanupBadge } = await import('../src/renderer/git/format.js');
     expect(worktreeCleanupBadge(status(false, 'current'), 7)).toBeNull();
