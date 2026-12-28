@@ -1,5 +1,6 @@
 ---
 description: Print the installed dev-team-agents version, in the session-start banner layout
+argument-hint: []
 model: haiku
 ---
 
