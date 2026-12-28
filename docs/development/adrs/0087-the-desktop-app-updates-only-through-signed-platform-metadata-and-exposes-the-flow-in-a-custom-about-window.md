@@ -1,7 +1,7 @@
 # ADR-0087: The desktop app updates only through signed platform metadata and exposes the flow in a custom About window
 
 **Date:** 2026-12-02
-**Status:** Accepted
+**Status:** Accepted; decision 5 amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md)
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `app/src/main/*update*`, `app/src/main/*about*`, `app/src/preload/*about*`, `app/src/renderer/about/*`, `app/electron-builder.yml`, `.github/workflows/release.yml`
 
@@ -44,6 +44,7 @@ the publisher and an update release that carries verified platform metadata from
    builds publish the macOS archive and `latest-mac.yml`; Authenticode-valid Windows builds publish
    the NSIS package and `latest.yml`. Missing signing credentials may still produce the ADR-0027
    manual beta artifacts, but never trusted updater metadata.
+   > **Amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** For macOS, the pipeline no longer verifies the signature. `helpers/mac-release.sh` verifies it on the maintainer's Mac before it uploads anything, and CI checks the commit, the digests and `latest-mac.yml` before it publishes them. A manual beta without signing credentials is now possible only for Windows, whose rule does not change.
 6. Application update state and framework update state remain separate in names, types, IPC
    channels, UI copy, and tests.
 

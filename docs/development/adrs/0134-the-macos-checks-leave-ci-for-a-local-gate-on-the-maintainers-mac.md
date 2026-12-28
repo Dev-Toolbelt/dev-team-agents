@@ -1,7 +1,7 @@
 # ADR-0134: The macOS checks leave CI for a local gate on the maintainer's Mac
 
 **Date:** 2026-12-28
-**Status:** Accepted; amends ADR-0028 (tap publish), ADR-0079 (sections 2, 5 and 7), ADR-0097 (matrix counts), ADR-0108 (sections 4 to 8), ADR-0119 (sections 1, 3, 4, 5 and 6) and ADR-0133 (decisions 3 and 5)
+**Status:** Accepted; amends ADR-0028 (tap publish), ADR-0079 (sections 2, 5 and 7), ADR-0097 (matrix counts), ADR-0108 (sections 4 to 8), ADR-0119 (sections 1, 3, 4, 5 and 6) and ADR-0133 (decisions 3 and 5); decision 1 amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md)
 **Deciders:** dev-team-agents maintainers; `software-architect`; `devops-specialist`
 **Applies to:** `helpers/mac-gate.sh`, `helpers/git-hooks/pre-push`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/scripts/ci/ci_runs.py`, `.github/scripts/ci/provider/run-contracts.sh`, `tests/test_mac_gate.py`, `tests/test_ci_runs.py`
 
@@ -22,6 +22,7 @@ The maintainer who pushes `main` works on a Mac that can run them.
    moves to `ubuntu-latest`. `app-build-mac` is the one exception and stays on `macos-latest` until phase 2 of
    `docs/development/plan-macos-off-ci.md` replaces it, which is a decision of its own. A test names that
    exception and fails for any other macOS runner.
+   > **Amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** The exception is gone. `app-collect-mac`, on Ubuntu, replaces `app-build-mac`, and the test allows no macOS runner.
 2. **A local gate runs what the CI macOS jobs ran, and nothing more.** `helpers/mac-gate.sh` runs the desktop
    app tests (`APP_CHECKS=tests-only`), the full Python suite and the contracts of every provider, with the
    CI scripts of the commit under test. The CI jobs that never ran on macOS, lint among them, stay in CI only.
@@ -108,6 +109,7 @@ The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been meas
 
 ### Neutral
 - `ci-retry.yml` stays. A runner can be lost on any system, and `app-build-mac` still asks for macOS.
+  > **Amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** No job asks for macOS any more. The first reason still holds.
 - The three Python shards stay, on Windows and on the Linux 3.9 floor. The gate does not use shards.
 - `python-timings-macos.json` stays, because the gate orders the modules with it. Nothing refreshes it
   now: CI has no macOS shard to measure, and the gate does not write timings.
@@ -128,3 +130,4 @@ The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been meas
 - GitHub assigns macOS runners reliably, or the project gets a dedicated one.
 - A second maintainer starts to push `main` or release tags.
 - Phase 2 replaces `app-build-mac`, which removes the exception in decision 1.
+  > **Amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** Done.

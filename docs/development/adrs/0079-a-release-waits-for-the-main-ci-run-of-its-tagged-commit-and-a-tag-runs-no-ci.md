@@ -1,8 +1,8 @@
 # ADR-0079: A release waits for the main CI run of its tagged commit, and a tag runs no CI
 
 **Date:** 2026-11-30
-**Status:** Accepted; amended by ADR-0108, ADR-0119, ADR-0133 and ADR-0134
-**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed), [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md) (section 7: `python` waits only for the gates; Consequences: macOS runner requests per run), and [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md) (section 2: a release also needs the `macos-gate` status; sections 5 and 7: one Linux `provider-contracts` job; Consequences: no macOS runner in `ci.yml`)
+**Status:** Accepted; amended by ADR-0108, ADR-0119, ADR-0133, ADR-0134 and ADR-0135
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run), [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md) (section 5: no Linux provider-contract job; section 7: `provider-contracts` removed), [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md) (section 7: `python` waits only for the gates; Consequences: macOS runner requests per run), [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md) (section 2: a release also needs the `macos-gate` status; sections 5 and 7: one Linux `provider-contracts` job; Consequences: no macOS runner in `ci.yml`), and [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md) (section 2: the macOS app is built before the tag)
 **Deciders:** dev-team-agents maintainers; `software-architect`
 **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
@@ -30,6 +30,7 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
    minutes, so **a release is always a commit of `main`**; a hotfix tag on another branch is not
    possible without changing this decision.
    > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `ci-passed` first runs `ci_runs.py require-status`: the tagged commit also needs a `macos-gate` commit status with state `success`.
+   > **Amended 2026-12-28 by [ADR-0135](0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** The macOS app is the exception to "builds nothing": `helpers/mac-release.sh` builds it before the tag exists and uploads it to a draft release. The script requires the same green CI run of `main`, and the workflow still publishes nothing before `ci-passed`.
 3. **No run of `main` is ever cancelled or superseded.** A push to `main` gets a concurrency group of
    its own commit, so a newer merge cannot take away the verdict a tag depends on. Pull-request runs
    still cancel the run they supersede.
