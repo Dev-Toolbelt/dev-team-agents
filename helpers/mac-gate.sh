@@ -166,11 +166,20 @@ cleanup() {
 
 # clean_env <name> <command…>: allowlisted environment, HOME and TMPDIR of its own.
 clean_env() {
-  local name="$1"
+  local dir
+  # Neutral names: a part's name in a path (".../python/tmp") makes the hook guards under test
+  # read a command that names it as an interpreter line.
+  case "$1" in
+    git) dir="p0" ;;
+    app) dir="p1" ;;
+    python) dir="p2" ;;
+    contracts) dir="p3" ;;
+    *) die "unknown part: $1" ;;
+  esac
   shift
-  mkdir -p "$WORK/$name/home" "$WORK/$name/tmp"
+  mkdir -p "$WORK/$dir/home" "$WORK/$dir/tmp"
   env -i \
-    PATH="$GATE_PATH" HOME="$WORK/$name/home" TMPDIR="$WORK/$name/tmp" \
+    PATH="$GATE_PATH" HOME="$WORK/$dir/home" TMPDIR="$WORK/$dir/tmp" \
     USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash LANG=en_US.UTF-8 CI=true \
     npm_config_cache="$STATE/npm-cache" \
     "$@"
@@ -203,7 +212,7 @@ py_jobs() {
 }
 
 run_gate() {
-  local start=$SECONDS base failed="" python_pid app_pid contracts_pid name
+  local start=$SECONDS base failed="" name
   require_node
   # A rerun that does not pass must not leave an older pass standing.
   rm -f "$STATE/passes/$TREE"
@@ -225,15 +234,13 @@ run_gate() {
   # Nothing under test may reach back into the source repository.
   clean_env git git -C "$WORK/repo" remote remove origin
 
-  start_part python env PY_SHARD=1 PY_SHARDS=1 PY_JOBS="$(py_jobs)" bash .github/scripts/ci/03-python.sh
-  python_pid=$LAST_PID
+  # One at a time: the app's renderer tests miss their timeouts beside the Python suite.
   start_part app env APP_CHECKS=tests-only bash .github/scripts/ci/05-app.sh
-  app_pid=$LAST_PID
-  wait "$python_pid" || failed="$failed python"
-  wait "$app_pid" || failed="$failed app"
+  wait "$LAST_PID" || failed="$failed app"
+  start_part python env PY_SHARD=1 PY_SHARDS=1 PY_JOBS="$(py_jobs)" bash .github/scripts/ci/03-python.sh
+  wait "$LAST_PID" || failed="$failed python"
   start_part contracts env PROVIDERS="claude opencode codex" bash .github/scripts/ci/provider/run-contracts.sh
-  contracts_pid=$LAST_PID
-  wait "$contracts_pid" || failed="$failed contracts"
+  wait "$LAST_PID" || failed="$failed contracts"
   PIDS=""
 
   if [ -n "$failed" ]; then
