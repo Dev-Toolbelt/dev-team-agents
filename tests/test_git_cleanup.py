@@ -14,9 +14,12 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import sys
 import time
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from devteam_support import requires_shebangs
 
@@ -28,6 +31,50 @@ from devteam.integrations import http as integration_http
 
 LINK = {"account": {"api_url": "https://api.github.com"}, "project": {}}
 sh = base.sh
+
+
+class ProbeInterruptTest(unittest.TestCase):
+    """An interrupt during the probe's retries must not leave a folder under the probe name silently."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.real = os.path.join(self._tmp.name, "wt")
+        os.mkdir(self.real)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _interrupt_during_retries(self, back_ok_on_extra):
+        real_rename = os.rename
+        calls = []
+
+        def rename(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                return real_rename(source, target)
+            if len(calls) == 2 or not back_ok_on_extra:
+                raise PermissionError("held")
+            return real_rename(source, target)
+
+        def sleep(_delay):
+            raise KeyboardInterrupt
+
+        with unittest.mock.patch.object(git_cleanup.os, "rename", side_effect=rename), \
+                unittest.mock.patch.object(git_cleanup.time, "sleep", side_effect=sleep):
+            return git_cleanup._probe_held(self.real)
+
+    def test_an_interrupt_gives_the_name_back_and_propagates(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._interrupt_during_retries(back_ok_on_extra=True)
+        self.assertTrue(os.path.isdir(self.real))
+
+    def test_when_the_name_cannot_be_given_back_the_folder_is_named_on_stderr(self):
+        import io
+        err = io.StringIO()
+        with unittest.mock.patch("sys.stderr", err), self.assertRaises(KeyboardInterrupt):
+            self._interrupt_during_retries(back_ok_on_extra=False)
+        self.assertIn("git cleanup was interrupted", err.getvalue())
+        self.assertIn(".devteam-probe-", err.getvalue())
 
 
 class FakeEngine:
@@ -223,13 +270,10 @@ class CleanupCase(base.GitCase):
         return {(s["kind"], s["name"]): s["reason"] for s in body["skipped"]}
 
     def skipped_worktree(self, body, worktree):
-        """The one skip reason of ``worktree``, reported under its real path, exactly. Only on Windows, where
-        git and Python spell a path differently, are both sides normalized."""
-        def key(path):
-            return os.path.normcase(os.path.realpath(path)) if os.name == "nt" else path
-
-        expected = key(os.path.realpath(str(worktree)))
-        reasons = [s["reason"] for s in body["skipped"] if s["kind"] == "worktree" and key(s["name"]) == expected]
+        """The one skip reason of ``worktree``, reported exactly as git spells its real path: forward slashes,
+        on Windows too."""
+        expected = Path(os.path.realpath(str(worktree))).as_posix()
+        reasons = [s["reason"] for s in body["skipped"] if s["kind"] == "worktree" and s["name"] == expected]
         self.assertEqual(len(reasons), 1, (str(worktree), body["skipped"]))
         return reasons[0]
 
@@ -1893,6 +1937,96 @@ class UseTest(CleanupCase):
         self.hosts = {os.path.realpath(wt): ["agent"]}
         # Act / Assert
         self.assertEqual(self.reason_for(wt), "dirty")
+
+
+class FolderInUseTest(CleanupCase):
+    """On Windows a removal of a folder something holds open deletes part of it and fails, so it is probed first."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = self.idle_worktree("topic")
+        self.real = os.path.realpath(str(self.wt))
+        self.digest = self.preview()["digest"]
+
+    def renaming(self, fail):
+        """Patch ``os.rename`` so that ``fail(source, target)`` decides which probe renames are refused."""
+        real_rename = os.rename
+
+        def rename(source, target):
+            if fail(str(source), str(target)):
+                raise PermissionError(13, "Access is denied")
+            real_rename(source, target)
+
+        return unittest.mock.patch.object(git_cleanup.os, "rename", side_effect=rename)
+
+    def apply_on_windows(self):
+        with unittest.mock.patch.object(git_cleanup, "_windows", return_value=True), \
+                unittest.mock.patch.object(git_cleanup, "_RESTORE_DELAYS", (0, 0)):
+            return self.apply(digest=self.digest, worktree=[self.wt])
+
+    def assert_intact(self):
+        self.assertTrue((self.wt / ".git").is_file())
+        self.assertIn(self.wt.as_posix(), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+        self.assertTrue(self.exists("refs/heads/wt-topic"))
+
+    def test_a_held_folder_is_skipped_and_left_whole(self):
+        with self.renaming(lambda source, target: ".devteam-probe-" in target):
+            result = self.apply_on_windows()
+        self.assertEqual(self.results(result), {("worktree", str(self.wt)): ("skipped", "in_use")})
+        self.assert_intact()
+
+    def test_the_name_is_given_back_after_a_transient_refusal(self):
+        refusals = [True]
+        with self.renaming(lambda source, target: ".devteam-probe-" in source and bool(refusals) and refusals.pop()):
+            result = self.apply_on_windows()
+        self.assertEqual(self.results(result)[("worktree", str(self.wt))], ("done", None))
+        self.assertFalse(self.wt.exists())
+
+    def test_a_name_that_cannot_be_given_back_is_reported_with_both_paths(self):
+        with self.renaming(lambda source, target: ".devteam-probe-" in source):
+            result = self.apply_on_windows()
+        row = result["results"][0]
+        self.assertEqual((row["status"], row["reason"]), ("failed", "restore_failed"))
+        left = [p for p in self.wt.parent.iterdir() if ".devteam-probe-" in p.name]
+        self.assertEqual(len(left), 1)
+        self.assertTrue((left[0] / ".git").is_file())
+        self.assertIn(os.path.realpath(str(left[0])), row["detail"])
+        self.assertIn(self.real, row["detail"])
+
+    def test_no_probe_off_windows(self):
+        with unittest.mock.patch.object(git_cleanup, "_windows", return_value=False), \
+                unittest.mock.patch.object(git_cleanup, "_probe_held", side_effect=AssertionError("probed")):
+            result = self.apply(digest=self.digest, worktree=[self.wt])
+        self.assertEqual(self.results(result)[("worktree", str(self.wt))], ("done", None))
+
+    def test_a_removal_that_fails_part_way_names_the_folder_left_behind(self):
+        def half_removed(args, cwd, **kw):
+            os.remove(str(self.wt / ".git"))
+            return git_cleanup.WriteResult(255, "error: failed to delete: Permission denied")
+
+        namespace = self.ns(apply=True, digest=self.digest, worktree=[str(self.wt)], raw_argv=["git", "cleanup", "--apply"])
+        with unittest.mock.patch.object(git_cleanup, "run_git_write", side_effect=half_removed):
+            body, text = git_cleanup.cmd_cleanup(namespace, None)
+        row = body["results"][0]
+        self.assertEqual((row["status"], row["reason"], row["detail"]), ("failed", "partially_removed", self.real))
+        self.assertIn(self.real, text)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to remove a folder in use")
+    def test_a_process_whose_directory_is_inside_blocks_the_removal_until_it_ends(self):
+        inner = self.wt / "nested"
+        inner.mkdir()
+        holder = subprocess.Popen([sys.executable, "-c", "import sys; print(flush=True); sys.stdin.read()"],
+                                  cwd=str(inner), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            holder.stdout.readline()
+            held = self.apply(digest=self.digest, worktree=[self.wt])
+            self.assertEqual(self.results(held)[("worktree", str(self.wt))], ("skipped", "in_use"))
+            self.assert_intact()
+        finally:
+            holder.communicate(timeout=30)
+        freed = self.apply(worktree=[self.wt])
+        self.assertEqual(self.results(freed)[("worktree", str(self.wt))], ("done", None))
+        self.assertFalse(self.wt.exists())
 
 
 class AfterStackTest(CleanupCase):

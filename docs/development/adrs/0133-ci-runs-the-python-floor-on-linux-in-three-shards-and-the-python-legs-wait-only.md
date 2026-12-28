@@ -1,4 +1,4 @@
-# ADR-0132: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
+# ADR-0133: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
 
 **Date:** 2026-12-27
 **Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 3, 4, 5 and 7) and ADR-0119 (sections 1, 2, 4, 5 and 6)
@@ -64,7 +64,21 @@ The times are estimates, not measurements.
 
 ## Measured result
 
-Pending the draft PR. The measured times are recorded here even if they miss the estimate.
+Run 52193260730 of the draft PR, before `main` was merged in. It ended green on its fourth attempt, about
+66 minutes after it started, because macOS jobs waited for runners that GitHub did not assign.
+
+| Jobs | Duration per shard |
+|---|---|
+| Windows, Python 3.x | 705 s, 619 s, 635 s |
+| `ubuntu-24.04`, Python 3.9 | 352 s, 470 s, 512 s |
+| macOS, Python 3.x | 1118 s, 792 s, 949 s |
+| macOS desktop app | 539 s |
+
+- Everything except macOS had finished about 13 minutes after the start.
+- The one macOS shard that got a runner at once finished at 17 minutes.
+- No run without runner loss has been measured. From these durations it would take an estimated 17 to 21
+  minutes, against 28 to 31 before this decision.
+- Runner loss on macOS is now the largest delay, and this decision does not remove it.
 
 ## Consequences
 
@@ -84,7 +98,7 @@ Pending the draft PR. The measured times are recorded here even if they miss the
 - Linux runs no Python 3.x leg and no provider contracts, so Linux defects specific to either are still
   not caught.
 - Nine jobs repeat the set-up instead of six, and Windows asks for four runners instead of three.
-- The committed timings of the split modules, and part of the Ubuntu file, are estimates until the draft PR's artifacts replace them.
+- The committed timings predate the merge of `main`; modules added there get the median weight until the files are refreshed.
 - `python-gate` can be green in a run that is red only because of an app job. It breaks nothing, because it is a label and not a required check.
 - The job names change (`shard 1/3`, `ubuntu-24.04`). A maintainer must update any ruleset that names the
   old jobs.

@@ -23,12 +23,15 @@ compgen -G "${SENTINEL_DIR%/}/devteam-branch-overlap/*" >/dev/null || exit 0
 INPUT="$(head -c 1048577)"
 [ "${#INPUT}" -le 1048576 ] || exit 0
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/edit-payload.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)/edit-payload.sh" 2>/dev/null || exit 0
+. "$(cd "${_HERE}/../lib" 2>/dev/null && pwd)/edit-payload.sh" 2>/dev/null || exit 0
 devteam_edit_payload_is_edit "$INPUT" || exit 0
 
-LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" 2>/dev/null && pwd)" || exit 0
-HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
+LIB="$(cd "${_HERE}/../../lib" 2>/dev/null && pwd)" || exit 0
+HOOK_LIB="$(cd "${_HERE}/../lib" 2>/dev/null && pwd)" || exit 0
 
 # shellcheck source=scripts/hooks/lib/context-hints.sh
 . "${HOOK_LIB}/context-hints.sh"

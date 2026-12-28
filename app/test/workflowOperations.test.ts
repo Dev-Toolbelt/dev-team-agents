@@ -562,6 +562,11 @@ describe('the stream events', () => {
         level: 'warn',
       }),
     ).toEqual({ event: 'activity', step: 'a', message: 'hi', level: 'warn' });
+    // A message about the run as a whole has no step; a step that is there must still be a good one.
+    for (const event of [{ event: 'activity', level: 'error', message: 'no' }, { event: 'activity', step: null, level: 'error', message: 'no' }])
+      expect(parseWorkflowEvent(event)).toEqual({ event: 'activity', step: null, level: 'error', message: 'no' });
+    for (const step of ['', 7, { id: 'a' }])
+      expect(typeof parseWorkflowEvent({ event: 'activity', step, level: 'info', message: 'm' })).toBe('string');
     // A line may carry what it opens when clicked: text only, capped, and left out when there is none.
     expect(parseWorkflowEvent({ event: 'activity', step: 'a', message: 'Shell: list', level: 'info', detail: 'ls\n-la' })).toEqual({
       event: 'activity',

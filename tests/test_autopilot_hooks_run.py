@@ -130,6 +130,11 @@ def _two_questions(provider, session, cwd):
             "output": "User has answered your questions: {}. You can now continue.".format(text)}
 
 
+def _matcher_without_the_question_tool():
+    """The newest matcher a release shipped before ``AskUserQuestion``."""
+    return next(m for m in reversed(hooks.PREVIOUS_MATCHERS["PostToolUse"]) if "AskUserQuestion" not in m)
+
+
 def _stale_wiring(root, provider):
     """Leave ``provider``'s question tool out of its PostToolUse matcher (Claude: the previous matcher we shipped)."""
     if provider == "claude":
@@ -137,7 +142,7 @@ def _stale_wiring(root, provider):
         settings = root / hooks.SETTINGS_FILE
         data = json.loads(settings.read_text(encoding="utf-8"))
         (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        post["matcher"] = hooks.PREVIOUS_MATCHERS["PostToolUse"][-1]
+        post["matcher"] = _matcher_without_the_question_tool()
         settings.write_text(json.dumps(data), encoding="utf-8")
     else:
         groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
@@ -754,18 +759,23 @@ class WiringTest(StoreTestCase):
 
     def test_the_previous_post_tool_use_matcher_is_rewritten_in_place(self):
         self.assertNotIn(hooks.MATCHERS["PostToolUse"], hooks.PREVIOUS_MATCHERS["PostToolUse"])
-        self.assertIn(hooks.MATCHERS["PostToolUse"].replace("|AskUserQuestion", ""), hooks.PREVIOUS_MATCHERS["PostToolUse"])
+        # Pinned literally: the loop below cannot notice an entry that was deleted.
+        self.assertIn("TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|"
+                      "mcp__.*create_pull_request|mcp__.*merge_pull_request", hooks.PREVIOUS_MATCHERS["PostToolUse"])
         root = self.new_project("rewrite")
         hooks.wire(root)
         settings = root / ".claude" / "settings.json"
-        data = json.loads(settings.read_text(encoding="utf-8"))
-        (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        post["matcher"] = hooks.MATCHERS["PostToolUse"].replace("|AskUserQuestion", "")
-        settings.write_text(json.dumps(data), encoding="utf-8")
-        hooks.wire(root)
-        data = json.loads(settings.read_text(encoding="utf-8"))
-        (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        self.assertEqual(post["matcher"], hooks.MATCHERS["PostToolUse"])
+        # Every matcher a release shipped is upgraded, and the entry is not duplicated.
+        for previous in hooks.PREVIOUS_MATCHERS["PostToolUse"]:
+            with self.subTest(previous=previous):
+                data = json.loads(settings.read_text(encoding="utf-8"))
+                (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
+                post["matcher"] = previous
+                settings.write_text(json.dumps(data), encoding="utf-8")
+                hooks.wire(root)
+                data = json.loads(settings.read_text(encoding="utf-8"))
+                (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
+                self.assertEqual(post["matcher"], hooks.MATCHERS["PostToolUse"])
 
     #: This repository's own committed hook config, per provider, which its own sessions run with. `None`: the
     #: provider keeps none in the repository (opencode's plugin is `opencode/plugin/`, the source itself).
@@ -860,7 +870,7 @@ class WiringTest(StoreTestCase):
             ("claude", "Ask", ask, False), ("claude", "Ask.*", ask, True),
             ("claude", "Bash, AskUserQuestion", ask, True), ("claude", "Bash,AskUserQuestion", ask, True),
             ("claude", "Edit.*", "NotebookEdit", True), ("claude", "Edit", "NotebookEdit", False),
-            ("claude", hooks.PREVIOUS_MATCHERS["PostToolUse"][-1], ask, False),
+            ("claude", _matcher_without_the_question_tool(), ask, False),
             ("claude", hooks.MATCHERS["PostToolUse"], ask, True),
         ]
         for mode in ("claude", "codex"):

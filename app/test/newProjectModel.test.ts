@@ -1,7 +1,8 @@
 /** The pure parts of the New project flow: intake rules, readiness, durations and event reduction. */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { formatBytes } from '../src/renderer/files/format.js';
+import { setAppLanguageState } from '../src/renderer/i18n/languageStore.js';
 import {
   EMPTY_DRAFT,
   addFiles,
@@ -87,6 +88,10 @@ describe('repositoryProblem', () => {
 });
 
 describe('formatBytes', () => {
+  // Sizes follow the computer's regional format, so the test names one.
+  beforeAll(() => setAppLanguageState({ choice: 'auto', resolved: 'en', systemLanguage: 'en', regionalLocale: 'en-US', enabled: true }));
+  afterAll(() => setAppLanguageState(null));
+
   it.each([
     [0, '0 B'],
     [512, '512 B'],

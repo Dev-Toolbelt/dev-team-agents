@@ -15,7 +15,7 @@ grep -i "worktree\|base.branch\|branch" CLAUDE.md AGENTS.md 2>/dev/null | head -
 Read the worktree preferences:
 
 ```bash
-python3 -c "import json;d=json.load(open('.dev-team-agents/resolved/preferences.json'));print(d.get('worktree_base_branch') or '', d.get('worktree_path','.worktrees'), d.get('worktree_docker_isolate',True))" 2>/dev/null
+python3 -X utf8 -c "import json;d=json.load(open('.dev-team-agents/resolved/preferences.json'));print(d.get('worktree_base_branch') or '', d.get('worktree_path','.worktrees'), d.get('worktree_docker_isolate',True))" 2>/dev/null
 ```
 
 Project config (`CLAUDE.md`/`AGENTS.md`) overrides `preferences.json`, which overrides the skill defaults.

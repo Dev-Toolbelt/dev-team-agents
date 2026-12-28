@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -125,7 +126,7 @@ class ProjectStepCase(StoreTestCase):
             github=lambda: (self.adapter, dict(ACCOUNT), TOKEN),
             bind=self.bind_seam,
             gitleaks=lambda: "/bin/gitleaks",
-            scan=lambda binary, path, workdir: False,
+            scan=lambda binary, copies, workdir: set(),
         )
         seams.start()
         self.addCleanup(seams.stop)
@@ -636,7 +637,8 @@ class CommitPathsTest(ProjectStepCase):
         (self.root / "ok.md").write_text("fine\n")
         (self.root / "leak.md").write_text("key\n")
         scanned = []
-        with mock.patch.object(project_step.SEAMS, "scan", lambda binary, path, workdir: scanned.append(path.name) or path.name == "leak.md"):
+        with mock.patch.object(project_step.SEAMS, "scan", lambda binary, copies, workdir: scanned.extend(c.name for c in copies) or
+                               {c for c in copies if c.name == "leak.md"}):
             result, _ = self.commit(["ok.md", "leak.md"])
         self.assertEqual(sorted(scanned), ["leak.md", "ok.md"])
         self.assertEqual(self.committed_files(), ["ok.md"])
@@ -655,22 +657,32 @@ class CommitPathsTest(ProjectStepCase):
         self.assertIn("?? ok.md", status)
 
     def test_a_crashing_scanner_skips_the_file(self):
-        crash = lambda *a, **k: SimpleNamespace(returncode=2, stdout="", stderr="")  # noqa: E731
-        with mock.patch.object(project_step, "_run_process", crash):
-            self.assertTrue(project_step._scan_file("/bin/gitleaks", self.root / "ok.md", self.root))
+        with mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies), \
+                mock.patch.object(project_step, "_run_scan", lambda argv, cwd, timeout: (2, "")):
+            (self.root / "ok.md").write_text("fine\n")
+            result, events = self.commit(["ok.md"])
+        self.assertEqual((result["committed"], result["skipped"]), (False, ["ok.md"]))
+        self.assertEqual(result["error"], "the secret scan could not complete, so these files were not checked for "
+                                          "secrets; repair the scanner with `devteam tools install` and check them "
+                                          "before committing them by hand.")
+        messages = [e["message"] for e in events]
+        self.assertIn("ok.md could not be secret-scanned (the scan did not complete), not committed", messages)
 
     def test_the_scan_runs_from_a_neutral_directory_with_fixed_flags(self):
         calls = []
 
-        def fake(argv, cwd, **kwargs):
+        def fake(argv, cwd, timeout):
             calls.append((argv, cwd))
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return 0, "[]"
 
         workdir = project_step._scan_workdir(self.root)
         self.assertFalse(str(workdir).startswith(str(self.root)))
         self.assertEqual((workdir / "gitleaks.toml").read_text(), "[extend]\nuseDefault = true\n")
-        with mock.patch.object(project_step, "_run_process", fake):
-            project_step._scan_file("/bin/gitleaks", self.root / "a.md", workdir)
+        with mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies), \
+                mock.patch.object(project_step, "_run_scan", fake):
+            _, flagged, _ = project_step._flagged_bytes(
+                "/bin/gitleaks", self.batch(), [("a.md", b"a"), ("b.md", b"b"), ("a.md", b"c")], workdir)
+        self.assertEqual((len(calls), flagged), (1, set()))
         (argv, cwd), = calls
         self.assertEqual(cwd, workdir)
         for flag in ("--config", "--gitleaks-ignore-path", "--ignore-gitleaks-allow"):
@@ -685,24 +697,123 @@ class CommitPathsTest(ProjectStepCase):
         workdir = project_step._scan_workdir(self.root)
         (self.root / "ok.md").write_text("nothing here\n")
         (self.root / "leak.md").write_text("aws_access_key_id = {}\n".format(secret))
-        self.assertTrue(project_step._scan_file(binary, self.root / "leak.md", workdir))
+
+        def flagged(*names):
+            items = [(name, (self.root / name).read_bytes()) for name in names]
+            return project_step._flagged_bytes(binary, self.batch(), items, workdir)[1]
+
+        with mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies):
+            self.assertEqual(flagged("ok.md", "leak.md", "ok.md", "leak.md"), {1, 3})
         (self.root / ".gitleaksignore").write_text("leak.md:aws-access-token:1\n")
         (self.root / ".gitleaks.toml").write_text("[allowlist]\npaths = [\"leak.md\"]\n")
         (self.root / "leak.md").write_text("aws_access_key_id = {} # gitleaks:allow\n".format(secret))
-        self.assertTrue(project_step._scan_file(binary, self.root / "leak.md", workdir))
-        self.assertFalse(project_step._scan_file(binary, self.root / "ok.md", workdir))
+        with mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies):
+            self.assertEqual(flagged("leak.md", "ok.md"), {0})
         with mock.patch.object(project_step.SEAMS, "gitleaks", lambda: binary), \
-                mock.patch.object(project_step.SEAMS, "scan", project_step._scan_file):
+                mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies):
             result, _ = self.commit(["leak.md", "ok.md"])
         self.assertEqual(result["skipped"], ["leak.md"])
         self.assertEqual(self.committed_files(), ["ok.md"])
 
+    def batch(self):
+        return Path(tempfile.mkdtemp(prefix="batch-", dir=str(self.tmp)))
+
+    def scan_with(self, returncode, report, names=("a.md", "a.md")):
+        """``_flagged_bytes`` with a gitleaks that answers ``report(folder)`` and ``returncode``."""
+        def fake(argv, cwd, timeout):
+            out = report(Path(argv[2]))
+            return returncode, out if isinstance(out, str) else json.dumps(out)
+
+        items = [(name, str(index).encode()) for index, name in enumerate(names)]
+        with mock.patch.object(project_step, "_run_scan", fake), \
+                mock.patch.object(project_step.SEAMS, "scan", project_step._scan_copies):
+            return project_step._flagged_bytes("/bin/gitleaks", self.batch(), items, self.root)[1]
+
+    def test_a_finding_flags_only_its_own_copy_whatever_the_separators(self):
+        for separator in ("/", "\\"):
+            with self.subTest(separator=separator):
+                report = lambda folder: [{"File": separator.join(["C:", "x", folder.name, "1", "a.md"])}]  # noqa: E731
+                self.assertEqual(self.scan_with(3, report), {1})
+
+    def test_an_answer_that_cannot_be_mapped_is_an_incomplete_scan(self):
+        cases = {
+            "crash": (1, lambda folder: []),
+            "timeout": (124, lambda folder: ""),
+            "no report": (0, lambda folder: ""),
+            "not json": (3, lambda folder: "leaks found"),
+            "not a list": (3, lambda folder: {"File": "x"}),
+            "leaks without a finding": (3, lambda folder: []),
+            "findings with a clean exit": (0, lambda folder: [{"File": "{}/0/a.md".format(folder)}]),
+            "no file": (3, lambda folder: [{"RuleID": "r"}]),
+            "unknown copy": (3, lambda folder: [{"File": "{}/7/a.md".format(folder)}]),
+            "another name": (3, lambda folder: [{"File": "{}/0/A.md".format(folder)}]),
+            "another folder": (3, lambda folder: [{"File": "/elsewhere/0/a.md"}]),
+        }
+        for label, (code, report) in cases.items():
+            with self.subTest(label):
+                with self.assertRaises(project_step.ScanIncomplete):
+                    self.scan_with(code, report)
+
+    def test_a_copy_that_vanishes_or_changes_during_the_scan_is_an_incomplete_scan(self):
+        for label, spoil in (("vanished", lambda copy: copy.unlink()),
+                             ("changed", lambda copy: copy.write_bytes(b"other"))):
+            def scan(binary, copies, workdir, spoil=spoil):
+                spoil(copies[0])
+                return set()
+
+            with self.subTest(label), mock.patch.object(project_step.SEAMS, "scan", scan):
+                with self.assertRaises(project_step.ScanIncomplete):
+                    project_step._flagged_bytes(
+                        "/bin/gitleaks", self.batch(), [("a.md", b"a"), ("b.md", b"b")], self.root)
+
+    def test_a_name_that_is_not_unicode_holds_back_only_that_file(self):
+        items = [("a.md", b"a"), ("bad\udcff.md", b"b"), ("c.md", b"c")]
+        seen = []
+        with mock.patch.object(project_step.SEAMS, "scan",
+                               lambda binary, copies, workdir: seen.extend(c.name for c in copies) or set()):
+            _, flagged, unnamed = project_step._flagged_bytes("/bin/gitleaks", self.batch(), items, self.root)
+        self.assertEqual((seen, flagged, unnamed), (["a.md", "c.md"], set(), {1}))
+
+    def test_a_scanner_past_its_deadline_is_ended_and_gives_no_verdict(self):
+        started = time.monotonic()
+        answer = project_step._run_scan([sys.executable, "-c", "import time; time.sleep(60)"], self.tmp, 1)
+        self.assertEqual(answer, (None, ""))
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_only_stale_copy_folders_of_a_killed_run_are_swept(self):
+        workdir = project_step._scan_workdir(self.root)
+        old = time.time() - project_step.STALE_AFTER - 60
+        stale, fresh, other = (workdir / n for n in ("snapshot-abcd1234", "snapshot-zzzz9999", "snapshot-keep"))
+        for folder in (stale, fresh, other):
+            (folder / "batch-x" / "0").mkdir(parents=True)
+            (folder / "batch-x" / "0" / "client.md").write_text("data")
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "keep.md").write_text("mine")
+        try:
+            os.symlink(str(outside), str(stale / "link"), target_is_directory=True)
+            linked = True
+        except (OSError, NotImplementedError):
+            linked = False
+        for folder in (stale, other):
+            os.utime(str(folder), (old, old))
+        project_step._sweep_snapshots(workdir)
+        self.assertTrue(fresh.exists() and other.exists())
+        self.assertFalse((stale / "batch-x").exists())
+        self.assertEqual((outside / "keep.md").read_text(), "mine")
+        self.assertEqual(stale.exists(), linked)  # a link is left where it is, and so is its folder
+
+    def test_a_junction_is_not_a_plain_entry(self):
+        junction = SimpleNamespace(st_mode=0o040000, st_file_attributes=0x400)
+        self.assertFalse(project_step.is_plain(junction))
+        self.assertTrue(project_step.is_plain(SimpleNamespace(st_mode=0o040000)))
+
     def test_the_commit_holds_the_bytes_that_were_scanned(self):
         (self.root / "logo.md").write_bytes(b"scanned\n")
 
-        def swap_after_scan(binary, path, workdir):
+        def swap_after_scan(binary, copies, workdir):
             (self.root / "logo.md").write_bytes(b"swapped after the scan\n")
-            return False
+            return set()
 
         with mock.patch.object(project_step.SEAMS, "scan", swap_after_scan):
             result, _ = self.commit(["logo.md"])
@@ -713,7 +824,8 @@ class CommitPathsTest(ProjectStepCase):
     def test_the_scan_copy_is_outside_the_project_and_removed(self):
         (self.root / "note.md").write_text("hi\n")
         seen = []
-        with mock.patch.object(project_step.SEAMS, "scan", lambda binary, path, workdir: seen.append(path) or False):
+        with mock.patch.object(project_step.SEAMS, "scan",
+                               lambda binary, copies, workdir: seen.extend(copies) or set()):
             self.commit(["note.md"])
         self.assertEqual(len(seen), 1)
         self.assertNotIn(self.root.resolve(), seen[0].resolve().parents)

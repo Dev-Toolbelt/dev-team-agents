@@ -451,8 +451,18 @@ class RuleTextTest(unittest.TestCase):
 
     def test_claude_rules_wrap_the_same_patterns(self):
         self.assertEqual(
-            list(permissions.CLAUDE_ASK_RULES), ["Bash({})".format(p) for p in permissions.command_patterns()]
+            list(permissions.CLAUDE_ASK_RULES),
+            ["{}({})".format(tool, p) for tool in ("Bash", "PowerShell") for p in permissions.command_patterns()],
         )
+
+    def test_an_install_with_only_the_bash_rules_gains_the_powershell_ones_and_loses_both(self):
+        bash_only = ["Bash({})".format(p) for p in permissions.command_patterns()]
+        user = ["PowerShell(Remove-Item *)", "Bash(rm *)"]
+        data = {"permissions": {"ask": user + bash_only}}
+        self.assertTrue(permissions.merge_claude(data))
+        self.assertEqual(sorted(data["permissions"]["ask"]), sorted(user + list(permissions.CLAUDE_ASK_RULES)))
+        self.assertEqual(permissions.unmerge_claude(data), len(permissions.CLAUDE_ASK_RULES))
+        self.assertEqual(data["permissions"]["ask"], user)
 
     def test_codex_prefix_matches_every_canonical_write_and_no_read(self):
         names = integrations.callable_names()

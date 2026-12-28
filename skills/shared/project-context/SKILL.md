@@ -49,7 +49,7 @@ This applies to:
 Read this value at the start of every session:
 
 ```bash
-python3 -c \
+python3 -X utf8 -c \
   "import json; d=json.load(open('.dev-team-agents/resolved/preferences.json')); print(d.get('language','en'))" \
   2>/dev/null || echo "en"
 ```

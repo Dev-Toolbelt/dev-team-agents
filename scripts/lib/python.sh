@@ -24,6 +24,11 @@ _dta_is_windows() {
         win*) return 0 ;;
         darwin*|linux*) return 1 ;;
     esac
+    # bash sets OSTYPE itself; `uname` is a process (50 ms or more on Windows) kept for an unknown value.
+    case "${OSTYPE:-}" in
+        msys*|cygwin*|mingw*|win32*) return 0 ;;
+        darwin*|linux*) return 1 ;;
+    esac
     case "$(uname -s 2>/dev/null)" in
         MINGW*|MSYS*|CYGWIN*) return 0 ;;
     esac

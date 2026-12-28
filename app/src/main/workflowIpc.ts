@@ -206,6 +206,11 @@ function noCli(): Extract<OperationResult<never>, { ok: false }> {
   };
 }
 
+/** What the screen says when an export fails: a deadline is said in words, not as an argv and milliseconds. */
+function exportFailure(failure: Extract<OperationResult<never>, { ok: false }>): string {
+  return failure.kind === 'timeout' ? tx('dialog.workflow.saveTimedOut') : failure.message;
+}
+
 function refusedResult(command: string, message: string): Extract<OperationResult<never>, { ok: false }> {
   return {
     ok: false,
@@ -949,7 +954,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         ...(workflow !== undefined ? { workflow } : {}),
         to: chosen.filePath,
       });
-      return exported.ok ? { saved: true } : refuse(exported.message);
+      return exported.ok ? { saved: true } : refuse(exportFailure(exported));
     } catch {
       return refuse(tx('dialog.workflow.notSaved'));
     } finally {
@@ -1586,7 +1591,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         const ctx = await deps.context();
         if (ctx === null) return refuse(noCli().message);
         const exported = await workflowExportWritten(ctx, { path: run.folder, workflow: run.tool, to: chosen.filePath });
-        return exported.ok ? { saved: true } : refuse(exported.message);
+        return exported.ok ? { saved: true } : refuse(exportFailure(exported));
       } catch {
         return refuse(tx('dialog.workflow.notSaved'));
       } finally {

@@ -145,7 +145,7 @@ PREFS=".dev-team-agents/resolved/preferences.json"
 [ -f "$PREFS" ] || PREFS=".dev-team-agents/user-data/preferences.json"
 USER_LANG="en"
 if [ -f "$PREFS" ] && command -v python3 >/dev/null 2>&1; then
-    USER_LANG=$(python3 -c \
+    USER_LANG=$(python3 -X utf8 -c \
         "import json; d=json.load(open('$PREFS')); print(d.get('language','en'))" \
         2>/dev/null || echo "en")
 fi
@@ -185,7 +185,7 @@ If a specific field is missing from the file (partial schema), use its default v
 _pref() {
     local field="$1" default="$2" prefs=".dev-team-agents/resolved/preferences.json"
     [ -f "$prefs" ] || prefs=".dev-team-agents/user-data/preferences.json"
-    python3 -c \
+    python3 -X utf8 -c \
         "import json,sys; d=json.load(open(sys.argv[1])); \
          print(d.get('$field', $default))" "$prefs" 2>/dev/null || echo "$default"
 }

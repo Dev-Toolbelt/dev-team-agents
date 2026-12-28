@@ -41,7 +41,7 @@ Ask the CLI for the path — it resolves the main checkout (worktrees, monorepo 
 
 ```bash
 CRED_FILE=$(devteam cred local show --json 2>/dev/null \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])' 2>/dev/null)
+  | python3 -X utf8 -c 'import json,sys; print(json.load(sys.stdin)["path"])' 2>/dev/null)
 [ -n "$CRED_FILE" ] || CRED_FILE=".dev-team-agents/credentials.local.json"
 [ -f "$CRED_FILE" ] || echo "MISSING"
 ```

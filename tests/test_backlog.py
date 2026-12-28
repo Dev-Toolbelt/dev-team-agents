@@ -1256,11 +1256,13 @@ class StatusReportTest(PlainProjectCase):
     def test_branch_names_are_escaped(self):
         self.sprint("flow-sprint-1")
         commit_all(self.root)
-        # Windows cannot store a ref holding `|`, `<` or `>`, so the real branch there keeps the backtick only.
-        branch, shown = ("a`b", "a'b") if os.name == "nt" else ("a|b`<c>", "a|b'<c>")
-        self.git("checkout", "-q", "-b", branch)
         self.base_preference("x`y")
-        self.assertIn("on `{}`, not `x'y`:".format(shown), self.notes(self.report())[0])
+        # Windows cannot store a ref holding `|`, `<` or `>`, so the real branch there keeps the backtick only.
+        hostile = ("a`b", "a'b") if os.name == "nt" else ("a|b`<c>", "a|b'<c>")
+        for branch, shown in (hostile, ("a`c;d&e", "a'c;d&e")):
+            with self.subTest(branch):
+                self.git("checkout", "-q", "-b", branch)
+                self.assertIn("on `{}`, not `x'y`:".format(shown), self.notes(self.report())[0])
 
         # The full hostile name, on every OS.
         self.assertEqual(backlog._code_cell("a|b`<c>"), "a|b'<c>")

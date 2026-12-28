@@ -7,8 +7,31 @@ that channel: warnings always go to stderr, in both modes.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import stat
 import sys
+
+
+class ClosedPipe(BrokenPipeError):
+    """The reader of standard output went away: there is nobody left to tell anything."""
+
+
+def _is_closed_pipe(error, stream):
+    """Whether a failed write means the reader closed the pipe.
+
+    Windows can report that as ``EINVAL`` instead of ``EPIPE``. ``EINVAL`` counts only there and only
+    when the stream really is a pipe, so a write to a file that fails for its own reason still shows.
+    """
+    if isinstance(error, BrokenPipeError) or error.errno == errno.EPIPE:
+        return True
+    if sys.platform != "win32" or error.errno != errno.EINVAL:
+        return False
+    try:
+        return stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 class Emitter:
@@ -24,6 +47,21 @@ class Emitter:
         #: that explains the failure is never looked at.
         self.lines = False
 
+    def _guarded(self, write):
+        """Run ``write`` against stdout, naming a closed pipe as ``ClosedPipe``."""
+        try:
+            write()
+        except OSError as error:
+            if _is_closed_pipe(error, self.stdout):
+                raise ClosedPipe(errno.EPIPE, "standard output was closed") from None
+            raise
+
+    def _write(self, text):
+        self._guarded(lambda: self.stdout.write(text))
+
+    def flush(self):
+        self._guarded(self.stdout.flush)
+
     def warn(self, message):
         """Advisory text. Always stderr, so ``--json`` stdout stays parseable."""
         self.stderr.write("devteam: {}\n".format(message))
@@ -31,7 +69,7 @@ class Emitter:
     def line(self, message=""):
         """Human-only output; suppressed entirely under ``--json``."""
         if not self.as_json:
-            self.stdout.write("{}\n".format(message))
+            self._write("{}\n".format(message))
 
     def raw(self, text):
         """Write exactly ``text`` plus one LF to stdout, undecorated.
@@ -57,10 +95,9 @@ class Emitter:
         payload = "{}\n".format(text)
         buffer = getattr(self.stdout, "buffer", None)
         if buffer is not None:
-            buffer.write(payload.encode("utf-8"))
-            buffer.flush()
+            self._guarded(lambda: (buffer.write(payload.encode("utf-8")), buffer.flush()))
         else:
-            self.stdout.write(payload)
+            self._write(payload)
         self._emitted = True
 
     def stream(self, event, human=None):
@@ -76,10 +113,10 @@ class Emitter:
         body = dict(event)
         body.setdefault("ok", True)
         if self.as_json:
-            self.stdout.write(json.dumps(body, ensure_ascii=False, sort_keys=True) + "\n")
+            self._write(json.dumps(body, ensure_ascii=False, sort_keys=True) + "\n")
         elif human:
-            self.stdout.write("{}\n".format(human))
-        self.stdout.flush()
+            self._write("{}\n".format(human))
+        self.flush()
         self._emitted = True
         self.streamed = True
 
@@ -92,12 +129,11 @@ class Emitter:
         body = dict(payload)
         body.setdefault("ok", True)
         if self.as_json:
-            json.dump(body, self.stdout, indent=2, ensure_ascii=False, sort_keys=True)
-            self.stdout.write("\n")
+            self._write(json.dumps(body, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
         elif human is not None:
             text = human() if callable(human) else human
             if text:
-                self.stdout.write("{}\n".format(text.rstrip("\n")))
+                self._write("{}\n".format(text.rstrip("\n")))
         self._emitted = True
         return body
 
@@ -108,13 +144,10 @@ class Emitter:
             # same keys every failed command carries plus the event name a line reader
             # dispatches on.
             body = dict(error.payload(), event="error")
-            self.stdout.write(json.dumps(body, ensure_ascii=False, sort_keys=True) + "\n")
-            self.stdout.flush()
+            self._write(json.dumps(body, ensure_ascii=False, sort_keys=True) + "\n")
+            self.flush()
         elif self.as_json:
-            json.dump(
-                error.payload(), self.stdout, indent=2, ensure_ascii=False, sort_keys=True
-            )
-            self.stdout.write("\n")
+            self._write(json.dumps(error.payload(), indent=2, ensure_ascii=False, sort_keys=True) + "\n")
         else:
             self.stderr.write("devteam: error: {}\n".format(error.message))
             if error.hint:

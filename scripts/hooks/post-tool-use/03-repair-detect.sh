@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostToolUse sub-script: the repair ledger (ADR-0051, spec docs/specs/repair-ledger.md).
-#   A shell tool's result (Claude Code `Bash`, Codex `Bash`/`exec_command`, opencode `bash`; the
+#   A shell tool's result (Claude Code `Bash`/`PowerShell`, Codex `Bash`/`exec_command`, opencode `bash`; the
 #   Claude `PostToolUseFailure` event carries the same tool name) goes to scripts/lib/devteam/repairs.py,
 #   which keeps a short window of recent shell calls and records "failed, then the same command
 #   succeeded with a delta" in the machine-local repair-ledger.json. A failure whose signature has a
@@ -18,7 +18,7 @@ INPUT="$(head -c 1048577)"
 [ "${#INPUT}" -le 1048576 ] || exit 0
 
 HEAD="${INPUT:0:4096}"
-TOOL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|exec_command|shell|local_shell)"'
+TOOL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|PowerShell|exec_command|shell|local_shell)"'
 [[ "$HEAD" =~ $TOOL_RE ]] || exit 0
 case "$INPUT" in *'"command"'*|*'"cmd"'*) ;; *) exit 0 ;; esac
 
@@ -35,7 +35,10 @@ if [ ! -f "${SENTINEL_DIR:-/tmp}/devteam-repair-open-${SESSION}" ] && ! [[ "$INP
     exit 0
 fi
 
-HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+HOOK_LIB="$(cd "${_HERE}/../lib" 2>/dev/null && pwd)" || exit 0
 # shellcheck source=scripts/hooks/lib/context-hints.sh
 . "${HOOK_LIB}/context-hints.sh"
 SESSION="$(devteam_hints_session_id "$INPUT")"

@@ -12,9 +12,10 @@ unset BASH_ENV ENV
 set -euo pipefail
 
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
-_dta_py="$(dirname "${BASH_SOURCE[0]}")/../lib/python.sh"
+_DIR="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_DIR" != "${BASH_SOURCE[0]}" ] || _DIR=.
 # shellcheck source=../lib/python.sh
-[ -f "$_dta_py" ] && . "$_dta_py"
+[ -f "$_DIR/../lib/python.sh" ] && . "$_DIR/../lib/python.sh"
 
 # Capture hook payload from stdin before dispatching to sub-scripts.
 HOOK_TMP=$(mktemp "${TMPDIR:-/tmp}/devteam-stop-payload.XXXXXX")
@@ -29,7 +30,7 @@ DEVTEAM_NO_CHANGES=0
 if git rev-parse --is-inside-work-tree &>/dev/null 2>&1; then
     if git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null; then
         TODAY=$(date +%Y-%m-%d)
-        if ! git log --oneline --since="${TODAY} 00:00:00" --format="%h" 2>/dev/null | grep -q .; then
+        if [ -z "$(git log -1 --since="${TODAY} 00:00:00" --format="%h" 2>/dev/null || true)" ]; then
             DEVTEAM_NO_CHANGES=1
         fi
     fi
@@ -40,7 +41,7 @@ export DEVTEAM_NO_CHANGES
 # re-fork `git status` + `git log`. Only worth computing when something changed —
 # with DEVTEAM_NO_CHANGES=1 every consumer exits at its own fast path anyway.
 # Sub-scripts fall back to computing it themselves when run standalone.
-LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)" || LIB_DIR=""
+LIB_DIR="$(cd "$_DIR/lib" 2>/dev/null && pwd)" || LIB_DIR=""
 DEVTEAM_TOUCHED_PATHS=""
 DEVTEAM_TOUCHED_COMPUTED=0
 if [ "$DEVTEAM_NO_CHANGES" = "0" ] && [ -f "$LIB_DIR/touched-paths.sh" ]; then
@@ -51,7 +52,7 @@ if [ "$DEVTEAM_NO_CHANGES" = "0" ] && [ -f "$LIB_DIR/touched-paths.sh" ]; then
 fi
 export DEVTEAM_TOUCHED_PATHS DEVTEAM_TOUCHED_COMPUTED
 
-HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/stop" && pwd)"
+HOOKS_DIR="$(cd "$_DIR/stop" && pwd)"
 EXIT_CODE=0
 
 # Only files matching the documented sub-script convention are executed:
@@ -75,21 +76,22 @@ AUTOPILOT_BLOCK=0
 
 for script in "$HOOKS_DIR"/*.sh; do
     [ -f "$script" ] || continue
-    if [ "$UNATTENDED_RUN" = "1" ] && [[ "$(basename "$script")" != 00* ]]; then
+    name="${script##*/}"
+    if [ "$UNATTENDED_RUN" = "1" ] && [[ "$name" != 00* ]]; then
         [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && \
-            echo "[devteam:stop] skipped (unattended run): $(basename "$script")" >&2
+            echo "[devteam:stop] skipped (unattended run): $name" >&2
         continue
     fi
-    if [[ ! "$(basename "$script")" =~ $SUBSCRIPT_RE ]]; then
+    if [[ ! "$name" =~ $SUBSCRIPT_RE ]]; then
         [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && \
-            echo "[devteam:stop] skipped (name does not match ${SUBSCRIPT_RE}): $(basename "$script")" >&2
+            echo "[devteam:stop] skipped (name does not match ${SUBSCRIPT_RE}): $name" >&2
         continue
     fi
     SCRIPT_EXIT=0
-    [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] running: $(basename "$script")" >&2
-    env -u BASH_ENV -u ENV bash "$script" || SCRIPT_EXIT=$?
-    [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] exit ${SCRIPT_EXIT}: $(basename "$script")" >&2
-    [ "$SCRIPT_EXIT" -eq 2 ] && [ "$(basename "$script")" = "98-autopilot-continue.sh" ] && AUTOPILOT_BLOCK=1
+    [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] running: $name" >&2
+    bash "$script" || SCRIPT_EXIT=$?
+    [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] exit ${SCRIPT_EXIT}: $name" >&2
+    [ "$SCRIPT_EXIT" -eq 2 ] && [ "$name" = "98-autopilot-continue.sh" ] && AUTOPILOT_BLOCK=1
     # First non-zero exit wins, except that exit 2 (a refusal) is never masked by an earlier
     # exit 1 from another sub-script.
     if [ "$SCRIPT_EXIT" -ne 0 ] && { [ "$EXIT_CODE" -eq 0 ] || { [ "$SCRIPT_EXIT" -eq 2 ] && [ "$EXIT_CODE" -ne 2 ]; }; }; then

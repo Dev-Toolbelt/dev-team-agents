@@ -7,7 +7,7 @@
 unset BASH_ENV ENV
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(AskUserQuestion|request_user_input(_async)?)"'
 [[ "$INPUT" =~ $QUESTION_RE ]] || exit 0
 [[ "$INPUT" == *"and remember on this machine"* ]] || exit 0

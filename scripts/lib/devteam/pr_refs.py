@@ -26,6 +26,8 @@ import shlex
 import subprocess
 import urllib.parse
 
+from . import pwsh
+
 #: A command longer than this is not analysed; a response/prompt longer than the text caps is cut.
 MAX_COMMAND = 20000
 MAX_TEXT = 200000
@@ -619,7 +621,11 @@ def _merge_target(positionals):
     return {"branch": branch} if branch else None
 
 
-def analyze_command(command):
+_PS_MOVES = ("cd", "set-location", "sl", "chdir")
+_PS_STACK_MOVES = ("push-location", "pushd", "pop-location", "popd")
+
+
+def analyze_command(command, powershell=False):
     """The PR/MR/merge actions a shell command line invokes, in order; ``[]`` for anything else.
 
     Actions: ``{"op": "create", "tool", "kind", "head", "repo"}``, ``{"op": "merge", "tool",
@@ -635,7 +641,8 @@ def analyze_command(command):
     actions = []
     # A `cd` earlier in the line moves the actions after it; ``moved`` is its target, ``None`` when
     # it cannot be read without a shell (a variable, a substitution, `cd -`).
-    moved, cd_seen = None, False
+    # A PowerShell location stack cannot be followed, so after it the directory stays unknown.
+    moved, cd_seen, stacked = None, False, False
     for segment in _segments(command):
         if not segment.strip():
             continue
@@ -646,8 +653,14 @@ def analyze_command(command):
         if not tokens:
             continue
         head = tokens[0]
-        if head == "cd":
-            moved, cd_seen = _cd_target(tokens[1:]), True
+        if powershell and head.lower() in _PS_STACK_MOVES:
+            moved, cd_seen, stacked = None, True, True
+            continue
+        if head == "cd" or (powershell and head.lower() in _PS_MOVES):
+            args = tokens[1:]
+            if powershell and args and args[0].lower() in ("-path", "-literalpath"):
+                args = args[1:]
+            moved, cd_seen = None if stacked else _cd_target(args), True
             continue
         before = len(actions)
         if head == "gh" and len(tokens) >= 3 and tokens[1] == "pr" and tokens[2] in ("create", "merge"):
@@ -898,8 +911,12 @@ def classify(payload):
             response, failed = payload[key], key == "error"
             break
     bare = name.lower().split(".")[-1]
-    if bare == "bash":
-        actions = analyze_command(inp.get("command"))
+    if bare in ("bash", "powershell"):
+        command = inp.get("command")
+        powershell = bare == "powershell"
+        if powershell and isinstance(command, str):
+            command = pwsh.as_posix(command)
+        actions = analyze_command(command, powershell)
         if not actions or response is None:
             return None
         return {

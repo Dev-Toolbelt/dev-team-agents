@@ -379,7 +379,7 @@ class WorkflowContractTest(unittest.TestCase):
 
     def test_python_and_the_app_jobs_wait_for_the_gates_only(self):
         """No app job is in the Python chain: `python`, `app-linux`, `app-cross` and
-        `provider-contracts` each need exactly the cheap gates (ADR-0132, ADR-0134)."""
+        `provider-contracts` each need exactly the cheap gates (ADR-0133, ADR-0134)."""
         jobs = _jobs(self.ci)
         gates = {name for name, block in jobs.items() if not _needs(block)}
         self.assertNotIn("app-linux", _needs(jobs["python"]), "python must not wait for app-linux")
