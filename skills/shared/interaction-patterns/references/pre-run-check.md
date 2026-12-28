@@ -42,7 +42,7 @@ The last message ends with one fenced `json` block, then one marker line, and no
 | `recommended` | Up to 200 characters, or `null` |
 | Marker | `<!-- clarify-result: questions -->` when the block lists questions; `<!-- clarify-result: clear -->` with `"questions": []` when nothing is left to ask |
 
-A check that cannot run (a file it must read is missing, a tool failed) says why in one paragraph and writes neither the block nor the marker. The engine validates the block before anything reaches the user: a block that breaks a rule above fails the check and is never passed on.
+A check that cannot run (a file it must read is missing, a tool failed, or the case of `SKILL.md` § Unattended Run → Unreadable harness) says why in one paragraph and writes neither the block nor the marker. The engine validates the block before anything reaches the user: a block that breaks a rule above fails the check and is never passed on.
 
 ## In the Real Run
 

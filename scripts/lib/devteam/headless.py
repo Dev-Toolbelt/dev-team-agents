@@ -233,6 +233,11 @@ def _quote(arg):
     return shlex.quote(arg)
 
 
+#: Said by both contracts: the skill that states the rule may be the very file that cannot be read.
+_UNREADABLE = ("A skill, reference or script the command needs that cannot be read or run is such a failure: stop, "
+               "name its path and the error, and never guess a path, a format or a document name.")
+
+
 def contract():
     """What every unattended session is told through its launch line, outside the command's arguments.
 
@@ -245,8 +250,8 @@ def contract():
         "This session is unattended (a devteam workflow started it): nobody can answer a question or approve "
         "anything. Follow the Unattended Run section of the interaction-patterns skill. The last line of your "
         "final message must be exactly `%s` when every output was written, or `%s` when you stopped on a decision "
-        "only the user can make. If the run failed, say why in one paragraph and write neither line."
-        % (RESULT_DONE, RESULT_NEEDS_INPUT)
+        "only the user can make. If the run failed, say why in one paragraph and write neither line. %s"
+        % (RESULT_DONE, RESULT_NEEDS_INPUT, _UNREADABLE)
     )
 
 
@@ -262,8 +267,8 @@ def clarify_contract():
         "the command you were told to run and references/pre-run-check.md of the interaction-patterns skill. End "
         "your final message with a fenced `json` block `{\"schema\": 1, \"questions\": [{\"id\", \"text\", "
         "\"recommended\"}]}`, then, as the last line, exactly `%s` when it lists questions or `%s` when nothing is "
-        "left to ask. If the check failed, say why in one paragraph and write neither line."
-        % (RESULT_CLARIFY_QUESTIONS, RESULT_CLARIFY_CLEAR)
+        "left to ask. If the check failed, say why in one paragraph and write neither line. %s"
+        % (RESULT_CLARIFY_QUESTIONS, RESULT_CLARIFY_CLEAR, _UNREADABLE)
     )
 
 
