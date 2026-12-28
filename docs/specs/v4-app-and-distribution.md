@@ -1013,7 +1013,7 @@ child, and the fixture problem was solved on the fixture's side instead.
   of every CI-asserted criterion is therefore "every pull request, plus pushes to `main`", without "and to
   tags". No criterion relied on the tag run.
 - 2026-12-28 | main session | **macOS left CI (ADR-0134); no mark moved.** `ci.yml` has no macOS leg, and
-  `release.yml`'s formula check runs on `ubuntu-latest`, where it has not run yet. Lines above that name a
+  `release.yml`'s formula check runs on `ubuntu-latest`, where the verify script passed against v2.60.1. Lines above that name a
   `macos-latest` formula job or a macOS CI leg describe the state at their date. The desktop app tests, the
   Python suite and the provider contracts now run on macOS in a local gate, `helpers/mac-gate.sh`, before a push
   to `main` or a release tag. A release also needs the `macos-gate` commit status. `app-build-mac` still runs on

@@ -114,7 +114,7 @@ cost, but the whole step took 97 s on macOS. Without this job, pull requests wou
 ### 7. The formula check runs on `ubuntu-latest`
 
 The Ubuntu 24.04 image ships Homebrew 7.0.17 outside PATH, all nine dependencies have Linux bottles, and
-`verify-formula-locally.sh` shows no macOS-only command. It has not run there yet; step 9 proves it. The
+`verify-formula-locally.sh` shows no macOS-only command. It passed there on 2026-12-28 against v2.60.1 (step 9). The
 automatic install test on macOS is lost and becomes an optional check before a release.
 
 ### 8. The dmg is built first and CI collects it
@@ -225,7 +225,7 @@ Steps with the same Par. letter run at the same time. `---` waits for the steps 
 - [ ] A dirty checkout does not affect the result, and an existing hook is preserved
 - [ ] A release tag without the `macos-gate` status stops before any build
 - [ ] The provider contracts pass for the three providers on Linux and on this Mac
-- [ ] The formula check has passed on `ubuntu-latest`
+- [x] The formula check has passed on `ubuntu-latest`
 - [ ] The measured gate duration is in ADR-0134
 
 **Phase 2**

@@ -340,9 +340,9 @@ jobs:
     # ====================================
     #   * This job gates the tap (`publish-homebrew-tap` needs it) and nothing
     #     else: no PR is opened, and the repo's formula stays a template.
-    #   * The install on Linux has not run yet. The workflow ran on v2.51.0, and
-    #     tests/test_release_bump.py and local runs of the verify script cover the
-    #     rewrite, but this step on Linux is first exercised by a tag push.
+    #   * The verify script passed on ubuntu-latest against v2.60.1, in a temporary
+    #     workflow. This job as a whole, with the artifact hand-off, first runs on
+    #     Linux at the next tag push.
     #   * The script's `style` and `audit` stages report findings without failing,
     #     and its install is `--build-from-source`, not a bottle.
     #   * The published path remains unproven: no tap hosts this formula, so

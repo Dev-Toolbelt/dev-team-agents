@@ -102,7 +102,8 @@ The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been meas
 - **A push to `main` with no recorded pass takes 21 to 26 minutes.** git connects before it runs the hook, so the
   connection may close meanwhile. The pass is recorded by then, and a second push goes at once.
 - **A release depends on that Mac.** Without it, no tag gets the status through the hook.
-- **The formula check on Linux has not run yet.** It must pass there before this change merges. CI no longer
+- **The release job has not run on Linux as a whole.** Its verify script passed there against v2.60.1 on 2026-12-28
+  ([run](https://github.com/Dev-Toolbelt/dev-team-agents/actions/runs/52308363101)). The job itself first runs at the next tag. CI no longer
   installs the formula on macOS; that is an optional manual check before a release.
 
 ### Neutral
