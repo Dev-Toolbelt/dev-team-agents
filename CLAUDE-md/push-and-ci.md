@@ -17,7 +17,7 @@ If `gh` is not configured or there are no workflow files, push normally and skip
 
 ## Local macOS Gate
 
-`ci.yml` has no macOS job. `helpers/mac-gate.sh` runs on the maintainer's Mac what those jobs ran: the desktop app's install and unit tests, the full Python suite, and the provider contracts for every provider. Lint is not part of it. The decision is [ADR-0134](../docs/development/adrs/0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md). `release.yml` still builds the macOS app on a macOS runner.
+`ci.yml` has no macOS job. `helpers/mac-gate.sh` runs on the maintainer's Mac what those jobs ran: the desktop app's install and unit tests, the full Python suite, and the provider contracts for every provider. Lint is not part of it. The decision is [ADR-0134](../docs/development/adrs/0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md). The macOS app is built, signed and notarised on the maintainer's Mac by `helpers/mac-release.sh`, and `release.yml` only collects it (ADR-0135). The procedure is in `packaging/README.md` § The macOS app, built on the maintainer's Mac.
 
 ### Install
 
@@ -43,20 +43,21 @@ bash helpers/mac-gate.sh uninstall          # removes the hook, restores a chain
 | `vX.Y.Z` or `app-vX.Y.Z` tag | Refuses a commit that is not on the remote's `main`, runs the gate if there is no pass, then posts the commit status `macos-gate`. Needs `gh` signed in |
 | Any other branch, or a deletion | Nothing |
 
-Measured runs took 21 to 26 minutes (1256 s and 1572 s, 10 cores, other sessions active). Each run copies the repository's objects to a temporary folder, about 337 MB, and deletes it at the end. `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python, macOS and bash versions that produced it, so updating any of them means a new run.
+Measured runs took 21 to 32 minutes (1256 s, 1572 s and 1938 s, 10 cores, other sessions active). Each run copies the repository's objects to a temporary folder, about 337 MB, and deletes it at the end. `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python, macOS and bash versions that produced it, so updating any of them means a new run.
 
 The gate is not a sandbox: it runs the commit's code on your account. Each part gets an empty `HOME` and few environment variables, and its git cannot use SSH, but a direct `ssh` call still reads your real `~/.ssh`. Review outside contributions before running it on them.
 
 To avoid waiting inside the push, run `bash helpers/mac-gate.sh run` on the commit first. An agent starts it in the background, because a foreground command stops at 10 minutes. `git push --no-verify` skips the hook; an agent never uses it.
 
-### Release: `main` first, then the tag
+### Release: gate, then `main`, then the tag
 
 ```bash
-git push origin main
+bash helpers/mac-gate.sh run <commit>   # 21 to 32 minutes; start it first, in its own terminal
+git push origin main                    # returns at once after a recorded pass
 git push origin vX.Y.Z
 ```
 
-These are two commands. A single push with both is refused, because the commit is not on the remote's `main` when the hook runs. `release.yml` builds nothing unless the tagged commit has the `macos-gate` status.
+The pushes are separate commands. A single push with both is refused, because the commit is not on the remote's `main` when the hook runs. `release.yml` builds nothing unless the tagged commit has the `macos-gate` status. The desktop app is different: push `main`, run `helpers/mac-release.sh` for the commit, then push the `app-v` tag (`packaging/README.md` § The macOS app).
 
 ### When something goes wrong
 

@@ -172,8 +172,8 @@ git push origin vX.Y.Z
 ```
 
 Run both pushes on the Mac where the pre-push hook is installed (`bash helpers/mac-gate.sh status`
-says whether it is). The hook runs the local macOS gate when the commit has no recorded pass, 21 to 26
-minutes in the measured runs, so start the push in the background. For the tag it also posts the
+says whether it is). Run `bash helpers/mac-gate.sh run <commit>` first, in its own terminal. The measured runs took 21 to 32
+minutes. Then push `main`, which returns at once after a recorded pass. For the tag it also posts the
 `macos-gate` status, which `release.yml` requires. Never use `--no-verify`. Setup and other cases:
 `CLAUDE-md/push-and-ci.md` § Local macOS Gate.
 
@@ -201,6 +201,18 @@ Install the hook, delete the remote tag (§ Rollback Reference, with the user's 
 same tag again. Nothing was built.
 
 ---
+
+## Step 10 — The Desktop App Release (`app-vX.Y.Z`)
+
+CI does not build the macOS app. Its order differs from a framework tag:
+
+1. Push `main`, as in Step 9.
+2. Run `bash helpers/mac-release.sh <version> <commit>` on the Mac. It needs green CI and a gate pass
+   for that commit. Run it with `--dry-run` first when the signing setup has changed.
+3. Push the tag `app-v<version>` as a second command.
+
+Setup, the failure table and the limits are in `packaging/README.md` § The macOS app, built on the
+maintainer's Mac. Step 8 still applies: the published app must declare the store shapes this CLI writes.
 
 ## Rollback Reference
 

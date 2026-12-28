@@ -45,6 +45,7 @@ dev-team-agents/
 │   ├── canonical-facts.py         ← fails on claims known to be wrong (facts in canonical-facts.json); runs in CI
 │   ├── mac-gate.sh                ← local macOS gate: runs on the maintainer's Mac what CI's macOS jobs ran (ADR-0134)
 │   ├── git-hooks/pre-push         ← hook that runs the gate for pushes to main and release tags; installed by mac-gate.sh
+│   ├── mac-release.sh             ← builds, signs, notarises and uploads one release's macOS app on the maintainer's Mac (ADR-0135)
 │   ├── third-party-skills.py      ← vendors skills/third-party/ at the pinned commit (sync) and checks their hashes (verify)
 │   ├── gen-cpanel-uapi-reference.sh ← regenerates the cPanel skill's generated UAPI
 │   │                                reference from the official OpenAPI spec (`--check` = drift)
@@ -116,7 +117,7 @@ dev-team-agents/
 
 | Path | Ships to user projects? | Purpose |
 |------|------------------------|---------|
-| `helpers/` (repo root) | **No** — `rm -rf` by `scripts/lib/strip-tarball.sh` | Dev-only authoring tools for this repo: linting, orphan scans, size limits, fingerprint index maintenance, the local macOS gate. Run them from the repo root, never from an installed `.dev-team-agents/`. |
+| `helpers/` (repo root) | **No** — `rm -rf` by `scripts/lib/strip-tarball.sh` | Dev-only authoring tools for this repo: linting, orphan scans, size limits, fingerprint index maintenance, the local macOS gate and the macOS release script. Run them from the repo root, never from an installed `.dev-team-agents/`. |
 | `scripts/helpers/` | **Yes** — inside the allowlisted `scripts/` tree | Runtime helpers used by the installed package. Currently `telemetry-send.sh`, invoked by `install.sh` and `update.sh` at `.dev-team-agents/scripts/helpers/telemetry-send.sh`. |
 
 When a rule or script path references "helpers", state which of the two it means.

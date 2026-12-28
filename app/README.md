@@ -459,6 +459,11 @@ renderer receives aggregates and ranked rows, not the project's raw trace histor
 
 ## Direct-download beta
 
+The macOS app of a release is signed and notarised by `helpers/mac-release.sh` on the maintainer's Mac; see
+[`packaging/README.md`](../packaging/README.md#the-macos-app-built-on-the-maintainers-mac). Do not add a macOS dmg from
+this section to a release that already has a `mac-release.sh` draft. This section still covers the unsigned beta,
+and the Windows installers are unsigned until the eSigner secrets exist.
+
 [ADR-0027](../docs/development/adrs/0027-the-desktop-app-ships-an-unsigned-direct-download-beta-until-it-is-signed.md)
 lets these unsigned installers be published as a GitHub Release, linked from the website, until the
 app is signed. Never to the Homebrew cask or winget. The ADR holds the conditions and the risks; the

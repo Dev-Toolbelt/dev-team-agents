@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The macOS desktop app is built on the maintainer's Mac and CI only collects it.** `helpers/mac-release.sh` builds, signs and notarises the dmg and zip, then uploads them to a draft release. `app-collect-mac` replaces the `macos-latest` build job, which was removed. The release does not read `MAC_CSC_*` or `APPLE_*` secrets any more. The app is signed and notarised as before, and app users get the same signed app. Framework and CLI users see no change (ADR-0135).
+
 ## [2.61.0] - 2026-12-28
 
 ### Added
