@@ -22,8 +22,6 @@
  *   events `session.created` / `renamed` / `compaction.ended` / `permission.asked`, this location only
  * A 2.x subagent runs in the background: its report reaches `post-tool-use` when the child goes idle.
  * 2.x has no log API, so warnings go to the server's stderr.
- * On Windows the dispatchers run under an absolute Git Bash, never a bare `bash` (WSL's launcher
- * from PowerShell). Without one no hook or guard runs: nothing is refused, one warning says so.
  *
  * Bindings (1.x names):
  *   opencode event                   → bash dispatcher
@@ -70,6 +68,12 @@
  * compaction text joins the compaction context, a Stop message goes to the
  * opencode log via `client.app.log`.
  *
+ * On Windows the dispatchers run only under an absolute Git Bash (ADR-0026), never a bare bash (WSL's
+ * launcher from PowerShell). Without one nothing is
+ * spawned and nothing blocks: the hooks and guards are off. A warning is logged once, 1.x shows a toast,
+ * and top sessions get `[DEVTEAM:NO_GIT_BASH]` in the system prompt: the one [DEVTEAM:...] line the
+ * plugin writes itself, since no script can run to print it.
+ *
  * Placement: this file is copied by scripts/install-opencode.sh into
  * <project>/.opencode/plugins/dev-team-agents.ts. The framework install path
  * (.dev-team-agents/) is the project-local reference location for
@@ -81,7 +85,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { writeFile, mkdtemp, rm } from "node:fs/promises"
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, resolve, win32 } from "node:path"
+import { basename, dirname, join, resolve, win32 as winPath } from "node:path"
 
 // Default hook timeout. Prevents slow/broken hooks from freezing opencode.
 const HOOK_TIMEOUT_MS = 5000
@@ -143,77 +147,6 @@ const SESSION_LOOKUP_RETRY_MS = 30_000
 
 type HookResult = { code: number; stdout: string; stderr: string; timedOut?: boolean }
 
-// Mirrors `find_git_bash` in scripts/lib/devteam/shells.py (ADR-0026): change both together.
-const WSL_STUBS = ["\\windows\\system32\\", "\\windowsapps\\"]
-const GIT_EXE_DIRS = [["cmd"], ["bin"], ["mingw64", "bin"], ["mingw32", "bin"]]
-const GIT_BASH_DEFAULTS = [
-  ["ProgramFiles", "Git", "bin", "bash.exe"],
-  ["ProgramFiles(x86)", "Git", "bin", "bash.exe"],
-  ["ProgramW6432", "Git", "bin", "bash.exe"],
-  ["LOCALAPPDATA", "Programs", "Git", "bin", "bash.exe"],
-]
-const NO_GIT_BASH_MESSAGE =
-  "dev-team-agents: no Git Bash was found, so hooks and guards are OFF in this session. Install Git for Windows (or put its git.exe on PATH) and restart opencode."
-
-const isFileOnDisk = (path: string): boolean => {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
-}
-
-const findGitBash = (
-  env: Record<string, string | undefined> = process.env,
-  isFile: (path: string) => boolean = isFileOnDisk,
-): string | null => {
-  const isStub = (path: string): boolean => {
-    const norm = path.replaceAll("/", "\\").toLowerCase()
-    return WSL_STUBS.some((stub) => norm.includes(stub))
-  }
-  // Absolute entries only: a relative one would run what the project folder ships.
-  const onPath = (name: string): string | undefined =>
-    (env.PATH ?? env.Path ?? "")
-      .split(";")
-      .map((entry) => entry.replaceAll('"', ""))
-      .filter((entry) => win32.isAbsolute(entry))
-      .map((entry) => win32.join(entry, name))
-      .find(isFile)
-
-  const bash = onPath("bash.exe")
-  if (bash && !isStub(bash)) {
-    // `usr\bin\bash.exe` started directly leaves the MSYS tools off PATH; `bin\bash.exe` does not.
-    const folder = win32.dirname(bash)
-    const usr = win32.dirname(folder)
-    if (win32.basename(folder).toLowerCase() === "bin" && win32.basename(usr).toLowerCase() === "usr") {
-      const wrapper = win32.join(win32.dirname(usr), "bin", "bash.exe")
-      if (isFile(wrapper)) return wrapper
-    }
-    return bash
-  }
-  const git = onPath("git.exe")
-  if (git && !isStub(git)) {
-    for (const parts of GIT_EXE_DIRS) {
-      let root = win32.dirname(git)
-      const matched = [...parts].reverse().every((part) => {
-        if (win32.basename(root).toLowerCase() !== part) return false
-        root = win32.dirname(root)
-        return true
-      })
-      if (!matched) continue
-      const candidate = win32.join(root, "bin", "bash.exe")
-      if (isFile(candidate) && !isStub(candidate)) return candidate
-    }
-  }
-  for (const [variable, ...parts] of GIT_BASH_DEFAULTS) {
-    const base = env[variable]
-    if (!base) continue
-    const candidate = win32.join(base, ...parts)
-    if (win32.isAbsolute(candidate) && isFile(candidate)) return candidate
-  }
-  return null
-}
-
 const updatedBashInput = (stdout: string): Record<string, string> | undefined => {
   try {
     const payload: unknown = JSON.parse(stdout)
@@ -245,6 +178,133 @@ const CLAUDE_TOOL_NAMES: Record<string, string> = {
   question: "AskUserQuestion",
   websearch: "WebSearch",
   webfetch: "WebFetch",
+}
+
+// A bare `bash` on Windows can be WSL's launcher, or nothing (ADR-0026). This ports `find_git_bash` of
+// scripts/lib/devteam/shells.py, same order and same rejections; tests/fixtures/git_bash_resolution.json
+// pins both. Kept in this file because the installer copies only this one.
+const WSL_STUBS = ["\\windows\\system32\\", "\\windowsapps\\"]
+const GIT_EXE_DIRS = [["cmd"], ["bin"], ["mingw64", "bin"], ["mingw32", "bin"]]
+const GIT_BASH_DEFAULTS = [
+  ["ProgramFiles", "Git", "bin", "bash.exe"],
+  ["ProgramFiles(x86)", "Git", "bin", "bash.exe"],
+  ["ProgramW6432", "Git", "bin", "bash.exe"],
+  ["LOCALAPPDATA", "Programs", "Git", "bin", "bash.exe"],
+]
+const NO_GIT_BASH_MESSAGE =
+  "dev-team-agents: Git Bash was not found, so the devteam hooks and guards are OFF. Install Git for Windows (https://git-scm.com/download/win), or put its git.exe on PATH, then restart opencode."
+const NO_GIT_BASH_DIRECTIVE =
+  "[DEVTEAM:NO_GIT_BASH] Git Bash was not found, so the devteam hooks and guards are off. Unless you already said so in this conversation, tell the user once in your next reply, and that installing Git for Windows fixes it. Do not install it yourself."
+
+// Windows environment names are case-insensitive; a plain copy of `process.env` is not.
+const envValue = (name: string): string | undefined => {
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === name.toUpperCase())
+  return key === undefined ? undefined : process.env[key]
+}
+const isFile = (path: string): boolean => {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+// A drive or UNC path. `\dir` and `/dir` name no drive, so they depend on the current one.
+const isAbsoluteWindows = (path: string): boolean => /^([a-z]:[\\/]|[\\/]{2})/i.test(path)
+const isWslStub = (path: string): boolean => {
+  const normalized = path.replace(/\//g, "\\").toLowerCase()
+  return WSL_STUBS.some((stub) => normalized.includes(stub))
+}
+const comparable = (path: string): string => winPath.normalize(path).replace(/\\+$/, "").toLowerCase()
+const isWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}\\`)
+// The path as written and as resolved: a link outside a folder can point into it.
+const spellings = (path: string): string[] => {
+  try {
+    return [comparable(path), comparable(realpathSync(path))]
+  } catch {
+    return [comparable(path)]
+  }
+}
+// The nearest folder at or above `folder` with a `.git` entry: the clone opencode was opened inside.
+const repositoryOf = (folder: string): string | undefined => {
+  let current = winPath.normalize(folder)
+  for (;;) {
+    try {
+      statSync(winPath.join(current, ".git"))
+      return current
+    } catch {}
+    const parent = winPath.dirname(current)
+    if (parent === current) return undefined
+    current = parent
+  }
+}
+// The project may be an untrusted clone, so nothing inside it is run, a drive root included. A folder that
+// holds the home folder is not filtered: it would also hide the user's own tools.
+const projectFolders = (folders: string[]): string[] => {
+  const home = envValue("USERPROFILE")
+  const homes = home ? spellings(home) : []
+  return folders.flatMap(spellings).filter(
+    (folder) => !homes.some((at) => isWithin(at, folder)),
+  )
+}
+const isAvoided = (path: string, avoid: string[]): boolean =>
+  spellings(path).some((at) => avoid.some((folder) => isWithin(at, folder)))
+// The first hit in an absolute PATH folder outside the project. The current folder, empty and relative
+// entries are never looked at, so a decoy there cannot hide the real one.
+const firstOnPath = (name: string, avoid: string[]): string | undefined => {
+  const extensions = (envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+  for (const entry of (envValue("PATH") ?? "").split(";")) {
+    const dir = entry.replaceAll('"', "")
+    if (!isAbsoluteWindows(dir)) continue
+    for (const extension of extensions) {
+      const candidate = winPath.join(dir, `${name}${extension}`)
+      if (isFile(candidate) && !isAvoided(candidate, avoid)) return candidate
+    }
+  }
+  return undefined
+}
+// `<root>\bin\bash.exe` of the Git for Windows whose `git.exe` is on PATH: its installer adds `cmd`, never `bin`.
+const bashBesideGit = (avoid: string[]): string | null => {
+  const git = firstOnPath("git", avoid)
+  if (!git || isWslStub(git)) return null
+  for (const parts of GIT_EXE_DIRS) {
+    let installRoot = winPath.dirname(git)
+    const matched = [...parts].reverse().every((part) => {
+      if (winPath.basename(installRoot).toLowerCase() !== part) return false
+      installRoot = winPath.dirname(installRoot)
+      return true
+    })
+    if (matched && installRoot) {
+      const candidate = winPath.join(installRoot, "bin", "bash.exe")
+      if (isFile(candidate) && !isWslStub(candidate)) return candidate
+    }
+  }
+  return null
+}
+// A usr\bin\bash.exe started directly leaves the MSYS tools off PATH; the bin\bash.exe of the same install does not.
+const wrapperOf = (bash: string, avoid: string[]): string => {
+  const folder = winPath.dirname(bash)
+  const usr = winPath.dirname(folder)
+  const names = [bash, folder, usr].map((path) => winPath.basename(path).toLowerCase())
+  if (names.join("/") !== "bash.exe/bin/usr") return bash
+  const wrapper = winPath.join(winPath.dirname(usr), "bin", "bash.exe")
+  return isFile(wrapper) && !isAvoided(wrapper, avoid) ? wrapper : bash
+}
+// The default folders are not filtered: they come from the user's environment, not from PATH.
+const findGitBash = (project: string[]): string | null => {
+  const repository = repositoryOf(project[0])
+  const avoid = projectFolders(repository ? [...project, repository] : project)
+  const found = firstOnPath("bash", avoid)
+  // `spawn` cannot start a `.bat` or `.cmd` without a shell.
+  if (found && !isWslStub(found) && !/\.(bat|cmd)$/i.test(found)) return wrapperOf(found, avoid)
+  const besideGit = bashBesideGit(avoid)
+  if (besideGit) return besideGit
+  for (const [variable, ...parts] of GIT_BASH_DEFAULTS) {
+    const base = envValue(variable)
+    if (!base) continue
+    const candidate = winPath.join(base, ...parts)
+    if (isAbsoluteWindows(candidate) && isFile(candidate)) return candidate
+  }
+  return null
 }
 
 const server: Plugin = async ({ client, directory }) => {
@@ -328,29 +388,6 @@ const server: Plugin = async ({ client, directory }) => {
   // would fill and block the script. The child leads its own process group, so a timeout kills the python children the dispatcher
   // forked too, not just bash. `cwd` is the project directory every hook assumes it runs in; left
   // unset, the child inherits whatever directory the opencode process happens to be in.
-  // Resolved once; null on Windows without a Git Bash. POSIX takes `bash` from PATH.
-  let resolvedBash: string | null | undefined
-  const bashCommand = (): string | null => {
-    if (resolvedBash === undefined) resolvedBash = process.platform === "win32" ? findGitBash() : "bash"
-    return resolvedBash
-  }
-
-  // 1.x: a toast for the TUI, stderr for `opencode run`, the log for later. 2.x has only `app.log` (its stderr).
-  let warnedNoBash = false
-  const warnNoBash = async (): Promise<void> => {
-    if (warnedNoBash) return
-    warnedNoBash = true
-    const tui: any = (client as any).tui
-    if (typeof tui?.showToast === "function") {
-      console.warn(NO_GIT_BASH_MESSAGE)
-      // Not awaited: with no TUI attached nothing may answer.
-      Promise.resolve()
-        .then(() => tui.showToast({ body: { title: "dev-team-agents", message: NO_GIT_BASH_MESSAGE, variant: "warning", duration: 30000 } }))
-        .catch(() => {})
-    }
-    await warn(NO_GIT_BASH_MESSAGE)
-  }
-
   const runScript = (bash: string, script: string, stdin?: string, timeoutMs: number = HOOK_TIMEOUT_MS): Promise<HookResult> =>
     new Promise((resolve, reject) => {
       const posix = process.platform !== "win32"
@@ -418,13 +455,35 @@ const server: Plugin = async ({ client, directory }) => {
     return true
   }
 
+  // A Git Bash found is kept; a miss is looked up again on the next hook.
+  let gitBash: string | null = null
+  const bashCommand = (): string | null => {
+    if (process.platform !== "win32") return "bash"
+    gitBash ??= findGitBash([directory, root()])
+    return gitBash
+  }
+  // Once per plugin session. `tui.showToast` is the 1.x SDK's, and there stderr also gets the line, for
+  // `opencode run`. The 2.x client built below has no `tui` and its log is stderr. Not awaited: a notice never holds up or fails a tool call.
+  let noBashReported = false
+  const reportNoBash = (): void => {
+    if (noBashReported) return
+    noBashReported = true
+    void warn(NO_GIT_BASH_MESSAGE)
+    const tui: any = (client as any).tui
+    if (typeof tui?.showToast !== "function") return
+    console.warn(NO_GIT_BASH_MESSAGE)
+    Promise.resolve()
+      .then(() => tui.showToast({ body: { title: "dev-team-agents", message: NO_GIT_BASH_MESSAGE, variant: "warning", duration: 30000 } }))
+      .catch(() => {})
+  }
+
   const runHook = async (script: string, stdin?: string, timeoutMs?: number): Promise<HookResult> => {
-    const bash = bashCommand()
-    if (bash === null) {
-      await warnNoBash()
-      return { code: 0, stdout: "", stderr: "" }
-    }
     try {
+      const bash = bashCommand()
+      if (!bash) {
+        reportNoBash()
+        return { code: 0, stdout: "", stderr: "" }
+      }
       const result = await runScript(bash, script, stdin, timeoutMs)
       // Exit 2 is a message the hook meant to be seen (the caller decides how); any other
       // non-zero exit is a hook that broke, which is logged and never blocks.
@@ -1037,6 +1096,11 @@ const server: Plugin = async ({ client, directory }) => {
       if (directive) output.system.push(directive)
       const closing = input.sessionID ? closingDirective.get(input.sessionID) : undefined
       if (closing) output.system.push(closing)
+      // Set only on Windows, and cleared by the first hook that finds Git Bash.
+      if (input.sessionID && noBashReported && !gitBash) {
+        await sessionTitle(input.sessionID)
+        if (!parentBySession.has(input.sessionID)) output.system.push(NO_GIT_BASH_DIRECTIVE)
+      }
       const lines = input.sessionID ? contextLines.get(input.sessionID) : undefined
       if (lines) output.system.push(CONTEXT_FRAMING, ...lines)
     },

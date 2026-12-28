@@ -12,7 +12,7 @@ import unittest
 import autopilot_hooks_support as support
 from autopilot_hooks_support import CASES, HOOKS, _bash, _mcp, _shapes, _shell, git, autopilot_guard
 from devteam_support import REPO_ROOT
-from test_autopilot_cli import CHOSEN_PAYLOADS, PR_LABEL, SESSION
+from autopilot_cli_support import CHOSEN_PAYLOADS, PR_LABEL, SESSION
 
 from devteam import autopilot, providers
 

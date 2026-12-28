@@ -564,3 +564,12 @@ class StorePathSpellingTest(unittest.TestCase):
         store = str(self.tmp / "custom" / "data")
         self.assertRefused("cat '{}/secrets/token.json'".format(store), DEVTEAM_HOME=str(self.tmp / "custom"))
         self.assertSilent("cat '{}\\secrets/token.json'".format(store), DEVTEAM_HOME=str(self.tmp / "custom"))
+
+    @unittest.skipUnless(os.name == "posix", "a backslash cannot be part of a filename on this host")
+    def test_on_posix_a_store_root_closed_by_an_escape_still_warns(self):
+        for ending in (r"\"", r"\"\"", r"\\/"):
+            command = r'bash -c "find \"$HOME/.local/share/dev-team-agents/data' + ending + ' -name credentials"'
+            with self.subTest(command=command):
+                result = self.run_one(command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("credential store's location", result.stdout)

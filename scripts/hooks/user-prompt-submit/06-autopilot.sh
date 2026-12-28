@@ -29,7 +29,7 @@ devteam_autopilot_init "$INPUT" || exit 0
 PROVIDER="$(devteam_autopilot_provider)"
 
 # shellcheck disable=SC2016 # a regex: the `$` is literal
-ARM_RE='^[[:space:]]*:[[:space:]]*"(\\[nt]|[[:space:]])*(/devteam:|\$devteam-)(autopilot|sprint|architect|fullstack)'
+ARM_RE='^[[:space:]]*:[[:space:]]*"(\\[nt]|[[:space:]])*(/devteam:|\[?\$devteam-)(autopilot|sprint|architect|fullstack)'
 if [[ "$TAIL" =~ $ARM_RE ]]; then
     printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot arm --project-root "$AP_ROOT" --provider "$PROVIDER" --json >/dev/null 2>&1
 fi

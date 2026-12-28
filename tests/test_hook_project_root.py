@@ -72,6 +72,8 @@ class ProviderParityTest(unittest.TestCase):
         # `bash` is a variable: on Windows it is the Git Bash the plugin found, never the WSL one on PATH.
         spawns = re.findall(r"spawn\(bash, bashArgs\(script\), \{([^}]*)\}", source)
         self.assertTrue(spawns, "the plugin no longer spawns its hooks with bash")
+        # Every spawn in the file is one of these, so none can run a hook from another folder.
+        self.assertEqual(len(re.findall(r"(?<![\w.])spawn\(", source)), len(spawns))
         for options in spawns:
             self.assertIn("cwd: directory", options)
 

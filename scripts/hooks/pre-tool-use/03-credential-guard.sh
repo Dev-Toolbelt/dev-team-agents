@@ -157,6 +157,7 @@ source "$HOOK_DIR/shell-text.sh"
 devteam_unescape_json shell "$COMMAND"
 LC="$(printf '%s' "$DT_TEXT" | tr '[:upper:]' '[:lower:]')" || LC="$DT_TEXT"
 # In PowerShell a backslash only separates path parts. In bash it escapes (`\cat`), so only this tool's text changes.
+# shellcheck disable=SC1003  # `tr` takes `\\` as one backslash; no quote is being escaped.
 [ "$PS_TOOL" = 1 ] && LC="$(printf '%s' "$LC" | tr '\\' '/')"
 
 # HEREDOC BODIES ARE DATA. They are dropped here, before anything splits the
@@ -424,6 +425,21 @@ _matches() {  # _matches <newline list of lc glob patterns> <haystack>
         [ -n "$p" ] || continue
         # shellcheck disable=SC2254  # $p intentionally carries a glob (machines/*/secrets)
         case "$2" in *$p*) IFS="$old"; return 0 ;; esac
+    done
+    IFS="$old"
+    return 1
+}
+
+# A store root followed by `\` is another name on POSIX, where `\` is a filename character (`data\secrets`);
+# a backslash before anything that cannot continue a name (`data\/`, `data\"`) leaves the root. Windows segments
+# reach here with `/` already.
+_matches_root() {  # _matches_root <haystack>
+    local p old="$IFS"
+    IFS='
+'
+    for p in $ROOT_PATHS; do
+        [ -n "$p" ] || continue
+        case "$1 " in *${p}[!\\]*|*${p}\\[!a-z0-9._-]*) IFS="$old"; return 0 ;; esac
     done
     IFS="$old"
     return 1
@@ -790,7 +806,7 @@ for seg in $SEGMENTS; do
     # on its own is deliberately NOT protected — reading `preferences.json` out of it
     # is legitimate and frequent, and warning on that is the noise that gets a hook
     # switched off — so the search term has to be there too for this to fire.
-    if _matches "$ROOT_PATHS" "$seg_path"; then
+    if _matches_root "$seg_path"; then
         if _has_verb "$seg_tok" "$ENUM_VERBS" || _has_verb "$seg_tok" "$DUMP_VERBS"; then
             case "$seg" in
                 *credential*|*secret*) _escalate warn sweep ;;

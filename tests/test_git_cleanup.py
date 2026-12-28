@@ -269,6 +269,14 @@ class CleanupCase(base.GitCase):
     def skipped(body):
         return {(s["kind"], s["name"]): s["reason"] for s in body["skipped"]}
 
+    def skipped_worktree(self, body, worktree):
+        """The one skip reason of ``worktree``, reported exactly as git spells its real path: forward slashes,
+        on Windows too."""
+        expected = Path(os.path.realpath(str(worktree))).as_posix()
+        reasons = [s["reason"] for s in body["skipped"] if s["kind"] == "worktree" and s["name"] == expected]
+        self.assertEqual(len(reasons), 1, (str(worktree), body["skipped"]))
+        return reasons[0]
+
 
 class OfferedTest(CleanupCase):
     def test_ancestry_merged_branch_is_offered_and_deleted_with_a_safe_delete(self):
@@ -1685,8 +1693,7 @@ class ProtectedTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual([w["branch"] for w in body["worktrees"]], ["topic"])
-        skipped = self.skipped(body)
-        self.assertEqual([skipped[("worktree", Path(os.path.realpath(p)).as_posix())] for p in paths[:3]], ["protected"] * 3)
+        self.assertEqual([self.skipped_worktree(body, p) for p in paths[:3]], ["protected"] * 3)
 
     def test_no_worktree_is_offered_when_the_protected_list_cannot_be_read(self):
         # Arrange
@@ -1696,7 +1703,7 @@ class ProtectedTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(body["worktrees"], [])
-        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "protection_unknown")
+        self.assertEqual(self.skipped_worktree(body, wt), "protection_unknown")
 
     def test_apply_reads_the_list_again_before_a_worktree_removal(self):
         # Arrange
@@ -1764,22 +1771,22 @@ class UnsafeNameTest(CleanupCase):
 
     def test_hostile_branch_names_are_skipped_local_and_remote(self):
         # Arrange
-        names = ("fix/$(id)", "fix/`id`", "fix/a'b", 'fix/a"b', "fix/a;b", "fix/a&b", "fix/a|b")
-        made = []
+        hostile = ("fix/$(id)", "fix/`id`", "fix/a'b", 'fix/a"b', "fix/a;b", "fix/a&b", "fix/a|b")
+        for name in hostile:
+            self.assertFalse(docker.safe_branch(name), name)
+        self.assertTrue(docker.safe_branch("fix/fine_1.0+a@b"))
+        # Windows cannot store a ref holding `"` or `|`; those two are covered by the direct check above.
+        names = [n for n in hostile if os.name != "nt" or not set(n) & set('"|')]
         for name in names:
-            with self.subTest(name):
-                if os.name == "nt" and set(name) & set('"|'):
-                    self.skipTest("Windows refuses this character in a file name, so no ref file can hold it")
-                self.branch(name, merged=True)
-                self.remote_ref(name, sh(self.repo, "rev-parse", "refs/heads/" + name).stdout.decode().strip())
-                made.append(name)
+            self.branch(name, merged=True)
+            self.remote_ref(name, sh(self.repo, "rev-parse", "refs/heads/" + name).stdout.decode().strip())
         self.branch("fix/fine_1.0+a@b", merged=True)
         # Act
         body = self.preview()
         # Assert
         self.assertEqual(self.names(body["branches"]), ["fix/fine_1.0+a@b"])
         self.assertEqual(body["remote"]["branches"], [])
-        for name in made:
+        for name in names:
             self.assertEqual(self.skipped(body)[("branch", name)], "unsafe_name")
             self.assertEqual(self.skipped(body)[("remote", name)], "unsafe_name")
         result = self.apply(branch=["fix/$(id)"])
@@ -1787,6 +1794,10 @@ class UnsafeNameTest(CleanupCase):
         self.assertTrue(self.exists("refs/heads/fix/$(id)"))
 
     def test_a_worktree_with_a_hostile_path_or_branch_is_not_offered(self):
+        for path in ("/r/$(id)", "/r/`id`", "/r/a'b", '/r/a"b', "/r/a\nb"):
+            self.assertFalse(docker.safe_path(path), path)
+        self.assertTrue(docker.safe_path("/r/plain"))
+        self.assertFalse(docker.safe_branch("fix/$(id)"))
         # Arrange
         by_path = self.add_worktree("$(id)", branch="topic")
         by_branch = self.add_worktree("plain", branch="fix/$(id)")
@@ -1797,7 +1808,7 @@ class UnsafeNameTest(CleanupCase):
         # Assert
         self.assertEqual((body["worktrees"], body["after_stack"]), ([], []))
         for wt in (by_path, by_branch):
-            self.assertEqual(self.skipped(body)[("worktree", Path(os.path.realpath(str(wt))).as_posix())], "unsafe_name")
+            self.assertEqual(self.skipped_worktree(body, wt), "unsafe_name")
 
 
 class UseTest(CleanupCase):

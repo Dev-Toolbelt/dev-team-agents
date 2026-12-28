@@ -136,7 +136,7 @@ cannot_run() {
 # APP_CHECKS=full (default) runs every phase, which is what a contributor wants locally.
 # APP_CHECKS=tests-only skips typecheck, lint, the electron-builder schema and the build:
 # none of them depends on the operating system, so ci.yml runs them on ubuntu-latest only
-# and the Windows and macOS legs keep preflight, the node pin, the script contract,
+# and the Windows leg and the local Mac gate keep preflight, the node pin, the script contract,
 # `npm ci` and the non-vacuous unit tests. A skipped phase says so in the log. This is not
 # the bypass the MISSING TREE POLICY below forbids: preflight is never skipped.
 APP_CHECKS="${APP_CHECKS:-full}"

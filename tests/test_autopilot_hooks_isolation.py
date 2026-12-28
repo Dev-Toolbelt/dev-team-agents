@@ -17,7 +17,7 @@ from pathlib import Path
 import autopilot_hooks_support as support
 from autopilot_hooks_support import CASES, HOOKS, PUSH, _bash, _shapes, _shell, git, autopilot_guard
 from devteam_support import REPO_ROOT, requires_bash
-from test_autopilot_cli import SESSION
+from autopilot_cli_support import SESSION
 
 from devteam import autopilot, hooks, project, providers
 from devteam.errors import DevteamError

@@ -11,7 +11,7 @@
 
 A `concurrency` block lets one run per group execute at a time. With `cancel-in-progress: false`, a running run finishes, but a run that is still waiting for its turn is replaced when a newer run joins the group. The waiting run ends as cancelled.
 
-This project's release gate depends on the main CI run of a commit. A tag used to run the whole CI again on a commit main had just tested. Now `release.yml` starts with `ci-passed`, which waits for the main CI run of the tagged commit (`.github/scripts/ci/ci_runs.py wait-green`). If that run is cancelled while queued, the gate fails for no code reason.
+This project's release gate depends on the main CI run of a commit. A tag used to run the whole CI again on a commit main had just tested. Now `release.yml` starts with `ci-passed`, which requires the `macos-gate` status (ADR-0134) and then waits for the main CI run of the tagged commit (`.github/scripts/ci/ci_runs.py wait-green`). If that run is cancelled while queued, the gate fails for no code reason.
 
 ## How it works
 
