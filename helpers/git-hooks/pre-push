@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# pre-push — macOS gate for pushes to main and for release tags (helpers/mac-gate.sh).
+# Called by git as: pre-push <remote name> <remote url>, with the refs on stdin.
+# Everything else, deletions and non-Macs pass untouched.
+set -euo pipefail
+
+[ "$(uname -s)" = "Darwin" ] || { cat >/dev/null; exit 0; }
+
+REMOTE_URL="${2:-}"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+GATE="$SELF_DIR/mac-gate.sh"
+[ -f "$GATE" ] || GATE="$SELF_DIR/../mac-gate.sh"
+
+say() { printf 'mac-gate: %s\n' "$*" >&2; }
+die() { say "$*"; say "push refused."; exit 1; }
+
+main_oids=()
+tag_oids=()
+tag_refs=()
+local_oid=""
+while read -r _ local_oid remote_ref _ || [ -n "$local_oid" ]; do
+  # A deletion sends an all-zero local object id (40 or 64 characters).
+  case "$local_oid" in
+    *[!0]*)
+      case "$remote_ref" in
+        refs/heads/main) main_oids+=("$local_oid") ;;
+        refs/tags/v*.*.*|refs/tags/app-v*.*.*) tag_oids+=("$local_oid"); tag_refs+=("$remote_ref") ;;
+      esac
+      ;;
+  esac
+  local_oid=""
+done
+
+[ $((${#main_oids[@]} + ${#tag_oids[@]})) -gt 0 ] || exit 0
+[ -f "$GATE" ] || die "mac-gate.sh not found near $SELF_DIR."
+
+commit_of() {
+  git rev-parse --verify --quiet "$1^{commit}" || die "$1 does not point at a commit."
+}
+
+ran_inline=0
+ensure_pass() {
+  if bash "$GATE" check "$1" </dev/null >&2; then return 0; fi
+  say "running the gate now; this takes a while."
+  bash "$GATE" ensure "$1" </dev/null >&2 || die "the gate failed for $1."
+  ran_inline=1
+}
+
+# owner/repo of the GitHub repository being pushed to; fails for any other URL.
+github_slug() {
+  local re='^(git@github\.com:|ssh://git@github\.com(:22)?/|ssh://git@ssh\.github\.com(:443)?/|https://([^/@]+@)?github\.com/)([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/?$'
+  local owner repo
+  [[ "$1" =~ $re ]] || return 1
+  owner="${BASH_REMATCH[5]}"
+  repo="${BASH_REMATCH[6]%.git}"
+  case "$owner" in .|..) return 1 ;; esac
+  case "$repo" in ""|.|..) return 1 ;; esac
+  printf '%s/%s' "$owner" "$repo"
+}
+
+if [ ${#main_oids[@]} -gt 0 ]; then
+  for oid in "${main_oids[@]}"; do
+    commit="$(commit_of "$oid")"
+    ensure_pass "$commit"
+  done
+fi
+
+if [ ${#tag_oids[@]} -gt 0 ]; then
+  slug="$(github_slug "$REMOTE_URL")" \
+    || die "the remote URL is not a github.com repository, so the macos-gate status cannot be posted."
+  command -v gh >/dev/null 2>&1 || die "gh is not installed, so the macos-gate status cannot be posted."
+  git fetch --quiet --no-tags -- "$REMOTE_URL" refs/heads/main || die "could not fetch main from the remote."
+  main_tip="$(git rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || die "could not resolve the fetched main."
+
+  tag_commits=()
+  i=0
+  while [ "$i" -lt ${#tag_oids[@]} ]; do
+    commit="$(commit_of "${tag_oids[$i]}")"
+    git merge-base --is-ancestor "$commit" "$main_tip" \
+      || die "${tag_refs[$i]} points at $commit, which is not on the remote's main. Push main first, then the tag."
+    ensure_pass "$commit"
+    tag_commits+=("$commit")
+    i=$((i + 1))
+  done
+
+  for commit in "${tag_commits[@]}"; do
+    bash "$GATE" check "$commit" </dev/null >/dev/null 2>&1 || die "no recorded pass for $commit."
+    gh api --hostname github.com --method POST "repos/$slug/statuses/$commit" \
+      -f state=success -f context=macos-gate -f description="local macOS gate passed" </dev/null >/dev/null \
+      || die "could not post the macos-gate status on $slug@$commit (check: gh auth status)."
+    say "posted macos-gate=success on $slug@$commit."
+  done
+fi
+
+if [ "$ran_inline" -eq 1 ]; then
+  say "gate passed. If this push now fails with a closed connection (git opened it before the gate ran), run it again: it goes at once."
+fi

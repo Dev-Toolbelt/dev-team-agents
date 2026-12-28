@@ -11,13 +11,15 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 STEPS="$REPO_ROOT/.github/scripts/ci/provider"
 
 [ -n "${PROVIDERS:-}" ] || { echo "::error::No provider in this matrix row."; exit 1; }
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 failed=""
 for provider in $PROVIDERS; do
   echo "::group::${provider}"
-  staging="/tmp/staging-${provider}"
-  fixture="/tmp/fixture-${provider}"
+  staging="$work/staging-${provider}"
+  fixture="$work/fixture-${provider}"
   mkdir -p "$staging" "$fixture"
-  HOME="$(mktemp -d)"
+  HOME="$(mktemp -d "$work/home.XXXXXX")"
   export HOME
   if bash "$STEPS/10-render.sh" "$provider" "$REPO_ROOT" "$staging" \
     && bash "$STEPS/20-attendance.sh" "$provider" "$REPO_ROOT" "$staging" \
