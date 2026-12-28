@@ -1390,7 +1390,8 @@ def _harness_unreadable(target, code, checking):
     if checking:
         # A check runs in a temporary folder devteam binds itself, always with links.
         lines.append("Re-binding the project does not change a pre-run check, which uses its own temporary "
-                     "folder. Start the run without the check.")
+                     "folder. Start the run without the check: if the run cannot read the harness either, it stops "
+                     "before the model session and says what to do.")
     else:
         lines += ["To fix it:",
                   "1. Run `devteam bind --mode copy` in the project folder. It keeps a copy of the harness inside "
@@ -1401,7 +1402,7 @@ def _harness_unreadable(target, code, checking):
 
 
 def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, activity=None, project_root=None,
-                   checking=False):
+                   checking=False, keep=None):
     """None when the tool's sandbox is ready or the platform needs no check, else the failed outcome.
 
     One sandboxed no-op (``sandbox_check`` in the map) before the model session: a missing setup
@@ -1413,6 +1414,10 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
     bare name from it) and never the home folder (the workspace sandbox would make it writable); the
     folder is removed afterwards. A pass is kept per launcher, rule and core file for this process,
     a failure never. Bounded, and ``should_stop`` is polled.
+
+    One readable file does not prove the whole core is granted: on a pass, a caller that gives
+    ``keep`` gets the function that ends the probes and removes the folder appended to it, and must
+    call it once its session is over. Otherwise, and on every other way out, both happen here.
     """
     rule = _on_platform(entry.get("sandbox_check"), platform)
     if not rule:
@@ -1430,6 +1435,12 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
     # Every probe stays here, its Job Object open, until the whole check is over: a helper the tool
     # started in the background to grant read access may belong to that job, and would end with it.
     held = []
+
+    def close():
+        _close_probes(held)
+        shutil.rmtree(folder, ignore_errors=True)
+
+    passed = False
     try:
         outcome = _run_sandbox_check(rule, argv, folder, env, should_stop, spawn, held)
         if outcome is None and state == "broken":
@@ -1442,10 +1453,13 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
                                         checking)
         elif outcome is None and read and state == "none" and activity:
             activity("The harness read check was skipped: this folder has no devteam skills to read")
+        passed = outcome is None
     finally:
-        _close_probes(held)
-        shutil.rmtree(folder, ignore_errors=True)
-    if outcome is None:
+        if passed and keep is not None:
+            keep.append(close)
+        else:
+            close()
+    if passed:
         _SANDBOX_PASSED.add(key)
     return outcome
 
@@ -1562,6 +1576,19 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
     marker and contract, no step profile, and ``clarify_outcome`` for the result (``clear``,
     ``questions`` or ``failed``; a sign-in failure keeps ``signin: True``).
     """
+    probes = []
+    try:
+        return _run_session(provider, command, args, cwd, emit, should_stop, profile, table, spawn, timeout,
+                            platform, mode, probes)
+    finally:
+        # The sandbox check's processes live as long as the session does, and no longer.
+        for close in probes:
+            close()
+
+
+def _run_session(provider, command, args, cwd, emit, should_stop, profile, table, spawn, timeout, platform,
+                 mode, probes):
+    """``run_command``, leaving in ``probes`` what the sandbox check asks to have closed afterwards."""
     table = table if table is not None else _load()
     checking = mode == CLARIFY_MODE
     what = "check" if checking else "step"
@@ -1603,7 +1630,7 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         env = with_git_bash(env, _avoid(cwd), platform)
         if spawn is None:
             not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity,
-                                       project_root=cwd, checking=checking)
+                                       project_root=cwd, checking=checking, keep=probes)
             if not_ready:
                 return not_ready
             argv = prefix + argv[1:]
