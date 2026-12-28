@@ -1,4 +1,4 @@
-# ADR-0132: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
+# ADR-0133: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
 
 **Date:** 2026-12-27
 **Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 3, 4, 5 and 7) and ADR-0119 (sections 1, 2, 4, 5 and 6)

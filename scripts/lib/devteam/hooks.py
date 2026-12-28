@@ -73,18 +73,18 @@ EVENTS = (
 #: Matchers for the events that filter by tool name. `PreToolUse` sees every tool
 #: (its sub-scripts filter cheaply themselves); `PostToolUse` is narrowed to the todo
 #: tools and the subagent tool (`Agent`, `Task` in older builds — where a review agent's
-#: report comes back), `Bash` (a PR/MR creation or merge is confirmed; the repair ledger reads the
+#: report comes back), `Bash` and `PowerShell` (a PR/MR creation or merge is confirmed; the repair ledger reads the
 #: result) and the edit tools (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`: the branch-overlap
 #: hint, ADR-0052), the pull-request MCP tools and the question tool (`AskUserQuestion`: a chosen `Autopilot…`
 #: option arms autopilot, ADR-0089) — every sub-script gates in bash before forking
 #: anything — so no other tool call
 #: forks the dispatcher at all; `PostToolUseFailure` is
-#: narrowed to the subagent tool, `Bash` and the create tool (`gh pr create` exits non-zero when the PR
+#: narrowed to the subagent tool, the shell tools and the create tool (`gh pr create` exits non-zero when the PR
 #: already exists, and its output then arrives on this event) for the same reason.
 MATCHERS = {
     "PreToolUse": ".*",
-    "PostToolUse": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
-    "PostToolUseFailure": "Agent|Task|Bash|mcp__.*create_pull_request",
+    "PostToolUse": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
+    "PostToolUseFailure": "Agent|Task|Bash|PowerShell|mcp__.*create_pull_request",
     # Only the approval prompt: auth, idle and MCP elicitation notices are not ours to relay.
     "Notification": "permission_prompt",
 }
@@ -98,8 +98,9 @@ PREVIOUS_MATCHERS = {
         "TodoWrite|TaskCreate|TaskUpdate|Agent|Task",
         "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request",
         "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request",
+        "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
     ),
-    "PostToolUseFailure": ("Agent|Task",),
+    "PostToolUseFailure": ("Agent|Task", "Agent|Task|Bash|mcp__.*create_pull_request"),
 }
 
 

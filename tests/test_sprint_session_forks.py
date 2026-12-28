@@ -229,7 +229,13 @@ class TitleSnippetTest(unittest.TestCase):
         self.assertNotEqual(self.title_of(self.snippet.replace(" -X utf8", "")), self.TITLE)
         strip = """title="${title%"$(printf '\\r')"}" && """
         self.assertIn(strip, self.snippet)
-        self.assertEqual(self.title_of(self.snippet.replace(strip, "")), self.TITLE + "\r")
+        # Python is told to print no line end; the strip covers one that does. Each is enough alone.
+        no_end = ', end=""'
+        self.assertIn(no_end, self.snippet)
+        self.assertEqual(self.title_of(self.snippet.replace(strip, "")), self.TITLE)
+        printed = self.snippet.replace(no_end, "")
+        self.assertEqual(self.title_of(printed), self.TITLE)
+        self.assertEqual(self.title_of(printed.replace(strip, "")), self.TITLE + "\r")
 
     def test_a_failed_or_empty_title_stops_before_the_fork(self):
         self.fake("python3")

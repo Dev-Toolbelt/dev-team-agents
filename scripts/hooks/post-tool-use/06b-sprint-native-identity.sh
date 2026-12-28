@@ -4,7 +4,7 @@
 unset BASH_ENV ENV
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 case "$INPUT" in
   *fork_thread*|*wait_threads*|*read_thread*) ;;
   *) exit 0 ;;

@@ -21,7 +21,8 @@
 #   2. No python for a call that is not ours. The callers gate on a bash string test
 #      (or a `[ -f ]`) BEFORE any function here that forks the CLI.
 
-_TB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+_TB_LIB_DIR="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_TB_LIB_DIR" != "${BASH_SOURCE[0]}" ] || _TB_LIB_DIR=.
 # shellcheck source=scripts/hooks/lib/data-dirs.sh
 . "${_TB_LIB_DIR}/data-dirs.sh"
 # shellcheck source=scripts/hooks/lib/notify.sh
@@ -34,16 +35,15 @@ TB_STATE_DIR=""
 devteam_task_board_init() {
     local roots common
     roots="$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || return 1
-    TB_ROOT="$(printf '%s\n' "$roots" | sed -n 1p)"
-    common="$(printf '%s\n' "$roots" | sed -n 2p)"
+    TB_ROOT="${roots%%$'\n'*}"
+    common="${roots#*$'\n'}"
     # `--git-common-dir` is relative to the working directory (`../.git` from a
     # subdirectory), not to the toplevel, so resolve it from here before walking up.
-    common="$(cd "$common" 2>/dev/null && pwd -P)" || return 1
-    local main
-    main="$(cd "${common}/.." 2>/dev/null && pwd -P)"
-    [ -n "$main" ] && TB_ROOT="$main"
+    devteam_realdir_var "$common" || return 1
+    devteam_realdir_var "${DT_DIR}/.." && TB_ROOT="$DT_DIR"
     [ -n "$TB_ROOT" ] || return 1
-    TB_STATE_DIR="$(devteam_state_dir "$TB_ROOT")"
+    devteam_state_dir_var "$TB_ROOT"
+    TB_STATE_DIR="$DT_DIR"
     [ -d "$TB_STATE_DIR" ] || return 1
     return 0
 }
@@ -51,20 +51,16 @@ devteam_task_board_init() {
 # A session id that is safe to use as a filename without the CLI's rewriting. Anything
 # else is left to the CLI (record) or skipped (mark, which only checks a file exists).
 devteam_task_board_session_id() {
-    local id
-    # The FIRST session key wins: a payload's own id comes before anything a tool echoes back,
-    # and a greedy match would take the last one, from inside the tool's arguments or output.
-    id="$(printf '%s' "$1" | grep -oE '"session_?[iI][dD]"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/^[^:]*:[[:space:]]*"//; s/"$//')"
-    if [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
-        printf '%s' "$id"
-    fi
+    devteam_session_id_var "$1"
+    printf '%s' "$DT_SESSION"
 }
 
 # 0 when this payload's session already has a task record. A review can only involve tasks
 # that exist, so a session without a record never forks python for a review trigger.
 devteam_task_board_has_record() {
     local session
-    session="$(devteam_task_board_session_id "$1")"
+    devteam_session_id_var "$1"
+    session="$DT_SESSION"
     [ -n "$session" ] && [ -f "${TB_STATE_DIR}/task-board/${session}.json" ]
 }
 
@@ -250,7 +246,8 @@ for r in json.load(sys.stdin).get("review_results") or []:
 # one (trace/aliases.json). An agent's end with no trace has no span to settle, so it forks nothing.
 devteam_task_board_has_trace() {
     local session
-    session="$(devteam_task_board_session_id "$1")"
+    devteam_session_id_var "$1"
+    session="$DT_SESSION"
     [ -n "$session" ] || return 1
     [ -f "${TB_STATE_DIR}/task-board/trace/${session}.json" ] && return 0
     # As a key only (`"<id>":`); the same id as a value names a top session, which has its own file.

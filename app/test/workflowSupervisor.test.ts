@@ -3,6 +3,7 @@
  * speaks the stream over a real pipe, which is where stdin-close and a child that dies without
  * `end` exist.
  */
+import { WORKFLOW_RUN_MESSAGE_LIMIT, reduceWorkflowEvent } from '../src/shared/workflowReducer.js';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -351,5 +352,27 @@ describe.skipIf(skip)('a standalone start (ADR-0092)', () => {
     supervisor.stopAll();
     expect(stops).toEqual([1]);
     void pending;
+  });
+});
+
+describe('run messages in the activity log', () => {
+  it('keeps them apart from the step lines cap, in order and once each', () => {
+    let snapshot: Building = blank();
+    let seq = 0;
+    const add = (step: string | null, message: string) => {
+      snapshot = applyWorkflowEvent(snapshot, { event: 'activity', step, message, level: 'info' }, () => ++seq).snapshot;
+    };
+    add(null, 'Preparing');
+    for (let index = 0; index < WORKFLOW_ACTIVITY_LIMIT + 5; index += 1) add('s', `m${String(index)}`);
+    add(null, 'late');
+    expect(snapshot.activity).toHaveLength(WORKFLOW_ACTIVITY_LIMIT + 2);
+    expect(snapshot.activity.map((entry) => entry.seq)).toEqual([...snapshot.activity.map((entry) => entry.seq)].sort((a, b) => a - b));
+    expect(snapshot.activity[0]).toMatchObject({ seq: 1, step: null, message: 'Preparing' });
+    expect(snapshot.activity[1]?.message).toBe('m5');
+    expect(reduceWorkflowEvent(snapshot, { event: 'activity', step: null, message: 'late', level: 'info', seq }, { activity: 5, findings: 5 })).toBe(snapshot);
+
+    for (let index = 0; index < WORKFLOW_RUN_MESSAGE_LIMIT; index += 1) add(null, `r${String(index)}`);
+    expect(snapshot.activity.filter((entry) => entry.step === null)).toHaveLength(WORKFLOW_RUN_MESSAGE_LIMIT);
+    expect(snapshot.activity.filter((entry) => entry.step === 's')).toHaveLength(WORKFLOW_ACTIVITY_LIMIT);
   });
 });

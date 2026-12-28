@@ -10,20 +10,23 @@ data, and used to pass unseen.
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from devteam_support import REPO_ROOT, requires_bash
+from devteam_support import BASH, REPO_ROOT, requires_bash, requires_git_bash
+
+from devteam import providers
 
 GUARD = REPO_ROOT / "scripts" / "hooks" / "pre-tool-use" / "03-credential-guard.sh"
 CRED = "credentials.local.json"
 
 
-def run_guard(command):
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command, "description": "x"}})
+def run_guard(command, tool="Bash"):
+    payload = json.dumps({"tool_name": tool, "tool_input": {"command": command, "description": "x"}})
     return subprocess.run(["bash", str(GUARD)], input=payload, capture_output=True, text=True)
 
 
@@ -37,6 +40,12 @@ class CredentialGuardTest(unittest.TestCase):
     def assertRefused(self, command):
         result = run_guard(command)
         self.assertEqual(result.returncode, 2, "expected a refusal for: " + command)
+
+    def test_a_powershell_read_is_refused_and_a_history_read_passes(self):
+        path = ".\\.dev-team-agents\\user-data\\" + CRED
+        self.assertEqual(run_guard("Get-Content " + path, "PowerShell").returncode, 2)
+        result = run_guard("git log -- " + path, "PowerShell")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_direct_dump_is_refused(self):
         self.assertRefused("cat " + CRED)
@@ -300,3 +309,258 @@ class LongCommandCostTest(unittest.TestCase):
                 result, took = self.run_timed("cat " + CRED + "; " + shape("true"))
                 self.assertEqual(result.returncode, 2, result.stderr[-300:])
                 self.assertLess(took, self.LIMIT_SECONDS, name)
+
+
+#: The PreToolUse payload each provider's install hands the guard for one shell command
+#: (docs/providers.md, opencode/plugin/dev-team-agents.ts). One entry per provider in
+#: `providers.ALL_PROVIDERS`: the parity test fails when a provider has no case.
+PROVIDER_PAYLOADS = {
+    "claude": lambda command, cwd: {
+        "session_id": "s", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+        "tool_input": {"command": command, "description": "x"},
+    },
+    "opencode": lambda command, cwd: {
+        "sessionID": "s", "tool": "bash", "tool_name": "Bash", "tool_input": {"command": command},
+        "tool_use_id": "c", "cwd": cwd, "args": {"command": command},
+    },
+    "codex": lambda command, cwd: {
+        "session_id": "s", "turn_id": "t", "cwd": cwd, "hook_event_name": "PreToolUse",
+        "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "c",
+    },
+}
+
+requires_drive_paths = unittest.skipUnless(os.name == "nt", "a drive-style (C:/) PWD exists on Windows only")
+
+
+def _run_bounded(args, payload, cwd, env, timeout=30):
+    """Like `subprocess.run`, but a timeout kills the bash it started, which ends a loop inside bash itself.
+
+    On Windows `taskkill /T` reaches only the tree Windows knows about: a command the script forked can escape
+    (docs/wiki/windows/git-bash-children-escape-taskkill.md).
+    """
+    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, cwd=str(cwd), env=env, start_new_session=os.name == "posix")
+    try:
+        out, err = process.communicate(payload, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate(timeout=30)
+        raise AssertionError("the guard did not finish within {}s".format(timeout))
+    return subprocess.CompletedProcess(args, process.returncode, out, err)
+
+
+@requires_git_bash()
+class WorkingDirectoryWalkTest(unittest.TestCase):
+    """The upward walk for `.dev-team-agents/state-dir` ends for every spelling of `$PWD`.
+
+    Git Bash keeps an inherited `C:/...` PWD, and stripping a component from `C:` changes nothing.
+    """
+
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.work = self.tmp / "project" / "a" / "b"
+        self.work.mkdir(parents=True)
+        for folder in (self.work, *self.work.parents):
+            if (folder / ".dev-team-agents" / "state-dir").exists():
+                self.skipTest("a state-dir pointer already sits above the temp directory")
+
+    def environ(self):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp / "home"), "TMPDIR": str(self.tmp)}
+        if os.name == "nt":
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+            env["PWD"] = self.work.as_posix()
+            kept = _run_bounded([BASH, "-c", 'printf %s "$PWD"'], "", self.work, env).stdout
+            self.assertRegex(kept, r"^[A-Za-z]:/", "precondition: bash must keep the drive-style PWD")
+        return env
+
+    def run_in_work(self, command, provider="claude"):
+        payload = json.dumps(PROVIDER_PAYLOADS[provider](command, str(self.work)), separators=(",", ":"))
+        return _run_bounded([BASH, str(GUARD)], payload, self.work, self.environ())
+
+    def point_at_relocated_store(self):
+        # The native form, as `devteam bind` writes it (`str(resolved)`): backslashes on Windows.
+        store = self.tmp / "relocated" / "data"
+        pointer = self.tmp / "project" / ".dev-team-agents" / "state-dir"
+        pointer.parent.mkdir()
+        pointer.write_text(str(store / "machines" / "m" / "projects" / "p") + "\n", encoding="utf-8")
+        return "cat " + (store / "secrets" / "token.json").as_posix()
+
+    @requires_drive_paths
+    def test_the_walk_ends_with_a_drive_style_pwd_and_no_pointer(self):
+        result = self.run_in_work("echo credential")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    @requires_drive_paths
+    def test_a_drive_style_pwd_finds_the_pointer_bind_writes_and_protects_the_store_it_names(self):
+        command = "cat " + (self.tmp / "relocated" / "data" / "secrets" / "token.json").as_posix()
+        self.assertEqual(self.run_in_work(command).returncode, 0, "without the pointer the store is unknown")
+        result = self.run_in_work(self.point_at_relocated_store())
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("reads a credential VALUE store", result.stderr)
+
+    def test_every_provider_has_a_payload_case(self):
+        self.assertEqual(set(PROVIDER_PAYLOADS), set(providers.ALL_PROVIDERS))
+
+    def test_each_provider_payload_ends_and_is_judged(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                allowed = self.run_in_work("echo credential", provider)
+                self.assertEqual((allowed.returncode, allowed.stderr), (0, ""))
+                refused = self.run_in_work("cat " + CRED, provider)
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+
+
+def _spellings(path):
+    """The three ways one Windows path is written: with backslashes, with `/` and as Git Bash's `/c/...`."""
+    forward = path.as_posix()
+    return {"C:\\": str(path), "C:/": forward, "/c/": "/" + forward[0].lower() + forward[2:]}
+
+
+@requires_git_bash()
+class StorePathSpellingTest(unittest.TestCase):
+    """A store path is one place, however it is spelled; on POSIX a backslash stays part of a filename."""
+
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+
+    def run_one(self, command, provider="claude", cwd=None, **extra):
+        cwd = cwd or self.work
+        env = {"PATH": os.path.dirname(BASH) + os.pathsep + os.environ["PATH"], "HOME": str(self.home),
+               "TMPDIR": str(self.tmp)}
+        if os.name == "nt":
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+            # As Git Bash sets it for a real user. A native HOME under %TEMP% would be rewritten to `/tmp/...`.
+            env["HOME"] = _spellings(self.home)["/c/"]
+        env.update(extra)
+        payload = json.dumps(PROVIDER_PAYLOADS[provider](command, str(cwd)), separators=(",", ":"))
+        return _run_bounded([BASH, str(GUARD)], payload, cwd, env)
+
+    def assertRefused(self, command, **kwargs):
+        with self.subTest(command=command, **kwargs):
+            result = self.run_one(command, **kwargs)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("reads a credential VALUE store", result.stderr)
+
+    def assertSilent(self, command, **kwargs):
+        with self.subTest(command=command, **kwargs):
+            result = self.run_one(command, **kwargs)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def secret(self, store):
+        return _spellings(store / "secrets" / "token.json")
+
+    @requires_drive_paths
+    def test_every_spelling_of_devteam_home_protects_every_spelling_of_a_command(self):
+        for configured in _spellings(self.tmp / "custom").values():
+            for written in self.secret(self.tmp / "custom" / "data").values():
+                self.assertRefused("cat '{}'".format(written), DEVTEAM_HOME=configured)
+
+    @requires_drive_paths
+    def test_every_spelling_of_a_pointer_protects_every_spelling_of_a_command(self):
+        store = self.tmp / "relocated" / "data"
+        values = _spellings(store / "machines" / "m" / "projects" / "p")
+        values["mixed"] = values["C:/"].replace("/machines/", "\\machines/")
+        for index, value in enumerate(values.values()):
+            project = self.tmp / "project-{}".format(index)
+            (project / ".dev-team-agents").mkdir(parents=True)
+            (project / ".dev-team-agents" / "state-dir").write_text(value + "\n", encoding="utf-8")
+            for written in self.secret(store).values():
+                self.assertRefused("cat '{}'".format(written), cwd=project)
+
+    @requires_drive_paths
+    def test_the_default_appdata_store_is_protected_however_the_command_names_it(self):
+        appdata = self.home / "AppData" / "Roaming"
+        store = appdata / "dev-team-agents" / "data"
+        tail = "dev-team-agents/data/secrets/token.json"
+        native = self.secret(store)["C:\\"]
+        commands = ["cat '{}'".format(v) for v in self.secret(store).values()]
+        commands += [
+            "cat ~/AppData/Roaming/" + tail,
+            "cat \"$APPDATA/" + tail + "\"",
+            "cat \"${APPDATA}\\" + tail.replace("/", "\\") + "\"",
+            "cat \"" + native.replace("\\", "\\\\") + "\"",
+            "grep -i token '{}'".format(native),
+            "cat \"$APPDATA\"/" + tail,
+            "cat \"${APPDATA}\"/" + tail,
+            "cat \"$HOME\"/AppData/Roaming/" + tail,
+        ]
+        for command in commands:
+            self.assertRefused(command, APPDATA=str(appdata))
+
+    @requires_drive_paths
+    def test_a_trailing_slash_on_home_keeps_the_home_spellings(self):
+        appdata = self.home / "AppData" / "Roaming"
+        tail = "/AppData/Roaming/dev-team-agents/data/secrets/token.json"
+        for extra in ({}, {"APPDATA": str(appdata)}):
+            for command in ("cat ~" + tail, "cat $HOME" + tail):
+                self.assertRefused(command, HOME=_spellings(self.home)["/c/"] + "/", **extra)
+
+    @requires_drive_paths
+    def test_a_doubled_slash_in_a_root_without_a_drive_keeps_matching(self):
+        for configured, written in (("/opt//st", "/opt//st"), ("/opt//st", "/opt/st"), ("/opt/st//", "/opt/st//")):
+            self.assertRefused("cat {}/data/secrets/token.json".format(written), DEVTEAM_HOME=configured)
+
+    @requires_drive_paths
+    def test_an_inherited_ostype_does_not_turn_the_folding_off(self):
+        command = "cat '{}'".format(self.secret(self.tmp / "custom" / "data")["C:\\"])
+        self.assertRefused(command, OSTYPE="linux-gnu", DEVTEAM_HOME=(self.tmp / "custom").as_posix())
+
+    @requires_drive_paths
+    def test_a_unc_store_and_a_long_segment_are_matched(self):
+        for written in ("\\\\srv\\share\\st\\data\\secrets\\t", "//srv/share/st/data/secrets/t"):
+            self.assertRefused("cat '{}'".format(written), DEVTEAM_HOME="\\\\srv\\share\\st")
+        native = self.secret(self.tmp / "custom" / "data")["C:\\"]
+        self.assertRefused("cat '{}' '{}'".format(native, "z" * 400), DEVTEAM_HOME=str(self.tmp / "custom"))
+
+    @requires_drive_paths
+    def test_a_backslash_pwd_finds_an_ancestor_pointer(self):
+        store = self.tmp / "relocated" / "data"
+        deep = self.tmp / "project" / "a" / "b"
+        deep.mkdir(parents=True)
+        (self.tmp / "project" / ".dev-team-agents").mkdir()
+        (self.tmp / "project" / ".dev-team-agents" / "state-dir").write_text(
+            str(store / "machines" / "m" / "projects" / "p") + "\n", encoding="utf-8")
+        env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PWD": str(deep)}
+        kept = _run_bounded([BASH, "-c", 'printf %s "$PWD"'], "", deep, env).stdout
+        self.assertEqual(kept, str(deep), "precondition: bash must keep the backslash PWD")
+        self.assertRefused("cat '{}'".format(self.secret(store)["C:/"]), cwd=deep, PWD=str(deep))
+
+    @requires_drive_paths
+    def test_every_provider_is_refused_a_native_spelling(self):
+        command = "cat '{}'".format(self.secret(self.tmp / "custom" / "data")["C:\\"])
+        for provider in providers.ALL_PROVIDERS:
+            self.assertRefused(command, provider=provider, DEVTEAM_HOME=(self.tmp / "custom").as_posix())
+
+    @requires_drive_paths
+    def test_the_reference_layer_warns_and_does_not_refuse(self):
+        reference = str(self.tmp / "custom" / "data" / "credentials" / "x.json")
+        result = self.run_one("cat '{}'".format(reference), DEVTEAM_HOME=(self.tmp / "custom").as_posix())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("credential-guard", result.stdout)
+
+    @requires_drive_paths
+    def test_what_does_not_read_a_store_stays_silent(self):
+        store = self.tmp / "custom" / "data"
+        native = self.secret(store)["C:\\"]
+        outside = str(self.tmp / "custom-other" / "data" / "secrets" / "token.json")
+        for command in ("cat '{}'".format(outside),
+                        "grep -n 'secrets\\\\.d\\+\\\\\\w' notes.txt",
+                        "cat '{}'".format(store / "preferences.json"),
+                        "cat >> notes.md <<'EOF'\nsee " + native + "\nEOF",
+                        "git log -- '{}'".format(native)):
+            self.assertSilent(command, DEVTEAM_HOME=str(self.tmp / "custom"))
+
+    @unittest.skipUnless(os.name == "posix", "a backslash cannot be part of a filename on this host")
+    def test_on_posix_a_backslash_is_not_a_separator(self):
+        store = str(self.tmp / "custom" / "data")
+        self.assertRefused("cat '{}/secrets/token.json'".format(store), DEVTEAM_HOME=str(self.tmp / "custom"))
+        self.assertSilent("cat '{}\\secrets/token.json'".format(store), DEVTEAM_HOME=str(self.tmp / "custom"))

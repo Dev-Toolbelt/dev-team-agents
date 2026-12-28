@@ -148,7 +148,8 @@
       "read_only": null,
       "_why_read_only": "opencode has no non-interactive mode that is both read-only and able to run the shell commands a devteam command needs (`shell: false`, the reason it cannot run workflows), so it cannot check a tool before its run.",
       "shell": false,
-      "_shell_note": "opencode cannot run workflows yet: without --auto it refuses every shell command, and each devteam command needs a few (resolving document paths, the git-ignore check, rendering). The entry keeps the argv and parser so the provider only needs `shell` flipped once it has a bounded mode that runs them."
+      "_why_shell": "Without --auto opencode refuses every shell command, and each devteam command needs a few (resolving document paths, the git-ignore check, rendering). The entry keeps the argv and parser so the provider only needs `shell` flipped once it has a bounded mode that runs them.",
+      "_shell_note": "opencode cannot run unattended workflows yet. Choose Codex, or Claude Code on macOS or Linux"
     }
   }
 }

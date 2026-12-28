@@ -1,7 +1,7 @@
 # ADR-0108: CI runs the Python suite in parallel two-shard legs with per-OS timings, behind a Linux-only app gate
 
 **Date:** 2026-12-15
-**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 3, 4, 5 and 7 amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md)
+**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 3, 4, 5 and 7 amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md)
 **Deciders:** dev-team-agents maintainers; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/03-python.sh`, `.github/scripts/ci/05-app.sh`, `.github/scripts/ci/python_shards.py`, `.github/scripts/ci/python-timings.json`, `.github/scripts/ci/python-timings-ubuntu.json`, `.github/scripts/ci/python-timings-windows.json`, `.github/scripts/ci/python-timings-macos.json`, `.github/scripts/ci/provider/run-contracts.sh`, `tests/test_ci_runs.py`, `tests/test_python_shards.py`, `tests/test_app_checks_mode.py`, `tests/json_contract_support.py`, `tests/test_json_contract_sweep_*.py`
 
@@ -33,7 +33,7 @@ not an option.
    > `python-timings-macos.json`, measured at 3.x. The Ubuntu file is no longer refreshed by CI; it
    > remains the fallback for an unknown OS and for a developer's Linux machine.
 
-   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The Python 3.9 floor runs on
+   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The Python 3.9 floor runs on
    > `ubuntu-24.04`, so it reads `python-timings-ubuntu.json` again, and its artifacts can refresh that file.
 2. **Modules of a shard run in parallel, in the standard library.** `--jobs N` (or `auto`, the CPU
    count capped at four; `PY_JOBS` in `03-python.sh`) runs each module in a child interpreter of the
@@ -47,7 +47,7 @@ not an option.
    one module per sweep state (`test_json_contract_sweep_empty|unbound|bound`), sharing
    `tests/json_contract_support.py`. The assertions are unchanged.
 
-   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The bound state is three modules, `test_json_contract_sweep_bound_1` to `_3`, so the sweep runs as five modules: empty, unbound and the three bound parts. The assertions are unchanged.
+   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The bound state is three modules, `test_json_contract_sweep_bound_1` to `_3`, so the sweep runs as five modules: empty, unbound and the three bound parts. The assertions are unchanged.
 4. **Two shards per leg, not four.** With modules running in parallel a leg needs half the shards, and
    every shard repeats about 30 seconds of set-up. All legs, including the Linux 3.9 floor, use
    `shard: [1, 2]`. macOS asks for two runners instead of four.
@@ -56,7 +56,7 @@ not an option.
    > `macos-latest` at Python `3.x`, plus `macos-latest` at Python 3.9 (the floor), each with
    > `shard: [1, 2]`. The Linux legs are removed, so the matrix has six Python jobs instead of eight.
 
-   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** Three shards per leg, `shard: [1, 2, 3]`, and
+   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** Three shards per leg, `shard: [1, 2, 3]`, and
    > nine Python jobs: Windows and macOS at Python `3.x`, plus the 3.9 floor on `ubuntu-24.04`. macOS asks
    > for three Python runners.
 5. **The app job is split.** `app-linux` runs every phase on `ubuntu-latest` and is the only app job
@@ -71,7 +71,7 @@ not an option.
    > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** Only `python` waits for `app-linux`; `provider-contracts` is
    > removed (see section 6). `app-linux` stays on `ubuntu-latest` as a gate.
 
-   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** `python` waits only for the six gates.
+   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** `python` waits only for the six gates.
    > `app-linux` still runs every phase on `ubuntu-latest`, but nothing waits for it.
 6. **The macOS provider contract is a step of macOS Python shard 1.** `provider-contracts` is
    Linux-only, one job per provider, and the macOS run of all three providers is the last step of the
@@ -91,7 +91,7 @@ not an option.
    the job never started, with GitHub's annotation `The configuration 'macos-14-arm64-us-default' is
    not supported`.
 
-   > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The macOS 3.x leg now has three shards, all on `macos-latest`, and the 3.9 floor moved to `ubuntu-24.04`. The pool constraint above still holds: no shard runs on `macos-14`.
+   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The macOS 3.x leg now has three shards, all on `macos-latest`, and the 3.9 floor moved to `ubuntu-24.04`. The pool constraint above still holds: no shard runs on `macos-14`.
 8. **Unchanged:** ADR-0079's invariants (a tag runs no CI; a release waits for the main CI run of the
    tagged commit; no run of `main` is cancelled; a retry needs a confirmed runner loss), the gates,
    fail-fast matrices, `python-gate` as a label, and every provider in the `PROVIDERS` list of the macOS
@@ -104,11 +104,11 @@ not an option.
 - The critical path is the gates (about 1 min), `app-linux` (about 7), then the slowest Python shard
   (expected 10 to 14 minutes on Windows and macOS instead of 20 to 24): roughly 20 to 25 minutes
   instead of 38 without any loss.
-  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The Python legs no longer wait for `app-linux`, so the critical path is the gates, then the slowest Python shard. ADR-0132 holds the expected and measured times.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The Python legs no longer wait for `app-linux`, so the critical path is the gates, then the slowest Python shard. ADR-0133 holds the expected and measured times.
 - Fewer macOS runner requests (three: two Python shards and one app leg), so less exposure to the
   queue that cost run 49627858155 two cancelled attempts.
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** macOS now asks for five runners per run (four Python shards, one app leg); Windows asks for three.
-  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** macOS and Windows each ask for four runners per run (three Python shards, one app leg).
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** macOS and Windows each ask for four runners per run (three Python shards, one app leg).
 
 ### Negative
 - A module that depended on running before or after another in the same process surfaces as a
@@ -118,7 +118,7 @@ not an option.
 - `app-cross` can finish after the Python legs, so the last job of a run is sometimes an app leg.
   A red `app-linux` does not cancel `app-cross`, which has already started; it only keeps the
   Python legs from starting.
-  > **Amended 2026-12-27 by [ADR-0132](0132-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** A red `app-linux` no longer keeps the Python legs from starting.
+  > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** A red `app-linux` no longer keeps the Python legs from starting.
 - The macOS provider contracts run only if the unit tests of macOS shard 1 passed, and a provider
   failure there fails shard 1, which cancels the rest of the Python matrix through `fail-fast`.
   > **Updated for ADR-0119, 2026-12-17.** Only macOS shard 1 runs provider contracts; there is no Linux provider-contract job.

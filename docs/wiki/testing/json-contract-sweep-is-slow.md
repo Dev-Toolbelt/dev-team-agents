@@ -8,7 +8,7 @@
 ---
 
 ## What it is
-Five modules run the sweeps over the CLI's `--json` output: `tests/test_json_contract_sweep_empty.py` (empty store), `tests/test_json_contract_sweep_unbound.py` (installed, unbound store) and `tests/test_json_contract_sweep_bound_1.py` to `_bound_3.py` (installed and bound project). `tests/test_json_contract.py` keeps the discovery and surface checks. It is the contract check for every subcommand (ADR-0014), so it cannot be skipped when CLI output changes. The split is ADR-0108 section 3, amended by ADR-0132.
+Five modules run the sweeps over the CLI's `--json` output: `tests/test_json_contract_sweep_empty.py` (empty store), `tests/test_json_contract_sweep_unbound.py` (installed, unbound store) and `tests/test_json_contract_sweep_bound_1.py` to `_bound_3.py` (installed and bound project). `tests/test_json_contract.py` keeps the discovery and surface checks. It is the contract check for every subcommand (ADR-0014), so it cannot be skipped when CLI output changes. The split is ADR-0108 section 3, amended by ADR-0133.
 
 ## How it works
 Measured on a loaded machine before the split into five modules, when one class ran three sweeps:

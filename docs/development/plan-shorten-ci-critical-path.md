@@ -59,7 +59,7 @@ provider on macOS 3.x shard 1.
 | 3 | Split `sweep_bound` into three modules, each running every third command, with a test that the parts cover every command exactly once | `backend-test-specialist` | `tests/json_contract_support.py`, `tests/test_json_contract.py`, `tests/test_json_contract_sweep_bound_1.py` to `_3.py` | Medium | A |
 | 4 | Change the workflow: floor on `ubuntu-24.04`, `python` needs only the gates, three shards, job names and comments. Update the shape tests | `devops-specialist` | `.github/workflows/ci.yml`, `tests/test_ci_runs.py`, `tests/test_python_shards.py` | Medium | A |
 | 5 | Refresh the Windows and macOS timings from the artifacts of run 51794365651, with estimates for the split modules | `devops-specialist` | `.github/scripts/ci/python-timings-windows.json`, `python-timings-macos.json` | Low | B |
-| 6 | Write ADR-0132. Add dated notes to ADR-0079 §7, ADR-0097, ADR-0108 §1, §4 and §5, and ADR-0119 §1, §2, §4, §5 and §6. Update the ADR index | `software-architect` | `docs/development/adrs/` | Medium | B |
+| 6 | Write ADR-0133. Add dated notes to ADR-0079 §7, ADR-0097, ADR-0108 §1, §4 and §5, and ADR-0119 §1, §2, §4, §5 and §6. Update the ADR index | `software-architect` | `docs/development/adrs/` | Medium | B |
 | 7 | Update the Windows CI diagnosis page and the changelog | `technical-writer` | `docs/wiki/testing/diagnosing-the-windows-ci-job.md`, `CHANGELOG.md` | Low | B |
 | 8 | Run the touched modules, compare the test lists before and after the splits, check the shard plan | Main session | None | Low | — |
 | 9 | Scoped review: `code-reviewer` and a fresh `software-architect`; `security-specialist` if the diff touches `scripts/`, hooks, the CLI or credentials. Apply in-scope findings and re-verify | Main session | Touched files only | Medium | — |
@@ -85,7 +85,7 @@ These are estimates. Step 10 measures them.
 - macOS runner loss can continue. Fewer requests lower the exposure and do not remove it; judge it over
   at least ten runs of `main`.
 - **Rollback:** revert the matching commit. Moving the floor back also reverts its shape tests and marks
-  ADR-0132 superseded.
+  ADR-0133 superseded.
 
 ## Definition of done
 
@@ -93,5 +93,5 @@ These are estimates. Step 10 measures them.
 - [ ] The draft PR is green on all nine Python jobs
 - [ ] Every earlier test still runs, and the sweep covers each command once
 - [ ] No module takes more than 600 s on Windows
-- [ ] The measured times are recorded in ADR-0132, even when they miss the estimate
+- [ ] The measured times are recorded in ADR-0133, even when they miss the estimate
 - [ ] The scoped review is complete and the linters pass

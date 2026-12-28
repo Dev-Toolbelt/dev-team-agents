@@ -499,7 +499,7 @@ Implementation details:
 
 - Hook cwd is trusted only when it resolves (realpath) inside the record's project root or inside a linked worktree listed by `git worktree list` run against the project root; the check runs before any git command in that cwd, and git (rev-parse, remote -v) otherwise runs against the project root
 - Project `link_hosts` entries are `{host, kinds[]}`, plus for Jira a `base_path` field (`""` at root, e.g. `/jira` for Server, validated `^(/[A-Za-z0-9._~-]+)*$`); GitHub Enterprise hosts are listed only when connected (no integration → omitted); GitLab hosts are gitlab.com plus any remote host existing at read time, except punycode (`xn--`) hosts and known non-GitLab forges; marks never add hosts
-- Claude `PostToolUseFailure` (matcher `Agent|Task|Bash|mcp__.*create_pull_request`) carries gh's non-zero "already exists" form; failure events can only CREATE a PR/MR mark, never record a merge
+- Claude `PostToolUseFailure` (matcher `Agent|Task|Bash|PowerShell|mcp__.*create_pull_request`) carries gh's non-zero "already exists" form; failure events can only CREATE a PR/MR mark, never record a merge
 - Field read order for tool output: first present of `tool_response`, `tool_output`, `output`, `error` (Claude failure payload is not verified live)
 - A first prompt carrying a valid ref creates a task-less session record; tasks created afterwards inherit the ref; a record with no tasks never makes a project appear on the board
 - opencode `tool.execute.after` behavior for bash non-zero exit is not verified live

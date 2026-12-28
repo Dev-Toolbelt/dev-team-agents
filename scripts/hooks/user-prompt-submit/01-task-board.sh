@@ -12,7 +12,7 @@
 # Exits 0 always, prints nothing.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # Only what follows the "prompt" key is tested: the path fields before it (cwd,
 # transcript_path) could contain "test" or "review" and would defeat the gate. Every provider
 # puts that key within the first few KiB, and bash's prefix removal and `case` are quadratic in
@@ -24,8 +24,11 @@ BEFORE="${HEAD%%\"prompt\"*}"
 [ "$BEFORE" != "$HEAD" ] || exit 0
 TAIL="${INPUT:$((${#BEFORE} + 8)):16384}"
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 SESSION="$(devteam_task_board_session_id "$INPUT")"
 if [ -n "$SESSION" ]; then

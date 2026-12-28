@@ -2,7 +2,7 @@
  * The Docker tab's pure presentation rules (ADR-0081): sizes, uptimes, the disabled reasons of
  * Stop, Clean, Up and Down, and what each settled action tells the user.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   cleanDisabledReason,
@@ -21,6 +21,7 @@ import {
   upDisabledReason,
   upFeedback,
 } from '../src/renderer/docker/format.js';
+import { setAppLanguageState } from '../src/renderer/i18n/languageStore.js';
 import { createTranslator } from '../src/shared/i18n/index.js';
 import type { DockerCleanBody, DockerDownBody, DockerEngine, DockerStack, DockerStatus, DockerStopBody, DockerUpBody } from '../src/shared/api.js';
 
@@ -51,6 +52,10 @@ const status = (overrides: Partial<DockerStatus> = {}): DockerStatus => ({ engin
 const okResult = <T>(data: T) => ({ ok: true as const, outcome: 'success' as const, data, command: 'devteam docker', durationMs: 1 });
 
 describe('sizes and times', () => {
+  // Sizes follow the computer's regional format, so the test names one.
+  beforeAll(() => setAppLanguageState({ choice: 'auto', resolved: 'en', systemLanguage: 'en', regionalLocale: 'en-US', enabled: true }));
+  afterAll(() => setAppLanguageState(null));
+
   it('[spec:docker-integration#S73] formats bytes in base 1024 and an unmeasured value as Not measured, never zero or a dash', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');

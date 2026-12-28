@@ -20,7 +20,9 @@
 # A consumer that cannot source this file must also fail closed (skip telemetry).
 
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
-_dta_py="$(dirname "${BASH_SOURCE[0]}")/python.sh"
+_dta_py="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_dta_py" != "${BASH_SOURCE[0]}" ] || _dta_py=.
+_dta_py="$_dta_py/python.sh"
 # shellcheck source=python.sh
 [ -f "$_dta_py" ] && . "$_dta_py"
 
@@ -28,6 +30,11 @@ _telemetry_enabled() {
     local prefs="${1:-${PREFS_FILE:-}}"
     [ -n "$prefs" ] || return 1
     [ -f "$prefs" ] || return 1
+    # Forks nothing for the common "not consented" answer. It can only refuse: a file that may say
+    # true still goes to the JSON parser below, which decides.
+    local line text="" consent_re='"telemetry"[[:space:]]*:[[:space:]]*"?[Tt][Rr][Uu][Ee]'
+    while IFS= read -r line || [ -n "$line" ]; do text="$text$line "; done 2>/dev/null < "$prefs"
+    [[ "$text" =~ $consent_re ]] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
     local val
     val=$(python3 - "$prefs" <<'PYEOF' 2>/dev/null || echo "false"

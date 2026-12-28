@@ -9,11 +9,11 @@
 
 ## Why the normal job tells you nothing
 
-- `.github/scripts/ci/03-python.sh` runs `python3 .github/scripts/ci/python_shards.py run --shard N --total 3 --jobs auto` (the same unittest discovery, one of three shards of the modules, each module in a child interpreter, three or four at a time) without `-v` on purpose. A passing module prints one `ok` line and a failing one its whole log under a group, so a hang shows as the module that never printed. A hang in `Python 3.x (windows-latest, shard 2/3)` involves only that shard's modules, and `python_shards.py plan --total 3 --verbose` lists which modules it holds (ADR-0097, ADR-0132).
+- `.github/scripts/ci/03-python.sh` runs `python3 .github/scripts/ci/python_shards.py run --shard N --total 3 --jobs auto` (the same unittest discovery, one of three shards of the modules, each module in a child interpreter, three or four at a time) without `-v` on purpose. A passing module prints one `ok` line and a failing one its whole log under a group, so a hang shows as the module that never printed. A hang in `Python 3.x (windows-latest, shard 2/3)` involves only that shard's modules, and `python_shards.py plan --total 3 --verbose` lists which modules it holds (ADR-0097, ADR-0133).
 - Mapping the dot position back to a test id (by listing the suite in loader order locally) is only approximate: a failing subtest prints its own `F`, so every later position shifts.
 - With `--jobs` a passing module prints only an `ok` line, so dots appear in the log of a failed module alone and a dot position says nothing about a hang; read the module name of the last `ok` line and the `FAILED` group instead. A module over 1,200 s (20 minutes) is killed and named. A module that nears that limit is split, not waited on.
-- The macOS provider contracts run as the last step of `Python 3.x (macos-latest, shard 1/3)`, not as a job of their own: a provider failure there is a red macOS shard 1 (ADR-0108, ADR-0132).
-- The 3.9 floor runs on `ubuntu-24.04`, not on macOS or `ubuntu-latest` (ADR-0132). A floor failure is a Linux job, so read its log, not a macOS one.
+- The macOS provider contracts run as the last step of `Python 3.x (macos-latest, shard 1/3)`, not as a job of their own: a provider failure there is a red macOS shard 1 (ADR-0108, ADR-0133).
+- The 3.9 floor runs on `ubuntu-24.04`, not on macOS or `ubuntu-latest` (ADR-0133). A floor failure is a Linux job, so read its log, not a macOS one.
 - The `python` legs start once the gates pass (lint, security scan, slim bootstrap, packaging, edge functions, Supabase). They do not wait for `app-linux`, `app-cross` or `python-gate`. A failing desktop-app job turns the run red while the Python legs still run.
 - Job logs are fetchable only after the job ends. To read a hung job, cancel the run (`gh run cancel <id>`), wait a few seconds, then `gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs` (a 404 or `BlobNotFound` means it is not ready yet). `gh run view --log-failed` returns nothing while the run is still in progress.
 
@@ -58,6 +58,6 @@ The hosted Windows image turns Defender's real-time scanning off. Antivirus cost
 
 ## References
 
-- `.github/workflows/ci.yml` (`python` job matrix: `windows-latest` and `macos-latest` at `Python 3.x`, plus `ubuntu-24.04` at `Python 3.9`, three shards per leg, named `Python 3.x (windows-latest, shard N/3)`) and `.github/scripts/ci/03-python.sh`, which runs `.github/scripts/ci/python_shards.py` (ADR-0097, ADR-0132); `python_shards.py run --shard N --total 3` reproduces one shard (add `--jobs 4` for the CI's parallel run, the default `--jobs 1` is sequential), `--total 1` the whole suite
+- `.github/workflows/ci.yml` (`python` job matrix: `windows-latest` and `macos-latest` at `Python 3.x`, plus `ubuntu-24.04` at `Python 3.9`, three shards per leg, named `Python 3.x (windows-latest, shard N/3)`) and `.github/scripts/ci/03-python.sh`, which runs `.github/scripts/ci/python_shards.py` (ADR-0097, ADR-0133); `python_shards.py run --shard N --total 3` reproduces one shard (add `--jobs 4` for the CI's parallel run, the default `--jobs 1` is sequential), `--total 1` the whole suite
 - `tests/devteam_support.py`: `requires_bash()`, `requires_posix_modes`, the policy for what is skipped on Windows
 - `docs/wiki/windows/`: what these runs found

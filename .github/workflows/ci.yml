@@ -117,13 +117,13 @@ jobs:
   # `python`), so a lint or scan failure never starts a Windows or macOS runner.
   # It costs about one minute on a green run. The gates are all the matrices wait for: no app job
   # is in the Python chain, so a failing desktop-app job turns the run red but does not keep the
-  # Python legs from starting. See ADR-0079, ADR-0108 and ADR-0132.
+  # Python legs from starting. See ADR-0079, ADR-0108 and ADR-0133.
   #
-  # Each leg is split into three shards by module (`python_shards.py`, ADR-0097, ADR-0132), and
+  # Each leg is split into three shards by module (`python_shards.py`, ADR-0097, ADR-0133), and
   # the modules of a shard run three or four at a time, each in a subprocess of its own
   # (`PY_JOBS`). `python-gate` below is the one job that states whether every shard passed.
   # The suite runs on Windows and macOS at the newest interpreter. The only Linux Python leg is
-  # the 3.9 floor on ubuntu-24.04 (ADR-0132). The provider contract for every provider runs as the
+  # the 3.9 floor on ubuntu-24.04 (ADR-0133). The provider contract for every provider runs as the
   # last step of the macOS 3.x shard 1 instead of a job of its own, so macOS asks for four
   # runners per run (three Python shards, one app leg).
   python:
@@ -240,7 +240,7 @@ jobs:
   # does, so `npm ci` and the unit tests run on all three instead of proving only the Linux
   # leg of a cross-platform Electron app. The job is split in two (ADR-0108): `app-linux` runs
   # every phase; `app-cross` runs only the tests on Windows and macOS (APP_CHECKS=tests-only in
-  # 05-app.sh). Both wait for nothing but the gates, and nothing waits for either (ADR-0132).
+  # 05-app.sh). Both wait for nothing but the gates, and nothing waits for either (ADR-0133).
   # The split stands because typecheck, lint, the
   # electron-builder schema and the build do not depend on the operating system and the release
   # workflow still builds per platform. One node version (from app/.nvmrc) per extra OS — the

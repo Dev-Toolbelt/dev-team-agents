@@ -40,8 +40,8 @@ and the strip of the trailing carriage return. When the block stops, do not fork
 if common="$(git rev-parse --git-common-dir 2>/dev/null)" && [ "${common##*/}" = .git ] && [ -f "$common/../.dev-team-agents/scripts/lib/python.sh" ]; then
   . "$common/../.dev-team-agents/scripts/lib/python.sh"   # the main checkout's, never another folder's
 fi
-title="$(python3 -I -X utf8 -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]))' "$graph_json" "$stem")" &&
-  title="${title%"$(printf '\r')"}" && [ -n "$title" ] || { echo "no title for $stem: do not fork" >&2; exit 1; }
+title="$(python3 -I -X utf8 -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]), end="")' "$graph_json" "$stem")"
+title="${title%"$(printf '\r')"}" && [ -n "$title" ] || { echo "no title for $stem: do not fork" >&2; exit 1; }
 brief="$(cat "$brief_file")"
 ```
 

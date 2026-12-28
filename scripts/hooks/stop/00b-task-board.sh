@@ -7,7 +7,7 @@ set -uo pipefail
 
 PAYLOAD_FILE="${DEVTEAM_HOOK_PAYLOAD:-}"
 [ -n "$PAYLOAD_FILE" ] && [ -f "$PAYLOAD_FILE" ] || exit 0
-INPUT="$(cat "$PAYLOAD_FILE" 2>/dev/null)"
+INPUT="$(< "$PAYLOAD_FILE")"
 
 # shellcheck source=scripts/hooks/lib/task-board.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"

@@ -35,8 +35,10 @@ PREFS="${CORE_ROOT}/.dev-team-agents/resolved/preferences.json"
 [ -f "$PREFS" ] || PREFS="${CORE_ROOT}/.dev-team-agents/user-data/preferences.json"
 LANG_TAG=""
 if [ -f "$PREFS" ]; then
-    LANG_TAG="$(grep -m1 -oE '"language"[[:space:]]*:[[:space:]]*"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}"' "$PREFS" 2>/dev/null \
-        | head -n1 | sed -E 's/.*"([^"]+)"$/\1/')"
+    lang_re='"language"[[:space:]]*:[[:space:]]*"([A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})"'
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [[ "$line" =~ $lang_re ]]; then LANG_TAG="${BASH_REMATCH[1]}"; break; fi
+    done 2>/dev/null < "$PREFS"
     [ "${#LANG_TAG}" -le 20 ] || LANG_TAG=""
 fi
 

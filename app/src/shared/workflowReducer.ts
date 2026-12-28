@@ -7,12 +7,26 @@
  * Pure: the snapshot given is never changed.
  */
 
-import type { WorkflowEvent, WorkflowSnapshot, WorkflowStepState } from './api.js';
+import type { WorkflowActivityEntry, WorkflowEvent, WorkflowSnapshot, WorkflowStepState } from './api.js';
 
 /** Findings kept per step; the oldest are dropped past it. */
 export const WORKFLOW_FINDING_LIMIT = 100;
 
-/** How many entries each side keeps. */
+/**
+ * Messages about the run as a whole (no step) kept apart from the step lines: they are few and said early,
+ * and a long step would otherwise push them out of the log.
+ */
+export const WORKFLOW_RUN_MESSAGE_LIMIT = 20;
+
+/** `entries` with `added` last, without the oldest of its kind (run message or step line) past that kind's cap. */
+function appended(entries: readonly WorkflowActivityEntry[], added: WorkflowActivityEntry, stepLimit: number): readonly WorkflowActivityEntry[] {
+  const all = [...entries, added];
+  const sameKind = (entry: WorkflowActivityEntry): boolean => (entry.step === null) === (added.step === null);
+  let excess = all.filter(sameKind).length - (added.step === null ? WORKFLOW_RUN_MESSAGE_LIMIT : stepLimit);
+  return excess <= 0 ? all : all.filter((entry) => !sameKind(entry) || excess-- <= 0);
+}
+
+/** How many entries each side keeps; `activity` counts the step lines. */
 export interface WorkflowReduceLimits {
   readonly activity: number;
   readonly findings: number;
@@ -79,7 +93,7 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
         level: event.level,
         ...(event.detail !== undefined ? { detail: event.detail } : {}),
       };
-      return { ...snapshot, activity: [...snapshot.activity, entry].slice(-limits.activity) };
+      return { ...snapshot, activity: appended(snapshot.activity, entry, limits.activity) };
     }
     case 'end':
       return {
