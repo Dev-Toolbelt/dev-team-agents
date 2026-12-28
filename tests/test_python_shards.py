@@ -415,7 +415,7 @@ class WorkflowContractTest(unittest.TestCase):
 
     def test_the_floor_runs_on_the_pinned_ubuntu_image(self):
         python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^        os: (.+)$", python), ["[windows-latest, macos-latest]"])
+        self.assertEqual(re.findall(r"(?m)^        os: (.+)$", python), ["[windows-latest]"])
         self.assertEqual(re.findall(r"- os: ([\w.-]+)\n\s+python: \"3\.9\"", python), ["ubuntu-24.04"] * 3)
         runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
         self.assertEqual({v for v in runners if "ubuntu" in v}, {"ubuntu-24.04"})

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What the release and the retry workflows ask of a GitHub Actions run.
 
-Two subcommands, one module, because both turn on the same question: did a run fail on its own,
-or because GitHub never gave its jobs a machine?
+Two subcommands turn on the same question: did a run fail on its own, or because GitHub never
+gave its jobs a machine? A third reads the status a release needs beside CI.
 
 ``wait-green``
     Run by ``release.yml`` before anything is built. Waits until the CI run of ``main`` for the
@@ -17,6 +17,11 @@ or because GitHub never gave its jobs a machine?
     only those, when at least one failed because no hosted runner picked it up and every other
     red job was merely cancelled alongside it (fail-fast), up to ``--max-attempts``. A failure
     or timeout of anything else is left as it is: a failing test is never retried.
+
+``require-status``
+    Run by ``release.yml`` before ``wait-green``. Passes only when the latest commit status of one
+    context on the tagged commit is ``success``. ``macos-gate`` is how the maintainer states that
+    the macOS checks, which CI does not run (ADR-0134), passed. A statement, not proof.
 
 The decisions are pure functions over the JSON the GitHub API returns, so they are tested without
 the network (``tests/test_ci_runs.py``). The ``gh`` calls are thin and stay here. Standard library
@@ -138,6 +143,21 @@ def ci_state(runs, losses_pending=None, max_attempts=DEFAULT_MAX_ATTEMPTS):
     return "red", "CI ended %s for this commit (%s)" % (run.get("conclusion"), run.get("html_url") or run.get("id"))
 
 
+def required_status(statuses, context):
+    """``(ok, detail)`` for one context among the commit statuses the API lists for a commit.
+
+    Every post adds a status, so only the newest of the context counts. It is picked by time and
+    id rather than by its position across pages.
+    """
+    found = [item for item in statuses or [] if isinstance(item, dict) and item.get("context") == context]
+    if not found:
+        return False, "no `%s` status on this commit" % context
+    latest = max(found, key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    if latest.get("state") != "success":
+        return False, "the latest `%s` status on this commit is %s" % (context, latest.get("state"))
+    return True, "the latest `%s` status on this commit is success" % context
+
+
 # ── GitHub ───────────────────────────────────────────────────────────────────
 
 
@@ -232,6 +252,18 @@ def cmd_wait_green(args):
         time.sleep(args.interval)
 
 
+def cmd_require_status(args):
+    statuses = gh_json("repos/%s/commits/%s/statuses?per_page=100" % (args.repo, args.sha))
+    ok, detail = required_status(statuses, args.context)
+    if ok:
+        print(detail)
+        return 0
+    print("::error::%s (%s). Push the tag through the pre-push hook (helpers/mac-gate.sh install), "
+          "which records the status. A tag already on the remote has to be deleted there and pushed again."
+          % (detail, args.sha[:12]))
+    return 1
+
+
 def cmd_retry_runner_loss(args):
     run = gh_json("repos/%s/actions/runs/%s" % (args.repo, args.run_id)) or {}
     if int(run.get("run_attempt") or 1) != int(args.attempt):
@@ -265,6 +297,12 @@ def main(argv=None):
     wait.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
     wait.add_argument("--retry-grace-minutes", type=int, default=10)
     wait.set_defaults(func=cmd_wait_green)
+
+    status = sub.add_parser("require-status", help="pass only if a commit's latest status of a context is success")
+    status.add_argument("--repo", required=True)
+    status.add_argument("--sha", required=True)
+    status.add_argument("--context", required=True)
+    status.set_defaults(func=cmd_require_status)
 
     retry = sub.add_parser("retry-runner-loss", help="re-run a run's failed jobs when none of them got a runner")
     retry.add_argument("--repo", required=True)

@@ -3,8 +3,9 @@
 # Usage: PROVIDERS="claude opencode codex" bash run-contracts.sh
 #
 # Every provider runs even after one fails, each with a HOME of its own (as on a machine of its
-# own), the log is grouped per provider, and the failed ones are named at the end. Linux calls it
-# with one provider per job; the macOS Python leg calls it with all of them.
+# own), the log is grouped per provider, and the failed ones are named at the end. The Linux
+# `provider-contracts` job and the local Mac gate (helpers/mac-gate.sh) both call it with all
+# of them.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
