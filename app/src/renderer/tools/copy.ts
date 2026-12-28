@@ -74,6 +74,7 @@ export function buildToolsCopy(t: Translate) {
         stale: k('intake.clarify.stale'),
         failedFix: k('intake.clarify.failedFix'),
         signinFix: k('intake.clarify.signinFix'),
+        explanationLabel: k('intake.clarify.explanationLabel'),
       },
     },
     run: {

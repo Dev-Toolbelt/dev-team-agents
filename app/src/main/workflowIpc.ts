@@ -571,7 +571,7 @@ export function clarifyOutcome(
   end: { readonly kind: string; readonly stderr?: string; readonly detail?: string },
   refusal: string | null,
 ): ToolClarifyOutcome {
-  const failed = (message: string, signin: string | null = null): ToolClarifyOutcome => ({ status: 'failed', message, signin });
+  const failed = (message: string, signin: string | null = null, answer?: string): ToolClarifyOutcome => ({ status: 'failed', message, signin, ...(answer !== undefined ? { answer } : {}) });
   if (ended !== null) {
     switch (ended.status) {
       case 'clear':
@@ -581,7 +581,7 @@ export function clarifyOutcome(
         // A round that "has questions" and lists none is not a result the intake can show.
         return ended.questions.length > 0 ? { status: ended.status, round: ended.round, questions: ended.questions } : failed(tx('dialog.clarify.unreadable'));
       case 'failed':
-        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin);
+        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin, ended.answer);
       case 'stdin-closed':
         return { status: 'cancelled' };
     }

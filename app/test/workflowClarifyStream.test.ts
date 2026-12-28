@@ -68,6 +68,31 @@ describe('the clarify stream parser', () => {
   });
 });
 
+describe("the session's explanation of a failed check", () => {
+  const failed = (overrides: Record<string, unknown> = {}) => ({ event: 'clarify-end', status: 'failed', round: 1, questions: [], message: 'The check failed', ...overrides });
+  const exited = { kind: 'exited', stderr: '' };
+  const outcomeOf = (value: Record<string, unknown>) => clarifyOutcome(parseClarifyEvent(value) as Parameters<typeof clarifyOutcome>[0], false, false, exited, null);
+
+  it('carries `answer` through the parser to the outcome, markup untouched', () => {
+    const answer = '<b>no</b> [link](https://example.com)';
+    expect(parseClarifyEvent(failed({ answer }))).toMatchObject({ answer });
+    expect(outcomeOf(failed({ answer }))).toEqual({ status: 'failed', message: 'The check failed', signin: null, answer });
+  });
+
+  it('leaves the outcome as before without one, and ignores a wrong type or a blank one', () => {
+    for (const overrides of [{}, { answer: 7 }, { answer: null }, { answer: ['x'] }, { answer: { text: 'x' } }, { answer: ' \n ' }]) {
+      expect(outcomeOf(failed(overrides))).toStrictEqual({ status: 'failed', message: 'The check failed', signin: null });
+    }
+  });
+
+  it('caps it at 1000 code points and keeps it to one line', () => {
+    expect(parseClarifyEvent(failed({ answer: 'x'.repeat(1000) }))).toMatchObject({ answer: 'x'.repeat(1000) });
+    expect(parseClarifyEvent(failed({ answer: 'x'.repeat(5000) }))).toMatchObject({ answer: 'x'.repeat(999) + '…' });
+    expect(parseClarifyEvent(failed({ answer: '😀'.repeat(1000) }))).toMatchObject({ answer: '😀'.repeat(1000) });
+    expect(parseClarifyEvent(failed({ answer: 'one\ntwo\u202Ethree' }))).toMatchObject({ answer: 'one two three' });
+  });
+});
+
 describe('how a check comes out', () => {
   const exited = { kind: 'exited', stderr: '' };
   const parsed = (value: Record<string, unknown>) => parseClarifyEvent(value) as Parameters<typeof clarifyOutcome>[0];

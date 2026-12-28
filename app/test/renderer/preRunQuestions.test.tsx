@@ -261,6 +261,44 @@ describe("where focus goes as a check starts and ends", () => {
   });
 });
 
+describe("the tool's own words on a failed check", () => {
+  const failedWith = (answer?: string) => reach(begin, outcome({ status: "failed", message: "The check failed", signin: null, ...(answer !== undefined ? { answer } : {}) }));
+
+  it("shows the message, then the answer under its label, with markup as literal text", () => {
+    // Arrange
+    const answer = '<a href="https://example.com">x</a> **bold** [link](https://example.com)';
+
+    // Act
+    const { container } = view(failedWith(answer));
+
+    // Assert
+    const said = screen.getByRole("region", { name: "What the tool said" });
+    expect(said).toHaveTextContent(answer, { normalizeWhitespace: false });
+    expect(said.children).toHaveLength(0);
+    expect(container.querySelector("a")).toBeNull();
+    expect(screen.getByText("The check failed").compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("wraps a long answer in a bounded, scrollable, focusable box", () => {
+    // Act
+    view(failedWith("x".repeat(1000)));
+
+    // Assert
+    const said = screen.getByRole("region", { name: "What the tool said" });
+    expect(said).toHaveClass("max-h-40", "overflow-y-auto", "[overflow-wrap:anywhere]");
+    expect(said).toHaveAttribute("tabindex", "0");
+  });
+
+  it("adds nothing when the failure carries no answer", () => {
+    // Act
+    view(failedWith());
+
+    // Assert
+    expect(screen.queryByText("What the tool said")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("region")).toHaveLength(1);
+  });
+});
+
 describe("a question's text and the refusal of a marker", () => {
   // [spec:app-tools#S23]
   it("S23 a marker in an answer is announced as an alert, tied to the field", () => {

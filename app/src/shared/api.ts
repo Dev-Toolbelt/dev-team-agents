@@ -3233,7 +3233,8 @@ export type ToolClarifyRequest = Omit<ToolRequest, 'label' | 'queueIfBusy'> & {
 export type ToolClarifyOutcome =
   | { readonly status: 'clear'; readonly round: number }
   | { readonly status: 'questions' | 'cap-reached'; readonly round: number; readonly questions: readonly ToolClarifyQuestion[] }
-  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null }
+  /** `answer` is the session's own explanation: untrusted, bounded, one line, shown as text. */
+  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string }
   | { readonly status: 'cancelled' };
 
 /** The latest line of work a running check reported; the CLI's own text, shown as text. */
