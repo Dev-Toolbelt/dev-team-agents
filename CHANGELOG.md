@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Grants for forked sprints on Autopilot (ADR-0135), disabled on every surface.** `devteam autopilot surfaces` lists where it is enabled, `delegate` issues a one-use, 10-minute grant for one run branch, `delegate --revoke <delegation-id>` ends one child or revokes one unused grant, and `children` reports each child (with `--wait`). The `merge`, `push` and `draft-pr` verbs refuse a branch whose head moved after its child ended. The sprint command's route for an enabled surface is written, but no surface is enabled, so requests still ask or run attended as before.
+
+### Changed
+- **An agent can no longer arm Autopilot in another session (ADR-0089, amended).** The guard refuses a session tool call or a `claude`, `codex` or `opencode` launch whose prompt would arm Autopilot, on every provider. Add `--attended` to that prompt, or type the command yourself. A prompt read from a file or an earlier variable is not seen.
+- **Several sprints fork by default (ADR-0130, amended).** `sprint_execution_strategy` defaults to `native-forks`. A request that selects two or more sprints runs one fork per sprint; a single sprint still runs in the session unless `--orchestrate` asks for a fork. A value already written as `worktree` is kept, so installs made before this default keep the previous `--all` behavior. To switch one project: `devteam prefs set sprint_execution_strategy native-forks --scope project --path <project root>`. To switch every project: `devteam prefs set sprint_execution_strategy native-forks` (the default `--scope global`). Until forks can run on Autopilot, each such request asks once: forks with you present, the sprints in this session on Autopilot, or stop.
+
 ## [2.61.0] - 2026-12-28
 
 ### Added

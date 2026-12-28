@@ -334,7 +334,8 @@ class AttendedRulesTest(unittest.TestCase):
                                      "starts only after its predecessor is in the base through § 7",
                                      "its worktree is created then", "reported as waiting"))
         command = (REPO_ROOT / "commands" / "sprint.md").read_text(encoding="utf-8")
-        self.assertIn("with one exception", command)
+        self.assertIn("in-session Autopilot answer", command)
+        self.assertIn("falls through to the normal flow below", command)
 
     def test_an_active_run_stops_attended_forks(self):
         self.assert_all(self.skill, ("devteam autopilot status --json", "start no attended fork"))
@@ -721,6 +722,14 @@ class GraphErrorAttributionTest(SprintProject):
         ])
         self.assertEqual(nodes["store-sprint-1"]["conflicts"], ["admin-sprint-1"])
         self.assertNotIn("admin-sprint-1", self.reached(nodes, "store-sprint-1"))
+
+
+class ForksOnAutopilotNoBypassTest(unittest.TestCase):
+    def test_the_autopilot_fork_references_carry_no_bypass_flag(self):
+        for name in ("forks-on-autopilot.md", "child-brief-autopilot.md", "fork-providers-on-autopilot.md"):
+            text = (SKILL_DIR / "references" / name).read_text(encoding="utf-8")
+            with self.subTest(file=name):
+                self.assertNotRegex(text, BYPASS)
 
 
 if __name__ == "__main__":

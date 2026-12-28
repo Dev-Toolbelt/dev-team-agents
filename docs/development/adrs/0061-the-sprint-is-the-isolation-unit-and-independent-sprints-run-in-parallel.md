@@ -78,3 +78,11 @@ as independence. Existing single-session execution remains available. Native hoo
 child identity are required; unavailable capabilities produce an explicit fallback decision.
 See the [canonical flow](../../../skills/shared/sprint-orchestration/SKILL.md) and
 [sprint contract](../../specs/sprint-orchestration-contract.md).
+
+## Mode selection amendment — 2026-12-27
+
+> Amended by [ADR-0130](0130-attended-sprint-orchestration-forks-the-session-per-sprint-on-every-provider.md)
+> (its 2026-12-27 amendment). The default strategy is `native-forks`. A request that selects two or
+> more sprints forks one sprint per fork, and a single sprint runs in the session unless
+> `--orchestrate` asks for a fork. Until forks can run on Autopilot, the request asks once before it
+> forks. The stored `worktree` value keeps the in-session flow.

@@ -4,6 +4,7 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Amends:** [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md) (sections 5 and 10, recorded in section 18: one run per project, which arming `start` consumes, how a run is found), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md) (decision 2: the notification record may carry the optional `run_id` and `branch` keys)  
+**Amended by:** [ADR-0135](0135-one-autopilot-consent-reaches-forked-sprint-sessions-through-one-use-grants.md) (a delegated child may hold its parent's branch and worktree; a delegated worktree then resolves to two runs, so parent and child pass `--run`)  
 **Relates to:** [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (sprints run in parallel worktrees), [ADR-0043](0043-hook-launcher-refuses-hooks-from-a-nested-checkout-outside-the-project-repository.md) (a worktree loads its hook scripts from the main checkout), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (backlog claims), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (`--json` compatibility)  
 **Applies to:** `scripts/lib/devteam/autopilot.py`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/cli.py`
 

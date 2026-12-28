@@ -1784,6 +1784,24 @@ test("POSIX still runs a bare `git`", async () => {
   })
 })
 
+test("a delegation brief reaches the prompt hook with its parentage, unknown failing closed [adr-0135]", async () => {
+  const dir = makeProject()
+  const marker = `[DEVTEAM:DELEGATION ${"a".repeat(43)}]`
+  const get = async ({ path }) => {
+    if (path.id === "broken") throw new Error("server down")
+    return { data: { title: "t", parentID: path.id === "child" ? "s1" : undefined } }
+  }
+  const { plugin } = await load(dir, undefined, get)
+  const sent = async (sessionID, text) => {
+    await plugin["chat.message"]({ sessionID }, { parts: [{ type: "text", text }] })
+    return stdinOf(dir, "user-prompt-submit")
+  }
+  assert.deepEqual(await sent("top", `${marker}\nbrief`), { session_id: "top", prompt: `${marker}\nbrief` })
+  assert.equal((await sent("child", marker)).parent_id, "s1")
+  assert.equal((await sent("broken", marker)).parent_id, "unknown")
+  assert.equal("parent_id" in (await sent("child", "an ordinary prompt")), false)
+})
+
 const onWindowsWith = async (env, run) => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")
   const names = ["PATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA"]

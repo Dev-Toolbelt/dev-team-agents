@@ -5,7 +5,11 @@
 #     with arm, pause, stop-check, prime or --from-h… / from_hook, unless it is one simple literal agent call) and
 #     WRITING the records (a line naming `autopilot-` with a write indicator, or a file tool on
 #     `autopilot-runs`). Reading, diffing or staging the autopilot sources passes.
+#     Also always: a prompt that would ARM another session, sent by a session tool or by a shell launch of
+#     claude, codex or opencode (only the user's own typed command arms).
 #     Also always (ADR-0127): writing `environment-approvals.json`, and calling the hook that stores an approval.
+#   While the session is fenced (its forked sprint run ended, ADR-0135): every file write, every shell command but
+#     the closing report's plain reads, session tools, spawns and MCP tools not named as reads.
 #   While a run is active for the session: a question tool (Claude Code AskUserQuestion, Codex
 #     request_user_input(_async), opencode `question` sent as AskUserQuestion); a shell command that names
 #     push, merge, publish, deploy, release, upload, update-ref, send-pack or http-push (one simple call of
@@ -53,6 +57,8 @@ PS_RAW_RE="${PS_ESCAPE}[[:space:]]*${PS_ALIAS}([^[:alnum:]_-]|\$)|(^|[^[:alnum:]
 PS_HIDDEN_RE='[[:alnum:]_-]`[[:alnum:]_-]|(powershell|pwsh)(\.exe)?([[:space:]].*)?[[:space:]][-/]e[a-z]*[[:space:]]'
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request|remove_sub_issue|delete_project_item|projects_write|copilot|update_pull_request|pull_request_review|pending_review|pull_request_comment|review_write|create_issue|update_issue|add_issue_comment|add_sub_issue|issue_write|label_write|sub_issue_write|reprioritize_sub_issue|create_label|update_label|add_project_item|update_project_item)[^"]*"'
+SESSION_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+(__|\.))*(start_session|hand_off_to_session|send_message|SendMessage|send_message_to_thread|create_thread|fork_thread|create_scheduled_task|update_scheduled_task|CronCreate|ScheduleWakeup)"'
+SCHEDULE_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+(__|\.))*(ScheduleWakeup|CronCreate|RemoteTrigger|create_scheduled_task|run_scheduled_task|update_scheduled_task|automation_update)"'
 SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|gh|issue|label|project|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include|remove-item|delete)'
 # The guard matches a record name case-folded and without format characters, so the prefilter must not be
 # narrower. `print-orche` is the part of sprint-orchestrations that survives `ſ` for an s and `ﬅ`/`ﬆ` for st
@@ -87,6 +93,8 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     elif [[ "$NCOMMAND" =~ $PS_HIDDEN_RE ]]; then
         ALWAYS=1
     fi
+    # A launch of a provider CLI whose command names an activation may arm the session it starts.
+    [[ "$NCOMMAND" == *devteam[:-]* && "$NCOMMAND" =~ (claude|codex|opencode) ]] && ALWAYS=1
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
     # Only when nothing above asked for the guard: each costs about half a second on a 200 KB command.
     [ -n "$NEED_RUN" ] || { [[ "$NCOMMAND" =~ $PS_RE ]] && NEED_RUN=1; }
@@ -107,11 +115,22 @@ elif [[ "$INPUT" =~ $EDIT_RE ]]; then
         || "$INPUT" =~ $IGNORABLE_RE ]] && ALWAYS=1
     # During a run every file write is checked (.git/config, .git/hooks, the hooks path, a records symlink).
     NEED_RUN=1
+elif [[ "$INPUT" =~ $SESSION_RE ]]; then
+    # A prompt for another session: judged run or no run, and only when it can name an activation.
+    [[ "$INPUT" == *devteam* ]] && ALWAYS=1
 elif [[ "$INPUT" =~ $MCP_RE ]]; then
     NEED_RUN=1
 fi
-[ -n "$ALWAYS$NEED_RUN" ] || exit 0
+# A forked run schedules no prompt of its own, so a scheduler call is judged during a run.
+[[ "$INPUT" =~ $SCHEDULE_RE ]] && NEED_RUN=1
 shopt -u nocasematch
+# A session whose forked sprint run ended is judged on EVERY tool call (ADR-0135). Every other session pays only
+# the fork-free file tests of the lib.
+FENCED=""
+# shellcheck source=../lib/autopilot-fence.sh
+. "${BASH_SOURCE[0]%/*}/../lib/autopilot-fence.sh"
+devteam_autopilot_fenced "$INPUT" && FENCED=1
+[ -n "$ALWAYS$NEED_RUN$FENCED" ] || exit 0
 
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/autopilot.sh"
@@ -119,7 +138,7 @@ if ! devteam_autopilot_init "$INPUT"; then
     # No project here: the always-on refusals still apply (an arming can name any project).
     [ -n "$ALWAYS" ] || exit 0
     AP_ROOT=""
-elif [ -z "$ALWAYS" ]; then
+elif [ -z "$ALWAYS$FENCED" ]; then
     devteam_autopilot_maybe_live || exit 0
 fi
 REASON="$(printf '%s' "$INPUT" | devteam_autopilot_guard pre-tool)"
