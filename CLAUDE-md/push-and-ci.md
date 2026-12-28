@@ -1,6 +1,6 @@
 # Push and CI Monitoring
 
-> Companion to [`CLAUDE.md`](../CLAUDE.md) § Push & CI Monitoring Rule. The text below is moved verbatim from the root file; `CLAUDE.md` keeps the rule summary and the links here.
+> Companion to [`CLAUDE.md`](../CLAUDE.md) § Push & CI Monitoring Rule. `CLAUDE.md` keeps the rule summary and the links here.
 
 ## Push & CI Monitoring Rule
 
@@ -14,3 +14,51 @@ When the user **explicitly asks to push** (a commit alone does not count) — in
 4. Stop and hand back to the user when the run is green, the 3-attempt cap is reached, or the failure is not auto-fixable (missing secret, infra, required approval). Never disable/skip a workflow or weaken a test to force green.
 
 If `gh` is not configured or there are no workflow files, push normally and skip both the quiz and the monitoring loop. The same quiz gates the push that happens when opening a PR via `/devteam:pr`.
+
+## Local macOS Gate
+
+`ci.yml` has no macOS job. `helpers/mac-gate.sh` runs on the maintainer's Mac what those jobs ran: the desktop app's install and unit tests, the full Python suite, and the provider contracts for every provider. Lint is not part of it. The decision is [ADR-0134](../docs/development/adrs/0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md). `release.yml` still builds the macOS app on a macOS runner.
+
+### Install
+
+```bash
+bash helpers/mac-gate.sh install            # writes the pre-push hook
+bash helpers/mac-gate.sh install --chain    # keeps an existing pre-push hook and runs it first
+bash helpers/mac-gate.sh status             # hook, toolchain and the pass recorded for HEAD
+bash helpers/mac-gate.sh uninstall          # removes the hook, restores a chained one
+```
+
+- One install covers every worktree of the clone. Without `--chain`, an existing hook makes it stop and change nothing.
+- **Run `install` again after the gate scripts change.** The hook runs copies stored in the git directory, not the checkout's files. `status` says when a copy differs.
+- The gate needs the Node version in `app/.nvmrc`. If it is missing, the gate stops and prints the `nvm install` command.
+- On Linux and Windows `install` does nothing.
+
+### What a push does
+
+| Push | Effect |
+|------|--------|
+| `main` | Runs the gate on the pushed commit and refuses the push if it fails. A commit whose tree already passed goes at once |
+| `vX.Y.Z` or `app-vX.Y.Z` tag | Refuses a commit that is not on the remote's `main`, runs the gate if there is no pass, then posts the commit status `macos-gate`. Needs `gh` signed in |
+| Any other branch, or a deletion | Nothing |
+
+The last measured run took about 26 minutes (1572 s, 10 cores, other sessions active). `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python and macOS versions that produced it, so updating either one means a new run.
+
+To avoid waiting inside the push, run `bash helpers/mac-gate.sh run` on the commit first. An agent starts it in the background, because a foreground command stops at 10 minutes. `git push --no-verify` skips the hook; an agent never uses it.
+
+### Release: `main` first, then the tag
+
+```bash
+git push origin main
+git push origin vX.Y.Z
+```
+
+These are two commands. A single push with both is refused, because the commit is not on the remote's `main` when the hook runs. `release.yml` builds nothing unless the tagged commit has the `macos-gate` status.
+
+### When something goes wrong
+
+| Case | What to do |
+|------|------------|
+| The push fails with a closed connection after the gate passed | Push again. Git opened the connection before the gate ran, and the recorded pass lets the second push go at once |
+| The gate fails | Read the log path it prints, fix the cause and push again. The failed run removed any older pass for that tree |
+| A tag reached GitHub without the status (hook not installed, `--no-verify`, or a tag created on GitHub) | `ci-passed` stops and nothing is built. With the hook installed, delete the remote tag (`git push origin :refs/tags/vX.Y.Z`, after the user confirms) and push the tag again |
+| A pull request was merged in the GitHub interface | No hook ran, so `main` has no macOS result for that commit. Fetch `main` and run `bash helpers/mac-gate.sh run origin/main`. A release tag on that commit runs the gate anyway |

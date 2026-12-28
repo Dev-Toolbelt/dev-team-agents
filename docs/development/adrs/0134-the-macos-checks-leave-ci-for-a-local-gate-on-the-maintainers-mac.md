@@ -10,7 +10,7 @@
 A release waits for the green CI run of `main` (ADR-0079), and the macOS jobs often never start. Over the
 last 25 runs of `ci.yml` (58 attempts), 78 of 164 macOS job requests (48%) never got a runner. Linux and
 Windows lost none. ADR-0108, ADR-0119 and ADR-0133 changed how many macOS runners a run asks for, and the loss
-stayed. ADR-0133 measured one run at about 66 minutes and four attempts, where everything except macOS had
+stayed. [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md) measured one run at about 66 minutes and four attempts, where everything except macOS had
 finished in about 13.
 
 macOS is still a supported install for the CLI and the desktop app, so its checks cannot simply be dropped.

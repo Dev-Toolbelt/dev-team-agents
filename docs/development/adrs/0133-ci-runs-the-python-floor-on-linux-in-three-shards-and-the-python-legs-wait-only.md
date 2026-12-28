@@ -1,7 +1,7 @@
 # ADR-0133: CI runs the Python floor on Linux in three shards and the Python legs wait only for the gates
 
 **Date:** 2026-12-27
-**Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 3, 4, 5 and 7) and ADR-0119 (sections 1, 2, 4, 5 and 6)
+**Status:** Accepted; amends ADR-0079 (section 7), ADR-0097 (matrix counts), ADR-0108 (sections 1, 3, 4, 5 and 7) and ADR-0119 (sections 1, 2, 4, 5 and 6); decisions 3 and 5 amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md)
 **Deciders:** dev-team-agents maintainers; `software-architect`; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/python-timings-*.json`, `tests/test_ci_runs.py`, `tests/test_python_shards.py`, `tests/test_autopilot_cli*.py`, `tests/autopilot_cli_support.py`, `tests/json_contract_support.py`, `tests/test_json_contract_sweep_bound_*.py`
 
@@ -49,6 +49,7 @@ Three things in the workflow add to the time:
    command, and a test checks that together they cover every command exactly once.
 5. **The macOS provider contracts stay in macOS 3.x shard 1**, for every provider in `ALL_PROVIDERS`.
    No other leg runs them.
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `ci.yml` asks for no macOS runner, so six Python jobs remain. The provider contracts run in one Linux job in CI and on macOS in the local gate.
 
 `tests/test_ci_runs.py` and `tests/test_python_shards.py` hold the shape of the workflow.
 

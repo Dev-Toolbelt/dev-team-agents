@@ -161,12 +161,21 @@ After all checks pass:
 # Stage and commit any last-minute fixes
 git add -p   # review what's staged
 
+# Push main first
+git push origin main
+
 # Create the annotated tag
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 
-# Push tag to remote
+# Push the tag, as a second command
 git push origin vX.Y.Z
 ```
+
+Run both pushes on the Mac where the pre-push hook is installed (`bash helpers/mac-gate.sh status`
+says whether it is). The hook runs the local macOS gate when the commit has no recorded pass, about 26
+minutes in the last measured run, so start the push in the background. For the tag it also posts the
+`macos-gate` status, which `release.yml` requires. Never use `--no-verify`. Setup and other cases:
+`CLAUDE-md/push-and-ci.md` § Local macOS Gate.
 
 Confirm the tag is visible:
 
@@ -175,7 +184,8 @@ git describe --tags
 ```
 
 Tag a commit of `main`, the one its push ran CI on; tagging right after the merge is fine. The tag
-runs no CI of its own: `release.yml` starts with `ci-passed`, which waits for that `main` run and
+runs no CI of its own: `release.yml` starts with `ci-passed`, which requires the `macos-gate` status,
+then waits for that `main` run and
 builds nothing unless it ends green, and refuses a commit `main` never ran CI for. Jobs that never
 got a hosted runner are re-run by `ci-retry.yml` (up to attempt 4), and `ci-passed` keeps waiting
 through those retries, so a release no longer needs a manual re-run for a runner shortage. A
@@ -185,6 +195,10 @@ When `ci-passed` gives up instead — its 90 minutes ran out, or it reports that
 never got a runner did not start within 10 minutes — re-run the failed jobs of that `main` run
 (`gh run rerun <id> --failed`), then re-run the Release run: `ci-passed` checks again and nothing was
 published.
+
+If `ci-passed` stops because the `macos-gate` status is missing, the tag did not go through the hook.
+Install the hook, delete the remote tag (§ Rollback Reference, with the user's confirmation) and push the
+same tag again. Nothing was built.
 
 ---
 

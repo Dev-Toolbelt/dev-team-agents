@@ -79,6 +79,18 @@ Rules for agents and skills live in `CLAUDE.md` under the **Authoring Standards*
 
 ---
 
+## macOS Checks
+
+`ci.yml` has no macOS job, so a green pull request says nothing about macOS. The maintainer runs those checks on a Mac before pushing to `main`, through a pre-push hook:
+
+```bash
+bash helpers/mac-gate.sh install
+```
+
+You need it only if you push to `main` or push release tags. If you have a Mac and your change could behave differently there, `bash helpers/mac-gate.sh run` checks your current commit; the last measured run took about 26 minutes. Details: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md) § Local macOS Gate.
+
+---
+
 ## Licensing
 
 By contributing, you agree your changes are licensed under the [MIT License](LICENSE).

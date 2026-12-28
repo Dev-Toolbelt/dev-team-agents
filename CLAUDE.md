@@ -260,7 +260,7 @@ When making a git commit for any task:
 
 ## Push & CI Monitoring Rule
 
-Before any push or merge the user asks for, run the Dirty-Tree Pre-flight (`skills/shared/git-workflow/SKILL.md`). When the user explicitly asks to push and `gh` is configured, load `skills/shared/github-actions/SKILL.md`. If the repo has workflow files, ask first via `AskUserQuestion` whether to watch CI and auto-fix. The fix loop is capped at **3** diagnose → fix → re-push attempts. **Never disable or skip a workflow, and never weaken a test to force green.** Full procedure: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md).
+Before any push or merge the user asks for, run the Dirty-Tree Pre-flight (`skills/shared/git-workflow/SKILL.md`). When the user explicitly asks to push and `gh` is configured, load `skills/shared/github-actions/SKILL.md`. If the repo has workflow files, ask first via `AskUserQuestion` whether to watch CI and auto-fix. The fix loop is capped at **3** diagnose → fix → re-push attempts. **Never disable or skip a workflow, and never weaken a test to force green.** Full procedure, and the local macOS gate that runs before a push to `main` or a release tag: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md).
 
 ---
 

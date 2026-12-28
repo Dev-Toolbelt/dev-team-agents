@@ -1,7 +1,7 @@
 # ADR-0108: CI runs the Python suite in parallel two-shard legs with per-OS timings, behind a Linux-only app gate
 
 **Date:** 2026-12-15
-**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 3, 4, 5 and 7 amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md)
+**Status:** Accepted; amends ADR-0079 sections 5 and 7 and ADR-0097; sections 1, 4, 5 and 6 amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md); sections 1, 3, 4, 5 and 7 amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md); sections 4 to 8 amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md)
 **Deciders:** dev-team-agents maintainers; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/03-python.sh`, `.github/scripts/ci/05-app.sh`, `.github/scripts/ci/python_shards.py`, `.github/scripts/ci/python-timings.json`, `.github/scripts/ci/python-timings-ubuntu.json`, `.github/scripts/ci/python-timings-windows.json`, `.github/scripts/ci/python-timings-macos.json`, `.github/scripts/ci/provider/run-contracts.sh`, `tests/test_ci_runs.py`, `tests/test_python_shards.py`, `tests/test_app_checks_mode.py`, `tests/json_contract_support.py`, `tests/test_json_contract_sweep_*.py`
 
@@ -59,6 +59,8 @@ not an option.
    > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** Three shards per leg, `shard: [1, 2, 3]`, and
    > nine Python jobs: Windows and macOS at Python `3.x`, plus the 3.9 floor on `ubuntu-24.04`. macOS asks
    > for three Python runners.
+
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** There is no macOS leg. Six Python jobs remain, three shards on Windows and three on `ubuntu-24.04`.
 5. **The app job is split.** `app-linux` runs every phase on `ubuntu-latest` and is the only app job
    that `python` and `provider-contracts` wait for (about 7 minutes, no macOS queue). `app-cross` runs
    the install and unit tests on Windows and macOS (`APP_CHECKS=tests-only`) and needs only the gates;
@@ -73,6 +75,8 @@ not an option.
 
    > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** `python` waits only for the six gates.
    > `app-linux` still runs every phase on `ubuntu-latest`, but nothing waits for it.
+
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `app-cross` runs on Windows only. The macOS app tests run in the local gate.
 6. **The macOS provider contract is a step of macOS Python shard 1.** `provider-contracts` is
    Linux-only, one job per provider, and the macOS run of all three providers is the last step of the
    Python leg that already holds a macOS runner, through the same script
@@ -86,17 +90,22 @@ not an option.
    > checks. CI no longer exercises Linux provider contracts; Linux-specific provider defects are
    > not caught by CI, a partial loss accepted as a cost decision (ADR-0119). If a ruleset names
    > `Provider contract (…)` or `Python 3.x (ubuntu-latest, …)`, a maintainer must update it.
+
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** The macOS step is removed. One Linux job runs every provider, and the local gate runs the same script on macOS.
 7. **Both macOS Python shards run on `macos-latest`.** Sending shard 2 to the `macos-14` pool, to
    spread the queue, was tested and discarded: on the first run of this decision (run 49658047913)
    the job never started, with GitHub's annotation `The configuration 'macos-14-arm64-us-default' is
    not supported`.
 
    > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** The macOS 3.x leg now has three shards, all on `macos-latest`, and the 3.9 floor moved to `ubuntu-24.04`. The pool constraint above still holds: no shard runs on `macos-14`.
+
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** No Python shard runs on macOS in CI.
 8. **Unchanged:** ADR-0079's invariants (a tag runs no CI; a release waits for the main CI run of the
    tagged commit; no run of `main` is cancelled; a retry needs a confirmed runner loss), the gates,
    fail-fast matrices, `python-gate` as a label, and every provider in the `PROVIDERS` list of the macOS
    provider-contract step (section 6).
    > **Updated for ADR-0119, 2026-12-17.** The macOS provider-contract step is the only provider-contract run; the Linux job is removed.
+   > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** A release also needs the `macos-gate` status. The `PROVIDERS` list is now the one in the Linux job.
 
 ## Consequences
 
@@ -109,6 +118,7 @@ not an option.
   queue that cost run 49627858155 two cancelled attempts.
   > **Amended 2026-12-17 by [ADR-0119](0119-ci-runs-the-python-legs-on-the-platforms-it-ships-to-test-and-stops-exercising.md).** macOS now asks for five runners per run (four Python shards, one app leg); Windows asks for three.
   > **Amended 2026-12-27 by [ADR-0133](0133-ci-runs-the-python-floor-on-linux-in-three-shards-and-the-python-legs-wait-only.md).** macOS and Windows each ask for four runners per run (three Python shards, one app leg).
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** `ci.yml` asks for no macOS runner.
 
 ### Negative
 - A module that depended on running before or after another in the same process surfaces as a
@@ -122,6 +132,7 @@ not an option.
 - The macOS provider contracts run only if the unit tests of macOS shard 1 passed, and a provider
   failure there fails shard 1, which cancels the rest of the Python matrix through `fail-fast`.
   > **Updated for ADR-0119, 2026-12-17.** Only macOS shard 1 runs provider contracts; there is no Linux provider-contract job.
+  > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** The contracts are a separate job and do not depend on a Python shard.
 - A module over 20 minutes is killed and counted as failed (`--module-timeout`), and the `python`
   job has a 60-minute limit; both turn a hang into a red job instead of an hours-long wait.
 - The per-OS timings age like the shared one did, and the three sweep modules start with an
