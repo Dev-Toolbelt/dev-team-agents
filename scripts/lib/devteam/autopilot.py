@@ -7,6 +7,7 @@ machine-local state directory (``paths.MACHINE_LOCAL_RECORDS``, ``autopilot-runs
     autopilot-runs/armed/<session>.json      an arming: who asked, until when (30 min)
     autopilot-runs/<run-id>/run.json         the run record (steps, counters, caps, budget)
     autopilot-runs/<run-id>/decisions.jsonl  one line per would-be interruption
+    autopilot-runs/<run-id>/delegations.json grants for forked sprint runs (``autopilot_delegation``, ADR-0133)
 
 The record holds no file content, prompt or tool output. Every text field passes
 ``tasks.clean_line`` / ``tasks.clean_block`` (secrets redacted, invisible characters removed) and is
@@ -100,7 +101,11 @@ DEDUPE_SECONDS = 5
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
            "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
-           "gh_failed", "remote_changed", "no_remote", "config_changed", "not_claimed", "ambiguous_run")
+           "gh_failed", "remote_changed", "no_remote", "config_changed", "not_claimed", "ambiguous_run",
+           # ADR-0133, forked sprint runs (devteam.autopilot_delegation).
+           "unknown_surface", "surface_unsupported", "surface_disabled", "surface_mismatch", "child_run", "child_live",
+           "delegation_limit", "delegation_invalid", "delegation_mismatch", "delegation_head_moved",
+           "delegated_head_moved", "parent_inactive", "source_not_branch", "no_such_delegation", "delegation_not_live")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -430,6 +435,9 @@ def _live_runs(root, now=None, expire=False, every=False, stale=False):
             if expire or not every:
                 continue
         found.append((run_dir, run))
+    if expire:
+        # Ending an expired parent also ends its children (ADR-0133), which may already be in the list.
+        found = [(d, r) for d, r in found if (_read_run(d) or {}).get("status") != "ended"]
     return found
 
 
@@ -678,6 +686,21 @@ def typed_activation(payload, provider="auto", root=None):
     return _prompt_command(prompt, _typed_provider(payload, _forced(provider), first))
 
 
+_CODEX_SKILL_LINK = re.compile(r"\[\$(devteam-[a-z]+)\]\(([^\r\n]+?)/\.codex/skills/\1/SKILL\.md\)")
+
+
+def would_arm(prompt):
+    """Whether ``prompt``, arriving as a session's user prompt, would arm it on any provider. For the guard
+    that judges a prompt an agent sends to another session: it is :func:`typed_activation`, never a second rule.
+    A Codex skill link is judged against the checkout it names, since the target may be another one."""
+    if not isinstance(prompt, str):
+        return False
+    link = _CODEX_SKILL_LINK.match(prompt.lstrip())
+    payload = {"hook_event_name": "UserPromptSubmit", "prompt": prompt}
+    return any(typed_activation(payload, provider, link.group(2) if link else None) is not None
+               for provider in PROVIDERS)
+
+
 def _questions_asked(payload):
     """The questions of a question tool call, from ``tool_input`` (``args`` for an opencode payload)."""
     for name in ("tool_input", "args"):
@@ -861,6 +884,9 @@ def arm(root, payload, provider="auto", now=None):
         key = tasks.session_key(session_id)
         if key is None:
             return result
+        from . import autopilot_delegation
+        if autopilot_delegation.marker_token(payload):
+            return autopilot_delegation.redeem(root, payload, provider, now)
         label = None
         found = typed_activation(payload, provider, root)
         if found is not None:
@@ -949,9 +975,17 @@ def pause(root, payload, provider="auto", now=None):
         session_id = _session_of(payload) if isinstance(payload, dict) else ""
         if not prompt or not session_id or not _bound(root) or is_automation(prompt):
             return result
-        if typed_activation(payload, provider, root) is not None:
+        from . import autopilot_delegation
+        if autopilot_delegation.is_issued_marker(root, payload):
             return result
+        activation = typed_activation(payload, provider, root)
         with _lock(root, HOOK_LOCK_TIMEOUT):
+            # A typed activation lifts a fence too: it is the user. It pauses nothing. A sub-agent's prompt is
+            # written by an agent and lifts nothing.
+            if not any(_first(payload, name) for name in autopilot_delegation.SUBAGENT_FIELDS):
+                _release_fence(root, session_id, _now() if now is None else now)
+            if activation is not None:
+                return result
             # The user came back to this session: every active run it owns pauses, and no other session's does.
             for run_dir, run in _live_runs(root):
                 if run["status"] != "active" or run.get("session_id") != session_id:
@@ -1405,6 +1439,11 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
         if arming.get("source") == "sprint-orchestration" and child_admission is None:
             raise _refuse(EnvError, "the sprint child admission was revoked, expired, or changed",
                           "sprint_admission_invalid")
+        from . import autopilot_delegation
+        delegated = None
+        if arming.get("source") == autopilot_delegation.ARMING_SOURCE:
+            delegated = autopilot_delegation.admit(root, arming, now)
+            deadline = min(deadline, delegated[1]["until"])
         granted = _granted(arming)
         refused = [a for a in allow if a not in granted]
         if refused:
@@ -1431,7 +1470,12 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
             pairs = [(branch, top[0].strip() if top else str(root))]
         wanted_names = {name for name, _w in pairs}
         wanted_trees = {_real(w) for _n, w in pairs}
+        if delegated is not None:
+            autopilot_delegation.check_child_pairs(pairs, delegated[2])
         for _dir, other in live:
+            # The one run that may already hold them: the parent that delegated exactly this pair to this session.
+            if delegated is not None and other["run_id"] == delegated[1]["run_id"]:
+                continue
             held = {r["branch"] for r in run_branches(other)}
             if (held & wanted_names) or (_run_worktrees(other) & wanted_trees):
                 raise _refuse(ConflictError, "autopilot run {} already holds a branch or worktree of this run".format(
@@ -1475,7 +1519,15 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
             run["sprint_id"] = _line(arming.get("sprint_id")) or None
             run["admission_id"] = _line(arming.get("admission_id")) or None
             run["parent_session_id"] = _line(arming.get("parent_session_id")) or None
+        if delegated is not None:
+            _parent_dir, parent, grant = delegated
+            run.update(parent_run_id=parent["run_id"], parent_session_id=parent["session_id"],
+                       sprint=grant["sprint"], delegation_id=grant["id"])
         run_dir = runs_dir(root) / run_id
+        # The grant is marked before the run exists: a crash in between leaves a grant with no run, never a run its
+        # parent cannot stop.
+        if delegated is not None:
+            autopilot_delegation.mark_started(delegated[0], delegated[2]["id"], run_id, now)
         _write_run(run_dir, run)
         if child_admission is not None:
             sprint_security.mark_child_started_locked(root, child_admission, run_id, now)
@@ -1570,7 +1622,8 @@ def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
     now = _now() if now is None else now
     explicit = until is not None or hours is not None
     with _lock(root):
-        armings = _load_armings(root, now)
+        # A delegated arming is good for one child `start` only, never a resume (ADR-0133).
+        armings = [(p, a) for p, a in _load_armings(root, now) if a.get("source") != "delegation"]
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
                           hint=RESUME_CHOICE + "; it cannot be done from a file or a tool output.")
@@ -1604,6 +1657,9 @@ def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
                     run["caps"].get("hard_max_hours", HARD_MAX_HOURS)))
         else:
             deadline = run["until"] if run["until"] > now else _until(now, None, None)
+        if run.get("parent_run_id"):
+            from . import autopilot_delegation
+            limit = min(limit, autopilot_delegation.active_parent(root, run["parent_run_id"], now)[1]["until"])
         run["until"] = min(deadline, limit)
         run["status"] = "active"
         run.pop("paused_at", None)
@@ -2005,11 +2061,83 @@ def _read_lines_of(path):
         return []
 
 
+# ── the fence of an ended forked run (ADR-0133) ─────────────────────────────
+
+#: Beside the run records, so the guard protects it like them. One file per fenced session, named by the session id
+#: so the shell gates can match it without forking; an id that is not a safe file name is stored as ``any.<key>``,
+#: which the gates always hand on.
+FENCES_DIR = "fences"
+
+
+def _fence_path(root, session_id):
+    key = tasks.session_key(session_id)
+    if key is None:
+        return None
+    return runs_dir(root) / FENCES_DIR / "{}.json".format(key if key == session_id else "any." + key)
+
+
+def _read_fence(path, now):
+    """The fence at ``path`` while its run's deadline is ahead, else ``None``; a lapsed one is removed."""
+    data = jsonio.read_json(path, default=None) if path is not None and path.is_file() else None
+    if not isinstance(data, dict) or not isinstance(data.get("until"), (int, float)):
+        return None
+    if now < data["until"]:
+        return data
+    try:
+        os.unlink(str(path))
+    except OSError:
+        pass
+    return None
+
+
+def fence(root, payload, now=None):
+    """The fence over the session of ``payload`` (its sub-agents carry the same id, or it as their parent): the
+    forked run it ran has ended, and no user has typed there since. ``None`` for every other session."""
+    now = _now() if now is None else now
+    for session_id in _session_ids(payload if isinstance(payload, dict) else {}):
+        data = _read_fence(_fence_path(root, session_id), now)
+        if data is not None and data.get("session_id") == session_id:
+            return data
+    return None
+
+
+def _raise_fence(root, run, now):
+    """Fence the session of a forked run that just ended, until its deadline (lock held)."""
+    path = _fence_path(root, run.get("session_id"))
+    if path is None or not now < run["until"]:
+        return
+    jsonio.write_json_atomic(path, {"session_id": run["session_id"], "run_id": run["run_id"],
+                                    "parent_run_id": run["parent_run_id"], "until": run["until"], "ts": now})
+
+
+def _release_fence(root, session_id, now):
+    """The user typed in this session: lift its fence and record it on the run (lock held)."""
+    path = _fence_path(root, session_id)
+    data = _read_fence(path, now)
+    if data is None or data.get("session_id") != session_id:
+        return
+    os.unlink(str(path))
+    run_id = str(data.get("run_id"))
+    run = _read_run(runs_dir(root) / run_id) if _RUN_ID.match(run_id) else None
+    if run is not None:
+        run["fence_released_at"] = now
+        _write_run(runs_dir(root) / run_id, run)
+
+
 def _finish(root, run_dir, run, reason, now):
+    # A forked run that ends leaves its session fenced until its deadline, unless the user is already there (the run
+    # is paused). Raised before the record changes, so no moment has the run ended and the session free.
+    if run.get("parent_run_id") and run["status"] != "paused-by-user":
+        try:
+            _raise_fence(root, run, now)
+        except (OSError, DevteamError, KeyError, TypeError, ValueError):
+            pass  # ending a run must succeed
     run["status"] = "ended"
     run["end_reason"] = reason
     run["ended_at"] = now
     _write_run(run_dir, run)
+    from . import autopilot_delegation
+    autopilot_delegation.on_run_finished(root, run_dir, run, reason, now)
     return _queue_finished(root, run, now)
 
 
@@ -2151,6 +2279,12 @@ def _active_for_delivery(root, needs=None, run_id=None, where=None):
     return run_dir, run
 
 
+def _refuse_delegated(root, run_dir, branch, now):
+    """``child_live`` or ``delegated_head_moved`` before ``branch`` of this run is delivered (ADR-0133)."""
+    from . import autopilot_delegation
+    autopilot_delegation.check_branch(root, run_dir, branch, now)
+
+
 def _log_action(root, run_id, question, taken, commits=(), now=None):
     """Append an ``action`` entry to run ``run_id``'s log; ``None`` when the run is gone by now."""
     now = _now() if now is None else now
@@ -2176,9 +2310,10 @@ def push(root, branch=None, now=None, run_id=None, where=None):
     system config. Returns ``{"pushed", "entry"}``.
     """
     _require_bound(root)
-    _run_dir, run = _active_for_delivery(root, "push", run_id, where)
+    run_dir, run = _active_for_delivery(root, "push", run_id, where)
     record = _run_branch(run, branch)
     branch, cwd = record["branch"], _branch_cwd(record, run, root)
+    _refuse_delegated(root, run_dir, branch, now)
     _refuse_if_git_fails(cwd)
     head = _branch_head(cwd, branch)
     if not head or not _git(cwd, "rev-parse", "--verify", "-q", "refs/heads/{}".format(branch)):
@@ -2242,7 +2377,10 @@ def merge(root, source, branch=None, now=None, run_id=None, where=None):
     if not isinstance(source, str) or not source.strip() or source.startswith("-"):
         raise UsageError("merge takes a branch name, got {!r}".format(source))
     source = source.strip()
-    _run_dir, run = _active_for_delivery(root, None, run_id, where)
+    run_dir, run = _active_for_delivery(root, None, run_id, where)
+    if run.get("parent_run_id"):
+        raise _refuse(EnvError, "a forked sprint run does not merge", "child_run",
+                      hint="Commit on the delegated branch and report to the parent.", run_id=run["run_id"])
     lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
     here = lines[0].strip() if lines else ""
     records = run_branches(run)
@@ -2253,6 +2391,10 @@ def merge(root, source, branch=None, now=None, run_id=None, where=None):
                       hint="Pass --branch, or --path pointing at the worktree that has the run branch checked out.",
                       branch=None, target=here or None, branches=[r["branch"] for r in records])
     record = _run_branch(run, branch)
+    from . import autopilot_delegation
+    autopilot_delegation.writable(root, run_dir, record["branch"], now)
+    pinned = autopilot_delegation.check_source(root, run_dir, source, run.get("base_branch"), now)
+    merging = [source] if pinned is None else ["-m", "Merge {} into {}".format(source, record["branch"]), pinned]
     cwd = root if here == record["branch"] else _branch_cwd(record, run, root)
     lines = _git(cwd, "symbolic-ref", "--short", "-q", "HEAD")
     target = lines[0].strip() if lines else ""
@@ -2272,7 +2414,10 @@ def merge(root, source, branch=None, now=None, run_id=None, where=None):
     # The same line-ending view `_dirty` has (it reads the user's full config), so a worktree it calls clean is one the
     # merge calls clean too.
     flags = _line_ending_flags(cwd)
-    code, out, err = _git_run(cwd, *flags, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
+    before = _head(cwd)
+    if pinned is not None:
+        autopilot_delegation.announce_merge(root, run_dir, target, before, pinned)
+    code, out, err = _git_run(cwd, *flags, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", *merging)
     if code != 0:
         try:
             unmerged, conflicted = _unmerged(cwd, out, err, flags)
@@ -2287,6 +2432,7 @@ def merge(root, source, branch=None, now=None, run_id=None, where=None):
                       "git_failed", source=source, target=target, files=[], exit_code=code,
                       stderr_tail=_tail(err), stdout_tail=_tail(out))
     head = _head(cwd)
+    autopilot_delegation.record_merge(root, run_dir, target, before, head)
     entry = _log_action(root, run["run_id"], "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
                         commits=[head], now=now)
     return {"merged": {"source": source, "into": target, "head": head}, "entry": entry}
@@ -2305,8 +2451,9 @@ def draft_pr(root, title=None, body=None, branch=None, now=None, run_id=None, wh
     delivery config moved. Returns ``{"pr", "entry"}``.
     """
     _require_bound(root)
-    _run_dir, run = _active_for_delivery(root, "draft-pr", run_id, where)
+    run_dir, run = _active_for_delivery(root, "draft-pr", run_id, where)
     record = _run_branch(run, branch)
+    _refuse_delegated(root, run_dir, record["branch"], now)
     _refuse_if_git_fails(_branch_cwd(record, run, root))
     gh = run.get("gh")
     if not gh or not os.path.isfile(str(gh)) or not os.access(str(gh), os.X_OK):
@@ -2405,6 +2552,11 @@ def _continue_reason(run, now):
     return head + tail
 
 
+def _children_hint(run):
+    return (" Forked sprints are still working: wait with `devteam autopilot children --run {} --wait` instead of "
+            "stopping.".format(run["run_id"]))
+
+
 def request_wait(root, session=None, now=None, run_id=None, where=None):
     """Agent-facing: record that this turn ends because it waits on a background agent or a wakeup, so the next
     Stop is allowed to end (one-shot, valid for ``WAIT_SIGNAL_TTL``). Returns ``{"run", "wait_requested_at"}``."""
@@ -2461,6 +2613,10 @@ def _stop_check_unlocked(root, payload, now):
 
 def _closing_reason(run):
     """One line: the opencode plugin forwards only the lines that start ``[DEVTEAM:AUTOPILOT]``."""
+    if run.get("parent_run_id"):
+        return ("[DEVTEAM:AUTOPILOT] Forked sprint run {0} ended ({1}) and takes no further steps. Start no new work "
+                "and ask nothing: end your turn with your report for the parent run {2}.".format(
+                    run["run_id"], run["end_reason"], run["parent_run_id"]))
     return ("[DEVTEAM:AUTOPILOT] Autopilot run {0} ended ({1}) and takes no further steps. The user may be away: start no "
             "new work before they answer (no file change, commit, push, merge, pull request, deploy or spawned agent). "
             "Print the morning report (`devteam autopilot report {0}`), then ask question 5 of § Next-step Questions in "
@@ -2472,7 +2628,9 @@ def _end_from_stop(root, run_dir, run, payload, reason, now):
     before the block is returned, so a later or repeated delivery finds no live run and never blocks again. A
     run of an orchestration is not blocked (its root session asks), nor is a Stop that names no session."""
     _finish(root, run_dir, run, reason, now)
-    if run.get("orchestration_id") or run.get("session_id") not in _session_ids(payload):
+    # A forked run ended before its deadline is fenced, and a fenced session is never continued.
+    if (run.get("orchestration_id") or run.get("session_id") not in _session_ids(payload)
+            or fence(root, payload, now) is not None):
         return {"block": False, "reason": ""}
     return {"block": True, "reason": _closing_reason(run)}
 
@@ -2485,6 +2643,9 @@ def stop_check(root, payload, now=None):
         if not isinstance(payload, dict) or not _bound(root):
             return result
         now = _now() if now is None else now
+        # A fenced session is never continued, and never stands in for the run of the worktree it sits in.
+        if fence(root, payload, now) is not None:
+            return result
         try:
             guard = _lock(root, HOOK_LOCK_TIMEOUT).acquire()
         except ConflictError:
@@ -2508,16 +2669,19 @@ def stop_check(root, payload, now=None):
                 return result
             if gate == "stalled":
                 return _end_from_stop(root, run_dir, run, payload, "stalled", now)
+            from . import autopilot_delegation
+            waits_on = autopilot_delegation.live_children(root, run_dir, now)
             if _progressed(run_dir, run, _run_cwd(run, root)):
                 _progress(run, now)
-            else:
+            elif not waits_on:
+                # A parent with live children is not stalled: ending it would stop them. The loop cap still holds.
                 counters["no_progress_stops"] += 1
                 if counters["no_progress_stops"] >= caps["no_progress_stops"]:
                     return _end_from_stop(root, run_dir, run, payload, "stalled", now)
             counters["continuations"] += 1
             counters["last_stop"] = "continued"
             _write_run(run_dir, run)
-            result.update(block=True, reason=_continue_reason(run, now))
+            result.update(block=True, reason=_continue_reason(run, now) + (_children_hint(run) if waits_on else ""))
         finally:
             guard.release()
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
@@ -2568,9 +2732,17 @@ def status(root, run_id=None, where=None):
     live = _live_runs(root)
     runs = [run for _d, run in live]
     if run_id:
-        return {"run": _find(root, run_id)[1], "runs": runs}
-    near = _by_worktree(live, where or root)
-    return {"run": near[0][1] if near else (runs[0] if runs else None), "runs": runs}
+        picked = _find(root, run_id)[1]
+    else:
+        near = _by_worktree(live, where or root)
+        picked = near[0][1] if near else (runs[0] if runs else None)
+    body = {"run": picked, "runs": runs}
+    if picked is not None:
+        from . import autopilot_delegation
+        forked = autopilot_delegation.rows(root, runs_dir(root) / picked["run_id"])
+        if forked:
+            body["children"] = forked
+    return body
 
 
 def list_runs(root, limit=100):
@@ -2630,7 +2802,12 @@ def report(root, run_id=None, where=None):
     else:
         run_dir, run = _find(root, run_id)
     entries = read_entries(run_dir)
-    return {"run": run, "summary": _summary(run, entries), "decisions": entries}
+    body = {"run": run, "summary": _summary(run, entries), "decisions": entries}
+    from . import autopilot_delegation
+    forked = autopilot_delegation.rows(root, run_dir)
+    if forked:
+        body["children"] = forked
+    return body
 
 
 def _when(epoch):
@@ -2674,6 +2851,14 @@ def render_report(body):
         lines += ["", "## Parked work", ""]
         lines += ["- Step {} — {} (see {})".format(s(p["id"]), s(p["title"]), s(", ".join(p["parked_by"]) or "no entry"))
                   for p in summary["parked"]]
+    if body.get("children"):
+        lines += ["", "## Forked sprints", "", "| Sprint | Branch | State | Result | Run | Head | Parked | Decisions |",
+                  "|---|---|---|---|---|---|---|---|"]
+        lines += ["| {} |".format(" | ".join(_cell(value or "-") for value in (
+            c["sprint"], c["branch"], c["state"], " — ".join(x for x in (c["result"], c["detail"]) if x),
+            c["child_run_id"], (c["head_end"] or "")[:9], len(c["parked"]), c["decisions"]))) for c in body["children"]]
+        lines.append("")
+        lines.append("Each forked run has its own decisions: `devteam autopilot report <run>`.")
     order = {"C": 0, None: 1, "B": 2, "A": 3}
     shown = sorted(entries, key=lambda e: (e.get("status") != "open", order.get(e.get("class"), 1), e["id"]))
     lines += ["", "## Decisions", ""]

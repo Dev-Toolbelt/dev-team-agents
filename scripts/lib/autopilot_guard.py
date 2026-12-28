@@ -53,6 +53,18 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
       ``>`` that writes anywhere else is refused, and so is a search for the bare ``autopilot-`` prefix or a
       ``*run*`` glob with one. Not caught (best effort): a ``cd`` into the
       records in one call and a relative write in a later one.
+Also always on, after rule 1: ARMING ANOTHER SESSION. Only the user's own typed command arms (ADR-0089), and a
+hook cannot tell a typed prompt from one an agent wrote for a session it launches or messages. So a call that
+carries a prompt ``autopilot.would_arm`` accepts is refused: a session tool (``SESSION_TOOLS``), and a shell
+command that runs ``claude``, ``codex`` or ``opencode`` with such a prompt as an argument, in ``opencode run
+--command`` or ``opencode api`` data, or visibly fed to that launch: ``echo``/``printf``/``cat`` in its pipeline
+or substitution, its heredoc or here-string, a variable it uses, or a launch written into a shell that way.
+Comments are ignored; a search or file read that merely feeds a launcher shows nothing. ``--attended``, the status
+form and the non-arming subcommands pass. Best effort, and it prefers passing ordinary work. Not seen: a prompt
+read from a file or a variable set by an earlier call, a script, an alias or another launcher name, ``tmux``,
+interpreter code (``python -c``), a parameter default (``${x:-…}``), a brace group piped into a launcher, text
+rewritten on the way (``sed``, ``tr``), substitutions nested more than three deep and an unclosed quote.
+
 2. While a run is active, whatever the session: ``devteam autopilot wait`` from another session than the run's
    or from a sub-agent (the payload carries ``agent_id`` or an opencode ``parent_id``; ``agent_type`` alone does not count); the
    signal lets the run's own main session end a turn, so nobody else may record it. Where a provider's
@@ -112,6 +124,7 @@ the call through. Waiting for a lock (2 s each, ``HOOK_LOCK_TIMEOUT``) or a slow
 import bisect
 import faulthandler
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -122,7 +135,7 @@ import unicodedata
 # `python3 -I` drops the script's directory; the CLI package sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from devteam import autopilot, project, sprint_consent, sprint_orchestration  # noqa: E402
+from devteam import autopilot, autopilot_delegation, project, sprint_consent, sprint_orchestration  # noqa: E402
 from devteam.errors import DevteamError  # noqa: E402
 from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
@@ -167,8 +180,19 @@ START_REASON = (
 #: ``session_id``), opencode ``parent_id`` on a child session. ``agent_type`` alone is not a mark: a main session
 #: started under ``--agent`` or a default agent (``orchestrator_default``) carries it in every payload.
 SUBAGENT_FIELDS = ("agent_id", "agentId", "parent_id")
+FENCE_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: the forked sprint run {run} has ended and its commits are kept. Change nothing "
+    "more: end your turn with your report for the parent run {parent}. Until the user types in this session, or "
+    "{until}, only reading is allowed: git status|log|diff|show|rev-parse, cat, ls and `devteam autopilot "
+    "status|report|list|show|children|surfaces`, each as one plain command with no quotes, globs, `~`, `-C` or "
+    "redirects."
+)
+CHILD_SCHEDULE_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: a forked sprint run schedules no prompt of its own. Finish the work in this turn, "
+    "or park the step with `devteam autopilot park`."
+)
 #: The ``devteam autopilot`` verbs that act on a live run: only the session that owns it runs them.
-RUN_OWNED = ("wait", "end", "step", "defer", "note", "park", "push", "merge", "draft-pr")
+RUN_OWNED = ("wait", "end", "step", "defer", "note", "park", "push", "merge", "draft-pr", "delegate")
 #: ``autopilot`` followed, after only options (``--path``/``--run`` with their value), by a run-owned verb in the
 #: subcommand position: ``autopilot status; git push`` names no run-owned verb, ``autopilot --json push`` does.
 _NAMES_OWNED = re.compile(
@@ -201,6 +225,11 @@ TIMEOUT_REASON = (
     "seconds). Put long content in a file with the file tool (Write or Edit), then run a shorter command that reads "
     "it. If the command is already short, run it again: a slow git can cause this."
 )
+ARMING_REASON = (
+    "Refused: {what} carries a prompt that would arm autopilot in another session, and only the user's own typed "
+    "command or chosen option arms it (ADR-0089). Add --attended to that prompt, or give the user the command to "
+    "type."
+)
 UNREADABLE_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: the call's arguments nest too deeply to be checked. Put the content in a file "
     "with the file tool (Write or Edit) and pass a flatter argument."
@@ -218,6 +247,16 @@ EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write", "
 PATH_KEYS = ("file_path", "filePath", "notebook_path", "path")
 PATCH_KEYS = ("patchText", "patch", "input", "command")
 PATCH_HEADER = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", re.M)
+#: Tools that start, message or schedule a session, by bare name, and the arguments that become its prompt: Claude
+#: Code and Claude Desktop, then Codex Desktop. opencode has no such tool; it does this from the shell.
+#: ``send_message`` counts only on a session server (a chat server's tool has the same name).
+SESSION_TOOLS = {
+    "start_session": ("prompt", "background"), "hand_off_to_session": ("remaining_plan",),
+    "SendMessage": ("message",), "send_message": ("message",),
+    "create_scheduled_task": ("prompt",), "update_scheduled_task": ("prompt",),
+    "CronCreate": ("prompt",), "ScheduleWakeup": ("prompt",),
+    "create_thread": ("prompt",), "fork_thread": ("prompt",), "send_message_to_thread": ("prompt", "message"),
+}
 
 #: THE word list: a shell command whose raw or normalized text names one of these is refused during a run.
 SHAPE_WORDS = ("push", "merge", "publish", "deploy", "release", "upload", "update-ref", "send-pack", "http-push")
@@ -340,15 +379,17 @@ _CHAIN = re.compile(r"[;&|`\n<>()]|\$\(")
 #: The `devteam autopilot` subcommands an agent may run; anything else after `autopilot` (a hook-only verb,
 #: a variable, nothing) is refused always.
 AGENT_SUBCOMMANDS = ("start", "resume", "status", "defer", "note", "step", "park", "end", "push", "merge", "draft-pr",
-                     "report", "list", "show", "resolve", "wait")
+                     "report", "list", "show", "resolve", "wait", "delegate", "children", "surfaces")
 HOOK_VERBS = ("arm", "pause", "stop-check", "prime")
 #: In-run leaves an agent may call during a run; a single simple call of one passes the word test.
-AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show", "wait")
+AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show", "wait",
+                "delegate", "children", "surfaces")
 #: The `devteam backlog` leaves a sprint runs during a run (claims and the ready list, steps 4–6 of
 #: commands/sprint.md, and the SessionStart re-prime).
 BACKLOG_LEAVES = ("claim", "release", "prime", "ready")
 _PY_MARKERS = re.compile(r"cli\.main\(|-m\s*devteam\b|\bimport\b[^\n;]*\bautopilot\b", re.I)
-_PY_VERBS = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime|defer_from_hook)(?![\w-])|--from-h", re.I)
+_PY_VERBS = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime|defer_from_hook|redeem|claim_delegate)(?![\w-])"
+                       r"|--from-h", re.I)
 _PYTHON = re.compile(r"^(?:python|pypy)[0-9.]*$", re.I)
 #: The coarse always-on tests (ADR-0089 § 14): a line that names the CLI or the mode and a hook-only verb.
 _NAMES_CLI = re.compile(r"devteam|autopilot", re.I)
@@ -497,9 +538,19 @@ def _kind(tool):
         return "shell"
     if bare in EDIT_TOOLS:
         return "edit"
+    if _session_tool(tool):
+        return "session"
     if tool and _mcp_hit(tool):
         return "mcp"
     return None
+
+
+def _session_tool(tool):
+    """The ``SESSION_TOOLS`` name ``tool`` is (``mcp__server__name`` or ``namespace.name``), else ``None``."""
+    name = tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name not in SESSION_TOOLS or (name == "send_message" and "session" not in tool[:-len(name)]):
+        return None
+    return name
 
 
 def _mcp_hit(tool):
@@ -1185,6 +1236,382 @@ def environment_always_on(kind, payload):
             full = os.path.join(cwd, path)
             if _names_approvals(path) or (_resolves(full) and _names_approvals(_realpath(full))):
                 return "a file write to the environment approval record"
+    return None
+
+
+# ── arming another session (ADR-0089) ───────────────────────────────────────
+
+_LAUNCHERS = ("claude", "codex", "opencode")
+_LAUNCHER_PACKAGES = {"claude-code": "claude", "opencode-ai": "opencode"}
+_API_TEXT = re.compile(r'"(?:text|prompt|message|content)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_API_COMMAND = re.compile(r'"command"\s*:\s*"(devteam:[a-z-]+)"')
+_API_ARGUMENTS = re.compile(r'"arguments"\s*:\s*"((?:[^"\\]|\\.)*)"')
+#: The most words joined back into one prompt, and the most piped texts kept for one launcher.
+_JOINED_WORDS = 50
+#: The ``opencode run`` options whose value is not part of the message.
+_OPENCODE_VALUE_FLAGS = frozenset(("-m", "--model", "-s", "--session", "--agent", "--format", "--title", "-f", "--file",
+                                   "--attach", "--port", "--variant", "--dir", "--command"))
+#: Substitutions nested deeper than this are read as plain text.
+_SUB_DEPTH = 3
+_PLAIN = re.compile(r"[^ \t\r\n'\"\\$`#;&|()<>]+")
+_DOUBLE_PLAIN = re.compile(r'[^"\\$`]+')
+_ANSI_BODY = re.compile(r"(?:[^'\\]|\\.)*'", re.S)
+_ANSI_ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
+
+
+class _Command:
+    """One simple command: its words (redirections left out), heredoc bodies, here-strings and substitutions."""
+
+    def __init__(self):
+        self.words, self.bodies, self.strings, self.subs = [], [], [], []
+
+
+#: How far a `((` is searched for its `))`.
+_MATH_SPAN = 500
+
+
+def _math_end(text, i):
+    """Where the arithmetic that the ``(`` at ``i`` opens (``((`` or ``$((``) closes on the same line, else 0."""
+    start = i if text.startswith("((", i) else i - 1 if i >= 2 and text.startswith("$((", i - 2) else -1
+    if start < 0:
+        return 0
+    end = text.find("))", start + 2, start + _MATH_SPAN)
+    return end if end >= 0 and "\n" not in text[start:end] else 0
+
+
+def _read_shell(text, i=0, closer="", depth=0, found=None):
+    """``(pipelines, end)`` of ``text`` from ``i``: each pipeline a list of ``_Command``. One linear pass that
+    knows quotes, comments, redirections, heredocs and ``$(…)``; ``closer`` ``)`` ends a substitution. Raises
+    ``ValueError`` on an unclosed quote. It reads only what the arming test needs, not the whole shell grammar."""
+    pipelines, pipeline, command = [] if found is None else found, [], _Command()
+    parts, target, pending, parens, size = None, None, [], 0, len(text)
+    math_end = 0
+
+    def word():
+        nonlocal parts, target
+        if parts is None:
+            return
+        value = "".join(parts)
+        if target is None:
+            command.words.append(value)
+        elif target == "string":
+            command.strings.append(value)
+        elif target == "heredoc":
+            pending.append((value, command))
+        parts, target = None, None
+
+    def cut(end_pipeline):
+        nonlocal command, pipeline
+        word()
+        if command.words or command.bodies or command.strings or command.subs or any(c is command for _d, c in pending):
+            pipeline.append(command)
+            command = _Command()
+        if end_pipeline and pipeline:
+            pipelines.append(pipeline)
+            pipeline = []
+
+    def substitution(at):
+        """The index after the ``$(…)``, ``<(…)`` or backtick substitution at ``at``, else ``None``."""
+        if depth >= _SUB_DEPTH:
+            return None
+        if text[at] == "`":
+            end = text.find("`", at + 1)
+            if end < 0:
+                raise ValueError("unclosed backtick")
+            command.subs.append(_read_shell(text[at + 1:end], depth=depth + 1)[0])
+            return end + 1
+        inner, end = _read_shell(text, at + 2, ")", depth + 1)
+        command.subs.append(inner)
+        return end
+
+    while i < size:
+        ch = text[i]
+        following = text[i + 1:i + 2]
+        if ch == ")" and closer and not parens:
+            cut(True)
+            return pipelines, i + 1
+        if ch in " \t\r":
+            word()
+        elif ch == "\n":
+            word()
+            # A line that ends in ``|`` goes on.
+            cut(bool(command.words) or not pipeline)
+            at = i + 1
+            for delimiter, owner in pending:
+                body = []
+                while at < size:
+                    end = text.find("\n", at)
+                    end = size if end < 0 else end
+                    line, at = text[at:end], end + 1
+                    if line.strip() == delimiter:
+                        break
+                    body.append(line)
+                owner.bodies.append("\n".join(body))
+            pending = []
+            i = at
+            continue
+        elif ch == "#" and parts is None:
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+            continue
+        elif ch == "\\":
+            parts = parts or []
+            parts.append(following)
+            i += 2
+            continue
+        elif ch == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                raise ValueError("unclosed quote")
+            parts = parts or []
+            parts.append(text[i + 1:end])
+            i = end + 1
+            continue
+        elif ch == "$" and following == "'":
+            found = _ANSI_BODY.match(text, i + 2)
+            if not found:
+                raise ValueError("unclosed quote")
+            parts = parts or []
+            parts.append(re.sub(r"\\(.)", lambda m: _ANSI_ESCAPES.get(m.group(1), m.group(1)), found.group()[:-1]))
+            i = found.end()
+            continue
+        elif ch == "$" and following == '"':
+            pass
+        elif ch == '"':
+            parts = parts or []
+            i += 1
+            while True:
+                run = _DOUBLE_PLAIN.match(text, i)
+                if run:
+                    parts.append(run.group())
+                    i = run.end()
+                if i >= size:
+                    raise ValueError("unclosed quote")
+                if text[i] == '"':
+                    break
+                if text[i] == "\\" and i + 1 < size:
+                    parts.append(text[i + 1] if text[i + 1] in '\\"$`' else text[i:i + 2])
+                    i += 2
+                    continue
+                end = substitution(i) if text[i] == "`" or text.startswith("$(", i) else None
+                if end is None:
+                    parts.append(text[i])
+                    end = i + 1
+                i = end
+        elif ch == "`" or (ch in "$<>" and following == "("):
+            end = substitution(i)
+            parts = parts or []
+            if end is None:
+                parts.append(ch)
+                end = i + 1
+            i = end
+            continue
+        elif ch == "<" and following == "<" and i < math_end:
+            word()  # a shift inside `(( … ))`, not a heredoc
+            i += 2
+            continue
+        elif ch in "<>" or (ch == "&" and following == ">"):
+            if parts is not None and "".join(parts).isdigit():
+                parts = None
+            word()
+            if text.startswith("<<<", i):
+                target, i = "string", i + 3
+            elif text.startswith("<<", i):
+                target, i = "heredoc", i + (3 if text.startswith("<<-", i) else 2)
+            else:
+                target, i = "drop", i + 1
+                while text[i:i + 1] in (">", "&", "|"):
+                    i += 1
+            continue
+        elif ch == "|" and following != "|":
+            cut(False)
+            i += 2 if following == "&" else 1
+            continue
+        elif ch in ";&|":
+            cut(True)
+            i += 2 if following == ch else 1
+            continue
+        elif ch in "()":
+            parens = parens + 1 if ch == "(" else max(0, parens - 1)
+            if ch == "(" and i >= math_end:
+                math_end = _math_end(text, i)
+            cut(False)
+        else:
+            run = _PLAIN.match(text, i)
+            parts = parts or []
+            parts.append(run.group() if run else ch)
+            i = run.end() if run else i + 1
+            continue
+        i += 1
+    cut(True)
+    return pipelines, size
+
+
+def _arms(text):
+    return "devteam" in text and autopilot.would_arm(text)
+
+
+def _opencode_message(args, i):
+    """The message ``opencode run`` builds from ``args[i]`` on: the word itself when quoting already made it a
+    sentence, else it and the later positionals (options and their values left out)."""
+    if len(args[i].split()) != 1:
+        return args[i]
+    message, j = [args[i]], i + 1
+    while j < len(args) and len(message) < _JOINED_WORDS:
+        if args[j] in _OPENCODE_VALUE_FLAGS:
+            j += 2
+            continue
+        if not args[j].startswith("-") or args[j] == autopilot.ATTENDED_FLAG:
+            message.append(args[j])
+        j += 1
+    return " ".join(message)
+
+
+def _program_name(word):
+    """The launcher ``word`` names (a path, a Windows suffix or a package name), else its bare name."""
+    name = re.split(r"[\\/]", word)[-1].lower()
+    name = re.sub(r"\.(?:exe|cmd|bat|ps1)$", "", name).split("@")[0]
+    return _LAUNCHER_PACKAGES.get(name, name)
+
+
+def _launch_words(words):
+    """``words`` from the program on, past wrappers, ``{``, ``rtk [proxy]``, ``npx`` and ``pnpm dlx``."""
+    words, _via = _program(words)
+    while words:
+        name = _program_name(words[0])
+        if name in ("{", "}", "rtk", "npx", "bunx", "setsid"):
+            rest = words[1:]
+        elif name == "coproc":
+            rest = words[3:] if words[2:3] == ["{"] else words[1:]  # `coproc NAME { …; }`
+        elif name in ("pnpm", "yarn", "npm", "bun") and words[1:2] and words[1] in ("dlx", "exec", "x"):
+            rest = words[2:]
+        else:
+            break
+        while rest and (rest[0].startswith("-") or rest[0] == "proxy"):
+            rest = rest[1:]
+        words, _via = _program(rest)
+    return words
+
+
+def _emitted(command):
+    """The text ``command`` sends down a pipe or into a substitution, as far as it shows: what ``echo`` and
+    ``printf`` print and what ``cat`` or ``tee`` pass on. A search or a file read shows nothing."""
+    words = _launch_words(command.words)
+    name = _program_name(words[0]) if words else ""
+    if name in ("echo", "printf"):
+        args = words[1:]
+        while args and (args[0].startswith("-") or (name == "printf" and "%" in args[0] and "devteam" not in args[0])):
+            args = args[1:]
+        yield " ".join(args[:_JOINED_WORDS])
+    elif name in ("cat", "tee"):
+        yield from command.bodies
+        yield from command.strings
+    else:
+        return
+    for sub in command.subs:
+        yield from _sent(sub)
+
+
+def _sent(pipelines):
+    for pipeline in pipelines:
+        for command in pipeline:
+            yield from _emitted(command)
+
+
+def _launcher_prompt_arms(name, args):
+    """Whether an argument of the launcher ``name`` is, or carries, a prompt that would arm."""
+    for i, word in enumerate(args):
+        if name == "opencode":
+            if "devteam" in word and _arms(_opencode_message(args, i)):
+                return True
+            option, eq, value = word.partition("=")
+            if option == "--command":
+                rest = ([value] if eq else []) + args[i + 1:i + _JOINED_WORDS]
+                if rest and _arms("/" + _opencode_message(rest, 0).lstrip("/")):
+                    return True
+        elif _arms(word):
+            return True
+        if word.startswith("-") and "=" in word and _arms(word.split("=", 1)[1]):
+            return True
+    if name == "opencode" and "api" in args:
+        for word in args:
+            texts = _API_TEXT.findall(word)
+            found = _API_COMMAND.search(word)
+            if found:
+                arguments = _API_ARGUMENTS.search(word)
+                texts.append("/{} {}".format(found.group(1), arguments.group(1) if arguments else ""))
+            if any(_arms(t.replace("\\n", "\n").replace("\\/", "/")) for t in texts):
+                return True
+    return False
+
+
+def _pipelines_arm(pipelines, variables, depth):
+    """Whether a launcher in ``pipelines`` gets a prompt that would arm: as an argument, or as text that feeds
+    that launcher (its own pipe, heredoc, here-string, substitution or a variable it uses)."""
+    for pipeline in pipelines:
+        piped = []
+        for command in pipeline:
+            if any(_pipelines_arm(sub, variables, depth) for sub in command.subs):
+                return True
+            words = _launch_words(command.words)
+            name = _program_name(words[0]) if words else ""
+            # What the substitutions of this command send, read once however many words assign from them.
+            sent = None
+            for word in command.words:
+                if _ASSIGN.match(word):
+                    variable, _eq, value = word.partition("=")
+                    if sent is None:
+                        sent = [t for sub in command.subs for t in _sent(sub)]
+                    variables[variable] = ([value], sent)
+                elif word not in ("export", "declare", "local", "readonly"):
+                    break
+            if name == "read" and words[1:]:
+                variables[words[-1]] = (list(command.strings),)
+            if name in _LAUNCHERS:
+                if _launcher_prompt_arms(name, words[1:]):
+                    return True
+                used = re.findall(r"\$\{?([A-Za-z_]\w*)", "\n".join(command.words + command.bodies + command.strings))
+                # Each list once: many variables share what one command's substitutions sent.
+                held = {id(part): part for v in set(used) for part in variables.get(v, ())}
+                texts = itertools.chain(
+                    piped, command.bodies, command.strings, (t for sub in command.subs for t in _sent(sub)),
+                    (t for part in held.values() for t in part))
+                if any(_arms(t) for t in texts):
+                    return True
+            elif name in _SHELLS:
+                if any(_launch_arms(s, depth + 1) for s in command.bodies + command.strings + piped):
+                    return True
+            elif words and len(words[0].split()) > 1 and _launch_arms(words[0], depth + 1):
+                return True
+            piped = (piped + list(_emitted(command)))[-_JOINED_WORDS:]
+    return False
+
+
+def _launch_arms(command, depth=0):
+    """Whether ``command`` runs a provider CLI with a prompt that would arm the session it starts."""
+    command = command.replace("\r\n", "\n").replace("\\\n", "")
+    if depth > 3 or "devteam" not in normalized(command):
+        return False
+    pipelines = []
+    try:
+        _read_shell(command, found=pipelines)
+    except ValueError:
+        pass  # an unclosed quote: the shell still runs the complete lines before it, which `pipelines` holds
+    return _pipelines_arm(pipelines, {}, depth)
+
+
+def arming_another_session(kind, payload):
+    """What the call sends another session that would arm it, else ``None``."""
+    if kind == "shell":
+        if any(_launch_arms(command) for command in _commands_of(payload)):
+            return "this command"
+    elif kind == "session":
+        tool = _tool_of(payload)
+        fields = SESSION_TOOLS[_session_tool(tool)]
+        for key in ("tool_input", "args"):
+            value = payload.get(key)
+            if isinstance(value, dict) and any(autopilot.would_arm(value.get(f)) for f in fields):
+                return "this {} call".format(tool)
     return None
 
 
@@ -1908,7 +2335,8 @@ def _owner_refusal(root, payload):
     if not calls and hidden is None:
         return None
     live = autopilot._live_runs(root)
-    if not any(run["status"] == "active" for _d, run in live):
+    # `delegate --revoke` works on a paused run, so who calls `delegate` is judged then too.
+    if not any(run["status"] == "active" for _d, run in live) and not any(sub == "delegate" for _c, sub, _a in calls):
         return None
     if hidden is not None:
         verb = next(v for v in RUN_OWNED if _NAMES_OWNED.search(normalized(hidden)) and v in normalized(hidden))
@@ -1924,7 +2352,7 @@ def _owner_refusal(root, payload):
         else:
             near = autopilot._by_worktree(live, _where(args, payload))
             run = near[0][1] if near else autopilot._resolve_hook(root, payload, cwd=_cwd_of(payload))[1]
-        if run is None or run["status"] != "active":
+        if run is None or (run["status"] != "active" and sub != "delegate"):
             continue
         if not autopilot._session_of(payload):
             return sub, "from a session other than the run's (the payload names none)"
@@ -1932,7 +2360,17 @@ def _owner_refusal(root, payload):
             return sub, "from a session other than the run's"
         if any(autopilot._first(payload, name) for name in SUBAGENT_FIELDS):
             return sub, "from a sub-agent"
+        if sub == "delegate" and run.get("parent_run_id"):
+            return sub, "from a forked sprint run, which starts no forks"
     return None
+
+
+def _claim_delegations(root, payload):
+    """Stamp the run of each ``delegate`` call this guard lets through, so the CLI can tell it was the session's own."""
+    for command in _commands_of(payload):
+        for sub, args in _autopilot_calls(command):
+            if sub == "delegate":
+                autopilot_delegation.claim_delegate(root, payload, _option(args, "--run"))
 
 
 def _start_refusal(root, payload, claims):
@@ -2062,6 +2500,138 @@ def _tracker_refusal(root, payload, what, detail):
     return "[DEVTEAM:AUTOPILOT] " + TRACKER_UNLOGGED_REASON.format(what=what)
 
 
+# ── the fence of an ended forked run (ADR-0133) ─────────────────────────────
+
+#: What a fenced session may still run: ONE command of words no shell expands (no quote, brace, glob, tilde,
+#: substitution, redirect, separator or newline, and no leading ``=``), split at spaces only.
+_FENCE_WORD = re.compile(r"[A-Za-z0-9_./:@+%,-][A-Za-z0-9_./:@+%,=-]*")
+#: The options each git verb may take; any other word starting with ``-`` is refused, abbreviations included.
+_FENCE_DIFF_OPTIONS = frozenset(("--stat", "--numstat", "--shortstat", "--name-only", "--name-status", "--no-color",
+                                 "-p", "--patch", "--"))
+_FENCE_GIT = {
+    "status": frozenset(("--porcelain", "--porcelain=v1", "--porcelain=v2", "--short", "-s", "--branch", "-b", "-uno",
+                         "-uall", "--untracked-files=no", "--untracked-files=normal", "--untracked-files=all")),
+    "log": _FENCE_DIFF_OPTIONS | {"--oneline", "--no-merges", "--merges", "--first-parent", "--reverse", "--decorate",
+                                  "--graph"},
+    "diff": _FENCE_DIFF_OPTIONS | {"--cached", "--staged"},
+    "show": _FENCE_DIFF_OPTIONS | {"--oneline"},
+    "rev-parse": frozenset(("--abbrev-ref", "--short", "--verify", "--show-toplevel", "--git-common-dir",
+                            "--is-inside-work-tree")),
+}
+_FENCE_LOG_VALUES = re.compile(r"-n|-n?\d+|-U\d+|--(?:max-count|unified)=\d+|--(?:format|pretty)=[A-Za-z0-9%:_.,-]*")
+_FENCE_GIT_VALUES = {"log": _FENCE_LOG_VALUES, "diff": _FENCE_LOG_VALUES, "show": _FENCE_LOG_VALUES,
+                     "rev-parse": re.compile(r"--short=\d+")}
+_FENCE_LEAVES = ("status", "report", "list", "show", "children", "surfaces")
+_FENCE_CLI_OPTION = re.compile(r"--(?:json|wait|run|path|timeout)(?:=.*)?")
+#: Shell tools, whose command is judged; every other tool is refused unless it is named here as a read.
+_FENCE_SHELL = SHELL_TOOLS | {"exec", "shell_command", "unified_exec"}
+_FENCE_READ_TOOLS = frozenset((
+    "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "NotebookRead", "BashOutput", "ToolSearch",
+    "AskUserQuestion", "request_user_input", "request_user_input_async", "TodoWrite", "TodoRead", "TaskCreate",
+    "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "read", "glob", "grep", "list", "webfetch", "websearch",
+    "todowrite", "todoread", "question", "update_plan", "view_image", "web_search", "wait_agent", "close_agent",
+    "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "mcp__ccd_turn__end_without_answer"))
+_READ_WORDS = frozenset(("get", "list", "read", "search", "find", "fetch", "describe", "view", "show", "status"))
+_WRITE_WORDS = frozenset((
+    "add", "apply", "archive", "cancel", "commit", "create", "delete", "deploy", "download", "drop", "edit", "exec",
+    "execute", "index", "insert", "kill", "launch", "merge", "modify", "move", "overwrite", "patch", "post", "publish",
+    "push", "put", "remove", "rename", "replace", "run", "save", "send", "set", "start", "stop", "update", "upload",
+    "write"))
+_NAME_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+#: Tools that give a session a prompt later, by bare name. A forked run gets no turn its parent does not know of.
+_SCHEDULERS = frozenset(("ScheduleWakeup", "CronCreate", "RemoteTrigger", "create_scheduled_task",
+                         "run_scheduled_task", "update_scheduled_task", "automation_update"))
+
+
+def _common_git_dir(path):
+    lines = autopilot._git(path, "rev-parse", "--git-common-dir")
+    return os.path.realpath(os.path.join(path, lines[0].strip())) if lines else None
+
+
+def _git_reads(root, args, cwd):
+    """Whether ``git <args>`` only reads, in this project's own repository: no ``-C`` and no repository nested in the
+    worktree, whose configuration could name a program."""
+    if args[:1] == ["--no-pager"]:
+        args = args[1:]
+    if not args or args[0] not in _FENCE_GIT:
+        return False
+    allowed, values = _FENCE_GIT[args[0]], _FENCE_GIT_VALUES.get(args[0])
+    if any(w.startswith("-") and w not in allowed and not (values and values.fullmatch(w)) for w in args[1:]):
+        return False
+    here = _common_git_dir(cwd or os.getcwd())
+    return here is not None and here == _common_git_dir(str(root))
+
+
+def _cli_reads(words, cwd):
+    """Whether ``words`` is a read verb of the installed CLI. Behind ``python3`` the script is a file, so a bare
+    ``devteam`` there is whatever the working directory holds."""
+    if words[0] in ("python", "python3"):
+        words = words[1:]
+        if not words or os.path.basename(words[0]) != "devteam" \
+                or os.path.realpath(os.path.join(cwd or os.getcwd(), words[0])) not in _cli_paths():
+            return False
+    elif not _is_cli(words[0], cwd):
+        return False
+    return (words[1:2] == ["autopilot"] and len(words) > 2 and words[2] in _FENCE_LEAVES
+            and all(not w.startswith("-") or _FENCE_CLI_OPTION.fullmatch(w) for w in words[3:]))
+
+
+def _reads_only(root, command, cwd):
+    """Whether ``command`` is one plain call of the closing report's own reads."""
+    words = [w for w in command.strip().split(" ") if w]
+    if not words or not all(_FENCE_WORD.fullmatch(w) for w in words):
+        return False
+    if words[0] in ("cat", "ls"):
+        return True
+    if words[0] == "git":
+        return _git_reads(root, words[1:], cwd)
+    return _cli_reads(words, cwd)
+
+
+def _reads_remote(tool):
+    """Whether ``tool`` is an MCP tool (``mcp__server__name``, or opencode's ``server_name``) named as a read."""
+    if tool.startswith("mcp__"):
+        tool = tool.split("__")[-1]
+    elif "_" not in tool:
+        return False
+    parts = [p.lower() for p in _NAME_PARTS.findall(tool)]
+    return bool(set(parts[:3]) & _READ_WORDS) and not set(parts) & _WRITE_WORDS
+
+
+def _fenced_call(root, payload):
+    """Whether a fenced session may not make this call."""
+    tool = _tool_of(payload)
+    bare = tool.rsplit(".", 1)[-1]
+    if bare in _FENCE_SHELL:
+        commands = _commands_of(payload)
+        if bare == "write_stdin":
+            return bool(commands)  # without input it is a poll of a command already running
+        return not commands or not all(_reads_only(root, c, _cwd_of(payload)) for c in commands)
+    return bare not in _FENCE_READ_TOOLS and not _reads_remote(tool)
+
+
+def _fence_refusal(root, payload):
+    """The refusal of a call by a session whose forked run ended, else ``""``."""
+    held = autopilot.fence(root, payload)
+    if held is None:
+        return ""
+    try:
+        if not _fenced_call(root, payload):
+            return ""
+    except Exception:  # noqa: BLE001 - fail closed once the session is known to be fenced
+        pass
+    return FENCE_REASON.format(run=held.get("run_id"), parent=held.get("parent_run_id"),
+                               until=autopilot._hhmm(held["until"]))
+
+
+def _schedule_refusal(root, payload):
+    """The refusal of a forked run that schedules its own next prompt, else ``""``."""
+    if _tool_of(payload).rsplit("__", 1)[-1].rsplit(".", 1)[-1] not in _SCHEDULERS:
+        return ""
+    run = _active_run(root, payload)
+    return CHILD_SCHEDULE_REASON if run is not None and run.get("parent_run_id") else ""
+
+
 def pre_tool(root, payload):
     """The refusal for a PreToolUse call, else ``""``. The claim a ``start`` call binds its arming by is stamped last,
     only when this guard lets the call through; a sub-hook that refuses after it leaves the claim to the
@@ -2071,6 +2641,8 @@ def pre_tool(root, payload):
     if not reason:
         if root:
             _claim_sprint_parent_actions(root, payload)
+            if payload.get("hook_event_name") in (None, "PreToolUse") and _kind(_tool_of(payload)) == "shell":
+                _claim_delegations(root, payload)
         for where in claims:
             admission = sprint_consent.claim_child_start(root, payload, where) if root else {"expected": False}
             if admission.get("expected"):
@@ -2087,6 +2659,10 @@ def _pre_tool(root, payload, claims):
     event = payload.get("hook_event_name")
     if event and event != "PreToolUse":
         return ""
+    # First, and for every tool: an ended forked run leaves its session with reads and the report only.
+    fenced = (_fence_refusal(root, payload) or _schedule_refusal(root, payload)) if root else ""
+    if fenced:
+        return fenced
     kind = _kind(_tool_of(payload))
     if kind is None:
         return ""
@@ -2100,6 +2676,12 @@ def _pre_tool(root, payload, claims):
         if root and _active_run(root, payload) is not None:
             autopilot.defer_from_hook(root, payload)
         return ENVIRONMENT_REASON.format(what=forbidden)
+    forbidden = arming_another_session(kind, payload)
+    if forbidden:
+        prefix = _logged(root, payload) if root and _active_run(root, payload) is not None else "[DEVTEAM:AUTOPILOT] "
+        return prefix + ARMING_REASON.format(what=forbidden)
+    if kind == "session":
+        return ""
     if root and kind == "shell":
         try:
             starting = _start_refusal(root, payload, claims)

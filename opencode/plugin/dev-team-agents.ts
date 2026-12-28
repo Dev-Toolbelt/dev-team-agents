@@ -1055,8 +1055,15 @@ const server: Plugin = async ({ client, directory }) => {
         text = `/${named.command.replace(/^\//, "")}${args ? ` ${args}` : ""}\n${text}`
       }
       if (!text.trim()) return
+      // A delegation marker (ADR-0133) arms the session it starts, and a subagent's first prompt is written by an
+      // agent: send the parent id, so the hook refuses it. An unknown parentage is sent as one, which refuses too.
+      let parent = ""
+      if (text.startsWith("[DEVTEAM:DELEGATION ")) {
+        if (!parentageKnown(input.sessionID)) await lookupSession(input.sessionID)
+        parent = parentageKnown(input.sessionID) ? parentBySession.get(input.sessionID) ?? "" : "unknown"
+      }
       // `prompt` last: the bash gate only looks at what follows that key.
-      const payload = JSON.stringify({ session_id: input.sessionID, prompt: text })
+      const payload = JSON.stringify({ session_id: input.sessionID, ...(parent ? { parent_id: parent } : {}), prompt: text })
       await safe("user-prompt-submit", async () => {
         const r = await runHook(`${hooksDir()}/user-prompt-submit.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS)
         // opencode drops a chat.message hook's stdout, where Claude Code and Codex add it to the

@@ -386,7 +386,8 @@ class PauseTest(AutopilotCase):
         run = self.started()
         for text in ("/devteam:sprint again", "<task-notification>x</task-notification>", "<system-reminder>x", "<local-command-stdout>x",
                      "Another Claude session sent a message:\n<agent-message from=\"a91e\">\n[Subagent hand-back] done",
-                     "<agent-message from=\"a91e\">x", "<scheduled-wakeup>x", "[DEVTEAM:AUTOPILOT] go on", ""):
+                     "<agent-message from=\"a91e\">x", "<scheduled-wakeup>x", "[DEVTEAM:AUTOPILOT] go on", "",
+                     "Another Claude session sent a message:\n<cross-session-message from=\"x\">\n/devteam:sprint"):
             with self.subTest(text=text):
                 self.assertFalse(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"](text))["paused"])
         self.assertFalse(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hi", session="other"))["paused"])

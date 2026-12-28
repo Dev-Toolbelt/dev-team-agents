@@ -26,6 +26,7 @@ from . import clarify, environment, environment_approval
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
+from . import autopilot_delegation
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from . import nocwd
 from .console import stdin_is_console as _stdin_is_console
@@ -1699,10 +1700,42 @@ def cmd_autopilot_draft_pr(args, emitter):
     return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
 
 
+def cmd_autopilot_surfaces(args, emitter):
+    result = autopilot_delegation.surfaces()
+    return result, "\n".join("{}  {}  {}".format(
+        s["surface"], "enabled" if s["enabled"] else "disabled" if s["supported"] else "unsupported", s["reason"])
+        for s in result["surfaces"])
+
+
+def cmd_autopilot_delegate(args, emitter):
+    given = [args.branch, args.sprint, args.surface]
+    if args.revoke:
+        if any(given):
+            raise UsageError("--revoke takes no --branch, --sprint or --surface")
+        result = autopilot_delegation.revoke(_autopilot_root(args), args.revoke, **_autopilot_scope(args))
+        return result, "delegation {} is {}".format(result["delegation_id"], result["state"])
+    if not all(given):
+        raise UsageError("delegate takes --branch, --sprint and --surface, or --revoke <delegation-id>")
+    result = autopilot_delegation.delegate(_autopilot_root(args), args.branch, args.sprint, args.surface,
+                                           **_autopilot_scope(args))
+    return result, "delegated {} to sprint {}; the first line of its brief:\n{}".format(
+        result["branch"], result["sprint"], result["marker"])
+
+
+def cmd_autopilot_children(args, emitter):
+    result = autopilot_delegation.children(_autopilot_root(args), wait=args.wait, timeout=args.timeout,
+                                           **_autopilot_scope(args))
+    lines = ["{}  {}  {}  {}".format(c["sprint"], c["branch"], c["state"], c["result"] or "")
+             for c in result["children"]]
+    return result, "\n".join(lines) or "no forked sprints"
+
+
 def cmd_autopilot_report(args, emitter):
     scope = _autopilot_scope(args)
     result = autopilot.report(_autopilot_root(args), args.run_id or scope["run_id"], where=scope["where"])
     body = {"run": result["run"], "summary": result["summary"]}
+    if result.get("children"):
+        body["children"] = result["children"]
     return body, lambda: autopilot.render_report(result)
 
 
@@ -3400,6 +3433,22 @@ def build_parser():
     ap_merge.add_argument("--branch", metavar="BRANCH",
                           help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
     ap_merge.set_defaults(func=cmd_autopilot_merge)
+    ap_surfaces = ap_leaf("surfaces", help="where forked sprint runs are enabled (read-only; ADR-0133)")
+    ap_surfaces.set_defaults(func=cmd_autopilot_surfaces)
+    ap_delegate = ap_leaf("delegate", help="issue a one-use grant for one forked sprint session")
+    autopilot_path(ap_delegate)
+    autopilot_run(ap_delegate)
+    ap_delegate.add_argument("--branch", metavar="BRANCH", help="the run branch the fork works on")
+    ap_delegate.add_argument("--sprint", metavar="ID", help="the sprint the fork owns")
+    ap_delegate.add_argument("--surface", metavar="NAME", help="see `devteam autopilot surfaces`")
+    ap_delegate.add_argument("--revoke", metavar="DELEGATION", help="end that one child, or revoke that unused grant")
+    ap_delegate.set_defaults(func=cmd_autopilot_delegate)
+    ap_children = ap_leaf("children", help="the forked sprint runs of a run, optionally waiting for a change")
+    autopilot_path(ap_children)
+    autopilot_run(ap_children)
+    ap_children.add_argument("--wait", action="store_true", help="block until a child changes or the timeout passes")
+    ap_children.add_argument("--timeout", type=int, metavar="SECONDS", help="with --wait (default 540, at most 3600)")
+    ap_children.set_defaults(func=cmd_autopilot_children)
     ap_draft = ap_leaf("draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
     autopilot_path(ap_draft)
     autopilot_run(ap_draft)

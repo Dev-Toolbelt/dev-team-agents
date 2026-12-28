@@ -3,7 +3,7 @@
 **Date:** 2026-12-01  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
-**Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (several live runs per project, `start` bound to the caller's session by a guard-stamped claim, run resolution; see section 18); [ADR-0116](0116-backlog-trackers-implement-one-tool-agnostic-protocol-and-github-issues-is-its-first-adapter.md) (sections 2, 3 and 4: listed tracker writes are deferred, not parked; see its section 5 and section 23 here); [ADR-0127](0127-remembered-environment-approvals-are-captured-by-a-hook-and-bound-to-what-runs.md) (the always-on guard also covers the environment approval record; see section 25)  
+**Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (several live runs per project, `start` bound to the caller's session by a guard-stamped claim, run resolution; see section 18); [ADR-0116](0116-backlog-trackers-implement-one-tool-agnostic-protocol-and-github-issues-is-its-first-adapter.md) (sections 2, 3 and 4: listed tracker writes are deferred, not parked; see its section 5 and section 23 here); [ADR-0127](0127-remembered-environment-approvals-are-captured-by-a-hook-and-bound-to-what-runs.md) (the always-on guard also covers the environment approval record; see section 25); [ADR-0133](0133-one-autopilot-consent-reaches-forked-sprint-sessions-through-one-use-grants.md) (section 5: a parent run's grant also arms a forked sprint session; disabled on every surface)  
 **Relates to:** [ADR-0026](0026-on-windows-shell-scripts-run-only-under-an-absolute-git-bash-with-a-resolved-python.md) (Windows process tree: `taskkill /T` does not reach Git Bash children), [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md), [ADR-0080](0080-a-session-waiting-for-its-user-raises-a-notice-from-each-provider-s-ask-events.md), [ADR-0064](0064-execution-agents-look-in-the-project-documents-before-asking-and-the-orchestrator-answers-what-a-document-settles.md), [ADR-0062](0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md)  
 **Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/lib/shell-text.sh`, `scripts/hooks/pre-tool-use.sh`, `scripts/lib/devteam/shellwords.py`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/hooks/stop.sh`, `scripts/hooks/session-waiting.sh`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`, `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`, `commands/backend.md`, `commands/frontend.md`, `commands/mobile.md`
 
@@ -851,6 +851,38 @@ If the chooser supplies no verified answer and local activation is missing, a
 fresh user command can activate the already approved local plan. The shell hook
 must still claim the exact checkout under ADR-0095. A local checkpoint succeeds
 only when the step records its Git commit and the run ends successfully.
+
+### 27. An agent cannot arm a session by launching or messaging one (2026-12-27)
+
+**What changed.** A hook cannot tell a prompt the user typed from one an agent wrote when it started or
+messaged another session. The guard now refuses, with or without a run, a tool call that carries such a prompt
+when `autopilot.would_arm` accepts it. `would_arm` is `typed_activation` applied for every provider, so
+`--attended`, the status form and the non-arming subcommands stay allowed. Two kinds of call are judged:
+
+- **session tools**: the Claude Desktop session, message and scheduled-task tools, `SendMessage`, `CronCreate`,
+  `ScheduleWakeup` and the Codex thread tools (`SESSION_TOOLS` in `scripts/lib/autopilot_guard.py`);
+- **shell launches** of `claude`, `codex` or `opencode`: an argument, `opencode run --command`, `opencode api`
+  data, or text the same command visibly feeds to that launch (`echo`, `printf` or `cat` in its pipeline or
+  substitution, its heredoc or here-string, a variable it uses, a launch written into a shell). A comment, a
+  search for the text and text that goes elsewhere in the same command are not judged.
+
+No matcher changed: each provider's `PreToolUse` wiring already sees every tool.
+
+**Why.** Section 5 rests on the prompt being the user's own. Sprint forks make an agent launch sessions.
+
+**Limits.** Best effort, like the rest of the guard. Where catching more would block ordinary work, the guard
+lets the call through. Not seen: a prompt read from a file or from a variable set by an earlier command, a
+script or build target, an alias or another launcher name, a launch inside `tmux` or interpreter code
+(`python -c`), a parameter default (`${x:-…}`), a brace group piped into a launcher, text rewritten on the way
+(`sed`, `tr`), substitutions nested more than three deep, a command with an unclosed quote, a launch typed
+through a terminal tool or by computer use, and a session tool not listed here. The Codex and Claude tool
+names and argument fields are not confirmed against a live `PreToolUse` payload.
+
+**Messages between sessions.** No new automation shape was added for pausing. A message from another session is
+recorded in transcripts as `Another Claude session sent a message:` followed by the envelope, and that prefix is
+already in the automation list. Whether `UserPromptSubmit` receives the prefix needs a live check.
+
+**Sections touched.** Sections 4 (guard) and 5 (consent pattern).
 
 ## Consequences
 
