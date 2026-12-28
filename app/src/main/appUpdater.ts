@@ -74,8 +74,9 @@ function appRelease(releases: readonly ReleaseRecord[], runtime: AppUpdateRuntim
     .filter((release) => {
       const version = appVersion(release.tag_name);
       if (release.draft || version === null) return false;
-      const releaseIsPrerelease = release.prerelease || version[3] !== null;
-      return prereleaseTrack || !releaseIsPrerelease;
+      if (prereleaseTrack) return true;
+      // ADR-0028 flags app releases as pre-releases; metadata is attached only for a verified signature.
+      return version[3] === null && (!release.prerelease || hasMetadata(release, runtime.platform));
     })
     .sort((left, right) => compareVersions(appVersion(right.tag_name)!, appVersion(left.tag_name)!));
   return candidates[0] ?? null;

@@ -1,4 +1,4 @@
-<!-- last-updated: 2026-12-16 -->
+<!-- last-updated: 2026-12-27 -->
 # Integrated updater contract
 
 **Status:** Approved — 2026-12-12. ADR-0101 records the decision behind this contract.
@@ -98,6 +98,16 @@ case is the `rate-limit` error code and the `update_app_rate_limited` restrictio
 trust restrictions. Every `error` snapshot carries `releaseUrl`. An unsigned build follows the
 pre-release track, so it sees pre-releases; a release without signed metadata reports reason
 `unsigned`.
+
+A stable signed build considers only `app-v*` tags without a SemVer suffix, and of those the ones
+whose GitHub pre-release flag is false or that carry this platform's updater metadata
+(`latest-mac.yml` or `latest.yml`). The flag alone does not exclude a release, because `release.yml`
+sets it until both platforms are signed, so that `releases/latest` stays the CLI (ADR-0028,
+ADR-0087 § 3).
+
+To withdraw a release, return it to draft or delete it. Flagging it as a pre-release again does not
+hide it from signed builds, and removing only the metadata works only while the release is flagged.
+Machines that already updated need a higher fixed version, because the updater never downgrades.
 
 ## Consent and scheduling
 
