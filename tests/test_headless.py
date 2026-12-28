@@ -702,7 +702,29 @@ class AnswerExcerptTests(unittest.TestCase):
     def test_an_error_text_and_a_pre_run_check_pass_on_no_answer(self):
         self.assertNotIn("answer", headless.outcome(SENTINEL, SENTINEL, 1))
         self.assertNotIn("answer", headless.clarify_outcome(SENTINEL, "error", 1))
+        for valid in ("x\n<!-- clarify-result: clear -->", "x\n<!-- clarify-result: questions -->"):
+            self.assertNotIn("answer", headless.clarify_outcome(valid, None, 0))
         self.assertNotIn("answer", headless.outcome("  API Error:\n" + SENTINEL, "API Error: " + SENTINEL, 1))
+
+    def test_a_check_with_no_result_line_carries_the_answer_apart_from_the_message(self):
+        self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        token = "sk-ant-api03-" + "a1B2" * 12
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                text = "I cannot read it. token: {} {}".format(token, "word " * 500)
+                run, _ = _parse(provider, [json.dumps(FINAL_ANSWER_LINES[provider](text))], Path("."))
+                result = headless.clarify_outcome(run.final, run.error, 0)
+                self.assertEqual(sorted(result), ["answer", "message", "status"])
+                self.assertEqual(result["message"],
+                                 "The check failed: the session ended without saying whether it has questions.")
+                self.assertTrue(result["answer"].startswith("I cannot read it."))
+                self.assertNotIn(token, result["answer"])
+                self.assertLessEqual(len(result["answer"]), headless.ANSWER_MAX)
+
+    def test_both_contracts_end_a_session_that_cannot_read_what_it_needs(self):
+        for text in (headless.contract(), headless.clarify_contract()):
+            self.assertIn("cannot be read or run", text)
+            self.assertIn("never guess a path", text)
 
     def test_a_sign_in_failure_ends_on_the_resume_steps_with_no_answer(self):
         self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
@@ -1885,7 +1907,7 @@ class HarnessReadCheckTests(unittest.TestCase):
         if headless.paths.is_link(link):
             headless.paths.remove_link(link)
 
-    def _check(self, root, codes=(0, 0), should_stop=lambda: False, platform="win32", checking=False, **read):
+    def _check(self, root, codes=(0, 0), should_stop=lambda: False, platform="win32", checking=False, keep=None, **read):
         """Run the check; each fake probe exits with the next of ``codes``, the last one repeating."""
         rule = dict(self.rule, read=dict(self.rule["read"], **read))
         codes = list(codes)
@@ -1906,7 +1928,7 @@ class HarnessReadCheckTests(unittest.TestCase):
         with mock.patch.object(headless, "_release_job", released):
             return headless._sandbox_ready({"sandbox_check": {"win": rule}}, [WIN_NODE, WIN_SCRIPT], dict(os.environ),
                                            should_stop, platform, spawn=spawn, activity=self.activity.append,
-                                           project_root=str(root), checking=checking)
+                                           project_root=str(root), checking=checking, keep=keep)
 
     def test_a_readable_core_passes_and_the_read_is_sandboxed_from_the_temporary_folder(self):
         root, _, skill = self._core()
@@ -1942,6 +1964,7 @@ class HarnessReadCheckTests(unittest.TestCase):
         root, _, _ = self._core()
         message = self._check(root, codes=(0, 2), checking=True, wait_seconds=0.2)["message"]
         self.assertIn("The check cannot run", message)
+        self.assertIn("if the run cannot read the harness either", message)
         self.assertNotIn("--mode copy", message)
 
     def test_a_read_that_succeeds_on_a_retry_passes_and_no_job_ends_before_that(self):
@@ -1949,6 +1972,71 @@ class HarnessReadCheckTests(unittest.TestCase):
         self.assertIsNone(self._check(root, codes=(0, 2, 2, 0)))
         self.assertEqual(self.events, ["spawn"] * 4 + ["release"] * 4)
         self.assertEqual(len([line for line in self.activity if "Waiting" in line]), 1)
+
+    def test_a_pass_keeps_the_probes_for_a_caller_that_asks_and_a_failure_never(self):
+        root, _, _ = self._core()
+        kept = []
+        self.assertIsNone(self._check(root, keep=kept))
+        self.assertEqual(self.events, ["spawn", "spawn"])
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(os.path.isdir(self.cwds[0]), "the folder stays while the probes are held")
+        with mock.patch.object(headless, "_release_job", wraps=headless._release_job) as release:
+            kept[0]()
+        self.assertEqual(release.call_args_list, [mock.call(proc) for proc in self.procs])
+        self.assertFalse(os.path.exists(self.cwds[0]))
+        headless._SANDBOX_PASSED.clear()
+        kept = []
+        self.assertEqual(self._check(root, codes=(0, 2), keep=kept, wait_seconds=0.2)["status"], "failed")
+        self.assertEqual(kept, [])
+        self.assertFalse(os.path.exists(self.cwds[-1]))
+
+    def test_the_probes_end_with_the_session_on_every_way_out(self):
+        root, _, _ = self._core()
+        table = headless._load()
+        release = headless._release_job
+        for way in ("ends", "stop", "no-start", "interrupted-start", "interrupted-session"):
+            headless._SANDBOX_PASSED.clear()
+            events, folders = [], []
+
+            def spawn(argv, cwd, env):
+                if "sandbox" in argv:
+                    folders.append(cwd)
+                    events.append("probe")
+                    return self.real_spawn([sys.executable, "-c", "pass"], cwd, env)
+                events.append("session" if os.path.isdir(folders[0]) else "session-without-folder")
+                if way == "no-start":
+                    raise OSError("no")
+                if way == "interrupted-start":
+                    raise KeyboardInterrupt
+                body = "import time; time.sleep(60)" if way == "stop" else "pass"
+                return self.real_spawn([sys.executable, "-c", body], cwd, env)
+
+            def released(proc):
+                events.append("release")
+                release(proc)
+
+            def should_stop():
+                if way == "interrupted-session" and "session" in events:
+                    raise KeyboardInterrupt
+                return way == "stop" and "session" in events
+
+            def run():
+                return headless.run_command("codex", "layout", [], str(root), lambda event: None, should_stop,
+                                            table=table, platform="win32", timeout=30)
+            with self.subTest(way=way), \
+                    mock.patch.object(headless.provider_binary, "resolve",
+                                      return_value=([WIN_NODE, WIN_SCRIPT], None)), \
+                    mock.patch.object(headless.detect, "probe_detail", return_value=(True, "v", None)), \
+                    mock.patch.object(headless, "_release_job", released), \
+                    mock.patch.object(headless, "_spawn_process", spawn):
+                if way.startswith("interrupted"):
+                    self.assertRaises(KeyboardInterrupt, run)
+                else:
+                    self.assertEqual(run()["status"], "failed")
+                self.assertEqual(events[:3], ["probe", "probe", "session"])
+                # Two probes, and the session's own job when it started.
+                self.assertEqual(events[3:], ["release"] * (2 if way in ("no-start", "interrupted-start") else 3))
+                self.assertFalse(os.path.exists(folders[0]))
 
     def test_stop_ends_the_wait_promptly(self):
         root, _, _ = self._core()

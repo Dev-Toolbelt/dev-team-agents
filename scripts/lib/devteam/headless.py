@@ -961,7 +961,8 @@ def clarify_outcome(final, error, returncode, stderr_tail=""):
     ``questions`` holds the validated ``{"id", "text", "recommended"}`` of a ``questions`` result. A failure
     keeps ``"signin": True`` when the tool blamed its sign-in; its message is the sentence ``outcome`` composes,
     never the tool's own words, and a block that does not validate is a failure that names what is wrong
-    without quoting it (``clarify.parse_result``).
+    without quoting it (``clarify.parse_result``). A session that ended with no result line at all also
+    carries ``answer``, the excerpt of its final answer, apart from the message.
     """
     if returncode not in (0, None) or error:
         failed = outcome(final, error, returncode, stderr_tail)
@@ -973,7 +974,8 @@ def clarify_outcome(final, error, returncode, stderr_tail=""):
     try:
         parsed = clarify.parse_result(final)
     except clarify.ResultError as exc:
-        return {"status": "failed", "message": "The check failed: %s." % exc}
+        failed = {"status": "failed", "message": "The check failed: %s." % exc}
+        return _with_answer(failed, final) if isinstance(exc, clarify.NoResultError) else failed
     return {"status": parsed["status"], "questions": parsed["questions"],
             "message": "The check finished." if parsed["status"] == "clear" else "The check has questions."}
 
