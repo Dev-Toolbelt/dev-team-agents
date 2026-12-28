@@ -2,7 +2,7 @@
 /** Tools feature gap-fill: the Projects entry point, checks, client files, the run screen and Run again (ADR-0092). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,8 +13,6 @@ import { detectReport, environment, fakeBridge, installBridge, ok, workflowDefin
 import { render, RunScreen } from "./newProjectSupport.js";
 import { RunsShell } from "./runsSupport.js";
 import { RunsProvider, useRuns } from "../../src/renderer/runs/RunsProvider.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

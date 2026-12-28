@@ -2,7 +2,7 @@
 /** The New project intake screen: the form, its preflight, the file cards and their previews. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setAppLanguageState } from "../../src/renderer/i18n/languageStore.js";
@@ -16,8 +16,6 @@ import { usePreflight } from "../../src/renderer/newProject/usePreflight.js";
 import type { WorkflowPreflight, WorkflowRequest } from "../../src/shared/api.js";
 import { deferred, detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
 import { render, ready, githubMissing, intakeBridge, fillIntake, PNG, cardsBridge } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 // Sizes follow the computer's regional format, so the tests that read one name theirs.
 beforeEach(() => {

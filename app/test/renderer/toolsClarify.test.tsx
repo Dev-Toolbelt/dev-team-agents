@@ -2,7 +2,7 @@
 /** A tool's pre-run check on the intake screen: when it runs, what Start does after it, and what the run is handed (ADR-0120, S22 to S30). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,8 +11,6 @@ import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import type { ToolClarifyOutcome, ToolClarifyQuestion, ToolClarifyRequest, ToolRequest, WorkflowDefinition, WorkflowOptionDefinition, WorkflowQueueEntry, WorkflowStartAnswer, WorkflowPreflight, WorkflowRunAgainAnswer } from "../../src/shared/api.js";
 import { detectReport, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
 import { render } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();
