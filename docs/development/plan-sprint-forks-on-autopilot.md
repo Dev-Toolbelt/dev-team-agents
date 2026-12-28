@@ -45,7 +45,7 @@ Each stage can land on its own.
    once: forks with the user present, or autopilot in this session. Amends ADR-0130 and ADR-0061.
 2. **Launch hardening.** An agent must not arm a session by launching or messaging one with a prompt
    that starts with an activation command.
-3. **Grants, disabled on every surface.** ADR-0133. A delegate verb, redemption by the prompt hook
+3. **Grants, disabled on every surface.** ADR-0135. A delegate verb, redemption by the prompt hook
    only, child start, branch handover, revocation, a blocking wait on children and a combined report.
 4. **Orchestration without the user.** Parent and child rules, dependent-branch merges, parking and
    the morning report. Still disabled.

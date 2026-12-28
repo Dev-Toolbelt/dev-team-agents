@@ -3433,7 +3433,7 @@ def build_parser():
     ap_merge.add_argument("--branch", metavar="BRANCH",
                           help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
     ap_merge.set_defaults(func=cmd_autopilot_merge)
-    ap_surfaces = ap_leaf("surfaces", help="where forked sprint runs are enabled (read-only; ADR-0133)")
+    ap_surfaces = ap_leaf("surfaces", help="where forked sprint runs are enabled (read-only; ADR-0135)")
     ap_surfaces.set_defaults(func=cmd_autopilot_surfaces)
     ap_delegate = ap_leaf("delegate", help="issue a one-use grant for one forked sprint session")
     autopilot_path(ap_delegate)

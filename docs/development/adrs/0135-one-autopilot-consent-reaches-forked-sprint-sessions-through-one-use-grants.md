@@ -1,4 +1,4 @@
-# ADR-0133: One autopilot consent reaches forked sprint sessions through one-use grants
+# ADR-0135: One autopilot consent reaches forked sprint sessions through one-use grants
 
 **Date:** 2026-12-27
 **Status:** Accepted

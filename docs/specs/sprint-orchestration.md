@@ -292,7 +292,7 @@ Native sidebar grouping and titles are a projection of durable state. Exact visu
 
 ### Amendment Log
 
-- 2026-12-27 | software-architect | Added S17 to S22 for forks on Autopilot (ADR-0133): the route of an enabled surface, the interim question on a disabled one, dependent sprints, conflicts, parent pause and end, and refused children. Disabled on every surface | Implements stages 4 of `docs/development/plan-sprint-forks-on-autopilot.md`
+- 2026-12-27 | software-architect | Added S17 to S22 for forks on Autopilot (ADR-0135): the route of an enabled surface, the interim question on a disabled one, dependent sprints, conflicts, parent pause and end, and refused children. Disabled on every surface | Implements stages 4 of `docs/development/plan-sprint-forks-on-autopilot.md`
 - 2026-12-27 | software-architect | S5 makes several sprints fork by default, adds the interim question and the in-session Autopilot answer, and fixes the never-fork routes | Amends ADR-0130 and ADR-0061 under the approved plan `docs/development/plan-sprint-forks-on-autopilot.md`, stage 1
 - 2026-12-26 | software-architect | Limited S1 to S4 to unattended Codex runs and added S5 to S16 for attended forks on every provider | The user approved `docs/development/plan-orchestrated-sprint-forks.md`; the admission checks could not run on the tested host and were heavier than the requested behavior
 - 2026-12-26 | backend-developer | S8 lets the first of two conflicting requested sprints start; S12 separates a finished turn from a finished sprint; S15 covers the in-session fallback and an active Autopilot run | Scoped review of the attended flow

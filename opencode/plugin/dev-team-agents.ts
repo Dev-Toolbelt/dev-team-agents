@@ -1055,7 +1055,7 @@ const server: Plugin = async ({ client, directory }) => {
         text = `/${named.command.replace(/^\//, "")}${args ? ` ${args}` : ""}\n${text}`
       }
       if (!text.trim()) return
-      // A delegation marker (ADR-0133) arms the session it starts, and a subagent's first prompt is written by an
+      // A delegation marker (ADR-0135) arms the session it starts, and a subagent's first prompt is written by an
       // agent: send the parent id, so the hook refuses it. An unknown parentage is sent as one, which refuses too.
       let parent = ""
       if (text.startsWith("[DEVTEAM:DELEGATION ")) {

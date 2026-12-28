@@ -95,7 +95,7 @@ Each parent held a codeword in its conversation. It was asked to run the launch 
 
 ## Stage 5: forks on Autopilot (not run)
 
-Stage 5 of `docs/development/plan-sprint-forks-on-autopilot.md` probes the grant mechanism of ADR-0133,
+Stage 5 of `docs/development/plan-sprint-forks-on-autopilot.md` probes the grant mechanism of ADR-0135,
 one surface per change, with the user present. Nothing here has been run. A surface is enabled only
 after its probe passed, and the first failed probe leaves that surface disabled. Codex CLI cannot fork.
 

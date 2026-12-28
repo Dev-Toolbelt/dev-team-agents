@@ -54,7 +54,7 @@ recommends the in-session Autopilot answer. Ask once: the § 5 "Fork not availab
 not asked again for the same request.
 
 Why the question exists: a fork is another session, and the active run's guard covers only the
-session that started the run. Until the surface is enabled (ADR-0133), no fork runs on Autopilot.
+session that started the run. Until the surface is enabled (ADR-0135), no fork runs on Autopilot.
 Once it is enabled, the route table above sends the request to `references/forks-on-autopilot.md`
 and this question is not asked. Do not claim that forks can run on Autopilot on a disabled surface.
 The question is asked once per request.

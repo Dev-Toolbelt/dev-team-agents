@@ -1,4 +1,4 @@
-"""Forked sprint runs (ADR-0133): the grant, its redemption by the prompt hook, the child's limits, the endings and
+"""Forked sprint runs (ADR-0135): the grant, its redemption by the prompt hook, the child's limits, the endings and
 the guard. Disabled on every surface; the tests that need a grant patch the gate constant, never an environment
 variable. Per provider over `providers.ALL_PROVIDERS`; `SURFACE_OF` fails the parity test without a case."""
 

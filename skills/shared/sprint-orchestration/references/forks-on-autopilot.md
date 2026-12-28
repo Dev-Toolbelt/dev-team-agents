@@ -1,7 +1,7 @@
 # Forks on Autopilot (parent flow)
 
 Loaded by the sprint-orchestration skill only on this route. The parent is the main session. Each
-sprint runs in a fork that is armed by a one-use grant of this run (ADR-0133). Read
+sprint runs in a fork that is armed by a one-use grant of this run (ADR-0135). Read
 `references/fork-providers-on-autopilot.md` for the surface, and `references/child-brief-autopilot.md`
 for the child's brief. `devteam autopilot <verb> --help` gives each verb's options.
 

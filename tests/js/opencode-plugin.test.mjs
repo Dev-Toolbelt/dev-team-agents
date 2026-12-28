@@ -1782,7 +1782,7 @@ test("POSIX still runs a bare `git`", async () => {
   })
 })
 
-test("a delegation brief reaches the prompt hook with its parentage, unknown failing closed [adr-0133]", async () => {
+test("a delegation brief reaches the prompt hook with its parentage, unknown failing closed [adr-0135]", async () => {
   const dir = makeProject()
   const marker = `[DEVTEAM:DELEGATION ${"a".repeat(43)}]`
   const get = async ({ path }) => {

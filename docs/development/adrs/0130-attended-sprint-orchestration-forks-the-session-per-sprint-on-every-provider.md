@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Deciders:** user, dev-team-agents maintainers
 **Amends:** [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (native fork mode)
-**Amended by:** [ADR-0133](0133-one-autopilot-consent-reaches-forked-sprint-sessions-through-one-use-grants.md) (one-use grants for forks on Autopilot, disabled on every surface; on Autopilot a dependent sprint builds on its predecessor's branch without a separate yes for that merge, while every merge into the base still needs its own)
+**Amended by:** [ADR-0135](0135-one-autopilot-consent-reaches-forked-sprint-sessions-through-one-use-grants.md) (one-use grants for forks on Autopilot, disabled on every surface; on Autopilot a dependent sprint builds on its predecessor's branch without a separate yes for that merge, while every merge into the base still needs its own)
 **Relates to:** [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md) (Autopilot), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md) (graph and claims), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (additive JSON)
 **Applies to:** `skills/shared/sprint-orchestration/**`, `commands/sprint.md`
 

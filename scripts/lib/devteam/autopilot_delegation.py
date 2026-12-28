@@ -1,4 +1,4 @@
-"""One user consent reaching one forked session per sprint (ADR-0133). Disabled on every surface.
+"""One user consent reaching one forked session per sprint (ADR-0135). Disabled on every surface.
 
 A parent autopilot run issues a one-use grant for one of its own run branches (``delegate``). Only the
 UserPromptSubmit hook redeems it, when the grant's marker is the first line of another session's prompt, and that

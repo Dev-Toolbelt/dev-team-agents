@@ -2500,7 +2500,7 @@ def _tracker_refusal(root, payload, what, detail):
     return "[DEVTEAM:AUTOPILOT] " + TRACKER_UNLOGGED_REASON.format(what=what)
 
 
-# ── the fence of an ended forked run (ADR-0133) ─────────────────────────────
+# ── the fence of an ended forked run (ADR-0135) ─────────────────────────────
 
 #: What a fenced session may still run: ONE command of words no shell expands (no quote, brace, glob, tilde,
 #: substitution, redirect, separator or newline, and no leading ``=``), split at spaces only.

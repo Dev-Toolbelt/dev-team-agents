@@ -7,7 +7,7 @@ machine-local state directory (``paths.MACHINE_LOCAL_RECORDS``, ``autopilot-runs
     autopilot-runs/armed/<session>.json      an arming: who asked, until when (30 min)
     autopilot-runs/<run-id>/run.json         the run record (steps, counters, caps, budget)
     autopilot-runs/<run-id>/decisions.jsonl  one line per would-be interruption
-    autopilot-runs/<run-id>/delegations.json grants for forked sprint runs (``autopilot_delegation``, ADR-0133)
+    autopilot-runs/<run-id>/delegations.json grants for forked sprint runs (``autopilot_delegation``, ADR-0135)
 
 The record holds no file content, prompt or tool output. Every text field passes
 ``tasks.clean_line`` / ``tasks.clean_block`` (secrets redacted, invisible characters removed) and is
@@ -102,7 +102,7 @@ DEDUPE_SECONDS = 5
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
            "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
            "gh_failed", "remote_changed", "no_remote", "config_changed", "not_claimed", "ambiguous_run",
-           # ADR-0133, forked sprint runs (devteam.autopilot_delegation).
+           # ADR-0135, forked sprint runs (devteam.autopilot_delegation).
            "unknown_surface", "surface_unsupported", "surface_disabled", "surface_mismatch", "child_run", "child_live",
            "delegation_limit", "delegation_invalid", "delegation_mismatch", "delegation_head_moved",
            "delegated_head_moved", "parent_inactive", "source_not_branch", "no_such_delegation", "delegation_not_live")
@@ -436,7 +436,7 @@ def _live_runs(root, now=None, expire=False, every=False, stale=False):
                 continue
         found.append((run_dir, run))
     if expire:
-        # Ending an expired parent also ends its children (ADR-0133), which may already be in the list.
+        # Ending an expired parent also ends its children (ADR-0135), which may already be in the list.
         found = [(d, r) for d, r in found if (_read_run(d) or {}).get("status") != "ended"]
     return found
 
@@ -1622,7 +1622,7 @@ def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
     now = _now() if now is None else now
     explicit = until is not None or hours is not None
     with _lock(root):
-        # A delegated arming is good for one child `start` only, never a resume (ADR-0133).
+        # A delegated arming is good for one child `start` only, never a resume (ADR-0135).
         armings = [(p, a) for p, a in _load_armings(root, now) if a.get("source") != "delegation"]
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
@@ -2061,7 +2061,7 @@ def _read_lines_of(path):
         return []
 
 
-# ── the fence of an ended forked run (ADR-0133) ─────────────────────────────
+# ── the fence of an ended forked run (ADR-0135) ─────────────────────────────
 
 #: Beside the run records, so the guard protects it like them. One file per fenced session, named by the session id
 #: so the shell gates can match it without forking; an id that is not a safe file name is stored as ``any.<key>``,
@@ -2280,7 +2280,7 @@ def _active_for_delivery(root, needs=None, run_id=None, where=None):
 
 
 def _refuse_delegated(root, run_dir, branch, now):
-    """``child_live`` or ``delegated_head_moved`` before ``branch`` of this run is delivered (ADR-0133)."""
+    """``child_live`` or ``delegated_head_moved`` before ``branch`` of this run is delivered (ADR-0135)."""
     from . import autopilot_delegation
     autopilot_delegation.check_branch(root, run_dir, branch, now)
 

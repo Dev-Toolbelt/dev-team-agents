@@ -8,7 +8,7 @@
 #     Also always: a prompt that would ARM another session, sent by a session tool or by a shell launch of
 #     claude, codex or opencode (only the user's own typed command arms).
 #     Also always (ADR-0127): writing `environment-approvals.json`, and calling the hook that stores an approval.
-#   While the session is fenced (its forked sprint run ended, ADR-0133): every file write, every shell command but
+#   While the session is fenced (its forked sprint run ended, ADR-0135): every file write, every shell command but
 #     the closing report's plain reads, session tools, spawns and MCP tools not named as reads.
 #   While a run is active for the session: a question tool (Claude Code AskUserQuestion, Codex
 #     request_user_input(_async), opencode `question` sent as AskUserQuestion); a shell command that names
@@ -110,7 +110,7 @@ fi
 # A forked run schedules no prompt of its own, so a scheduler call is judged during a run.
 [[ "$INPUT" =~ $SCHEDULE_RE ]] && NEED_RUN=1
 shopt -u nocasematch
-# A session whose forked sprint run ended is judged on EVERY tool call (ADR-0133). Every other session pays only
+# A session whose forked sprint run ended is judged on EVERY tool call (ADR-0135). Every other session pays only
 # the fork-free file tests of the lib.
 FENCED=""
 # shellcheck source=../lib/autopilot-fence.sh

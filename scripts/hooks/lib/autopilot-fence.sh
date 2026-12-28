@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# autopilot-fence.sh — whether this hook's payload belongs to a fenced session (ADR-0133): one whose forked sprint
+# autopilot-fence.sh — whether this hook's payload belongs to a fenced session (ADR-0135): one whose forked sprint
 # run ended. A hook sourced by the PreToolUse guard and the prompt hook, for every tool call and prompt, so it
 # uses bash builtins only and forks nothing: a session of a project with no fence pays a few file tests. It is a
 # superset test; `autopilot.fence` decides.
