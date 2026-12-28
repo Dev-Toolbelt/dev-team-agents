@@ -8,11 +8,13 @@ under test: a path only another session edited must not be blamed on this one.
 import json
 import os
 import subprocess
+import tempfile
 import time
+import unittest
 
 import copy
 
-from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_bash
+from devteam_support import BASH, REPO_ROOT, StoreTestCase, make_git_project, requires_git_bash
 
 from devteam import providers
 
@@ -100,7 +102,19 @@ NESTED_ROOT_PAYLOADS = {
 }
 
 
-@requires_bash()
+def _can_symlink():
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            os.symlink(folder, os.path.join(folder, "link"))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+requires_symlinks = unittest.skipUnless(_can_symlink(), "this user may not create symbolic links")
+
+
+@requires_git_bash()
 class SessionTouchedTest(StoreTestCase):
     def setUp(self):
         super().setUp()
@@ -122,7 +136,7 @@ class SessionTouchedTest(StoreTestCase):
 
     def record(self, payload, cwd=None, raw=None):
         data = raw if raw is not None else json.dumps(payload, separators=(",", ":")).encode()
-        return subprocess.run(["bash", str(RECORDER)], cwd=str(cwd or self.repo), env=self.env,
+        return subprocess.run([BASH, str(RECORDER)], cwd=str(cwd or self.repo), env=self.env,
                               input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
 
     def records(self):
@@ -138,7 +152,7 @@ class SessionTouchedTest(StoreTestCase):
         env = dict(self.env, DEVTEAM_TOUCHED_COMPUTED="1", DEVTEAM_HOOK_PAYLOAD=str(path))
         env.pop("DEVTEAM_TOUCHED_PATHS", None)
         # Keep the 15,000-path stress input out of exec's per-environment-variable size limit.
-        result = subprocess.run(["bash", "-c", 'DEVTEAM_TOUCHED_PATHS="$(cat "$1")"; . "$2"',
+        result = subprocess.run([BASH, "-c", 'DEVTEAM_TOUCHED_PATHS="$(cat "$1")"; . "$2"',
                                  "adr-scope-test", str(touched_file), str(SCOPE)], cwd=str(cwd or self.repo), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         return result.returncode, result.stderr.decode()
@@ -214,6 +228,7 @@ class SessionTouchedTest(StoreTestCase):
         self.record(_claude(other, ["src/x.py"], "s1"))
         self.assertEqual(self.records(), [])
 
+    @requires_symlinks
     def test_a_symlinked_record_or_directory_is_never_written(self):
         outside = self.tmp / "outside"
         outside.write_text("keep\n", encoding="utf-8")
@@ -230,6 +245,7 @@ class SessionTouchedTest(StoreTestCase):
         self.record(_claude(self.repo, ["src/a.py"], "s2"))
         self.assertEqual(list(elsewhere.iterdir()), [])
 
+    @requires_symlinks
     def test_a_symlinked_record_of_another_session_is_never_read(self):
         outside = self.tmp / "outside"
         outside.write_text("src/theirs.py\n", encoding="utf-8")
@@ -378,3 +394,526 @@ class SessionTouchedTest(StoreTestCase):
                 "args": {"filePath": str(self.repo / "src/a.py")}}
         self.record(late)
         self.assertEqual([f.name for f in self.records()], ["child"])
+
+
+def _claude_tool(tool, key):
+    return lambda paths, session: {"session_id": session, "tool_name": tool, "tool_input": {key: paths[0]}}
+
+
+#: Per provider: every payload shape as ``build(paths, session)``, with the path strings used as
+#: given, and whether that shape carries all of them at once. Fails when a provider has no case.
+RAW_PAYLOADS = {
+    "claude": [("Write", False, _claude_tool("Write", "file_path")), ("Edit", False, _claude_tool("Edit", "file_path")),
+               ("NotebookEdit", False, _claude_tool("NotebookEdit", "notebook_path"))],
+    "codex": [("apply_patch", True, lambda paths, session: {
+        "session_id": session, "tool_name": "apply_patch", "tool_input": {"command": _patch(paths)}})],
+    "opencode": [
+        ("edit", False, lambda paths, session: {"sessionID": session, "tool": "edit", "args": {"filePath": paths[0]}}),
+        ("patch", True, lambda paths, session: {"sessionID": session, "tool": "patch",
+                                                "args": {"patchText": _patch(paths)}})],
+}
+
+
+def _windows_spellings(root, rel):
+    """The ways a Windows session can name ``<root>/<rel>``; ``root`` is a resolved drive path."""
+    drive, tail = str(root)[0], str(root)[2:].replace("\\", "/")
+    back = rel.replace("/", "\\")
+    return [
+        "%s:%s\\%s" % (drive.upper(), tail.replace("/", "\\"), back),
+        "%s:%s/%s" % (drive.upper(), tail, rel),
+        "%s:%s/%s" % (drive.lower(), tail, rel),
+        "%s:%s\\%s" % (drive.lower(), tail.replace("/", "\\"), back),
+        "/%s%s/%s" % (drive.lower(), tail, rel),
+        "/%s%s/%s" % (drive.upper(), tail, rel),
+        back,
+        ".\\" + back,
+    ]
+
+
+def requires_windows_bash():
+    return unittest.skipUnless(os.name == "nt" and BASH is not None, "Windows path spellings need Git Bash on Windows")
+
+
+class RecorderCase(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = make_git_project(self.tmp / "app").resolve()
+        (self.repo / "src").mkdir()
+        self.state = self.tmp / "state"
+        self.env = dict(os.environ, USER_DATA_DIR=str(self.state))
+
+    def record(self, payload, cwd=None):
+        result = subprocess.run([BASH, str(RECORDER)], cwd=str(cwd or self.repo), env=self.env,
+                                input=json.dumps(payload, separators=(",", ":")).encode(),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+    def recorded(self, session):
+        path = self.state / ".session-touched" / session
+        return path.read_text(encoding="utf-8").split("\n")[:-1] if path.exists() else []
+
+    def everything_recorded(self):
+        directory = self.state / ".session-touched"
+        return {f.name: f.read_text(encoding="utf-8").split() for f in directory.glob("*")} if directory.exists() else {}
+
+
+@requires_windows_bash()
+class WindowsPathTest(RecorderCase):
+    def one(self, path, session, cwd=None):
+        self.record(_claude_tool("Write", "file_path")([path], session), cwd=cwd)
+
+    def test_every_spelling_is_recorded_as_the_same_path_for_every_provider(self):
+        self.assertEqual(set(RAW_PAYLOADS), set(providers.ALL_PROVIDERS))
+        count = len(_windows_spellings(self.repo, "src/a.py"))
+        expected = ["src/f%d.py" % n for n in range(count)]
+        paths = [_windows_spellings(self.repo, rel)[n] for n, rel in enumerate(expected)]
+        for provider in providers.ALL_PROVIDERS:
+            for name, all_at_once, build in RAW_PAYLOADS[provider]:
+                with self.subTest(provider=provider, tool=name):
+                    session = "s-%s-%s" % (provider, name)
+                    for batch in ([paths] if all_at_once else [[p] for p in paths]):
+                        self.record(build(batch, session))
+                        if not all_at_once:
+                            # The same file name in every run would hide a dropped spelling.
+                            self.assertEqual(self.recorded(session)[-1:], [expected[paths.index(batch[0])]], batch)
+                    self.assertEqual(self.recorded(session), expected)
+
+    def test_mixed_separators_and_folders_not_created_yet(self):
+        root = str(self.repo)
+        self.one(root.replace("\\", "/") + "\\src/new\\deep/a.py", "s1")
+        self.one("src\\new/b.py", "s1")
+        self.record(RAW_PAYLOADS["codex"][0][2]([root + "\\src\\new.py", "src\\other\\new.py"], "s1"))
+        self.assertEqual(self.recorded("s1"), ["src/new/deep/a.py", "src/new/b.py", "src/new.py", "src/other/new.py"])
+
+    def test_a_linked_worktree_is_recorded_under_its_own_tree_both_ways(self):
+        tree = (self.tmp / "app-wt").resolve()
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "wt", str(tree)], cwd=str(self.repo),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for n, path in enumerate(_windows_spellings(tree, "new/in_tree.py")[:6]):
+            with self.subTest(path=path):
+                self.one(path, "w%d" % n)
+                name, = [k for k in self.everything_recorded() if k.startswith("w%d@" % n)]
+                self.assertEqual(self.recorded(name), ["new/in_tree.py"])
+        self.one(str(self.repo / "src" / "in_main.py"), "back", cwd=tree)
+        self.assertEqual(self.everything_recorded()["back"], ["src/in_main.py"])
+
+    def test_another_repository_or_none_is_not_recorded(self):
+        other = make_git_project(self.tmp / "other").resolve()
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        for folder in (other, plain.resolve()):
+            for path in _windows_spellings(folder, "x.py")[:6]:
+                self.one(path, "s1")
+        self.assertEqual(self.everything_recorded(), {})
+
+    def test_unc_missing_drives_and_drive_relative_paths_end_and_record_nothing(self):
+        drive = next(c for c in "QZYXWVUT" if not os.path.exists(c + ":\\"))
+        for path in ("\\\\server\\share\\x.py", "//server/share/x.py", drive + ":\\no\\such\\x.py", drive + ":\\x.py",
+                     drive + ":/x.py", "C:", "C:x.py", "c:", "/" + drive.lower() + "/x.py", "x" * 900000):
+            with self.subTest(path=path[:40]):
+                self.one(path, "s1")
+        self.assertEqual(self.everything_recorded(), {})
+
+    def test_the_record_accepts_no_drive_path(self):
+        lib = REPO_ROOT / "scripts" / "hooks" / "lib" / "session-touched.sh"
+        subprocess.run([BASH, "-c", '. "$1"; devteam_session_touched_record s1 "$2" C: c: C:x C:/x/y.py src/ok.py',
+                        "t", lib.as_posix(), self.repo.as_posix()], env=self.env, check=True, timeout=30)
+        self.assertEqual(self.recorded("s1"), ["src/ok.py"])
+
+
+@unittest.skipUnless(os.name == "posix" and BASH is not None, "a backslash is a filename character only on POSIX")
+class PosixPathTest(RecorderCase):
+    def test_a_backslash_still_ends_the_match(self):
+        self.record(_claude_tool("Write", "file_path")(["src\\a.py"], "s1"))
+        self.assertEqual(self.recorded("s1"), ["src"])
+
+    def test_a_drive_looking_path_is_an_ordinary_relative_path(self):
+        self.record(_claude_tool("Write", "file_path")(["c:/x.py"], "s1"))
+        self.assertEqual(self.recorded("s1"), ["c:/x.py"])
+
+
+@requires_git_bash()
+class ProcessCountTest(RecorderCase):
+    """Each process an edit starts costs tens of milliseconds on Git Bash. Counted, not timed, through
+    shims put first on PATH."""
+
+    PROGRAMS = ("cat", "cygpath", "dirname", "find", "git", "grep", "head", "mkdir", "sed", "tr", "wc")
+
+    def setUp(self):
+        super().setUp()
+        self.shims = self.tmp / "shims"
+        self.shims.mkdir()
+        self.log = self.tmp / "processes.log"
+        for name in self.PROGRAMS:
+            shim = self.shims / name
+            shim.write_bytes(('#!/bin/sh\nprintf \'%%s\\n\' %s >>"$SHIM_LOG"\nPATH="$SHIM_REAL_PATH" exec %s "$@"\n'
+                              % (name, name)).encode())
+            shim.chmod(0o755)
+        self.env["SHIM_LOG"] = self.log.as_posix()
+
+    def started(self, *args, data=b""):
+        """The programs ``bash <args>`` starts, with the shims on PATH for it alone."""
+        self.log.write_bytes(b"")
+        wrapper = 'cd "$1" && s="$PWD" && cd "$2" && export SHIM_REAL_PATH="$PATH" PATH="$s:$PATH" && ' \
+                  'shift 2 && exec "$BASH" "$@"'
+        subprocess.run([BASH, "-c", wrapper, "count", self.shims.as_posix(), self.repo.as_posix()] + list(args),
+                       env=self.env, input=data, check=True, timeout=30,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return sorted(self.log.read_text().split())
+
+    def test_the_parser_starts_the_same_processes_as_before(self):
+        lib = (REPO_ROOT / "scripts" / "hooks" / "lib" / "edit-payload.sh").as_posix()
+        call = '. "$1"; devteam_edit_payload_paths "$(cat)" "$PWD" 64 1'
+        for tool, expected in (("Write", ["cat", "grep", "head", "sed"]),
+                               ("apply_patch", ["cat", "grep", "grep", "head", "sed", "sed"])):
+            with self.subTest(tool=tool):
+                payload = {"tool_name": tool, "tool_input": {"file_path": str(self.repo / "src" / "a.py")}}
+                self.assertEqual(self.started("-c", call, "parser", lib, data=json.dumps(payload).encode()), expected)
+
+    def test_no_spelling_costs_more_processes_than_a_relative_path(self):
+        def count(path, session):
+            payload = _claude_tool("Write", "file_path")([path], session)
+            return len(self.started(RECORDER.as_posix(), data=json.dumps(payload).encode()))
+
+        baseline = count("src/a.py", "base")
+        # Four git calls, however deep the file sits: the search for a nested tree starts no process.
+        self.assertEqual(self.log.read_text().split().count("git"), 4)
+        self.assertEqual(count("src/b/c/d/e/f.py", "deep"), baseline)
+        paths = _windows_spellings(self.repo, "src/a.py") if os.name == "nt" else [str(self.repo / "src" / "a.py")]
+        for n, path in enumerate(paths):
+            with self.subTest(path=path):
+                self.assertLessEqual(count(path, "s%d" % n), baseline)
+
+
+def _write(path, session):
+    return _claude_tool("Write", "file_path")([path], session)
+
+
+@requires_git_bash()
+class RecorderBoundsTest(RecorderCase):
+    def worktree(self):
+        tree = (self.tmp / "app-wt").resolve()
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "wt", str(tree)], cwd=str(self.repo),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (tree / "src").mkdir(exist_ok=True)
+        return tree
+
+    def bare_looking(self, worktree):
+        """A plain folder git reads as a repository whose work tree is ``worktree``."""
+        folder = (self.tmp / "evil").resolve()
+        for name in ("objects", "refs"):
+            (folder / name).mkdir(parents=True, exist_ok=True)
+        (folder / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (folder / "config").write_text(
+            "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = %s\n" % worktree, encoding="utf-8")
+        return folder
+
+    def test_a_folder_that_names_another_tree_records_nothing(self):
+        folder = self.bare_looking(self.repo.as_posix())
+        (folder / "sub").mkdir()
+        probe = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if probe.returncode != 0 or not os.path.samefile(probe.stdout.strip(), str(self.repo)):
+            self.skipTest("this git does not follow core.worktree from a bare-looking folder")
+        for path in (folder / "x.py", folder / "sub" / "x.py", folder / "new" / "x.py"):
+            self.record(_write(path.as_posix(), "s1"))
+        self.assertEqual(self.everything_recorded(), {})
+
+    def test_repeated_slashes_are_one_separator(self):
+        for session, root in (("main", self.repo), ("tree", self.worktree())):
+            with self.subTest(tree=session):
+                base = root.as_posix()
+                for path in (base + "//a.py", base + "/src//a.py", base + "/new//a.py", base + "///new///b.py"):
+                    self.record(_write(path, session))
+                name, = [k for k in self.everything_recorded() if k.split("@")[0] == session]
+                self.assertEqual(self.recorded(name), ["a.py", "src/a.py", "new/a.py", "new/b.py"])
+        self.record(_write("src//rel.py", "rel"))
+        self.assertEqual(self.recorded("rel"), ["src/rel.py"])
+
+    def test_the_walk_up_and_the_path_length_are_bounded(self):
+        tree = self.worktree().as_posix()
+        self.record(_write(tree + "/d" * 40 + "/near.py", "near"))
+        self.record(_write(tree + "/d" * 70 + "/far.py", "far"))
+        longest = "src/" + "a" * 250 + "/" + "b" * 250 + ".py"
+        self.record(_write(longest, "long"))
+        self.record(_write(self.repo.as_posix() + "//" * 600 + "over.py", "over"))
+        records = self.everything_recorded()
+        self.assertEqual(sorted(k.split("@")[0] for k in records), ["long", "near"])
+        self.assertEqual(records["long"], [longest])
+
+
+@requires_windows_bash()
+class UncNeverReachesGitTest(RecorderCase):
+    """Only ``//localhost`` is named, and a ``git`` shim records every argument it is given."""
+
+    def setUp(self):
+        super().setUp()
+        shims = self.tmp / "shims"
+        shims.mkdir()
+        self.log = self.tmp / "git-args.log"
+        shim = shims / "git"
+        shim.write_bytes(b'#!/bin/sh\nprintf \'%s\\n\' "$@" >>"$SHIM_LOG"\n'
+                         b'case "$*" in *--show-prefix*) if [ "$1" = -C ] && [ -n "$FAKE_TREE" ]; then\n'
+                         b'  echo "$FAKE_TREE"; exit 0; fi ;; esac\n'
+                         b'PATH="$SHIM_REAL_PATH" exec git "$@"\n')
+        shim.chmod(0o755)
+        self.shims = shims
+        self.env["SHIM_LOG"] = self.log.as_posix()
+
+    def record(self, payload, cwd=None):
+        wrapper = 'cd "$1" && s="$PWD" && cd "$2" && export SHIM_REAL_PATH="$PATH" PATH="$s:$PATH" && ' \
+                  'exec "$BASH" "$3"'
+        subprocess.run([BASH, "-c", wrapper, "unc", self.shims.as_posix(), (cwd or self.repo).as_posix(),
+                        RECORDER.as_posix()], env=self.env, input=json.dumps(payload).encode(), check=True, timeout=30)
+
+    def git_arguments(self):
+        return self.log.read_text(encoding="utf-8").split("\n")
+
+    def test_a_share_spelled_behind_a_prefix_never_reaches_git(self):
+        root = str(self.repo)
+        for n, path in enumerate((".///localhost/share/x.py", ".\\\\\\localhost\\share\\x.py",
+                                  root + "\\\\\\localhost\\share\\x.py",
+                                  root.replace("\\", "/") + "///localhost/share/x.py",
+                                  "\\\\localhost\\share\\x.py")):
+            with self.subTest(path=path):
+                self.record(_write(path, "s%d" % n))
+                for name, lines in self.everything_recorded().items():
+                    self.assertFalse([line for line in lines if line.startswith("/")], name)
+        self.assertEqual([a for a in self.git_arguments() if a.startswith("//")], [])
+
+    def test_a_tree_on_a_share_is_dropped_before_git_is_asked_about_it(self):
+        other = (self.tmp / "elsewhere").resolve()
+        other.mkdir()
+        self.env["FAKE_TREE"] = "//localhost/share"
+        self.record(_write((other / "x.py").as_posix(), "s1"))
+        self.assertIn("--show-prefix", self.git_arguments())
+        self.assertEqual([a for a in self.git_arguments() if a.startswith("//")], [])
+        self.assertEqual(self.everything_recorded(), {})
+
+
+@requires_git_bash()
+class TreePlacementTest(RecorderCase):
+    """Which tree's record an edit lands in, and relative to what."""
+
+    stop = SessionTouchedTest.stop
+
+    def add_worktree(self, path, branch):
+        subprocess.run(["git", "worktree", "add", "-q", "-b", branch, str(path)], cwd=str(self.repo),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (path / "src").mkdir(exist_ok=True)
+        return path.resolve()
+
+    def suffix_of(self, tree):
+        """The ``@<hash>`` of ``tree``'s records, learnt from an edit made inside it."""
+        session = "probe%d" % len(self.everything_recorded())
+        self.record(_write("src/probe.py", session), cwd=tree)
+        name, = [k for k in self.everything_recorded() if k.startswith(session + "@")]
+        return name[len(session):]
+
+    def every_shape(self):
+        self.assertEqual(set(RAW_PAYLOADS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            for tool, _, build in RAW_PAYLOADS[provider]:
+                yield provider, tool, build
+
+    def absolute(self, path):
+        """The absolute spellings of ``path`` a session can use on this system."""
+        if os.name != "nt":
+            return [str(path)]
+        posix = path.as_posix()
+        return [str(path), posix, "/" + posix[0].lower() + posix[2:]]
+
+    def relative(self, rel):
+        return [rel, rel.replace("/", "\\")] if os.name == "nt" else [rel]
+
+    def test_only_a_relative_path_gets_the_subfolder_prefix(self):
+        sub = self.repo / "sub"
+        sub.mkdir()
+        cases = [(p, "src/a.py") for p in self.absolute(self.repo / "src" / "a.py")] + [("x.py", "sub/x.py")]
+        for provider, tool, build in self.every_shape():
+            for n, (path, expected) in enumerate(cases):
+                with self.subTest(provider=provider, tool=tool, path=path):
+                    session = "a-%s-%s-%d" % (provider, tool, n)
+                    self.record(build([path], session), cwd=sub)
+                    self.assertEqual(self.recorded(session), [expected])
+
+    def test_a_worktree_under_the_root_gets_its_own_record(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "fix" / "x", "x")
+        suffix = self.suffix_of(tree)
+        paths = self.absolute(tree / "src" / "a.py") + self.relative(".worktrees/fix/x/src/a.py")
+        for provider, tool, build in self.every_shape():
+            for n, path in enumerate(paths):
+                with self.subTest(provider=provider, tool=tool, path=path):
+                    session = "b-%s-%s-%d" % (provider, tool, n)
+                    self.record(build([path], session))
+                    self.assertEqual(self.recorded(session + suffix), ["src/a.py"])
+                    self.assertEqual(self.recorded(session), [])
+        self.record(_write(".worktrees/fix/x/new/deeper/b.py", "new"))
+        self.assertEqual(self.recorded("new" + suffix), ["new/deeper/b.py"])
+
+    def test_a_worktree_under_a_linked_worktree_gets_its_own_record(self):
+        outer = self.add_worktree(self.tmp / "outer", "outer")
+        inner = self.add_worktree(outer / ".worktrees" / "y", "inner")
+        suffix = self.suffix_of(inner)
+        for n, path in enumerate(self.absolute(inner / "src" / "a.py") + [".worktrees/y/src/a.py"]):
+            with self.subTest(path=path):
+                self.record(_write(path, "n%d" % n), cwd=outer)
+                self.assertEqual(self.recorded("n%d%s" % (n, suffix)), ["src/a.py"])
+                self.assertEqual([k for k in self.everything_recorded() if k.split("@")[0] == "n%d" % n],
+                                 ["n%d%s" % (n, suffix)])
+
+    def test_a_parent_relative_path_into_a_nested_worktree_is_still_not_recorded(self):
+        self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        sub = self.repo / "sub"
+        sub.mkdir()
+        self.record(_write("../.worktrees/x/src/a.py", "s1"), cwd=sub)
+        self.assertEqual(self.everything_recorded(), {})
+
+    def test_another_repository_under_the_root_keeps_the_outer_record_only(self):
+        plain = make_git_project(self.repo / "vendor" / "plain")
+        separate = self.repo / "vendor" / "gitfile"
+        subprocess.run(["git", "init", "-q", "--separate-git-dir", str(self.tmp / "gitdir"), str(separate)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertTrue((separate / ".git").is_file())
+        for folder in (plain, separate):
+            before = sorted(str(p) for p in folder.rglob("*"))
+            rel = "vendor/%s/f.py" % folder.name
+            for n, path in enumerate(self.absolute(self.repo / rel) + [rel]):
+                with self.subTest(path=path):
+                    session = "%s%d" % (folder.name, n)
+                    self.record(_write(path, session))
+                    self.assertEqual({k: v for k, v in self.everything_recorded().items()
+                                      if k.split("@")[0] == session}, {session: [rel]})
+            self.assertEqual(sorted(str(p) for p in folder.rglob("*")), before)
+
+    def test_the_stop_check_in_a_nested_worktree_owns_an_edit_made_from_the_main_checkout(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        (tree / ADR_DIR).mkdir(parents=True)
+        (tree / ADR_DIR / "0001-bind.md").write_text(ADR, encoding="utf-8")
+        for rel in ("src/shared.py", "src/theirs.py"):
+            self.record(_write(rel, "other"), cwd=tree)
+        self.record(_write(".worktrees/x/src/shared.py", "me"))
+        code, err = self.stop("me", "src/shared.py", "src/theirs.py", cwd=tree)
+        self.assertEqual(code, 2, err)
+        self.assertIn("- src/shared.py", err)
+        self.assertNotIn("theirs.py", err)
+
+
+@requires_git_bash()
+class NestedPointerTest(RecorderCase):
+    """git is never started in a nested folder whose ``.git`` is not a linked worktree's pointer file."""
+
+    add_worktree = TreePlacementTest.add_worktree
+
+    def setUp(self):
+        super().setUp()
+        shims = self.tmp / "shims"
+        shims.mkdir()
+        self.log = self.tmp / "git-args.log"
+        shim = shims / "git"
+        shim.write_bytes(b'#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$SHIM_LOG"\nPATH="$SHIM_REAL_PATH" exec git "$@"\n')
+        shim.chmod(0o755)
+        self.shims = shims
+        self.env["SHIM_LOG"] = self.log.as_posix()
+
+    def record(self, payload, cwd=None):
+        self.log.write_bytes(b"")
+        wrapper = 'cd "$1" && s="$PWD" && cd "$2" && export SHIM_REAL_PATH="$PATH" PATH="$s:$PATH" && ' \
+                  'exec "$BASH" "$3"'
+        subprocess.run([BASH, "-c", wrapper, "nested", self.shims.as_posix(), (cwd or self.repo).as_posix(),
+                        RECORDER.as_posix()], env=self.env, input=json.dumps(payload).encode(), check=True, timeout=30)
+
+    def git_calls(self):
+        return self.log.read_text(encoding="utf-8").splitlines()
+
+    def test_other_dot_git_entries_keep_the_outer_entry_without_a_git_call(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        config = "[core]\n\trepositoryformatversion = 0\n[include]\n\tpath = //localhost/share/config\n"
+        cases = {
+            "share": "gitdir: //localhost/share/.git\n",
+            "backslashes": "gitdir: \\\\localhost\\share\\.git\n",
+            "foreign": "gitdir: %s\n" % (self.tmp / "nowhere").as_posix(),
+            "submodule": "gitdir: ../../.git/modules/submodule\n",
+            "broken": "not a pointer\n",
+            "empty": "",
+            "folder": None,
+        }
+        places = [("vendor/" + name, content) for name, content in cases.items()]
+        places.append((".worktrees/x/vendor/inner", cases["share"]))
+        for n, (place, content) in enumerate(places):
+            with self.subTest(place=place):
+                folder = self.repo / place
+                folder.mkdir(parents=True)
+                if content is None:
+                    (folder / ".git").mkdir()
+                    (folder / ".git" / "config").write_text(config, encoding="utf-8")
+                else:
+                    (folder / ".git").write_text(content, encoding="utf-8")
+                self.record(_write(place + "/f.py", "s%d" % n))
+                self.assertEqual(self.recorded("s%d" % n), [place + "/f.py"])
+                self.assertEqual([c for c in self.git_calls() if place in c], [])
+        self.assertTrue(tree.is_dir())
+
+    def test_a_relative_pointer_of_a_real_worktree_is_followed(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        (tree / ".git").unlink()  # git hides it, and Windows refuses to overwrite a hidden file
+        (tree / ".git").write_bytes(b"gitdir: ../../.git/worktrees/x\r\n")
+        self.record(_write(".worktrees/x/src/a.py", "s1"))
+        self.assertTrue([c for c in self.git_calls() if c.startswith("-C ") and ".worktrees/x/src " in c])
+        name, = self.everything_recorded()
+        self.assertTrue(name.startswith("s1@"), name)
+        self.assertEqual(self.recorded(name), ["src/a.py"])
+
+
+@requires_git_bash()
+class PatchPlacementTest(RecorderCase):
+    add_worktree = TreePlacementTest.add_worktree
+
+    def multi_file_shapes(self):
+        """Per provider, the shapes that carry several files at once."""
+        return [(p, tool, build) for p in providers.ALL_PROVIDERS for tool, together, build in RAW_PAYLOADS[p]
+                if together]
+
+    def test_one_patch_across_trees_records_each_file_in_its_own(self):
+        nested = self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        outside = self.add_worktree(self.tmp / "outside", "outside")
+        shapes = self.multi_file_shapes()
+        self.assertEqual({p for p, _, _ in shapes}, {"codex", "opencode"})
+        for provider, tool, build in shapes:
+            with self.subTest(provider=provider, tool=tool):
+                self.record(build([".worktrees/x/src/n.py", "src/m.py", (outside / "src" / "o.py").as_posix(),
+                                   "src/m2.py"], provider))
+                records = self.everything_recorded()
+                mine = sorted(v for k, v in records.items() if k.split("@")[0] == provider)
+                self.assertEqual(mine, [["src/m.py", "src/m2.py"], ["src/n.py"], ["src/o.py"]])
+                self.assertEqual(self.recorded(provider), ["src/m.py", "src/m2.py"])
+        self.assertTrue(nested.is_dir())
+
+    def test_missing_folders_are_searched_a_bounded_number_of_times(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "x", "x").as_posix()
+        missing = [self.repo.as_posix()[:3] + "gone%d/" % n + "a/" * 400 + "f.py" for n in range(32)]
+        build = self.multi_file_shapes()[0][2]
+        self.record(build(missing + [tree + "/src/kept.py"], "s1"))
+        name, = self.everything_recorded()
+        self.assertEqual(self.recorded(name), ["src/kept.py"])
+
+    def test_a_large_real_patch_loses_no_entry(self):
+        tree = self.add_worktree(self.repo / ".worktrees" / "x", "x")
+        folder = "/".join("d%d" % n for n in range(10))
+        (tree / folder).mkdir(parents=True)
+        names = ["%s/f%02d.py" % (folder, n) for n in range(32)]
+        new = ["new%d/a/b/c/f.py" % n for n in range(32)]
+        build = self.multi_file_shapes()[0][2]
+        self.record(build([".worktrees/x/" + n for n in names + new], "s1"))
+        name, = self.everything_recorded()
+        self.assertEqual(self.recorded(name), names + new)
+
+    def test_a_drive_or_filesystem_root_is_stripped(self):
+        lib = (REPO_ROOT / "scripts" / "hooks" / "lib" / "edit-payload.sh").as_posix()
+        root, path, shown = ("C:/", "C:\\a\\b.py", "a/b.py") if os.name == "nt" else ("/", "/a/b.py", "a/b.py")
+        payload = json.dumps(_write(path, "s1"), separators=(",", ":"))
+        script = '. "$1"; devteam_edit_payload_paths "$(cat)" "$2" 8 1; ' \
+                 'echo "${DEVTEAM_EDIT_PATHS[0]} ${DEVTEAM_EDIT_ABSOLUTE[0]}"'
+        out = subprocess.run([BASH, "-c", script, "root", lib, root], input=payload.encode(), check=True,
+                             stdout=subprocess.PIPE, env=self.env, timeout=30)
+        self.assertEqual(out.stdout.decode().strip(), shown + " 1")
