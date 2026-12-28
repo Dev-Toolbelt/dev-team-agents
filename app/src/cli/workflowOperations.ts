@@ -628,10 +628,12 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
       return { event: 'approval', step, choices, ...(preview !== undefined ? { preview } : {}) };
     }
     case 'activity': {
-      const step = id(raw['step']);
+      // No step (absent or null) is a message about the run as a whole; a step that is there must be a good id.
+      const runLevel = raw['step'] === undefined || raw['step'] === null;
+      const step = runLevel ? null : id(raw['step']);
       const level = raw['level'] === undefined ? 'info' : oneOf(ACTIVITY_LEVELS, raw['level']);
       const line = message(raw['message']);
-      if (step === null || level === null || line === null) return '`activity` has no `step`, string `message` and known `level`';
+      if ((!runLevel && step === null) || level === null || line === null) return '`activity` has a malformed `step`, or no string `message` and known `level`';
       const detail = message(raw['detail']);
       return { event: 'activity', step, message: line, level, ...(detail !== null && detail !== '' ? { detail } : {}) };
     }
@@ -1064,6 +1066,14 @@ export interface WorkflowExportRequest {
   readonly workflow?: string;
 }
 
+/**
+ * Deadline for `workflow export`. It copies or zips a whole artifact folder, which took minutes on
+ * Windows for a logo kit: `DEFAULT_TIMEOUT_MS` is sized for a read and killed it.
+ */
+export const WORKFLOW_EXPORT_TIMEOUT_MS = 5 * 60_000;
+
+const exportContext = (context: CliContext): CliContext => ({ ...context, timeoutMs: context.timeoutMs ?? WORKFLOW_EXPORT_TIMEOUT_MS });
+
 /** `devteam workflow export`, as an array: the destination is the user's own save-dialog choice, replaced without asking again. */
 export function workflowExport(context: CliContext, request: WorkflowExportRequest): Promise<OperationResult<WorkflowExportAnswer>> {
   const problem = folderProblem(request.path) ?? workflowFlagProblem(request.workflow);
@@ -1076,7 +1086,7 @@ export function workflowExport(context: CliContext, request: WorkflowExportReque
   if (request.file !== undefined) args.push('--file', request.file);
   args.push('--to', request.to, '--overwrite', '--path', request.path);
   if (request.workflow !== undefined) args.push('--workflow', request.workflow);
-  return run(context, args, parseWorkflowExport);
+  return run(exportContext(context), args, parseWorkflowExport);
 }
 
 export interface WorkflowWrittenExportRequest {
@@ -1112,7 +1122,7 @@ export function workflowExportWritten(context: CliContext, request: WorkflowWrit
   if (problem !== null) return refused('workflow export', problem);
   if (!isAbsolute(request.to) || request.to.includes('\0')) return refused('workflow export', 'the destination must be an absolute path');
   const args = ['workflow', 'export', '--written', '--to', request.to, '--overwrite', '--path', request.path, '--workflow', request.workflow];
-  return run(context, args, parseWorkflowWrittenExport);
+  return run(exportContext(context), args, parseWorkflowWrittenExport);
 }
 
 export interface WorkflowStreamHandlers {

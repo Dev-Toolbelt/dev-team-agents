@@ -125,8 +125,8 @@ fi
 # eligibility. That script records the measurement and the file:line citations.
 #
 # That script is deliberately NOT called from this gate: its own preflight
-# requires `brew` on PATH, and the runner here is ubuntu-latest. It is a
-# maintainer-run check on a macOS machine with Homebrew, not a CI step.
+# requires `brew` on PATH, which this gate does not set up. release.yml runs it on
+# Linux, with the runner image's Homebrew.
 #
 # So the accurate division is: this gate catches a formula that stopped being
 # parseable, for free, wherever CI runs at all. That is NOT "on every push" — an

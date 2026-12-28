@@ -1820,8 +1820,9 @@ class WindowsLaunchTests(unittest.TestCase):
         self.assertIn("sandbox", seen[0])
         session = headless.build_argv("codex", "layout", ["a b"], None, self.table, self.cwd, "win32")[0]
         self.assertEqual(seen[1][2:], session[1:])
-        self.assertEqual(resolver.call_args.args[0], "codex")
-        self.assertEqual(resolver.call_args.kwargs["avoid"], [str(self.cwd)])
+        launch = resolver.call_args_list[0]  # later lookups are the session's PATH, not the launch
+        self.assertEqual(launch.args[0], "codex")
+        self.assertEqual(launch.kwargs["avoid"], [str(self.cwd)])
 
     def test_a_failed_sandbox_check_starts_no_session(self):
         bad = self._script("import sys; sys.exit(1)")

@@ -68,7 +68,8 @@
  * compaction text joins the compaction context, a Stop message goes to the
  * opencode log via `client.app.log`.
  *
- * On Windows the dispatchers run only under an absolute Git Bash (ADR-0026). Without one nothing is
+ * On Windows the dispatchers run only under an absolute Git Bash (ADR-0026), never a bare bash (WSL's
+ * launcher from PowerShell). Without one nothing is
  * spawned and nothing blocks: the hooks and guards are off. A warning is logged once, 1.x shows a toast,
  * and top sessions get `[DEVTEAM:NO_GIT_BASH]` in the system prompt: the one [DEVTEAM:...] line the
  * plugin writes itself, since no script can run to print it.
@@ -86,12 +87,24 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve, win32 as winPath } from "node:path"
 
-// Hook timeout: 5 seconds max. Prevents slow/broken hooks from freezing opencode.
+// Default hook timeout. Prevents slow/broken hooks from freezing opencode.
 const HOOK_TIMEOUT_MS = 5000
 // The task-board hooks may wait on a session's record lock for up to 10 s (LOCK_TIMEOUT in
 // scripts/lib/devteam/tasks.py); killing the hook first would lose the write it was waiting to
 // make. Their budget therefore outlasts the lock. The lock stays at 10 s.
 const TASK_BOARD_HOOK_TIMEOUT_MS = 12000
+// Windows only: a process start costs 50-100 ms there and a hook starts dozens, several times slower again on a busy
+// machine, where user-prompt-submit.sh outran 12 s (the language and closing rules were lost), post-tool-use.sh outran
+// 5 s and session-start.sh outran 12 s; stop.sh takes about 10 s even on an idle machine. A hook killed early loses its
+// output; a longer limit only delays a slow run.
+// macOS and Linux keep the limits above. The PreToolUse limit is the same everywhere.
+const ON_WINDOWS = process.platform === "win32"
+const SESSION_START_HOOK_TIMEOUT_MS = ON_WINDOWS ? 20000 : HOOK_TIMEOUT_MS
+const USER_PROMPT_HOOK_TIMEOUT_MS = ON_WINDOWS ? 30000 : TASK_BOARD_HOOK_TIMEOUT_MS
+const POST_TOOL_HOOK_TIMEOUT_MS = ON_WINDOWS ? 20000 : HOOK_TIMEOUT_MS
+const STOP_HOOK_TIMEOUT_MS = ON_WINDOWS ? 30000 : TASK_BOARD_HOOK_TIMEOUT_MS
+// The post-tool-use.sh calls that may wait on the record lock (a finished task, a pull-request command).
+const POST_TOOL_TASK_BOARD_TIMEOUT_MS = ON_WINDOWS ? 20000 : TASK_BOARD_HOOK_TIMEOUT_MS
 // The PreToolUse dispatcher runs the task-board sub-script (a lock wait of up to 10 s), then the autopilot guard
 // (its own 5 s budget, after which it refuses, and a 2 s log step for that refusal): 17 s of waiting in the worst
 // legitimate run, plus about a second of process starts. 20 s outlasts that with a margin of two seconds, so the guard
@@ -179,7 +192,7 @@ const GIT_BASH_DEFAULTS = [
   ["LOCALAPPDATA", "Programs", "Git", "bin", "bash.exe"],
 ]
 const NO_GIT_BASH_MESSAGE =
-  "dev-team-agents: Git Bash was not found, so the devteam hooks and guards are OFF. Install Git for Windows (https://git-scm.com/download/win), then restart opencode."
+  "dev-team-agents: Git Bash was not found, so the devteam hooks and guards are OFF. Install Git for Windows (https://git-scm.com/download/win), or put its git.exe on PATH, then restart opencode."
 const NO_GIT_BASH_DIRECTIVE =
   "[DEVTEAM:NO_GIT_BASH] Git Bash was not found, so the devteam hooks and guards are off. Unless you already said so in this conversation, tell the user once in your next reply, and that installing Git for Windows fixes it. Do not install it yourself."
 
@@ -241,7 +254,7 @@ const isAvoided = (path: string, avoid: string[]): boolean =>
 const firstOnPath = (name: string, avoid: string[], pick: (candidate: string) => string | null): string | null => {
   const extensions = (envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
   for (const entry of (envValue("PATH") ?? "").split(";")) {
-    const dir = entry.trim().replace(/^"+|"+$/g, "")
+    const dir = entry.trim().replaceAll('"', "")
     if (!isAbsoluteWindows(dir)) continue
     for (const extension of extensions) {
       const candidate = winPath.join(dir, `${name}${extension}`)
@@ -273,6 +286,15 @@ const bashOfGit = (git: string): string | null => {
   }
   return null
 }
+// A usr\bin\bash.exe started directly leaves the MSYS tools off PATH; the bin\bash.exe of the same install does not.
+const wrapperOf = (bash: string, avoid: string[]): string => {
+  const folder = winPath.dirname(bash)
+  const usr = winPath.dirname(folder)
+  const names = [bash, folder, usr].map((path) => winPath.basename(path).toLowerCase())
+  if (names.join("/") !== "bash.exe/bin/usr") return bash
+  const wrapper = winPath.join(winPath.dirname(usr), "bin", "bash.exe")
+  return isFile(wrapper) && !isAvoided(wrapper, avoid) ? wrapper : bash
+}
 // The default folders are not filtered: they come from the user's environment, not from PATH.
 const inDefaultFolders = (toParts: (parts: string[]) => string[]): string | null => {
   for (const [variable, ...parts] of GIT_BASH_DEFAULTS) {
@@ -285,12 +307,13 @@ const inDefaultFolders = (toParts: (parts: string[]) => string[]): string | null
 }
 const findGitBash = (project: string[]): string | null => {
   const avoid = avoidedFolders(project)
+  const onPath = (hit: string): string | null => (startable(hit) ? wrapperOf(hit, avoid) : null)
   // The bash beside git is filtered too: a link there can point into the project.
   const besideGit = (git: string): string | null => {
     const bash = bashOfGit(git)
     return bash && !isAvoided(bash, avoid) ? bash : null
   }
-  return firstOnPath("bash", avoid, startable)
+  return firstOnPath("bash", avoid, onPath)
     ?? firstOnPath("git", avoid, besideGit)
     ?? inDefaultFolders((parts) => parts)
 }
@@ -457,15 +480,18 @@ const server: Plugin = async ({ client, directory }) => {
     gitBash ??= findGitBash([directory, root()])
     return gitBash
   }
-  // Once per plugin session. `tui.showToast` is the 1.x SDK's; the 2.x client built below has none, so
-  // there the system prompt line and the log are what is left. Not awaited: a notice never holds up or fails a tool call.
+  // Once per plugin session. `tui.showToast` is the 1.x SDK's, and there stderr also gets the line, for
+  // `opencode run`. The 2.x client built below has no `tui` and its log is stderr. Not awaited: a notice never holds up or fails a tool call.
   let noBashReported = false
   const reportNoBash = (): void => {
     if (noBashReported) return
     noBashReported = true
     void warn(NO_GIT_BASH_MESSAGE)
+    const tui: any = (client as any).tui
+    if (typeof tui?.showToast !== "function") return
+    console.warn(NO_GIT_BASH_MESSAGE)
     Promise.resolve()
-      .then(() => (client as any).tui?.showToast?.({ body: { title: "dev-team-agents", message: NO_GIT_BASH_MESSAGE, variant: "warning", duration: 15000 } }))
+      .then(() => tui.showToast({ body: { title: "dev-team-agents", message: NO_GIT_BASH_MESSAGE, variant: "warning", duration: 30000 } }))
       .catch(() => {})
   }
 
@@ -845,7 +871,7 @@ const server: Plugin = async ({ client, directory }) => {
         // so the hook reads it as a fresh start, exactly as it did with no payload.
         const startId: unknown = (event as any).properties?.info?.id ?? (event as any).properties?.sessionID
         const startPayload = typeof startId === "string" ? JSON.stringify({ session_id: startId, sessionID: startId }) : undefined
-        await safe("session-start", () => runHook(`${hooksDir()}/session-start.sh`, startPayload))
+        await safe("session-start", () => runHook(`${hooksDir()}/session-start.sh`, startPayload, SESSION_START_HOOK_TIMEOUT_MS))
       }
       if ((event as any).type === "session.compacted") {
         const properties: any = (event as any).properties ?? {}
@@ -862,7 +888,7 @@ const server: Plugin = async ({ client, directory }) => {
         await safe("stop", async () => {
           const { stdin, cleanup } = await buildContextPayload(event.properties.sessionID)
           try {
-            const r = await runHook(`${hooksDir()}/stop.sh`, stdin, TASK_BOARD_HOOK_TIMEOUT_MS)
+            const r = await runHook(`${hooksDir()}/stop.sh`, stdin, STOP_HOOK_TIMEOUT_MS)
             // Exit 2 is a prompt for the model (session summary, ADR gap, agent lint). opencode's
             // idle event cannot continue the turn, so the message is logged rather than lost.
             const message = (r.stderr.trim() || r.stdout.trim()).slice(0, 4000)
@@ -938,7 +964,7 @@ const server: Plugin = async ({ client, directory }) => {
           cwd: directory,
           args: known,
         })
-        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, HOOK_TIMEOUT_MS))
+        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, POST_TOOL_HOOK_TIMEOUT_MS))
         return
       }
       if (input.tool === "bash" || PR_TOOL_RE.test(input.tool)) {
@@ -961,7 +987,7 @@ const server: Plugin = async ({ client, directory }) => {
           ...(exit !== undefined ? { exit_code: exit } : {}),
           output: text,
         })
-        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, isPrCall ? TASK_BOARD_HOOK_TIMEOUT_MS : HOOK_TIMEOUT_MS))
+        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, isPrCall ? POST_TOOL_TASK_BOARD_TIMEOUT_MS : POST_TOOL_HOOK_TIMEOUT_MS))
         return
       }
       // The user's answer to the question tool: a chosen canonical `Autopilot — …` option arms a run
@@ -988,7 +1014,7 @@ const server: Plugin = async ({ client, directory }) => {
           ...(known && typeof known === "object" ? { tool_input: known } : {}),
           output: answer.slice(-OUTPUT_KEPT),
         })
-        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, HOOK_TIMEOUT_MS))
+        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, POST_TOOL_HOOK_TIMEOUT_MS))
         return
       }
       // Only a subagent's report can carry a review result; every other tool stays free.
@@ -1010,7 +1036,7 @@ const server: Plugin = async ({ client, directory }) => {
         output: output.output,
         ...(await childAgent((output as any).metadata)),
       })
-      await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS))
+      await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, POST_TOOL_TASK_BOARD_TIMEOUT_MS))
     },
 
     // ADR-0089: while an autopilot run is active an approval prompt is logged and denied, never allowed.
@@ -1058,7 +1084,7 @@ const server: Plugin = async ({ client, directory }) => {
       // `prompt` last: the bash gate only looks at what follows that key.
       const payload = JSON.stringify({ session_id: input.sessionID, prompt: text })
       await safe("user-prompt-submit", async () => {
-        const r = await runHook(`${hooksDir()}/user-prompt-submit.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS)
+        const r = await runHook(`${hooksDir()}/user-prompt-submit.sh`, payload, USER_PROMPT_HOOK_TIMEOUT_MS)
         // opencode drops a chat.message hook's stdout, where Claude Code and Codex add it to the
         // context. The language directive (user-prompt-submit/04-language.sh) is kept per session
         // and handed to the system prompt below instead.
@@ -1501,5 +1527,8 @@ const setup = async (ctx: any) => {
   })()
   return () => controller.abort()
 }
+
+// A property, not a named export: opencode 1.x reads every export as a plugin. The tests use it.
+Object.assign(server, { findGitBash })
 
 export default { id: "dev-team-agents", setup, server }

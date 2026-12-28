@@ -1,9 +1,9 @@
 # ADR-0028: The devteam CLI installs with its dependencies on Windows and macOS
 
 **Date:** 2026-10-02  
-**Status:** Accepted  
+**Status:** Accepted; tap publish amended 2026-12-28 by ADR-0134  
 **Deciders:** dev-team-agents maintainers  
-**Amended by:** [ADR-0121](0121-cli-installers-activate-a-newer-bundled-framework-and-sync-reports-every-remedy.md) — § 1 `payload\`: an installer now activates its bundled version when it is newer than `current` and syncs; it never downgrades
+**Amended by:** [ADR-0121](0121-cli-installers-activate-a-newer-bundled-framework-and-sync-reports-every-remedy.md) — § 1 `payload\`: an installer now activates its bundled version when it is newer than `current` and syncs; it never downgrades; [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md) — tap publish: the verify job runs on Linux
 
 ## Context
 
@@ -97,6 +97,7 @@ The CLI imports only the standard library, so any CPython 3.9+ runs it.
      diff before it lands" on purpose: the verify job is the stronger check. The repository's copy
      stays a template and is never bumped (amended 2026-11-30: the in-repo bump PR was removed,
      because the org forbids Actions from creating PRs and main's tests require the template).
+     > **Amended 2026-12-28 by [ADR-0134](0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md).** The verify job runs on `ubuntu-latest`. Installing the formula on macOS is an optional manual check.
    - A `vX.Y.Z` release must stay GitHub's "latest": `devteam update`, `install.sh` and the update
      check read `releases/latest`. The app's `app-v*` releases are therefore published as
      pre-releases not marked latest (`app/README.md`). The new code paths also pick the newest

@@ -102,7 +102,7 @@ function Results({ applied }: { applied: GitCleanup }) {
             <span className="text-muted-foreground">{result.kind}</span>
             <span className="break-all font-mono">{result.name}</span>
             {result.status !== 'done' && (result.reason !== null || result.detail !== null) ? (
-              <span className="text-xs text-muted-foreground">
+              <span className="break-all text-xs text-muted-foreground">
                 {cleanupReasonText(result.reason, t)}
                 {result.detail !== null ? <> {result.detail}</> : null}
               </span>

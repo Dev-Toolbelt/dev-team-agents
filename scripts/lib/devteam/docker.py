@@ -2092,23 +2092,57 @@ def _under(path, prefix):
     return path == prefix or path.startswith(prefix.rstrip("/") + "/")
 
 
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:(?:/|$)")
+_DEVICE_PREFIX = re.compile(r"^//[?.]/(?=[A-Za-z]:)")
+
+
+def _windows_form(text):
+    """The normalised, forward-slashed form of a drive or UNC path; ``None`` for any other path."""
+    text = _DEVICE_PREFIX.sub("", text)
+    if not (_DRIVE_PATH.match(text) or (text.startswith("//") and text[2:3] not in ("", "/"))):
+        return None
+    return ntpath.normpath(text).replace("\\", "/")
+
+
+def _inside(path, working_dir):
+    """Whether the normalised bind source ``path`` is the checkout or lies under it."""
+    text = (working_dir or "").replace("\\", "/")
+    windows = _windows_form(path)
+    wd = _windows_form(text)
+    if windows is None or wd is None:
+        if not (path.startswith("/") and text):
+            return False
+        return _under(path, posixpath.normpath(text))
+    if not _under(windows.lower(), wd.lower()):
+        return False
+    # A junction or symlink below the checkout may point anywhere; only a Windows host can resolve it.
+    if not _is_windows():
+        return True
+    real, root = norm(windows.replace("/", "\\")), norm(wd.replace("/", "\\"))
+    return real is not None and (real == root or within(real, root))
+
+
 def _mount_flags(source, working_dir):
     """``[(flag, detail)]`` for one bind source: at most one, the most specific that applies."""
     text = source.replace("\\", "/")
     if text.lower().startswith(("//./pipe/", "//?/pipe/")):
         return [("npipe_mount", _safe(source, 200))]
-    if source.rstrip("/") == "":
+    windows = _windows_form(text)
+    if text.rstrip("/") == "" or (windows is not None and re.fullmatch(r"[A-Za-z]:/?", windows)):
         return [("host_root_mount", None)]
     if source.endswith("docker.sock"):
         return [("docker_socket_mount", None)]
-    path = posixpath.normpath(text) if text.startswith("/") else text
+    path = windows or (posixpath.normpath(text) if text.startswith("/") else text)
     if path.endswith(".sock") or any(_under(path, p) for p in RUN_PREFIXES):
         return [("socket_mount", _safe(source, 200))]
-    wd = posixpath.normpath((working_dir or "").replace("\\", "/")) if working_dir else None
-    if wd and path.startswith("/") and _under(path, wd):
+    if _inside(path, working_dir):
         return []
     home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
-    if any(_under(path, p) for p in SENSITIVE_PREFIXES) or (home and _under(path, home)):
+    if windows is not None:
+        sensitive = bool(home) and _under(windows.lower(), home.lower())
+    else:
+        sensitive = any(_under(path, p) for p in SENSITIVE_PREFIXES) or bool(home and _under(path, home))
+    if sensitive:
         return [("sensitive_mount", _safe(source, 200))]
     return [("bind_outside_checkout", _safe(source, 200))]
 
@@ -2180,7 +2214,12 @@ def _service_risks(label, service, working_dir, bound_volumes, found):
         context = build.get("context") if isinstance(build, dict) else build
         detail = "."
         if isinstance(context, str) and context:
-            detail = os.path.relpath(context, working_dir) if os.path.isabs(context) else context
+            detail = context
+            if os.path.isabs(context):
+                try:
+                    detail = os.path.relpath(context, working_dir)
+                except ValueError:  # Windows: another drive, or a UNC share
+                    pass
         found.add((label, "build", _safe(detail, 200)))
         if isinstance(build, dict):
             if build.get("ssh"):
@@ -2246,7 +2285,7 @@ class _Unparseable(Exception):
 
 
 def _is_remote_ref(ref):
-    if "://" in ref or ("@" in ref and ":" in ref):
+    if "://" in ref or ("@" in ref and ":" in ref and not re.match(r"^[A-Za-z]:[\\/]", ref)):
         return True
     return re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:(?![\\/])", ref) is not None and not re.match(r"^[A-Za-z]:[\\/]", ref)
 

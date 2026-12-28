@@ -49,4 +49,4 @@ Beside the doc. The workflow engine reads it to build the approval step and reje
 | `thesis` | Plain text, one sentence, at most 240 characters |
 | `folder` | Exactly `direction-<id>`, and that folder exists |
 
-Plain text only — no HTML, no Markdown: the app shows it as text. Labels and theses match the doc's Directions section word for word. Validate the file with `python3 -c` (`json.load` plus the rules above) before reporting.
+Plain text only — no HTML, no Markdown: the app shows it as text. Labels and theses match the doc's Directions section word for word. Validate the file with `python3 -X utf8 -c` (`json.load` plus the rules above) before reporting.

@@ -103,8 +103,9 @@ every other branch is covered by `pull_request` only, and a tag runs no CI. So a
 branch with no open PR gets no CI at all, and the accurate coverage for every
 gate in this document is **every pull request, plus pushes to `main`**. A tag
 points at a commit of `main` that already ran it: `release.yml`'s `ci-passed`
-job waits for that run to end green before anything is built, and
-`release.yml`'s `tag-name` job checks the tag's name (only names its trigger matches).
+job requires the `macos-gate` commit status and then waits for that run to end green
+before anything is built, and `release.yml`'s `tag-name` job checks the tag's name (only
+names its trigger matches).
 `ci.yml`'s own header states that trade-off and how to opt in (open a draft PR). An
 earlier version of this file said "on every push" in four places; it was simply false.
 
@@ -175,7 +176,7 @@ put the demo account in the repository-level secrets, which the release jobs rea
 
 | Release | You push | The workflow produces | You do by hand |
 |---------|----------|-----------------------|----------------|
-| Framework + CLI | `vX.Y.Z` | the macOS verification, the tap publish, the Windows CLI installers on the release, and the CLI's **winget manifests** (validated) as the artifact `winget-manifests-Devteam-X.Y.Z` | submit the winget manifests (below) |
+| Framework + CLI | `vX.Y.Z` | the formula check (on Linux), the tap publish, the Windows CLI installers on the release, and the CLI's **winget manifests** (validated) as the artifact `winget-manifests-Devteam-X.Y.Z` | submit the winget manifests (below) |
 | Desktop app | `app-vX.Y.Z` (must equal `app/package.json`'s `version`; `release-guard.mjs` enforces it) | the dmg and NSIS installers, `SHA256SUMS.txt`, a GitHub release (prerelease unless **both** platforms are verified signed). Only if the dmg passed `stapler` + `spctl`: the cask as `homebrew-cask-devteam-app`. Only if every installer verified Authenticode `Valid`: `winget-manifests-DevteamApp-X.Y.Z` | copy the cask to `Casks/devteam-app.rb` in the tap; submit the app's winget manifests **after** the CLI's (its manifest depends on `DevToolbelt.Devteam`) |
 
 ### Submitting to winget (manual, the exact command)
@@ -201,10 +202,10 @@ creates the package; the app's follows once `DevToolbelt.Devteam` is accepted.
 | `homebrew/devteam-app.rb` | Cask for the desktop app's signed, notarised `.dmg` | Still unpublishable, for a narrower reason than before: the app exists (`app/`, ADR-0015) and builds an **unsigned** `.dmg`; no signed, notarised artifact and no real version exist. Its macOS floor and bundle id are no longer guesses — both are now read from `app/electron-builder.yml` (see the row below). `ruby -c` is the only **CI** check that touches it, and it passes. `brew style` has been run on it by hand and reports four unfixed cask-cop findings — see § Verification. |
 | `winget/manifests/d/DevToolbelt/DevteamApp/0.0.0/` | winget multi-file manifest (version, installer, locale) for the **desktop app** | **M4.3 closeout.** Scaffold at a placeholder version, same discipline as the CLI's manifest. `InstallerType: nullsoft` is a **decided** shape (NSIS, per-user, unsigned-by-configuration — see [the Windows-app section](#the-windows-app-installer-shape--decided) below and `app/electron-builder.yml`'s `win`/`nsis` blocks), not a placeholder like the CLI's still-undecided `exe`. Still no Authenticode certificate to sign it with, and no Windows build has ever been produced. Contract-checked in CI; never through `winget validate`. |
 | `winget/manifests/d/DevToolbelt/Devteam/0.0.0/` | winget multi-file manifest (version, installer, locale) for the CLI | Scaffold at a placeholder version — no Windows installer exists to point at. Contract-checked in CI; never through `winget validate`. |
-| `verify-formula-locally.sh` | Exercises `devteam.rb` end to end through a real Homebrew (see Verification below) | Run and passing on macOS with Homebrew 7.0.6. Needs `brew` on PATH and Homebrew ≥ 7; the `packaging` job runs on `ubuntu-latest`, which has no Homebrew, so it is not run there. That is a cost choice, not an impossibility — Homebrew runs on Linux too, and `release.yml` runs this very script on a `macos-15` runner. |
+| `verify-formula-locally.sh` | Exercises `devteam.rb` end to end through a real Homebrew (see Verification below) | Run and passing on macOS with Homebrew 7.0.6. Needs `brew` on PATH and Homebrew ≥ 7. The `packaging` job does not run it, to keep the PR gate short; `release.yml` runs it on `ubuntu-latest`, where the image ships Homebrew outside `PATH`. It passed there on 2026-12-28 against v2.60.1. |
 | `../.github/scripts/ci/04-packaging.sh` | The CI gate for this directory: `ruby -c` on both formulas, plus the winget manifest contract | Runs on every pull request and on pushes to `main`/tags (the `packaging` job in `ci.yml`). Two advisories fire today, deliberately — see below. |
 | `../.github/scripts/release/bump-homebrew-formula.sh` | Rewrites the formula's `url`/`sha256` to a released tag and digest | Covered by `tests/test_release_bump.py` (23 tests, green). The **workflow** that calls it has still never run. |
-| `../.github/workflows/release.yml` | On a `vX.Y.Z` tag push, downloads that tag's release tarball, hashes it, rewrites a copy of the formula (the repo's stays a template), uploads the rewritten formula as an artifact, then on `macos-15` asserts that artifact's `url`/`sha256` against the computed digest and that nothing else in the file changed, and brew-installs it against the real tarball | Automated; first ran on v2.51.0. **The `macos-15` job gates the tap**: `publish-homebrew-tap` needs it. No PR is opened. |
+| `../.github/workflows/release.yml` | On a `vX.Y.Z` tag push, downloads that tag's release tarball, hashes it, rewrites a copy of the formula (the repo's stays a template), uploads the rewritten formula as an artifact, then on `ubuntu-latest` asserts that artifact's `url`/`sha256` against the computed digest and that nothing else in the file changed, and brew-installs it against the real tarball | Automated; first ran on v2.51.0, when the install ran on macOS. The install on Linux (ADR-0134) passed on 2026-12-28 in a temporary workflow, not yet in this one. **That job gates the tap**: `publish-homebrew-tap` needs it. No PR is opened. |
 | `../.github/workflows/winget-manifests.yml` | Reusable workflow: renders a winget scaffold at the real version with the digests from the release's `SHA256SUMS.txt`, runs the `04-packaging.sh` winget gate over it, uploads it, and runs `winget validate` on `windows-latest` | Written, never run. The renderer is tested (`tests/test_release_render.py`); the Windows job is not |
 | `../.github/scripts/release/render-winget-manifests.py`, `render-app-cask.py` | The renderers behind that workflow and the app's cask job | `tests/test_release_render.py` drives both, and runs the real gate over the rendered winget tree |
 | `../.github/scripts/release/verify-mac-notarised.sh`, `stamp-code-signed.cjs` | Mounts the dmg and runs `codesign`, `stapler validate`, `spctl`; flips `CODE_SIGNED` in the CI working copy only | The negative path was run locally (an ad-hoc-signed dmg fails all but the first check, exit 1). The positive path needs a notarised build and has never run |
@@ -256,12 +257,11 @@ neither replaces the other:
 | | `tests/test_packaging.py` | `verify-formula-locally.sh` |
 |---|---|---|
 | What it is | The CI-portable **proxy**: it parses the formula's `install` block, stages exactly the paths that block names, applies the same `inreplace` shebang rewrite by hand, and runs the staged CLI | The **real thing**: a real `brew install` of the real formula through a real Homebrew |
-| Where it runs | Every pull request and every push to `main`/tags, on Linux, no Homebrew needed | Anywhere `brew` is on PATH at Homebrew ≥ 7 — a maintainer's macOS machine today, and `release.yml`'s `macos-15` runner on a tag |
-| What it cannot see | Anything Homebrew itself does — dependency resolution, digest verification, `brew audit`'s rules, `bin.install_symlink` | Nothing; but it is not on the `ubuntu-latest` runner the PR gate uses |
+| Where it runs | Every pull request and every push to `main`/tags, on Linux, no Homebrew needed | Anywhere `brew` is on PATH at Homebrew ≥ 7 — a maintainer's macOS machine, and `release.yml`'s `ubuntu-latest` runner on a tag |
+| What it cannot see | Anything Homebrew itself does — dependency resolution, digest verification, `brew audit`'s rules, `bin.install_symlink` | Nothing on the system it runs on; but the PR gate does not run it, and no CI job runs it on macOS |
 
-The proxy exists because the PR gate runs on `ubuntu-latest`, which ships no
-Homebrew, and putting the real thing on every PR would mean a macOS runner per
-PR — a cost choice, not an impossibility. The real thing exists because the proxy
+The proxy exists because a real `brew install` on every PR would lengthen the PR
+gate — a cost choice, not an impossibility. The real thing exists because the proxy
 assumes Homebrew behaves as the formula expects. Delete either and a whole class
 of formula breakage stops being caught before a user hits it.
 
@@ -471,12 +471,18 @@ shipped without anyone noticing it doesn't match the actual artifact.
 ### 1. Cut the release the same way as always
 
 ```bash
+git push origin main
 git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
+Push `main` first and the tag second, as two commands, from the Mac where the pre-push hook is
+installed. The hook refuses a tag whose commit is not on the remote's `main`, and it posts the
+`macos-gate` status the release needs. Setup and recovery: `CLAUDE-md/push-and-ci.md` § Local macOS
+Gate.
+
 **Expected output:** `release.yml` triggers on the push; its `tag-name` job validates the tag
-shape and nothing builds until its `ci-passed` job sees the
+shape and nothing builds until its `ci-passed` job finds the `macos-gate` status and sees the
 CI run of `main` for the tagged commit end green. Tag a commit of `main` that CI
 ran on; the tag itself does not run CI. (An app release is tagged `app-vX.Y.Z`
 instead; `tag-name` accepts both shapes, and every framework job skips on an
@@ -488,26 +494,29 @@ creates it, and the app's "Install the CLI" accepts only a release whose author 
 never offered. Turn on immutable releases once per repository, so a published asset cannot be
 swapped afterwards.
 
-### 2. Watch the macOS job
+### 2. Watch the formula check
 
 The first job downloads the tag's tarball, hashes it and runs
 `bump-homebrew-formula.sh` on a copy of the formula, handed on as an artifact. Nothing is
 committed back to this repository: `packaging/homebrew/devteam.rb` stays a template on main
-(the placeholders below are permanent there), and the tap is the one published copy. The macOS job (`macos-15`, which first makes sure Homebrew is >= 7) then downloads the formula the bump job uploaded, asserts its
+(the placeholders below are permanent there), and the tap is the one published copy. The check job (`ubuntu-latest`, with the Homebrew the image ships) then downloads the formula the bump job uploaded, asserts its
 `url` and `sha256` equal the digest that job computed, that the url ends in this
 tag, and that **nothing else in the file changed** (both files normalised and
 diffed) — then runs `verify-formula-locally.sh` in release mode against that exact
 URL and digest: a real `brew install` of the formula the tap will receive.
 
-**Expected output:** a green `macos-15` check on the release run.
+**Expected output:** a green `Check the rewritten formula's bytes, then brew-install against the real
+tarball` job on the release run. Nothing in it installs on macOS. To check that before a release, run
+`bash packaging/verify-formula-locally.sh` on a Mac; it is optional.
 
-> **That check gates the tap:** `publish-homebrew-tap` needs it. And neither job has ever executed: the bump logic is
-> covered by `tests/test_release_bump.py`, the Actions run itself by nothing.
+> **That check gates the tap:** `publish-homebrew-tap` needs it. Both jobs ran on v2.51.0,
+> with the install on macOS. The install on Linux passed on 2026-12-28 in a
+> temporary workflow; this job first runs there at the next framework tag.
 
-### 3. Publish to the tap (automated, after the macOS verification passes)
+### 3. Publish to the tap (automated, after the formula check passes)
 
 `release.yml`'s `publish-homebrew-tap` job copies the formula the bump job produced —
-the bytes the macOS job installed and tested — to `Formula/devteam.rb` in
+the bytes the check job verified — to `Formula/devteam.rb` in
 `Dev-Toolbelt/homebrew-devteam` and pushes it (to the tap's default branch; an empty tap
 gets `main`). Without `HOMEBREW_TAP_TOKEN` it **fails** with a message naming the secret;
 then do it by hand:
@@ -586,10 +595,10 @@ be promoted to blocking: once a release has actually gone out through that chann
 
 ### Needs Homebrew ≥ 7 on PATH
 
-Not macOS specifically — Homebrew runs on Linux and installs formulae there. What
-this needs is `brew`, which the `ubuntu-latest` runner the `packaging` job uses does
-not have. `release.yml` runs this same script on a `macos-15` runner, so keeping
-it out of the PR gate is a cost choice, not an impossibility.
+Not macOS specifically — Homebrew runs on Linux and installs formulae there.
+`release.yml` runs this same script on `ubuntu-latest`, with the Homebrew the image
+ships outside `PATH`, so keeping it out of the PR gate is a cost choice, not an
+impossibility.
 
 ```bash
 # Real brew style + audit --formula + audit --strict --online +
@@ -723,10 +732,10 @@ belong in this table.
 | Item | Why it cannot be verified from this repository |
 |------|--------------------------------------------------|
 | `brew install` from a **published tap** | There is no `homebrew-devteam` tap repository. `verify-formula-locally.sh` removes the *tap-less* obstacle: Homebrew 7 rejects a formula file that is **not inside a tap** ("Homebrew requires formulae to be in a tap"), and separately disables `brew audit <path>` outright in favour of `brew audit <name>`, and refuses to load a formula from an untrusted tap. So the script creates a throwaway tap, trusts it inside a sandboxed `trust.json`, and installs from a path **inside that tap** — `brew install --build-from-source <tap>/Formula/devteam.rb` is a file-path install and it works, because the path is in a tap. What that cannot reach is the published path: nobody has ever run `brew tap` against a real repository and installed this formula from it |
-| `brew install` of a **real release tarball** | The formula's `url` and `sha256` are still placeholders, and no release tarball exists for any digest to describe. The local verification installs from `git archive … HEAD` — committed sources, the same file layout but not the same bytes GitHub's codeload serves. Worth naming precisely, because it is the gap inside the gap: the recorded run packaged **committed** sources while testing a formula copy whose own edits were **uncommitted**, so what was installed and what was audited did not come from the same tree state. `release.yml`'s `macos-15` job closes the codeload half on the first tag that is pushed |
-| `release.yml` itself running end to end | It ran on v2.51.0: the bump, the `macos-latest` verification, the tap publish, the Windows CLI installers and the CLI's winget manifests passed. The rewrite logic lives in `bump-homebrew-formula.sh` with its tests. The `macos-15` job gates the tap: `publish-homebrew-tap` needs it, and no PR is opened |
+| `brew install` of a **real release tarball** | The formula's `url` and `sha256` are still placeholders, and no release tarball exists for any digest to describe. The local verification installs from `git archive … HEAD` — committed sources, the same file layout but not the same bytes GitHub's codeload serves. Worth naming precisely, because it is the gap inside the gap: the recorded run packaged **committed** sources while testing a formula copy whose own edits were **uncommitted**, so what was installed and what was audited did not come from the same tree state. `release.yml`'s formula check installs from the real tarball, so it covers the codeload half on every tag |
+| `release.yml` itself running end to end | It ran on v2.51.0: the bump, the `macos-latest` verification, the tap publish, the Windows CLI installers and the CLI's winget manifests passed. The rewrite logic lives in `bump-homebrew-formula.sh` with its tests. The install has since moved to `ubuntu-latest` (ADR-0134), where the verify script passed against v2.60.1 in a temporary workflow; the job itself first runs there at the next tag. It gates the tap: `publish-homebrew-tap` needs it, and no PR is opened |
 | macOS code signing and notarisation of the app | The wiring exists (`electron-builder.yml`, `after-build.cjs`, `app-build-mac`) but needs an Apple Developer ID and notarisation credentials — account-level access this environment does not have and should not be given. Whether electron-builder 26.15.3 notarises by default from the `APPLE_*` variables with `mac.notarize` unset, and whether its default entitlements pass notarisation, are read from its documentation, not run |
-| The `app-*` jobs and the `winget-*` jobs | Never executed. Specifically unconfirmed: that `winget` exists on `windows-latest` and validates ManifestVersion 1.10.0; that `winget validate` accepts the `PackageDependencies` shape; that `Homebrew` on `macos-15` can be brought to >= 7 with one `brew update`; that `choco install nsis --version 3.13.0` resolves; the draft-then-publish flow against the immutable-releases setting; the `CODE_SIGNED` stamp; the unpinned `actions/setup-node@v4` (the other actions are SHA-pinned) |
+| The `app-*` jobs and the `winget-*` jobs | Never executed. Specifically unconfirmed: that `winget` exists on `windows-latest` and validates ManifestVersion 1.10.0; that `winget validate` accepts the `PackageDependencies` shape; that the Homebrew on the `ubuntu-latest` image is >= 7; that `choco install nsis --version 3.13.0` resolves; the draft-then-publish flow against the immutable-releases setting; the `CODE_SIGNED` stamp; the unpinned `actions/setup-node@v4` (the other actions are SHA-pinned) |
 | `brew audit --cask` on the rendered cask | Not run anywhere: the render job checks `ruby -c` only. Run it on the tap once a notarised cask exists |
 | The app's own signing banner | `app/src/main/build-info.ts` keeps `CODE_SIGNED = false`; the release jobs flip it in the CI working copy for a credentialed build. That makes the packaged app say "signed" only if the job's verification passes — but the mechanism is a text substitution nobody has run in CI |
 | `brew audit --cask` / any install of `devteam-app.rb` | The app now exists and builds, so the reason has moved: what is absent is a **signed, notarised** `.dmg` at a real version, published at a `url` that resolves. An unsigned local build cannot stand in — `brew audit --cask` verifies a Developer ID signature and a notarisation ticket, which an ad-hoc-signed build does not have, so the audit's correct verdict on it is *reject*. The cask also still points at a 404 and carries `sha256 "NO_RELEASE_SHA256_DOES_NOT_EXIST_YET"`. **Static checking is not blocked, and is not clean:** `brew style` on the cask reports four genuine cask-cop findings today (`Cask/StanzaOrder` ×2, `Cask/StanzaGrouping`, `Cask/ArrayAlphabetization`), all unfixed — see § Verification. What is no longer unverified: the macOS floor and the bundle id, both now read off `app/electron-builder.yml` and the pinned Electron's `Info.plist` rather than guessed |

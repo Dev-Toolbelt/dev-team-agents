@@ -10,7 +10,8 @@ from the real parser (never a hardcoded list, which goes stale the moment a
 command is added or renamed) and runs the parts of the contract that hold
 universally, against three store states. This module pins the discovery and the surfaces
 below; the sweep itself is one module per store state (`test_json_contract_sweep_*.py`, built on
-`json_contract_support.py`), so a CI shard can run the three at once.
+`json_contract_support.py`), the installed-bound state split into several, so a CI shard can run
+them at once.
 
 It also pins two surfaces that this sweep exists to guard, but that are new
 enough to have no dedicated coverage yet: `devteam catalog` (ADR-0011's
@@ -21,6 +22,7 @@ numbers a client reads before it writes to the store).
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -37,6 +39,7 @@ from devteam import compat, creds, errors, global_plugins, integrations, paths, 
 
 # AGENT_FACING_KEYS is re-exported: test_integrations reads it from this module.
 from json_contract_support import AGENT_FACING_KEYS, ContractSweepBase, VALID_EXIT_CODES, discover_commands  # noqa: F401
+from json_contract_support import BOUND_PARTS, SKIP_INVOCATION
 
 
 class DiscoveryTest(unittest.TestCase):
@@ -92,6 +95,41 @@ class DiscoveryTest(unittest.TestCase):
             self.assertIsNotNone(
                 handler_for(parser, leaf), "{} has no handler".format(" ".join(leaf))
             )
+
+
+class BoundSweepPartsTest(unittest.TestCase):
+    """The installed-bound sweep is spread over modules; together they must miss nothing."""
+
+    @staticmethod
+    def _swept_by(part):
+        """Run the part module's own test with the CLI stubbed out; return what it invoked."""
+        # A missing module raises here.
+        module = importlib.import_module("test_json_contract_sweep_bound_{}".format(part))
+        case = getattr(module, "ContractSweepBound{}Test".format(part))(
+            "test_sweep_against_an_installed_and_bound_project"
+        )
+        invoked = []
+
+        def record(_cwd, *args):
+            if args[-1] == "--json":
+                invoked.append(args[:-1])
+            return 0, "", ""
+
+        with unittest.mock.patch.object(case, "install_version", create=True), unittest.mock.patch.object(
+            case, "_fresh_bound_project"
+        ), unittest.mock.patch.object(case, "run_cli_in", side_effect=record):
+            getattr(case, case._testMethodName)()
+        return invoked
+
+    def test_the_parts_cover_every_command_exactly_once(self):
+        swept = []
+        for part in range(1, BOUND_PARTS + 1):
+            invoked = self._swept_by(part)
+            self.assertTrue(invoked, "bound sweep part {} sweeps no command".format(part))
+            swept.extend(invoked)
+        # Not sweep_commands(): the parts are cut from it, so its own filtering bug would pass.
+        leaves, _groups = discover_commands()
+        self.assertEqual(sorted(swept), sorted(leaf for leaf in leaves if leaf not in SKIP_INVOCATION))
 
 
 class CredGetJsonRefusalTest(StoreTestCase):

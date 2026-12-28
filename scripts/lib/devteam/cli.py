@@ -29,7 +29,7 @@ from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from . import nocwd
 from .console import stdin_is_console as _stdin_is_console
-from .output import Emitter
+from .output import ClosedPipe, Emitter
 
 PROGRAM = "devteam"
 
@@ -4278,6 +4278,30 @@ def _ensure_utf8_stdio():
 
 
 def main(argv=None, stdout=None, stderr=None):
+    try:
+        code = _main(argv, stdout, stderr)
+        if stdout is None and sys.stdout is not None:
+            Emitter().flush()  # here, not at interpreter exit, where a closed pipe prints a traceback
+        return code
+    except ClosedPipe:
+        if stdout is None:
+            _discard_stdout()
+        return 1
+
+
+def _discard_stdout():
+    """Point stdout at the null device, so the interpreter's last flush has somewhere to go."""
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null, sys.stdout.fileno())
+        finally:
+            os.close(null)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _main(argv, stdout, stderr):
     # The emitter is built before parsing so a parse error can still honour
     # `--json`; argv is scanned directly because argparse has not run yet.
     if stdout is None and stderr is None:
@@ -4441,6 +4465,8 @@ def main(argv=None, stdout=None, stderr=None):
     except KeyboardInterrupt:
         emitter.warn("interrupted")
         return 130
+    except ClosedPipe:
+        raise
     except OSError as exc:
         return emitter.fail(
             EnvError(

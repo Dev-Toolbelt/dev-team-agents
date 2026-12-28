@@ -141,6 +141,8 @@ fi
 # and must reach `find` as-is. An unquoted list here would be re-globbed against
 # the working tree, which this repository has been bitten by before.
 SHELLCHECK_TARGETS=(scripts helpers .github/scripts packaging)
+# The git hooks carry no .sh suffix, so they are selected by their folder.
+SHELLCHECK_FILES=(-type f '(' -name '*.sh' -o -path 'helpers/git-hooks/*' ')')
 
 # Preconditions are part of the check, not a third tier. A missing target
 # directory and an empty target set both mean the gate did not lint what its
@@ -160,7 +162,7 @@ shellcheck_targets() {
   fi
   # Counted by NUL bytes from -print0, so the number is right even for a
   # filename containing spaces or newlines.
-  count="$(find "${SHELLCHECK_TARGETS[@]}" -name '*.sh' -print0 \
+  count="$(find "${SHELLCHECK_TARGETS[@]}" "${SHELLCHECK_FILES[@]}" -print0 \
     | tr -dc '\000' | wc -c | tr -d '[:space:]')" || return 2
   if [ "${count:-0}" -eq 0 ]; then
     echo "  no *.sh found under: ${SHELLCHECK_TARGETS[*]} — linting nothing is not passing."
@@ -168,7 +170,7 @@ shellcheck_targets() {
   fi
   echo "  ${count} shell script(s) under: ${SHELLCHECK_TARGETS[*]}"
   # -exec … + passes filenames as argv, so no path is ever word-split.
-  find "${SHELLCHECK_TARGETS[@]}" -name '*.sh' \
+  find "${SHELLCHECK_TARGETS[@]}" "${SHELLCHECK_FILES[@]}" \
     -exec shellcheck -x --source-path=SCRIPTDIR {} +
 }
 blocking "shellcheck ${SHELLCHECK_TARGETS[*]}" shellcheck_targets

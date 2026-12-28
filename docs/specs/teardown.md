@@ -102,6 +102,15 @@ New skip reasons, checked after `dirty` and before the idle rule, and again righ
 - An agent or editor whose working directory cannot be read could be anywhere: the process check counts as not
   run (`processes_checked: false`), and paths where one was found still read `session_active`.
 
+Git cleanup on Windows also reports these reasons for a worktree folder, from the rename probe (ADR-0125 Amendment):
+
+| `reason` | When |
+|---|---|
+| `in_use` | The probe's rename is refused because a process holds the folder; nothing is removed |
+| `restore_failed` | The folder was renamed away and the rename back still fails after about 4 s of retries; reported at once |
+| `partially_removed` | `git worktree remove` failed after some files were deleted, the folder remains and its `.git` link is gone. Not Windows-only; not from the probe |
+| `use_unknown` | Another rename error from the probe |
+
 ### New fields
 
 ```json

@@ -474,7 +474,7 @@ class ExportWrittenTest(Standalone):
 
         #: The real scanner is exercised in test_project_step; CI does not install it.
         seams = mock.patch.multiple(project_step.SEAMS, gitleaks=lambda: "/bin/gitleaks",
-                                    scan=lambda binary, path, workdir: False)
+                                    scan=lambda binary, copies, workdir: set())
         seams.start()
         self.addCleanup(seams.stop)
         self.run_standalone()
@@ -778,7 +778,7 @@ class StandaloneGapTest(Standalone):
 
         out = self.tmp / "out"
         out.mkdir()
-        with mock.patch.object(workflow, "_export_vet", return_value=(mock.Mock(close=lambda: None), vet)):
+        with mock.patch.object(workflow, "_export_vet", return_value=(mock.Mock(close=lambda: None, flagged=lambda items: set()), vet)):
             result = workflow.export_written(folder, to=str(out / "kit.zip"), workflow_name="logo-tool")
         self.assertEqual((result["skipped"], result["files"]), (1, len(seen) - 1))
         with zipfile.ZipFile(str(out / "kit.zip")) as zf:

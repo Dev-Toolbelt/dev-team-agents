@@ -1195,3 +1195,31 @@ describe("the activity log", () => {
     expect(log.scrollTop).toBe(end(8));
   });
 });
+
+describe('messages about the run as a whole', () => {
+  const props = { definition: workflowDefinition(), projectName: 'Acme site', onBack: vi.fn(), onResumed: vi.fn(), onMinimize: undefined, projectId: null, record: null, provider: null };
+  const line = (seq: number, level: WorkflowActivityEntry['level'], message: string): WorkflowActivityEntry => ({ seq, step: null, level, message });
+
+  it('shows them outside the steps while the run prepares, with their level, as text', () => {
+    installBridge(runBridge());
+    render(<RunScreen {...props} snapshot={workflowSnapshot({ state: 'running', end: null, steps: [workflowStep({ id: 'brief', status: 'pending' })], activity: [line(1, 'info', 'Preparing codex in the run folder'), line(2, 'warn', '<b>label</b> ignored')] })} />);
+    const log = screen.getByRole('log', { name: 'Run messages' });
+    expect(log).toHaveTextContent('Preparing codex in the run folder');
+    expect(log).toHaveTextContent('<b>label</b> ignored');
+    expect(log.querySelector('b')).toBeNull();
+  });
+
+  it('gives the reason of a run that failed with no failed step', () => {
+    installBridge(runBridge());
+    render(<RunScreen {...props} snapshot={workflowSnapshot({ state: 'ended', end: { reason: 'failed', failed_step: null }, steps: [workflowStep({ id: 'brief', status: 'pending' })], activity: [line(1, 'error', 'The run folder could not be prepared: disk full')] })} />);
+    expect(screen.getByText('The run folder could not be prepared: disk full').closest('[role="status"]')).toHaveTextContent('The run failed before its first step finished.');
+    expect(screen.queryByRole('log', { name: 'Run messages' })).not.toBeInTheDocument();
+  });
+});
+
+it('does not say a failed run stopped before its first step when a step is done', () => {
+  installBridge(runBridge());
+  render(<RunScreen definition={workflowDefinition()} projectName="Acme site" onBack={vi.fn()} onResumed={vi.fn()} onMinimize={undefined} projectId={null} record={null} provider={null} snapshot={workflowSnapshot({ state: 'ended', end: { reason: 'failed', failed_step: null }, steps: [workflowStep({ id: 'brief', status: 'done', started_at: 1, finished_at: 2 })] })} />);
+  expect(screen.getByText('The run failed.')).toBeInTheDocument();
+  expect(screen.queryByText('The run failed before its first step finished.')).not.toBeInTheDocument();
+});

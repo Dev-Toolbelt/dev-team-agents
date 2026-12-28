@@ -115,6 +115,23 @@ GIT_BASH_HINT = "Looked for {}. Install Git for Windows (or put its cmd or bin f
 )
 
 
+def _wrapper_of(bash, isfile):
+    """``<root>\\bin\\bash.exe`` for a ``<root>\\usr\\bin\\bash.exe`` that has one, else ``bash``.
+
+    Started directly, the ``usr\\bin`` one does not put the MSYS tools on PATH, so from
+    PowerShell or cmd a script finds no ``cat``, and its ``bash`` is WSL's. The ``bin`` one does.
+    """
+    folder = ntpath.dirname(bash)
+    usr = ntpath.dirname(folder)
+    names = (ntpath.basename(bash), ntpath.basename(folder), ntpath.basename(usr))
+    if tuple(n.lower() for n in names) != ("bash.exe", "bin", "usr"):
+        return bash
+    root = ntpath.dirname(usr)
+    join = posixpath.join if root.startswith("/") else ntpath.join
+    candidate = join(root, "bin", "bash.exe")
+    return candidate if isfile(candidate) else bash
+
+
 def find_git_bash(which=None, environ=None, isfile=os.path.isfile, avoid=(), platform=None, cwd=None,
                   fs=None, home=None):
     """An absolute Git Bash, or None. Never WSL's launcher or the Store alias.
@@ -127,10 +144,14 @@ def find_git_bash(which=None, environ=None, isfile=os.path.isfile, avoid=(), pla
     """
     environ = os.environ if environ is None else environ
     hits, blocked = _path_search(which, environ, avoid, platform, cwd, fs, home)
+
+    def is_usable_wrapper(path):
+        return isfile(path) and not blocked(path)
+
     for found in hits("bash"):
         # A ``.bat`` or ``.cmd`` (only a ``which`` seam can give one) cannot be started without a shell.
         if _is_absolute(found) and not _is_wsl_stub(found) and not found.lower().endswith((".bat", ".cmd")):
-            return found
+            return _wrapper_of(found, is_usable_wrapper)
     for git in hits("git"):
         beside_git = _bash_beside_git(git, isfile)
         if beside_git and not blocked(beside_git):

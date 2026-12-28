@@ -18,10 +18,10 @@ command above. `devteam doctor` is the diagnosis to run before and after.
 ## Auto-fix for `includeCoAuthoredBy`
 
 ```bash
-python3 - .claude/settings.json <<'PYEOF'
+python3 -X utf8 - .claude/settings.json <<'PYEOF'
 import sys, json
 f = sys.argv[1]
-with open(f) as fh: data = json.load(fh)
+with open(f, encoding="utf-8") as fh: data = json.load(fh)
 data['includeCoAuthoredBy'] = False
 with open(f, 'w') as fh: json.dump(data, fh, indent=2); fh.write('\n')
 PYEOF
@@ -33,10 +33,10 @@ Same merge shape `install.sh` Step 7 uses (`_inject_hook`) — safe to re-run ev
 already present, since the check above only fires when it's confirmed missing:
 
 ```bash
-python3 - .claude/settings.json <<'PYEOF'
+python3 -X utf8 - .claude/settings.json <<'PYEOF'
 import sys, json
 f = sys.argv[1]
-with open(f) as fh: data = json.load(fh)
+with open(f, encoding="utf-8") as fh: data = json.load(fh)
 hooks = data.setdefault('hooks', {})
 # Repeat this block once per missing hook_type: "SessionStart" -> session-start.sh,
 # "PreCompact" -> pre-compact.sh. Self-hosted (this repo) uses a bare
@@ -386,14 +386,14 @@ defaults = {
 }
 
 path = ".dev-team-agents/user-data/preferences.json"
-with open(path) as f:
+with open(path, encoding="utf-8") as f:
     data = json.load(f)
 
 for key, val in defaults.items():
     if key not in data:
         data[key] = val
 
-with open(path, "w") as f:
+with open(path, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2)
     f.write("\n")
 ```
@@ -442,10 +442,10 @@ done
 
 ```bash
 # Set auto_update: true in preferences.json, then retire the flag file
-python3 - .dev-team-agents/user-data/preferences.json <<'PYEOF'
+python3 -X utf8 - .dev-team-agents/user-data/preferences.json <<'PYEOF'
 import sys, json
 f = sys.argv[1]
-with open(f) as fh: data = json.load(fh)
+with open(f, encoding="utf-8") as fh: data = json.load(fh)
 data['auto_update'] = True
 with open(f, 'w') as fh: json.dump(data, fh, indent=2); fh.write('\n')
 PYEOF
@@ -467,7 +467,7 @@ or an in-place rewrite; the No-Destruction Rule holds.
 
 ```bash
 QUARANTINE=".dev-team-agents/user-data/legacy/$(date +%Y-%m-%d)/docs-relocation"
-python3 - "$DOCS_ROOT" "$WRITE_ROOT" "$QUARANTINE" <<'MOVE'
+python3 -X utf8 - "$DOCS_ROOT" "$WRITE_ROOT" "$QUARANTINE" <<'MOVE'
 import filecmp, os, shutil, sys
 from pathlib import Path
 src, dst, quarantine = (Path(a) for a in sys.argv[1:4])
@@ -515,7 +515,7 @@ are historical records (`.dev-team-agents/skills/shared/docs-sync/SKILL.md` § D
 instead, as is any other file that mentions the old path:
 
 ```bash
-python3 - "$DOCS_ROOT" "$WRITE_ROOT" <<'REFS'
+python3 -X utf8 - "$DOCS_ROOT" "$WRITE_ROOT" <<'REFS'
 import re, subprocess, sys
 from pathlib import Path
 old, new = sys.argv[1].rstrip("/") + "/", sys.argv[2].rstrip("/") + "/"
@@ -550,7 +550,7 @@ with its committed mode:
 
 ```bash
 LIB=".dev-team-agents/scripts/lib"; [ -d "$LIB/devteam" ] || LIB="scripts/lib"
-python3 - "$LIB" "$DOCS_ROOT" "$WRITE_ROOT" <<'CTX'
+python3 -X utf8 - "$LIB" "$DOCS_ROOT" "$WRITE_ROOT" <<'CTX'
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])

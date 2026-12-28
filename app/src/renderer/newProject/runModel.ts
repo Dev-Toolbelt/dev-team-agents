@@ -132,6 +132,11 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
   return replayed.reduce((snapshot, event) => applyEvent(snapshot, event), base);
 }
 
+/** The messages about the run as a whole, which belong to no step. */
+export function runMessages(entries: readonly WorkflowActivityEntry[]): readonly WorkflowActivityEntry[] {
+  return entries.filter((entry) => entry.step === null);
+}
+
 /**
  * A refused shell call. Unattended runs expect these and the session carries on without the call, so
  * the log leaves them out; the run record and the CLI's events keep them. Other refusals stay shown.
@@ -150,7 +155,7 @@ export function groupActivity(
 ): ReadonlyMap<string, readonly WorkflowActivityEntry[]> {
   const fresh = new Map<string, WorkflowActivityEntry[]>();
   for (const entry of entries) {
-    if (isHiddenActivity(entry)) continue;
+    if (entry.step === null || isHiddenActivity(entry)) continue;
     const list = fresh.get(entry.step);
     if (list === undefined) fresh.set(entry.step, [entry]);
     else list.push(entry);

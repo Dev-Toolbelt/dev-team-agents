@@ -1271,10 +1271,10 @@ class WiringTest(tt.BoardCase):
         (post,) = [e for e in settings["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
         self.assertEqual(
             post["matcher"],
-            "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
+            "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
         )
         (failure,) = [e for e in settings["hooks"]["PostToolUseFailure"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        self.assertEqual(failure["matcher"], "Agent|Task|Bash|mcp__.*create_pull_request")
+        self.assertEqual(failure["matcher"], "Agent|Task|Bash|PowerShell|mcp__.*create_pull_request")
         self.assertEqual(set(hooks.registered_events(self.root)), {e for e, _ in hooks.EVENTS})
 
     def test_the_new_dispatcher_and_sub_script_exist_and_share_the_naming_convention(self):
@@ -2009,18 +2009,30 @@ class RoundThreePluginTest(tt.BoardCase):
 
     def test_task_board_hooks_outlast_the_record_lock(self):
         text = self.text()
-        match = re.search(r"TASK_BOARD_HOOK_TIMEOUT_MS = (\d+)", text)
-        self.assertGreater(int(match.group(1)) / 1000.0, tasks.LOCK_TIMEOUT)
         self.assertEqual(tasks.LOCK_TIMEOUT, 10.0)
-        pre = re.search(r"PRE_TOOL_HOOK_TIMEOUT_MS = (\d+)", text)
-        self.assertGreater(int(pre.group(1)) / 1000.0, tasks.LOCK_TIMEOUT)
+
+        def declared(name):
+            found = re.search(r"^const {} = (.+)$".format(name), text, re.M)
+            self.assertIsNotNone(found, name)
+            return found.group(1).strip()
+
+        def number(value):
+            return int(value) if value.isdigit() else number(declared(value))
+
+        for name in ("TASK_BOARD_HOOK_TIMEOUT_MS", "PRE_TOOL_HOOK_TIMEOUT_MS"):
+            self.assertGreater(number(declared(name)) / 1000.0, tasks.LOCK_TIMEOUT, name)
+        for name in ("POST_TOOL_TASK_BOARD_TIMEOUT_MS", "USER_PROMPT_HOOK_TIMEOUT_MS", "STOP_HOOK_TIMEOUT_MS"):
+            split = re.fullmatch(r"ON_WINDOWS \? (\w+) : (\w+)", declared(name))
+            self.assertIsNotNone(split, name)
+            for platform, value in zip(("windows", "posix"), split.groups()):
+                self.assertGreater(number(value) / 1000.0, tasks.LOCK_TIMEOUT, "{} on {}".format(name, platform))
         for script, constant in (
             ("pre-tool-use.sh", "PRE_TOOL_HOOK_TIMEOUT_MS"),
-            ("post-tool-use.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
-            ("user-prompt-submit.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
-            ("stop.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
+            ("post-tool-use.sh", "POST_TOOL_TASK_BOARD_TIMEOUT_MS"),
+            ("user-prompt-submit.sh", "USER_PROMPT_HOOK_TIMEOUT_MS"),
+            ("stop.sh", "STOP_HOOK_TIMEOUT_MS"),
         ):
-            self.assertRegex(text, r"{}`[^)]*{}".format(re.escape(script), constant))
+            self.assertRegex(text, r"{}`[^)]*\b{}".format(re.escape(script), constant))
 
     def test_a_command_named_by_opencode_is_rebuilt_as_a_slash_command(self):
         text = self.text()

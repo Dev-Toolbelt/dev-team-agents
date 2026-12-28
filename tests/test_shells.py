@@ -42,22 +42,28 @@ class BashPathTest(unittest.TestCase):
         self.assertIsNone(shells.bash_path(windows=True, which=which(WSL), environ={}, isfile=lambda p: False))
 
     def test_the_case_table_shared_with_the_opencode_plugin(self):
+        # The same file drives the plugin in tests/js/opencode-plugin.test.mjs.
         table = REPO_ROOT / "tests" / "fixtures" / "git_bash_resolution.json"
-        for case in json.loads(table.read_text(encoding="utf-8")):
+        cases = json.loads(table.read_text(encoding="utf-8"))
+        self.assertTrue(cases)
+        for case in cases:
+            folders, files = [f for f in case["path"].split(";") if f], set(case["files"])
+
+            def which(name, folders=folders, files=files):
+                # `shutil.which` on Windows, over the case's files: the first folder on PATH that has it.
+                found = (ntpath.join(folder, name + ".exe") for folder in folders)
+                return next((path for path in found if path in files), None)
+
             with self.subTest(case["name"]):
-                found = shells.find_git_bash(
-                    which=case["on_path"].get, environ=case["env"], isfile=set(case["files"]).__contains__
-                )
+                found = shells.find_git_bash(which=which, environ=case["env"], isfile=files.__contains__)
                 self.assertEqual(found, case["expected"])
 
     def test_the_case_table_holds_for_the_walk_over_path_too(self):
-        # As the opencode plugin's test builds it: PATH is the folders of the `on_path` hits.
         table = REPO_ROOT / "tests" / "fixtures" / "git_bash_resolution.json"
         for case in json.loads(table.read_text(encoding="utf-8")):
             with self.subTest(case["name"]):
-                hits = [hit for hit in (case["on_path"]["bash"], case["on_path"]["git"]) if hit]
-                disk = FakeDisk(case["files"] + hits)
-                environ = dict(case["env"], Path=";".join(ntpath.dirname(hit) for hit in hits))
+                disk = FakeDisk(case["files"])
+                environ = dict(case["env"], Path=case["path"])
                 found = shells.find_git_bash(
                     environ=environ, isfile=disk.isfile, fs=disk, platform="win32",
                     cwd="D:\\project", home="C:\\Users\\u",
@@ -179,6 +185,12 @@ class PathWalkTest(unittest.TestCase):
         git = self.program("Git/cmd/git.exe")
         bash = self.program("Git/bin/bash.exe")
         self.assertEqual(self.find([lone.parent, git.parent]), bash)
+
+    def test_a_bin_wrapper_inside_the_project_is_not_swapped_in(self):
+        bash = self.program("Git/usr/bin/bash.exe")
+        wrapper = self.program("Git/bin/bash.exe")
+        self.assertEqual(self.find([bash.parent], avoid=()), wrapper)
+        self.assertEqual(self.find([bash.parent], avoid=(wrapper.parent,)), bash)
 
     def test_only_what_starts_without_a_shell_counts(self):
         self.program("shims/bash.cmd")

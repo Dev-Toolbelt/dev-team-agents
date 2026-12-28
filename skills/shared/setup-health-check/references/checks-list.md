@@ -31,7 +31,7 @@ On a project that is not bound, the three paths resolve to `.dev-team-agents/use
 Then resolve the **docs root** — the write root of `context_paths` (`.dev-team-agents/skills/shared/project-context/SKILL.md` § Context Loading Order). Category 11 and the reuse checks read `$DOCS_ROOT` wherever a body says `docs/`:
 
 ```bash
-DOCS_OUT="$(python3 - "$ROOT" <<'DOCS'
+DOCS_OUT="$(python3 -X utf8 - "$ROOT" <<'DOCS'
 import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
@@ -253,7 +253,7 @@ done
 
 ```bash
 # Hooks.json present and parseable
-[ -f .codex/hooks.json ] && python3 - <<'PY'
+[ -f .codex/hooks.json ] && python3 -X utf8 - <<'PY'
 import json
 from pathlib import Path
 p = Path(".codex/hooks.json")
@@ -290,7 +290,7 @@ find .codex/skills -mindepth 1 -maxdepth 1 -type d -name 'devteam-*' 2>/dev/null
 find .codex/skills -path '*/devteam-*/SKILL.md' 2>/dev/null | wc -l
 
 # Generated skill frontmatter names match their folder basenames
-python3 - <<'PY'
+python3 -X utf8 - <<'PY'
 import re
 from pathlib import Path
 
@@ -316,7 +316,7 @@ grep -qF "<!-- dev-team-agents: codex-session-banner -->" AGENTS.md 2>/dev/null 
   || echo "MISSING: codex-session-banner-rule"
 
 # Render-generation marker for structured-choice policy on Codex
-python3 - <<'PY'
+python3 -X utf8 - <<'PY'
 from pathlib import Path
 
 checks = [
@@ -373,7 +373,7 @@ for item in missing:
 PY
 
 # Codex Default mode interactive chooser flag (WARN only, read-only: never edit ~/.codex/config.toml)
-python3 - <<'PY'
+python3 -X utf8 - <<'PY'
 import re
 from pathlib import Path
 
@@ -397,7 +397,7 @@ print("codex-default-mode-questions:OK" if enabled else
 PY
 
 # Agent TOML model / effort mapping against tiers.json + agent_effort overrides
-python3 - <<'PY'
+python3 -X utf8 - <<'PY'
 import json, re
 from pathlib import Path
 
@@ -575,7 +575,7 @@ Read the required key set from the canonical schema — never hardcode it here. 
 hardcoded list this check used to carry went stale and missed eight fields.
 
 ```bash
-python3 - <<'EOF'
+python3 -X utf8 - <<'EOF'
 import json
 DEFAULTS = ".dev-team-agents/scripts/lib/preferences-defaults.json"
 PREFS    = ".dev-team-agents/user-data/preferences.json"
@@ -583,9 +583,9 @@ PREFS    = ".dev-team-agents/user-data/preferences.json"
 # the installer prompt for a field added later — backfill them as false.
 CONSENT_KEYS = ("telemetry", "auto_update")
 try:
-    with open(DEFAULTS) as f:
+    with open(DEFAULTS, encoding="utf-8") as f:
         required = json.load(f)
-    with open(PREFS) as f:
+    with open(PREFS, encoding="utf-8") as f:
         data = json.load(f)
     missing = [k for k in required if k not in data]
     if missing:

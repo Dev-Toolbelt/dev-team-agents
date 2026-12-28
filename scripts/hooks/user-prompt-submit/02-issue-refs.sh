@@ -9,7 +9,7 @@
 # live in `devteam/pr_refs.py`; the gates here only avoid a fork. Exits 0 always, prints nothing.
 set -uo pipefail
 
-INPUT="$(cat)"
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
 # Same windowing as 01-task-board.sh: only what follows the "prompt" key is tested, and only its
 # first 16 KiB, so a pasted log cannot stall every prompt.
 HEAD="${INPUT:0:4096}"
@@ -22,8 +22,11 @@ case "$TAIL" in
     *) exit 0 ;;
 esac
 
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=scripts/hooks/lib/task-board.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/task-board.sh"
+. "$(cd "${_HERE}/../lib" && pwd)/task-board.sh"
 devteam_task_board_init || exit 0
 SETTINGS="${TB_ROOT}/.dev-team-agents/integration-settings"
 [ -f "${SETTINGS}/jira.json" ] || [ -f "${SETTINGS}/github.json" ] || exit 0

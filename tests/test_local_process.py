@@ -493,6 +493,16 @@ class ReaderTest(StoreTestCase):
         self.assertEqual((found.ppid, found.ruid, found.euid, found.ticks), (7, 501, 502, 200))
         self.assertEqual((found.cwd, found.deleted, found.argv), (str(self.tmp / "was"), True, ["node", "vite"]))
         self.assertFalse(found.service)
+        (base / "cgroup").write_text("0::/system.slice/x.service\n")
+        with unittest.mock.patch.object(local_process, "PROC", str(root)):
+            self.assertTrue(local_process.LinuxReader().table(None)[42].service)
+
+
+def cgroup_of(pid):
+    try:
+        return local_process._read_text("{}/{}/cgroup".format(local_process.PROC, pid))
+    except OSError:
+        return None
 
 
 @unittest.skipUnless(
@@ -511,6 +521,33 @@ class RealProcessTest(StoreTestCase):
         patcher = unittest.mock.patch.object(local_process, "_caller_pid", lambda: 0)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.sessions = set()   # one per spawned shell; everything it starts stays in it
+        self.ignore_the_suites_own_service()
+
+    def ignore_the_suites_own_service(self):
+        """A CI runner may run under a system service, which every process spawned here inherits.
+
+        For those processes only, sharing that cgroup does not make them a service. Another mount
+        namespace still does.
+        """
+        real, sessions = local_process.LinuxReader.one, self.sessions
+
+        def one(reader, pid, deadline):
+            found = real(reader, pid, deadline)
+            if found is None or not found.service:
+                return found
+            try:
+                spawned = os.getsid(pid) in sessions
+            except OSError:
+                return found
+            if spawned and cgroup_of(pid) == cgroup_of("self"):
+                namespace = reader._link("{}/ns/mnt".format(pid))
+                found.service = bool(reader.namespace and namespace and namespace != reader.namespace)
+            return found
+
+        patcher = unittest.mock.patch.object(local_process.LinuxReader, "one", one)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def orphan(self, before="", program="sleep 60"):
         """A process in a deleted worktree folder, started by a shell so it is not this process's child."""
@@ -518,6 +555,7 @@ class RealProcessTest(StoreTestCase):
         folder.mkdir(parents=True)
         shell = subprocess.Popen(["/bin/sh", "-c", before + program + " & echo $!; wait", sys.executable], cwd=str(folder),
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.sessions.add(shell.pid)
         pid = int(shell.stdout.readline())
 
         def clean():
@@ -544,7 +582,21 @@ class RealProcessTest(StoreTestCase):
             if item:
                 return item
             time.sleep(0.1)
-        self.fail("the orphan was not listed: {}".format(body))
+        self.fail("the orphan was not listed: {}\n{}".format(body, self.evidence(pid)))
+
+    def evidence(self, pid):
+        """What the reader says about our own child: the facts that decide why it was left out."""
+        reader = local_process._reader()
+        found = reader.one(pid, None)
+        if found is None:
+            said = "not readable"
+        else:
+            said = {name: getattr(found, name) for name in ("service", "cwd", "deleted", "exe", "ruid", "euid",
+                                                            "zombie", "ppid")}
+        text = "pid {}: {}".format(pid, said)
+        if reader.source == "proc":
+            text += "\ncgroup: {!r}\nsuite cgroup: {!r}".format(cgroup_of(pid), cgroup_of("self"))
+        return text
 
     def stop(self, item):
         return self.devteam("process", "stop", "--path", str(self.root),

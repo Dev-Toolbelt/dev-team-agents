@@ -369,7 +369,7 @@ After a clean migration, `.claude/` holds only:
 ```bash
 source .dev-team-agents/scripts/lib/state.sh
 state_get installed_version .dev-team-agents/user-data/state.json   # v2.x.y
-python3 -c "import json;json.load(open('.claude/settings.json'))"   # valid JSON
+python3 -X utf8 -c "import json;json.load(open('.claude/settings.json'))"   # valid JSON
 grep -o '\.dev-team-agents/scripts/hooks/[a-z-]*\.sh' .claude/settings.json | sort -u   # 4 hooks → v2
 
 # Symlinks resolve (0 broken):

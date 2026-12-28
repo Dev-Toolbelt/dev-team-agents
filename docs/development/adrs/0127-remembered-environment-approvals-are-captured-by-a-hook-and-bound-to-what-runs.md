@@ -5,7 +5,7 @@
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `scripts/lib/devteam/environment.py`, `scripts/lib/devteam/docker.py`, `scripts/hooks/post-tool-use/06c-environment-approval.sh`, `scripts/lib/autopilot_guard.py`, `opencode/plugin/dev-team-agents.ts`, `skills/devops/local-environment/SKILL.md`, `skills/devops/docker-dev/SKILL.md`
 
-Amends [ADR-0081](0081-devteam-docker-attributes-compose-stacks-to-bound-checkouts-by-label-and-never-acts-on-what-it-cannot-attribute.md) and [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). Builds on [ADR-0126](0126-the-local-environment-catalog-lives-in-project-json.md).
+Amends [ADR-0081](0081-devteam-docker-attributes-compose-stacks-to-bound-checkouts-by-label-and-never-acts-on-what-it-cannot-attribute.md) and [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). Amended by [ADR-0132](0132-powershell-is-read-by-the-shell-guards-on-every-provider-as-a-second-reading-of.md) (the guards also read PowerShell). Builds on [ADR-0126](0126-the-local-environment-catalog-lives-in-project-json.md).
 
 ## Context
 

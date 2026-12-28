@@ -207,6 +207,15 @@ class CreationTest(PrCase):
         self.assertEqual(out["event"], "pr_created")
         self.assertEqual((self.prs()[0]["number"], self.prs()[0]["source"]), (12, "gh"))
 
+    def test_a_powershell_tool_create_and_already_exists_are_recorded(self):
+        self.begin()
+        created = dict(claude_bash("s1", "gh pr create --fill", PR + "\n"), tool_name="PowerShell")
+        self.assertEqual(self.rec(created, now=T0 + 20)["event"], "pr_created")
+        self.begin("s2")
+        error = 'Exit code 1\na pull request for branch "feat/x" into branch "main" already exists:\n{}\n'.format(PR)
+        failed = claude_bash("s2", "gh pr create --fill", error=error, event="PostToolUseFailure")
+        self.assertEqual(self.rec(dict(failed, tool_name="PowerShell"), now=T0 + 20)["event"], "pr_created")
+
     def test_a_failed_create_without_a_url_records_nothing(self):
         self.begin()
         out = self.rec(claude_bash("s1", "gh pr create", error="Exit code 1\nHTTP 422: Validation Failed", event="PostToolUseFailure"), now=T0 + 20)
@@ -351,6 +360,24 @@ class OtherBoundProjectTest(PrCase):
         self.stop_idle()
         self.rec(claude_bash("s1", "cd $W && gh pr merge 12 --squash", "✓ Squashed and merged pull request #12 (t)\n", cwd=str(self.root)), now=T0 + 50)
         self.assertNotIn("merges", self.load("s1"))
+        self.assertEqual(self.task(now=T0 + 60)["pr"]["state"], "open")
+
+    def test_a_powershell_location_change_never_credits_the_other_repositorys_merge_here(self):
+        self.begin()
+        self.create(command="gh pr create --head feat/x")
+        self.stop_idle()
+        relative = os.path.relpath(str(self.other), str(self.root)).replace("/", "\\")
+        absolute = str(self.other).replace("/", "\\")
+        moves = ["Set-Location {}", "sl {}", "CHDIR {}", "cd {}", "Set-Location -Path {}", "Push-Location {};",
+                 "pushd {};", "popd; cd {}"]
+        for move in moves:
+            for target in (relative, "'{}'".format(absolute)):
+                command = "{}; gh pr merge 12".format(move.format(target).rstrip(";"))
+                with self.subTest(command=command):
+                    payload = claude_bash("s1", command, "\u2713 Merged pull request #12\n", cwd=str(self.root))
+                    self.rec(dict(payload, tool_name="PowerShell"), now=T0 + 50)
+                    # A readable target records the merge against the other repository; a stack move, nothing.
+                    self.assertNotIn("o/r", [m["repo"] for m in self.load("s1").get("merges", [])])
         self.assertEqual(self.task(now=T0 + 60)["pr"]["state"], "open")
 
     def test_a_git_merge_in_the_other_checkout_is_not_this_projects_merge(self):
@@ -685,6 +712,11 @@ class MergeTest(PrCase):
             self.assertFalse(self.merge("s1", command, stdout, T0 + 60)["recorded"], command)
         self.assertNotIn("merges", self.load("s1"))
 
+    def test_a_powershell_tool_merge_is_recorded(self):
+        self.fixed()
+        payload = claude_bash("s1", "gh pr merge 12", "\u2713 Merged pull request #12\n")
+        self.assertTrue(self.rec(dict(payload, tool_name="PowerShell"), now=T0 + 60)["recorded"])
+
     def test_a_failed_merge_records_nothing(self):
         self.fixed()
         out = self.rec(claude_bash("s1", "gh pr merge 12", error="Exit code 1\n✓ Merged pull request #12\n", event="PostToolUseFailure"), now=T0 + 60)
@@ -950,7 +982,8 @@ class ProviderWiringTest(StoreTestCase):
         previous = re.search(r"previous = \((.*?)\)\n", text, re.S).group(1)
         for older in hooks.PREVIOUS_MATCHERS["PostToolUse"]:
             self.assertIn('"{}"'.format(older), previous)
-        self.assertIn("entry.get('matcher') == \"{}\"".format(hooks.PREVIOUS_MATCHERS["PostToolUseFailure"][0]), text)
+        older_failure = ", ".join('"{}"'.format(m) for m in hooks.PREVIOUS_MATCHERS["PostToolUseFailure"])
+        self.assertIn("entry.get('matcher') in ({})".format(older_failure), text)
         self.assertEqual(text.count('new_entry["matcher"] = "{}"'.format(hooks.MATCHERS["PostToolUse"])), 1)
 
     @requires_bash()

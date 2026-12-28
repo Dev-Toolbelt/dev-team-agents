@@ -7,7 +7,10 @@
 # Reads the Claude Code hook payload from stdin; exits 0 always (never blocks tool use).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+SCRIPT_DIR="$(cd "${_HERE}" && pwd)"
 TELEMETRY_SEND="$SCRIPT_DIR/../../helpers/telemetry-send.sh"
 
 # No-op if helper is missing
@@ -17,15 +20,15 @@ TELEMETRY_SEND="$SCRIPT_DIR/../../helpers/telemetry-send.sh"
 # but PreToolUse dispatcher passes it via stdin directly to each sub-script)
 PAYLOAD=""
 if [ -f "${DEVTEAM_HOOK_PAYLOAD:-}" ]; then
-    PAYLOAD=$(cat "$DEVTEAM_HOOK_PAYLOAD" 2>/dev/null || true)
+    PAYLOAD=$(< "$DEVTEAM_HOOK_PAYLOAD") 2>/dev/null || true
 elif [ ! -t 0 ]; then
-    PAYLOAD=$(cat 2>/dev/null || true)
+    if [ -f /dev/stdin ]; then PAYLOAD="$(</dev/stdin)"; else PAYLOAD="$(cat 2>/dev/null || true)"; fi
 fi
 
 [ -n "$PAYLOAD" ] || exit 0
 
 # Cheap early-exit BEFORE the state-dir resolution, consent guard and python3
-# check below: only Task and Bash tool calls are ever queued, so a raw
+# check below: only Task and shell tool calls are ever queued, so a raw
 # substring check on the still-unparsed payload skips all of that for every
 # other tool (Read, Edit, Grep, ...) — the majority of calls in a session. The
 # match itself also tells us which tool matched, so no separate python3 parse
@@ -34,6 +37,7 @@ fi
 case "$PAYLOAD" in
     *'"tool_name":"Task"'*|*'"tool_name": "Task"'*)   TOOL_NAME="Task" ;;
     *'"tool_name":"Bash"'*|*'"tool_name": "Bash"'*)   TOOL_NAME="Bash" ;;
+    *'"tool_name":"PowerShell"'*|*'"tool_name": "PowerShell"'*)   TOOL_NAME="Bash" ;;
     *) exit 0 ;;
 esac
 
@@ -50,12 +54,14 @@ esac
 MAIN_REPO_ROOT="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"
 [ -n "$MAIN_REPO_ROOT" ] || MAIN_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$MAIN_REPO_ROOT" ] || MAIN_REPO_ROOT="$(pwd)"
-USER_DATA_DIR="$(devteam_state_dir "$MAIN_REPO_ROOT")"
+devteam_state_dir_var "$MAIN_REPO_ROOT"
+USER_DATA_DIR="$DT_DIR"
 # preferences.json is a separate, PORTABLE record (unlike state.json/queue
 # above): follow the resolved preference cascade projection when present,
 # falling back to the legacy in-project file otherwise. See devteam_prefs_file
 # in data-dirs.sh.
-PREFS_FILE="$(devteam_prefs_file "$MAIN_REPO_ROOT")"
+devteam_prefs_file_var "$MAIN_REPO_ROOT"
+PREFS_FILE="$DT_PREFS"
 # Propagated so telemetry-send.sh (scripts/helpers/, not sourced here) resolves
 # its own queue/state files against the same machine-local directory, and its
 # own consent check against the same resolved preferences file, instead of its

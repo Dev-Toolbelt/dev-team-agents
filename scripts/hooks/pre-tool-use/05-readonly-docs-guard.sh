@@ -57,7 +57,7 @@ _ro_guard_exit() {
 }
 trap _ro_guard_exit EXIT
 
-INPUT=$(cat 2>/dev/null || true)
+if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat 2>/dev/null || true)"; fi
 
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Edit|MultiEdit|Write|NotebookEdit|apply_patch|edit|write|multiedit|patch)"'
 [[ "$INPUT" =~ $EDIT_RE ]] || exit 0
@@ -124,7 +124,10 @@ for C in "${CANDIDATES[@]}"; do
 done
 [ -n "$GATED" ] || exit 0
 
-LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" 2>/dev/null && pwd)" || exit 0
+# The folder of this script, cut without starting `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
+LIB="$(cd "${_HERE}/../../lib" 2>/dev/null && pwd)" || exit 0
 [ -f "$LIB/doc-layouts.json" ] && [ -f "$LIB/docs_root.py" ] || exit 0
 # shellcheck source=scripts/lib/python.sh
 if [ -f "$LIB/python.sh" ]; then . "$LIB/python.sh" 2>/dev/null || true; fi
