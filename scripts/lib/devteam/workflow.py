@@ -1703,7 +1703,14 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         emit({"event": "activity", "level": "info",
               "message": "Preparing {} in the run folder".format(data["provider"])})
         try:
+            # A resume after an update rebinds the folder to another version. The bind leaves this
+            # record to the process that holds the run lock, so its baseline is moved here.
+            from . import run_baseline
+
+            rebound = run_baseline.around_own_bind(root, data, emit) if resuming else None
             prepare(root, data["provider"])
+            if rebound is not None:
+                rebound()
         except Exception as exc:  # noqa: BLE001 - whatever the bind raised ends the start, never a traceback
             reason = exc.message if isinstance(exc, DevteamError) else "unexpected {}".format(type(exc).__name__)
             emit({"event": "activity", "level": "error",
