@@ -16,17 +16,20 @@
 # macOS  CSC_LINK (base64 .p12 or path) + CSC_KEY_PASSWORD   -> Developer ID Application signing
 #        APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID
 #          or APPLE_API_KEY + APPLE_API_KEY_ID + APPLE_API_ISSUER   -> notarisation (notarytool)
+#        or, from the login keychain (the release path, helpers/mac-release.sh):
+#        CSC_NAME                 -> the signing identity
+#        APPLE_KEYCHAIN_PROFILE   -> notarisation, a `notarytool store-credentials` profile
 # Windows WIN_ESIGNER_USERNAME + WIN_ESIGNER_PASSWORD + WIN_ESIGNER_CREDENTIAL_ID
 #          + WIN_ESIGNER_TOTP_SECRET, with CodeSignTool installed   -> Authenticode signing
 #          through SSL.com eSigner (ADR-0055), by `build/sign-windows.cjs`
 #
 # `mac.identity` and `mac.notarize` are therefore deliberately NOT set: `identity: null`
-# would switch signing off for everyone, including the release workflow that holds the
-# credentials. The cost is that a developer with a Developer ID certificate in their login
+# would switch signing off for everyone, including the release script that signs. The cost is
+# that a developer with a Developer ID certificate in their login
 # keychain signs a local `dist:mac` too — a signed build of this source is not a problem;
 # claiming one that is not signed would be, and `CODE_SIGNED` in `src/main/build-info.ts`
-# stays `false` in the repository (the release workflow stamps it only after credentials
-# are present, and the build is then verified). The Homebrew cask and winget stay on their
+# stays `false` in the repository (mac-release.sh and the Windows release job stamp it in a
+# working copy, and the build is then verified). The Homebrew cask and winget stay on their
 # placeholders until a verified signed and notarised release has actually been published
 # (packaging/README.md).
 #

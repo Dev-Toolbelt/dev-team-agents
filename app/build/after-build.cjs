@@ -12,9 +12,10 @@
  *     only for what the inspection confirmed, and credentials that produced an artifact
  *     which does not verify fail the build — they were meant to sign it.
  *
- * `release/signing-status.json` records the verdict per platform for the release workflow,
- * which still re-verifies the final artifacts itself (spctl, stapler, Authenticode)
- * before publishing a cask or winget manifest.
+ * `release/signing-status.json` records the verdict per platform. Before publishing a cask or
+ * winget manifest, the final Windows installers are verified again by the release workflow
+ * (Authenticode), and the macOS dmg by `helpers/mac-release.sh` on the maintainer's Mac
+ * (spctl, stapler). CI checks only the digests and commit of the Mac files.
  */
 const { spawnSync } = require('node:child_process');
 const { existsSync, readdirSync, writeFileSync } = require('node:fs');
@@ -24,10 +25,16 @@ const { esignerCredentials } = require('./sign-windows.cjs');
 
 const present = (name) => typeof process.env[name] === 'string' && process.env[name].trim() !== '';
 
-/** Credentials for macOS signing; notarisation has its own, so the two are reported apart. */
+/**
+ * Credentials for macOS signing; notarisation has its own, so the two are reported apart.
+ * The keychain form (helpers/mac-release.sh) names an identity with CSC_NAME and a notarytool
+ * profile with APPLE_KEYCHAIN_PROFILE; either one states that the build must be signed.
+ */
 function macCredentials() {
-  const sign = present('CSC_LINK') && present('CSC_KEY_PASSWORD');
+  const sign =
+    (present('CSC_LINK') && present('CSC_KEY_PASSWORD')) || present('CSC_NAME') || present('APPLE_KEYCHAIN_PROFILE');
   const notarize =
+    present('APPLE_KEYCHAIN_PROFILE') ||
     (present('APPLE_ID') && present('APPLE_APP_SPECIFIC_PASSWORD') && present('APPLE_TEAM_ID')) ||
     (present('APPLE_API_KEY') && present('APPLE_API_KEY_ID') && present('APPLE_API_ISSUER'));
   return { sign, notarize };
@@ -135,7 +142,7 @@ module.exports = function afterAllArtifactBuild(context) {
     const credentials = macCredentials();
     if (!credentials.sign) {
       status.mac = 'unsigned';
-      unsignedReasons.push('macOS: CSC_LINK / CSC_KEY_PASSWORD not set — built unsigned');
+      unsignedReasons.push('macOS: neither CSC_LINK / CSC_KEY_PASSWORD nor CSC_NAME set — built unsigned');
     } else {
       const verdict = inspectMac(outDir);
       status.mac = verdict.state;
@@ -143,7 +150,7 @@ module.exports = function afterAllArtifactBuild(context) {
         throw new Error(`macOS signing and notarisation credentials were provided, but the build is ${verdict.state}: ${verdict.detail}`);
       }
       if (!credentials.notarize) {
-        unsignedReasons.push('macOS: signed but NOT notarised — no APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID or APPLE_API_KEY/APPLE_API_KEY_ID/APPLE_API_ISSUER; Gatekeeper will still warn');
+        unsignedReasons.push('macOS: signed but NOT notarised — no APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID or APPLE_API_KEY/APPLE_API_KEY_ID/APPLE_API_ISSUER or APPLE_KEYCHAIN_PROFILE; Gatekeeper will still warn');
         if (verdict.state !== 'signed' && verdict.state !== 'signed-notarised') {
           throw new Error(`macOS signing credentials were provided, but the build is ${verdict.state}: ${verdict.detail}`);
         }
