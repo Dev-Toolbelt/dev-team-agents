@@ -98,7 +98,7 @@ input. On Linux and Windows, `install` says it is not needed and the hook exits 
 
 ### 5. Measured duration
 
-About 26 minutes: the gate passed in 1,572 s on commit `81a1ce7`, on this Mac (10 cores, macOS 26.5.1, node
+21 to 26 minutes: the gate passed in 1,572 s on commit `81a1ce7` and in 1,256 s on `8e2f845`, on this Mac (10 cores, macOS 26.5.1, node
 24.21.0, Python 3.15.0) with other sessions active. The Python suite used six parallel jobs; a higher `PY_JOBS`
 is unmeasured.
 

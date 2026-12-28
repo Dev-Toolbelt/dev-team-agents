@@ -172,8 +172,8 @@ git push origin vX.Y.Z
 ```
 
 Run both pushes on the Mac where the pre-push hook is installed (`bash helpers/mac-gate.sh status`
-says whether it is). The hook runs the local macOS gate when the commit has no recorded pass, about 26
-minutes in the last measured run, so start the push in the background. For the tag it also posts the
+says whether it is). The hook runs the local macOS gate when the commit has no recorded pass, 21 to 26
+minutes in the measured runs, so start the push in the background. For the tag it also posts the
 `macos-gate` status, which `release.yml` requires. Never use `--no-verify`. Setup and other cases:
 `CLAUDE-md/push-and-ci.md` § Local macOS Gate.
 

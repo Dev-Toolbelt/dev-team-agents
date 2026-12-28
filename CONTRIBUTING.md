@@ -87,7 +87,7 @@ Rules for agents and skills live in `CLAUDE.md` under the **Authoring Standards*
 bash helpers/mac-gate.sh install
 ```
 
-You need it only if you push to `main` or push release tags. If you have a Mac and your change could behave differently there, `bash helpers/mac-gate.sh run` checks your current commit; the last measured run took about 26 minutes. Details: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md) § Local macOS Gate.
+You need it only if you push to `main` or push release tags. If you have a Mac and your change could behave differently there, `bash helpers/mac-gate.sh run` checks your current commit; measured runs took 21 to 26 minutes. Details: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md) § Local macOS Gate.
 
 ---
 

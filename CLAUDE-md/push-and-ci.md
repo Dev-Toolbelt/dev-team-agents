@@ -43,7 +43,7 @@ bash helpers/mac-gate.sh uninstall          # removes the hook, restores a chain
 | `vX.Y.Z` or `app-vX.Y.Z` tag | Refuses a commit that is not on the remote's `main`, runs the gate if there is no pass, then posts the commit status `macos-gate`. Needs `gh` signed in |
 | Any other branch, or a deletion | Nothing |
 
-The last measured run took about 26 minutes (1572 s, 10 cores, other sessions active), before the latest merge of `main`. Each run copies the repository's objects to a temporary folder, about 337 MB, and deletes it at the end. `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python, macOS and bash versions that produced it, so updating any of them means a new run.
+Measured runs took 21 to 26 minutes (1256 s and 1572 s, 10 cores, other sessions active). Each run copies the repository's objects to a temporary folder, about 337 MB, and deletes it at the end. `PY_JOBS=<n>` changes how many Python modules run at once. A pass counts only for the Python, macOS and bash versions that produced it, so updating any of them means a new run.
 
 The gate is not a sandbox: it runs the commit's code on your account. Each part gets an empty `HOME` and few environment variables, and its git cannot use SSH, but a direct `ssh` call still reads your real `~/.ssh`. Review outside contributions before running it on them.
 

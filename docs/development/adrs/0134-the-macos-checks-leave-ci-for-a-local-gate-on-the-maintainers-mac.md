@@ -56,20 +56,20 @@ creates a new commit with content that was already tested.
 
 ## Measured duration
 
-Two complete runs on the maintainer's Mac (10 cores, macOS 26.5.1, node 24.21.0, Python 3.15.0), with other
+Three complete runs on the maintainer's Mac (10 cores, macOS 26.5.1, node 24.21.0, Python 3.15.0), with other
 sessions active:
 
 | Run | Result | Seconds |
 |-----|--------|---------|
 | First | Failed, for two reasons in the gate itself | 1908 |
 | Second, commit `81a1ce7` | Passed | 1572 (about 26 minutes) |
+| Third, commit `8e2f845`, after the merge of `main` | Passed | 1256 (about 21 minutes) |
 
 The first run explains two rules of the script. A temp folder named `python` made the hook guards under test
 read a path as an interpreter, so the folders have neutral names. Six renderer tests missed their timeouts beside
 the Python suite, so the parts run one at a time.
 
-The second run predates the merge of `main` into this branch, so its time does not cover the tests that came with
-it.
+The third run covers the tests that came with the merge of `main`. The time depends on what else the Mac is doing.
 
 The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been measured.
 
@@ -99,7 +99,7 @@ The Python suite uses six of the ten cores. A higher `PY_JOBS` has not been meas
 - **A pull request gets no macOS result before it merges.** A macOS defect shows when the maintainer pushes `main`.
 - **One Mac, one macOS version and one Python patch version** stand for macOS. They can differ from the ones CI used
   and from a user's.
-- **A push to `main` with no recorded pass takes about 26 minutes.** git connects before it runs the hook, so the
+- **A push to `main` with no recorded pass takes 21 to 26 minutes.** git connects before it runs the hook, so the
   connection may close meanwhile. The pass is recorded by then, and a second push goes at once.
 - **A release depends on that Mac.** Without it, no tag gets the status through the hook.
 - **The formula check on Linux has not run yet.** It must pass there before this change merges. CI no longer
