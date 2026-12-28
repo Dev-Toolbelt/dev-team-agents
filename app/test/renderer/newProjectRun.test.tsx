@@ -2,7 +2,7 @@
 /** The run screen of a New project workflow: steps in the folded Atividade, documents and the image gallery. The run surface is in runsSurface.test.tsx. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, fireEvent, render as renderScreen, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderScreen, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityLog } from "../../src/renderer/newProject/ActivityLog.js";
@@ -11,8 +11,6 @@ import { ArtifactGallery } from "../../src/renderer/newProject/ArtifactGallery.j
 import type { WorkflowActivityEntry } from "../../src/shared/api.js";
 import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
 import { render, renderRun, PNG, RunScreen } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

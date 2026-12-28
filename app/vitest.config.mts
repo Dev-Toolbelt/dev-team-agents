@@ -16,6 +16,8 @@ export default defineConfig({
     // run so the POSIX-shebang fake CLI fixtures can be spawned with `shell: false`
     // there too. See `test/fixtures/launcher-global-setup.ts`.
     globalSetup: ['test/fixtures/launcher-global-setup.ts'],
+    // The Testing Library async limit, in jsdom files only.
+    setupFiles: ['test/asyncTimeout.setup.ts'],
     // Real processes are spawned, including one deliberate 1.5s timeout case.
     testTimeout: 30_000,
     hookTimeout: 30_000,

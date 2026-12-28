@@ -6,7 +6,7 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,10 +26,6 @@ import {
   signedOutState,
   startReport,
 } from './support.js';
-
-// The whole shell mounts here (CLI, account, machine check, then the step): give a loaded
-// machine more than the default second to get there.
-configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

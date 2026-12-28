@@ -2,7 +2,7 @@
 /** The Tools menu, the tool intake and the end of a tool run (ADR-0092). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,8 +12,6 @@ import { ToolsMenu } from "../../src/renderer/tools/ToolsMenu.js";
 import type { AppLanguageState, DevteamBridge, ToolRequest, WorkflowDefinition, WorkflowPreflight, WorkflowStartAnswer } from "../../src/shared/api.js";
 import { deferred, detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
 import { render, RunScreen } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();
