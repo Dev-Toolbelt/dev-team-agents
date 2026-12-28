@@ -81,9 +81,22 @@ COMMAND="$DT_TEXT"
 # `git commit`, `git -C <dir> commit`, `git -c k=v commit` — a git invocation whose
 # subcommand is commit, anywhere in a command chain.
 # Global options before the subcommand: `-C <dir>`, `-c k=v`, `--no-pager`, `--git-dir=…`, `-p`.
-GIT_OPTS='([[:space:]]+(-[cC][[:space:]]+("[^"]*"|[^[:space:]]+)|--(git-dir|work-tree|namespace|exec-path)[[:space:]]+[^-[:space:]][^[:space:]]*|--[a-z][a-z-]*(=[^[:space:]]+)?|-[pP]))*'
-COMMIT_RE="(^|[^[:alnum:]_.-])git(\.exe)?[\"']?${GIT_OPTS}[[:space:]]+commit([[:space:]]|\$)"
-MATCHES=$(printf '%s' "$COMMAND" | grep -oE "$COMMIT_RE")
+# A `-c`/`-C` value is `"…"`, a run without blanks, or one shell word whose quoted parts may hold spaces. In that
+# word `\"` and `\'` are characters, not quotes (the unescaped command can still hold the backslash doubled).
+GIT_WORD='([^[:space:]"'"'"'\\]|\\+[^[:space:]\\]|"([^"\\]|\\+[^\\])*"|'"'"'[^'"'"']*'"'"')+'
+_git_opts() {  # _git_opts <ERE for a -c/-C value>
+    printf '%s' '([[:space:]]+(-[cC][[:space:]]+('"$1"')|--(git-dir|work-tree|namespace|exec-path)[[:space:]]+[^-[:space:]][^[:space:]]*|--[a-z][a-z-]*(=[^[:space:]]+)?|-[pP]))*'
+}
+PLAIN_VALUE='"[^"]*"|[^[:space:]]+'
+GIT_OPTS="$(_git_opts "$PLAIN_VALUE|$GIT_WORD")"
+_commit_re() {  # _commit_re <global options ERE>
+    printf '%s' "(^|[^[:alnum:]_.-])git(\.exe)?[\"']?$1[[:space:]]+commit([[:space:]]|\$)"
+}
+# `grep -o` takes the longest match, so a wider pattern can read two commits as one and lose the first repository.
+# The matches of the plain values alone are kept too: recognising more spellings never scans less.
+MATCHES=$(for re in "$(_commit_re "$(_git_opts "$PLAIN_VALUE")")" "$(_commit_re "$GIT_OPTS")"; do
+    printf '%s' "$COMMAND" | grep -oE "$re"
+done)
 [ -n "$MATCHES" ] || exit 0
 
 # The repositories to scan, each once: that of EVERY matched commit (`-C <dir>` of its own text, else the hook's own

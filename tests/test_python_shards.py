@@ -382,13 +382,13 @@ class OsTimingsTest(unittest.TestCase):
                 self.assertGreaterEqual(len(modules & set(data)) / len(modules), 0.8,
                                         "refresh the file from a recent run's timings artifacts")
 
-    def test_the_two_shards_of_each_os_are_balanced_by_that_os_timings(self):
+    def test_the_three_shards_of_each_os_are_balanced_by_that_os_timings(self):
         for name in ("ubuntu", "windows", "macos"):
             with self.subTest(os=name):
                 path = TIMINGS.with_name(f"python-timings-{name}.json")
                 timings = shards.load_timings(path)
                 modules = [m for m in shards.discover_modules() if m in timings]
-                loads = [sum(timings[m] for m in shard) for shard in shards.partition(modules, timings, 2)]
+                loads = [sum(timings[m] for m in shard) for shard in shards.partition(modules, timings, 3)]
                 self.assertLess(max(loads) / min(loads), 1.15)
 
 
@@ -400,21 +400,25 @@ class WorkflowContractTest(unittest.TestCase):
         cls.workflow = WORKFLOW.read_text(encoding="utf-8")
         cls.script = (REPO_ROOT / ".github" / "scripts" / "ci" / "03-python.sh").read_text(encoding="utf-8")
 
-    def test_the_matrix_has_two_shards_and_the_runner_total_matches(self):
-        self.assertIn("shard: [1, 2]", self.workflow)
-        self.assertRegex(self.workflow, r'PY_SHARDS: "2"')
+    def test_the_matrix_has_three_shards_and_the_runner_total_matches(self):
+        python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^        shard: (.+)$", python), ["[1, 2, 3]"])
+        self.assertEqual(re.findall(r"PY_SHARDS: (.+)", self.workflow), ['"3"'])
+        self.assertEqual(re.findall(r"shard \$\{\{ matrix\.shard \}\}/(\d+)", python), ["3", "3"])
         self.assertRegex(self.workflow, r"PY_JOBS: auto")
-        python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
         self.assertRegex(python, r"timeout-minutes: \d+")
-        self.assertEqual(len(re.findall(r"python: \"3\.9\"\n\s+shard: \d", self.workflow)), 2)
+        self.assertEqual(sorted(re.findall(r"python: \"3\.9\"\n\s+shard: (\d)", python)), ["1", "2", "3"])
+        for name in ("name: python-timings-", "PY_TIMINGS_OUT: "):
+            line = re.search(re.escape(name) + r".*", python).group(0)
+            for key in ("matrix.os", "matrix.python", "matrix.shard"):
+                self.assertIn(key, line)
 
-    def test_the_floor_runs_on_macos_and_the_matrix_has_no_ubuntu(self):
+    def test_the_floor_runs_on_the_pinned_ubuntu_image(self):
         python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
-        for needle in ("windows-latest", "macos-latest"):
-            self.assertIn(needle, python)
+        self.assertEqual(re.findall(r"(?m)^        os: (.+)$", python), ["[windows-latest]"])
+        self.assertEqual(re.findall(r"- os: ([\w.-]+)\n\s+python: \"3\.9\"", python), ["ubuntu-24.04"] * 3)
         runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
-        self.assertFalse([v for v in runners if "ubuntu" in v])
-        self.assertEqual(len(re.findall(r"os: macos-latest\n\s+python: \"3\.9\"", python)), 2)
+        self.assertEqual({v for v in runners if "ubuntu" in v}, {"ubuntu-24.04"})
 
     def test_the_gate_needs_the_python_job_and_has_no_always(self):
         gate = self.workflow[self.workflow.index("  python-gate:"):]

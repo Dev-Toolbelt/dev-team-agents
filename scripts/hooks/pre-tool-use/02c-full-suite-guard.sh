@@ -191,12 +191,13 @@ is_full_suite() {
     local cmd="$1" line kept bare
     # No runner name anywhere once the quotes are gone means no line below can name one: answered
     # without starting tr, sed or awk. Short commands only; bash substitution is slow on long ones.
+    # `cargo` and `pnpm` are covered by `*go*` and `*npm*`.
     if [ "${#cmd}" -le 4096 ]; then
         bare=${cmd//\"/}
         bare=${bare//\'/}
         bare=${bare//\`/}
         case "$bare" in
-            *jest*|*vitest*|*pytest*|*py.test*|*phpunit*|*pest*|*rspec*|*python*|*php*|*poetry*|*uv*|*pipenv*|*bundle*|*go*|*gradle*|*flutter*|*cargo*|*make*|*composer*|*npm*|*pnpm*|*yarn*|*bun*) ;;
+            *jest*|*vitest*|*pytest*|*py.test*|*phpunit*|*pest*|*rspec*|*python*|*php*|*poetry*|*uv*|*pipenv*|*bundle*|*go*|*gradle*|*flutter*|*make*|*composer*|*npm*|*yarn*|*bun*) ;;
             *) return 1 ;;
         esac
     fi

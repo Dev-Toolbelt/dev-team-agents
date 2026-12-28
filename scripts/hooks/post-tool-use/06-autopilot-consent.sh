@@ -15,7 +15,7 @@ unset BASH_ENV ENV
 set -uo pipefail
 
 if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
-QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
+QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|(functions\.)?request_user_input(_async)?)"'
 [[ "$INPUT" =~ $QUESTION_RE ]] || exit 0
 case "$INPUT" in *Autopilot*|*"Integrate reviewed sprint"*) ;; *) exit 0 ;; esac
 

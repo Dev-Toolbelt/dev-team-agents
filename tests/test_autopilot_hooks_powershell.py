@@ -11,7 +11,7 @@ import unittest
 
 import autopilot_hooks_support as support
 from autopilot_hooks_support import SHELL_SHAPES, _shell, autopilot_guard
-from test_autopilot_cli import SESSION, AutopilotCase
+from autopilot_cli_support import SESSION, AutopilotCase
 
 from devteam import hooks, project, providers, pwsh
 

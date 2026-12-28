@@ -40,7 +40,7 @@ set -uo pipefail
 shopt -s nocasematch
 
 if [ -f /dev/stdin ]; then INPUT="$(</dev/stdin)"; else INPUT="$(cat)"; fi
-QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
+QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|(functions\.)?request_user_input(_async)?)"'
 SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|PowerShell|exec_command|write_stdin|shell|local_shell)"'
 # PowerShell spellings the words below miss: a short alias of a write cmdlet (devteam/pwsh.py), a write cmdlet or
 # `.NET` file call, a backtick inside a word, an encoded command.

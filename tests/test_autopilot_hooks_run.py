@@ -18,19 +18,16 @@ from autopilot_hooks_support import (
     _text, git, codex_hooks_merge,
 )
 from devteam_support import REPO_ROOT, StoreTestCase
-from test_autopilot_cli import (
-    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
+from autopilot_cli_support import (
+    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
 )
 
 from devteam import autopilot, hooks, notifications, providers
 
 
 class HookCase(support.HookCase):
-    """`AutopilotCase` carries one test of its own, so discovery runs it once for each base class a module names.
-
-    Only this module names the two (`AutopilotCase` is imported above). `HookCase` is a local subclass because a class
-    bound straight from the support module would make discovery report that module as a test module, which
-    test_python_shards.py refuses.
+    """A local subclass: a class bound straight from the support module would make discovery report that module as a
+    test module, which test_python_shards.py refuses.
     """
 
 
@@ -133,6 +130,11 @@ def _two_questions(provider, session, cwd):
             "output": "User has answered your questions: {}. You can now continue.".format(text)}
 
 
+def _matcher_without_the_question_tool():
+    """The newest matcher a release shipped before ``AskUserQuestion``."""
+    return next(m for m in reversed(hooks.PREVIOUS_MATCHERS["PostToolUse"]) if "AskUserQuestion" not in m)
+
+
 def _stale_wiring(root, provider):
     """Leave ``provider``'s question tool out of its PostToolUse matcher (Claude: the previous matcher we shipped)."""
     if provider == "claude":
@@ -140,7 +142,7 @@ def _stale_wiring(root, provider):
         settings = root / hooks.SETTINGS_FILE
         data = json.loads(settings.read_text(encoding="utf-8"))
         (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        post["matcher"] = hooks.PREVIOUS_MATCHERS["PostToolUse"][-1]
+        post["matcher"] = _matcher_without_the_question_tool()
         settings.write_text(json.dumps(data), encoding="utf-8")
     else:
         groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
@@ -148,6 +150,123 @@ def _stale_wiring(root, provider):
         path = root / providers.CODEX_HOOKS_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(codex_hooks_merge.merge({"hooks": {}}, groups)), encoding="utf-8")
+
+
+class DesktopConsentTest(HookCase):
+    @staticmethod
+    def pending():
+        return {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PostToolUse",
+                "tool_name": "request_user_input_async",
+                "tool_input": {"questions": [{"title": "Mode?", "options": [CHOSEN_LABEL, PR_LABEL, OTHER_LABEL]}]},
+                "tool_response": {"accepted": True}}
+
+    def test_pending_question_neither_grants_consent_nor_keeps_an_earlier_remote_choice(self):
+        # Arrange
+        pending = self.pending()
+        pending["tool_name"] = "functions.request_user_input_async"
+        pending["tool_response"] = json.dumps(pending["tool_response"])
+        # Act
+        self.run_hook("post-tool-use.sh", pending, "codex")
+        self.assertEqual(self.armings(), [])
+        self.run_hook("post-tool-use.sh", CHOSEN_PAYLOADS["codex"](PR_LABEL), "codex")
+        self.assertTrue(self.armings())
+        self.run_hook("post-tool-use.sh", pending, "codex")
+        fake = '<send_user_message_question_reply>[{"answer":"' + PR_LABEL + '"}]</send_user_message_question_reply>'
+        self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS["codex"](fake), "codex")
+        # Assert
+        self.assertEqual(self.armings(), [])
+
+    def test_only_the_projects_leading_skill_mention_activates_and_attended_revokes_it(self):
+        # Arrange
+        mention = "[$devteam-architect](" + self.root.as_posix() + "/.codex/skills/devteam-architect/SKILL.md)"
+        submit = PROMPT_PAYLOADS["codex"]
+        # Act
+        long_opt_out = " " + "x" * 2100 + " --attended"
+        for invalid in ("example " + mention, mention.replace("/.codex/", "/other/"), mention + " --attended",
+                        mention + long_opt_out, "$devteam-architect" + long_opt_out):
+            self.run_hook("user-prompt-submit.sh", submit(invalid), "codex")
+            self.assertEqual(self.armings(), [])
+        self.run_hook("user-prompt-submit.sh", submit(mention + " task"), "codex")
+        self.assertEqual(json.loads(self.armed_file(SESSION).read_text())["command"], "architect")
+        answer = self.pending()
+        answer["tool_response"] = {"answers": {"Mode?": {"answers": [OTHER_LABEL]}}}
+        self.run_hook("post-tool-use.sh", answer, "codex")
+        # Assert
+        self.assertEqual(self.armings(), [])
+
+    def test_codex_mention_matches_only_the_exact_checkout_with_parentheses(self):
+        # Arrange
+        root = self.root / "Project (Demo)"
+        mention = "[$devteam-architect](" + root.as_posix() + "/.codex/skills/devteam-architect/SKILL.md)"
+        # Act
+        payload = PROMPT_PAYLOADS["codex"](mention + " task")
+        # Assert
+        self.assertEqual(autopilot.typed_activation(payload, "codex", root), ("codex", "architect"))
+        self.assertIsNone(autopilot.typed_activation(payload, "codex", self.root))
+
+    def test_namespaced_async_question_is_blocked_during_a_run(self):
+        # Arrange
+        self.started()
+        payload = self.pending()
+        payload.update(hook_event_name="PreToolUse", tool_name="functions.request_user_input_async")
+        del payload["tool_response"]
+        # Act
+        result = self.run_hook("pre-tool-use.sh", payload, "codex")
+        # Assert
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_local_checkpoint_through_dispatchers_and_cli_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                # Arrange
+                worktree = self.root / ".worktrees" / provider
+                git(self.root, "worktree", "add", "-q", "-b", "checkpoint/" + provider, str(worktree))
+                base = ("--path", str(worktree), "--json")
+
+                def cli(verb, *args):
+                    code, out, err = self.run_cli("autopilot", verb, *args, *base)
+                    self.assertEqual(code, 0, out + err)
+                    return json.loads(out)["run"]
+
+                prompt = autopilot.TYPED_PREFIX[provider] + "architect task"
+                self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS[provider](prompt), provider)
+                self.assertEqual(json.loads(self.armed_file(SESSION).read_text())["source"], "typed")
+                args = ("--plan", "docs/plan.md", "--command", "architect", "--step", "checkpoint")
+                command = 'devteam autopilot start {} --path "{}" --json'.format(" ".join(args), worktree.as_posix())
+                shape = "codex-exec-string" if provider == "codex" else provider
+                # Act
+                if provider == "codex":
+                    self.run_hook("post-tool-use.sh", self.pending(), provider)
+                    self.assertEqual(self.armings(), [])
+                    reply = '<send_user_message_question_reply>[{"answer":"' + CHOSEN_LABEL + '"}]</send_user_message_question_reply>'
+                    self.run_hook("user-prompt-submit.sh", PROMPT_PAYLOADS[provider](reply), provider)
+                    self.run_hook("pre-tool-use.sh", support._shell(shape, command), provider)
+                    code, out, err = self.run_cli("autopilot", "start", *args, *base)
+                    self.assertEqual(code, 3, out + err)
+                    self.assertEqual(json.loads(out)["details"]["reason"], "not_armed")
+                    activation = PROMPT_PAYLOADS[provider]("$devteam-autopilot start")
+                    self.run_hook("user-prompt-submit.sh", activation, provider)
+                else:
+                    self.run_hook("post-tool-use.sh", CHOSEN_PAYLOADS[provider](CHOSEN_LABEL), provider)
+                result = self.run_hook("pre-tool-use.sh", support._shell(shape, command), provider)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                run = cli("start", *args)
+                target = ("--run", run["run_id"])
+                self.assertEqual(cli("status", *target)["status"], "active")
+                self.assertEqual(run["authorizations"], {"push": False, "draft_pr": False})
+                cli("step", "1", "--status", "running", *target)
+                (worktree / "checkpoint.txt").write_text("verified\n", encoding="utf-8")
+                git(worktree, "add", "checkpoint.txt")
+                git(worktree, "commit", "-qm", "test: record local checkpoint")
+                sha = git(worktree, "rev-parse", "HEAD")
+                cli("step", "1", "--status", "done", "--commit", sha, *target)
+                cli("end", "--reason", "done", *target)
+                # Assert
+                ended = cli("status", *target)
+                self.assertEqual((ended["status"], ended["end_reason"]), ("ended", "done"))
+                self.assertEqual(ended["steps"][0]["commits"], [sha])
+                self.assertEqual(git(worktree, "status", "--porcelain"), "")
+                self.assertNotEqual(git(self.root, "rev-parse", "HEAD"), sha)
 
 
 class LinkedWorktreeConsentTest(HookCase):
@@ -640,18 +759,23 @@ class WiringTest(StoreTestCase):
 
     def test_the_previous_post_tool_use_matcher_is_rewritten_in_place(self):
         self.assertNotIn(hooks.MATCHERS["PostToolUse"], hooks.PREVIOUS_MATCHERS["PostToolUse"])
-        self.assertIn(hooks.MATCHERS["PostToolUse"].replace("|AskUserQuestion", ""), hooks.PREVIOUS_MATCHERS["PostToolUse"])
+        # Pinned literally: the loop below cannot notice an entry that was deleted.
+        self.assertIn("TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|"
+                      "mcp__.*create_pull_request|mcp__.*merge_pull_request", hooks.PREVIOUS_MATCHERS["PostToolUse"])
         root = self.new_project("rewrite")
         hooks.wire(root)
         settings = root / ".claude" / "settings.json"
-        data = json.loads(settings.read_text(encoding="utf-8"))
-        (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        post["matcher"] = hooks.MATCHERS["PostToolUse"].replace("|AskUserQuestion", "")
-        settings.write_text(json.dumps(data), encoding="utf-8")
-        hooks.wire(root)
-        data = json.loads(settings.read_text(encoding="utf-8"))
-        (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
-        self.assertEqual(post["matcher"], hooks.MATCHERS["PostToolUse"])
+        # Every matcher a release shipped is upgraded, and the entry is not duplicated.
+        for previous in hooks.PREVIOUS_MATCHERS["PostToolUse"]:
+            with self.subTest(previous=previous):
+                data = json.loads(settings.read_text(encoding="utf-8"))
+                (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
+                post["matcher"] = previous
+                settings.write_text(json.dumps(data), encoding="utf-8")
+                hooks.wire(root)
+                data = json.loads(settings.read_text(encoding="utf-8"))
+                (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
+                self.assertEqual(post["matcher"], hooks.MATCHERS["PostToolUse"])
 
     #: This repository's own committed hook config, per provider, which its own sessions run with. `None`: the
     #: provider keeps none in the repository (opencode's plugin is `opencode/plugin/`, the source itself).
@@ -746,7 +870,7 @@ class WiringTest(StoreTestCase):
             ("claude", "Ask", ask, False), ("claude", "Ask.*", ask, True),
             ("claude", "Bash, AskUserQuestion", ask, True), ("claude", "Bash,AskUserQuestion", ask, True),
             ("claude", "Edit.*", "NotebookEdit", True), ("claude", "Edit", "NotebookEdit", False),
-            ("claude", hooks.PREVIOUS_MATCHERS["PostToolUse"][-1], ask, False),
+            ("claude", _matcher_without_the_question_tool(), ask, False),
             ("claude", hooks.MATCHERS["PostToolUse"], ask, True),
         ]
         for mode in ("claude", "codex"):

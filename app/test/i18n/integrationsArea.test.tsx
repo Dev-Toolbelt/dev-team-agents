@@ -15,7 +15,7 @@
 import '../renderer/setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, configure, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,8 +32,6 @@ import type { AppLanguageState, IntegrationView } from '../../src/shared/api.js'
 import productNames from '../../src/shared/i18n/productNames.json';
 import { en, ptBR } from '../../src/shared/i18n/integrations.js';
 import { credentialsView, environment, fakeBridge, installBridge, ok, pluginList, pluginView, project } from '../renderer/support.js';
-
-configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

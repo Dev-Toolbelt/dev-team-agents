@@ -369,6 +369,12 @@ module.exports = { chromium: { launch: async () => ({
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class ScriptTest(AuthCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # node's first start on a loaded runner can be slow; keep it out of the per-call limit.
+        qa_auth.subprocess.run(["node", "-e", ""], check=True, timeout=180)
+
     def read_log(self):
         if not os.path.exists(self.log):
             return ""
@@ -395,16 +401,24 @@ class ScriptTest(AuthCase):
             "url_rules": rules or {"production": False, "host": "s.test", "port": 443},
         }
 
-    def spawn(self, **env):
+    def spawn(self, stderr=qa_auth.subprocess.DEVNULL, **env):
         full = dict(os.environ, FAKE_LOG=self.log, **env)
         return qa_auth.subprocess.Popen(
             ["node", str(qa_auth.LOGIN_SCRIPT)], stdin=qa_auth.subprocess.PIPE,
-            stdout=qa_auth.subprocess.PIPE, stderr=qa_auth.subprocess.DEVNULL, env=full,
+            stdout=qa_auth.subprocess.PIPE, stderr=stderr, env=full,
         )
 
     def run_script(self, payload, **env):
-        proc = self.spawn(**env)
-        out, _ = proc.communicate(json.dumps(payload).encode(), timeout=30)
+        proc = self.spawn(stderr=qa_auth.subprocess.PIPE, **env)
+        started = time.monotonic()
+        try:
+            out, _ = proc.communicate(json.dumps(payload).encode(), timeout=30)
+        except qa_auth.subprocess.TimeoutExpired:
+            elapsed = time.monotonic() - started
+            proc.kill()
+            out, err = proc.communicate(timeout=10)
+            self.fail("qa_login.mjs did not finish after {:.1f} s\nfake browser log: {!r}\nstdout: {!r}\nstderr: {!r}"
+                      .format(elapsed, self.read_log(), out, err))
         return proc.returncode, json.loads(out.decode().strip().splitlines()[-1])
 
     def fills(self):

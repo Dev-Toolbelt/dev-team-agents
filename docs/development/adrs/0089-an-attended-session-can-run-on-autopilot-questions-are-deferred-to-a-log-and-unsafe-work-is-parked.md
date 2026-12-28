@@ -832,6 +832,26 @@ effort, with the limits of section 14.
 
 **Sections touched.** Sections 4 (guard) and 5 (consent pattern).
 
+### 26. Codex Desktop asynchronous choices (2026-12-21)
+
+Codex Desktop can send a leading skill mention as a Markdown link. Recognize the
+command only when its label and the project's expected skill path agree. Keep the
+same command exclusions as for plain text. This rule applies only to the prompt
+event and never to quoted examples in tool results.
+
+The asynchronous chooser can acknowledge opening before the user responds.
+An acknowledgment alone gives no permission. Revoke prior activation for
+that session when the hook receives a pending mode question. Otherwise an
+earlier grant could survive a later choice to run attended.
+The orchestrator must wait for the actual selection and
+continue attended when requested. A final structured answer still replaces or
+revokes consent. Never turn a chat transcript into a permission record.
+
+If the chooser supplies no verified answer and local activation is missing, a
+fresh user command can activate the already approved local plan. The shell hook
+must still claim the exact checkout under ADR-0095. A local checkpoint succeeds
+only when the step records its Git commit and the run ends successfully.
+
 ## Consequences
 
 ### Positive

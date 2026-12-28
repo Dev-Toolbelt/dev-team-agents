@@ -2,15 +2,13 @@
 /** The New project menu. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewProjectMenu } from "../../src/renderer/newProject/NewProjectMenu.js";
 import { Projects } from "../../src/renderer/screens/Projects.js";
 import { environment, fail, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
 import { render } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

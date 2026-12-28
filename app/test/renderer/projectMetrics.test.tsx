@@ -102,7 +102,10 @@ describe("ProjectMetrics", () => {
     );
     render(<ProjectMetrics projectId="project-1" active />);
 
-    await screen.findByRole("heading", { level: 2, name: "Metrics" });
+    await screen.findAllByText("$6.09 (partial)");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Metrics" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("$6.09 (partial)")).not.toHaveLength(0);
     expect(screen.getByText("Completed samples")).toBeInTheDocument();
     expect(screen.getByText(/tokens 4 · cost 3/)).toBeInTheDocument();

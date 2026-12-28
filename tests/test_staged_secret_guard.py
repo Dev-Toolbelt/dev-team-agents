@@ -155,8 +155,10 @@ class StagedSecretGuardTest(unittest.TestCase):
     def install_marker_shim(self):
         """A scanner that finds a leak only in a repository holding a ``LEAK`` file."""
         shim = self.shim_dir / "gitleaks"
-        shim.write_text(SHIM.replace('case "${SHIM_MODE:-clean}" in', 'for last in "$@"; do :; done\n'
-                                     'if [ -f "$last/LEAK" ]; then SHIM_MODE=leak; fi\ncase "${SHIM_MODE:-clean}" in'))
+        # The repository is the argument after `--staged`; the guard's own flags follow it, so it is not the last one.
+        shim.write_text(SHIM.replace('case "${SHIM_MODE:-clean}" in',
+                                     'for arg; do [ "$prev" = --staged ] && repo=$arg; prev=$arg; done\n'
+                                     'if [ -f "$repo/LEAK" ]; then SHIM_MODE=leak; fi\ncase "${SHIM_MODE:-clean}" in'))
         shim.chmod(0o755)
 
     def judge_two(self, template, leaking=None):
@@ -181,6 +183,44 @@ class StagedSecretGuardTest(unittest.TestCase):
                 with self.subTest(command=command, leaking=leaking):
                     self.assertEqual(self.judge_two(command, leaking), expected)
         self.assertEqual(self.judge_two('git commit -m x && git -C "{b}" status', "b"), 2)
+
+    def test_three_committed_repositories_with_spaces_in_their_paths_are_each_scanned(self):
+        self.install_shim()
+        repos = [self.tmp / name for name in ("first repo", "second repo", "third repo")]
+        for repo in repos:
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=self.env, check=True)
+        command = " && ".join('git -C "{}" commit -m x'.format(repo) for repo in repos)
+        self.assertEqual(self.run_guard("claude", command).returncode, 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), len(repos), calls)
+        for repo in repos:
+            self.assertTrue(any("--staged {} --redact".format(repo.resolve().as_posix()) in call for call in calls), calls)
+
+    def test_single_quoted_and_dash_c_values_with_spaces_do_not_hide_the_commit(self):
+        self.install_shim()
+        repo = self.tmp / "spaced repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, env=self.env, check=True)
+        for template in ("git -C '{}' commit -m x", 'git -C "{}" -c user.name="a b" commit -m x',
+                         "git -c 'user.name=a b' -C '{}' commit -m x"):
+            with self.subTest(template=template):
+                result = self.run_guard("claude", template.format(repo), mode="leak")
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_an_escaped_quote_in_a_dash_c_value_loses_no_repository(self):
+        self.install_marker_shim()
+        commit = "git -C ../{} -c {} commit -m {}"
+        for value in (r"user.name=O\'Brien", r'user.name="a \" b"'):
+            command = " && ".join((commit.format("a", value, "x"), commit.format("b", value, "y")))
+            for leaking in ("a", "b"):
+                with self.subTest(command=command, leaking=leaking):
+                    self.assertEqual(self.judge_two(command, leaking), 2)
+        # A spelling only the wider pattern reads must not merge the two commits either.
+        command = (r"git -C ../a -c k='v w' -c user.name=O\'Brien commit -m x && "
+                   r"git -C ../b -c user.name=O\'Brien commit -m y")
+        with self.subTest(command=command):
+            self.assertEqual(self.judge_two(command, "a"), 2)
 
     def test_a_command_naming_too_many_repositories_is_refused(self):
         self.install_shim()
