@@ -25,13 +25,14 @@ Cost grows roughly with `length^stars`, so a star cap does not bound it.
 The fix used in `scripts/hooks/stop/03h-adr-scope-check.sh` (`glob_to_ere`):
 
 ```bash
+# Converts every glob on stdin, one per line, in one process
 glob_to_ere() {
-  printf '^%s$' "$(printf '%s' "$1" | sed -e 's/[].[^$\\+(){}|]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g')"
+  LC_ALL=C sed -e 's/[].[^$\\+(){}|]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g' -e 's/^/^/' -e 's/$/$/'
 }
 
 # Build one -e per pattern, then match all patterns in a single grep call
 exprs=()
-for p in "${patterns[@]}"; do exprs+=(-e "$(glob_to_ere "$p")"); done
+while IFS= read -r ere; do exprs+=(-e "$ere"); done < <(printf '%s\n' "${patterns[@]}" | glob_to_ere)
 printf '%s\n' "$candidates" | grep -E "${exprs[@]}"
 ```
 
