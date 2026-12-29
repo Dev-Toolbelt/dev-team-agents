@@ -225,13 +225,23 @@ alone (`scripts/lib/devteam/run_baseline.py`, called by `bind.py` before the fir
 The stored baseline is replaced only when all three hold: the project matched it before the bind's first
 write; every protected path that differs afterwards is one the bind's own manifest accounts for; and the
 run locks of every checkout of the project are held. The run's own bind (`around_own_bind`) follows the
-same rule. Accepted without a check: the instruction files and each provider's shared configuration
-(`INSTRUCTION_FILES`, `SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`). The user owns
-part of each, the bind merges into them, and their content cannot be compared with the core, so a change to
-them made while the bind runs is accepted with it. Still refused, the stored baseline left as it was: drift
+same rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
+`SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`) hold content the user owns, so they
+cannot be compared with the core. The bind's own writers are replayed over their earlier content in a
+temporary folder, and the result must equal what is on disk; when it cannot be replayed, the change is not
+accounted for. A change to what an installer writes into one of these files changes the replay with it.
+Still refused, the stored baseline left as it was: drift
 from the stored baseline before the bind, a path the bind does not account for, a lock held by another
 process, a baseline without the current snapshot version, and any error. The refresh never decides whether
 the bind succeeds; an error is a warning. A refused resume is the state before this amendment.
+
+The record keeps the checkout the run started in (`checkout`, internal), and only a bind of that checkout
+moves its baseline, because linked worktrees share the record. A record without the field matches any
+checkout. A shared file that becomes a link, stops being one or changes its target during the bind is refused.
+
+Accepted without a content check, so a change made to them by something else while the bind runs is not
+seen: the generated `.codex/agents/*.toml`, `.codex/skills/devteam-*/SKILL.md` and `.opencode/agents/*.md`,
+and the `devteam:*` commands in `.opencode/opencode.json`.
 
 ### 4. Step 1 is built in and uses no provider
 

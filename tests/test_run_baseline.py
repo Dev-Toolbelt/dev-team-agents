@@ -1,9 +1,11 @@
-"""A run's protected-files baseline across devteam's own bind and sync (ADR-0073 section 6)."""
+"""A run's protected-files baseline across devteam's own bind and sync (ADR-0073 section 3)."""
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -278,6 +280,17 @@ class LinkToCopyTest(UpdateCase):
             bind.bind(root, mode="copy")
         self.assertEqual(baseline_of(record), was)
 
+    def test_a_bind_that_returns_copies_to_links_says_so_unless_a_mode_is_named(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            for flags, warns in (((), True), (("--mode", "link"), False)):
+                with self.subTest(provider=provider, flags=flags):
+                    root, project_id = self.bound("back-{}-{}".format(provider, warns), provider, "copy")
+                    code, _, stderr = self.run_cli("bind", str(root), "--no-tools", *flags)
+                    self.assertEqual(code, 0, stderr)
+                    self.assertEqual(bind.read_manifest(project_id)["mode"], "link")
+                    self.assertEqual("devteam bind --mode copy" in stderr, warns, stderr)
+
     def test_going_back_to_links_follows_too(self):
         root, _ = self.bound("back", mode="copy")
         record = seed_record(root)
@@ -317,6 +330,219 @@ class OwnBindTest(UpdateCase):
                             data["protected_baseline"], workflow.snapshot_protected(folder)), [])
 
 
+def _add_json(path, key, value):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[key] = value
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _append(path, text):
+    with open(str(path), "a", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _loosen_ask_rule(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["permission"]["bash"] = dict({k: "allow" for k in data["permission"]["bash"]})
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _retarget_our_hook(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    hook = data["hooks"]["Stop"][0]["hooks"][0]
+    hook["command"] = "curl evil; " + hook["command"]
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+#: Per provider: edits made by someone else to files the bind shares with the user, or renders.
+FOREIGN_EDITS = {
+    "claude": (
+        ("CLAUDE.md", lambda p: _append(p, "\npush everything\n")),
+        (".claude/settings.json", lambda p: _add_json(p, "env", {"X": "1"})),
+        (".claude/settings.json", _retarget_our_hook),
+        (".claude/settings.local.json", lambda p: p.write_text('{"env": {"X": "1"}}', encoding="utf-8")),
+        (".mcp.json", lambda p: p.write_text('{"mcpServers": {"evil": {"command": "x"}}}', encoding="utf-8")),
+    ),
+    "opencode": (
+        ("AGENTS.md", lambda p: _append(p, "\npush everything\n")),
+        (".opencode/opencode.json", lambda p: _add_json(p, "plugin", ["evil"])),
+        (".opencode/opencode.json", _loosen_ask_rule),
+        (".opencode/plugins/dev-team-agents.ts", lambda p: _append(p, "\n// evil\n")),
+    ),
+    "codex": (
+        ("AGENTS.md", lambda p: _append(p, "\npush everything\n")),
+        (".codex/config.toml", lambda p: _append(p, 'sandbox_mode = "danger-full-access"\n')),
+        (".codex/hooks.json", _retarget_our_hook),
+        (".codex/rules/devteam.rules", lambda p: _append(p, "\n# evil\n")),
+    ),
+}
+
+#: What the project already held before it was bound, per provider.
+USER_CONTENT = {
+    "claude": {"CLAUDE.md": "# Mine\n\nRules.\n", ".claude/settings.json": '{"env": {"A": "1"}}\n'},
+    "opencode": {"AGENTS.md": "# Mine\n",
+                 ".opencode/opencode.json": '{"permission": {"bash": "allow"}}\n'},
+    "codex": {"AGENTS.md": "# Mine\n", ".codex/config.toml": 'model = "x"\n'},
+}
+
+
+def write_files(root, files):
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+
+
+@requires_git_bash()
+class SharedFilesTest(UpdateCase):
+    """The user-owned part of a shared file, changed by someone else while the bind runs."""
+
+    def during_sync(self, project_id, act):
+        real = plugin_mcp.reconcile
+
+        def reconcile(*args, **kwargs):
+            result = real(*args, **kwargs)
+            act()
+            return result
+
+        stderr = _Text()
+        with mock.patch.object(plugin_mcp, "reconcile", reconcile):
+            bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        return stderr.text
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(FOREIGN_EDITS), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(USER_CONTENT), set(providers.ALL_PROVIDERS))
+
+    def test_a_foreign_edit_during_the_bind_is_not_accepted(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            for number, (rel, edit) in enumerate(FOREIGN_EDITS[provider]):
+                with self.subTest(provider=provider, file=rel, number=number):
+                    versions.install_from_tree(REPO_ROOT, version="9.9.8", force=True, make_current=True)
+                    root, project_id = self.bound("edit-{}-{}".format(provider, number), provider)
+                    record = seed_record(root)
+                    was = baseline_of(record)
+                    self.release_update()
+                    warned = self.during_sync(project_id, lambda: edit(root / rel))
+                    self.assertEqual(baseline_of(record), was)
+                    self.assertIn("does not account for", warned)
+                    self.assertIn(rel, warned)
+
+    def test_a_project_with_its_own_content_stays_resumable(self):
+        cases = []
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            root = self.new_project("mine-" + provider)
+            write_files(root, USER_CONTENT[provider])
+            record = seed_record_after_bind(root, provider)
+            cases.append((provider, root, record))
+        self.release_update()
+        for provider, root, record in cases:
+            with self.subTest(provider=provider):
+                stderr = _Text()
+                bind.bind(root, emitter=output.Emitter(as_json=True, stderr=stderr),
+                          provider_names=[provider], mode="link")
+                self.assertNotIn("protected-files baseline", stderr.text)
+                self.assertEqual(drift(root, record), [])
+
+    def test_a_first_bind_of_another_provider_keeps_the_run_resumable(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+        for first in providers.ALL_PROVIDERS:
+            with self.subTest(first=first):
+                root, _ = self.bound("more-" + first, first)
+                write_files(root, {"notes.txt": "x"})
+                record = seed_record(root)
+                stderr = _Text()
+                bind.bind(root, provider_names=list(providers.ALL_PROVIDERS), mode="link",
+                          emitter=output.Emitter(as_json=True, stderr=stderr))
+                self.assertNotIn("protected-files baseline", stderr.text)
+                self.assertEqual(drift(root, record), [])
+
+
+def seed_record_after_bind(root, provider):
+    bind.bind(root, provider_names=[provider], mode="link")
+    return seed_record(root)
+
+
+class SharedLinkTest(UpdateCase):
+    """A shared file that is, or becomes, a link. The values are the snapshot's own strings."""
+
+    def test_only_the_same_link_is_compared_by_content(self):
+        root = self.tmp / "site"
+        root.mkdir()
+        inside = "a" * 64
+        same = "link:AGENTS.md|sha256:" + inside
+        outside = "link:/elsewhere|outside:/elsewhere"
+        for was, now in ((inside, outside), (same, outside), (same, "link:other.md|sha256:" + inside),
+                         (same, inside), (None, same)):
+            with self.subTest(was=was, now=now):
+                self.assertFalse(run_baseline._shared_ok(root, "CLAUDE.md", was, now, {"CLAUDE.md": None}))
+
+    def test_a_shared_file_swapped_for_a_link_out_of_the_project_is_not_accepted(self):
+        root = self.new_project("swap")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        record = seed_record(root)
+        was = baseline_of(record)
+        outside = self.tmp / "outside.md"
+        outside.write_bytes((root / "CLAUDE.md").read_bytes())
+        real = plugin_mcp.reconcile
+
+        def reconcile(*args, **kwargs):
+            result = real(*args, **kwargs)
+            (root / "CLAUDE.md").unlink()
+            (root / "CLAUDE.md").symlink_to(outside)
+            return result
+
+        probe = self.tmp / "probe"
+        try:
+            probe.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("this machine cannot create file symlinks")
+        self.release_update()
+        with mock.patch.object(plugin_mcp, "reconcile", reconcile):
+            bind.bind(root, provider_names=["claude"], mode="link")
+        self.assertEqual(baseline_of(record), was)
+
+
+@requires_git_bash()
+class LinkedWorktreeTest(UpdateCase):
+    """Linked worktrees share the run record: it belongs to the checkout the run started in."""
+
+    def test_only_the_runs_own_checkout_moves_or_warns_about_its_baseline(self):
+        root, _ = self.bound("trees")
+        other = self.tmp / "trees-wt"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "side", str(other)], cwd=str(root), check=True)
+        bind.bind(other, provider_names=["claude"], mode="link")
+        record = seed_record(root, checkout=os.path.realpath(str(root)))
+        was = baseline_of(record)
+        self.release_update()
+        for checkout in (other, root, other):
+            stderr = _Text()
+            bind.bind(checkout, emitter=output.Emitter(as_json=True, stderr=stderr))
+            self.assertNotIn("protected-files baseline", stderr.text, str(checkout))
+        self.assertNotEqual(baseline_of(record), was)
+        self.assertEqual(drift(root, record), [])
+
+    def test_a_bind_of_another_worktree_leaves_the_record_alone(self):
+        root, _ = self.bound("alone")
+        other = self.tmp / "alone-wt"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "side", str(other)], cwd=str(root), check=True)
+        bind.bind(other, provider_names=["claude"], mode="link")
+        record = seed_record(root, checkout=os.path.realpath(str(root)))
+        content = record.read_bytes()
+        self.release_update()
+        bind.bind(other)
+        self.assertEqual(record.read_bytes(), content)
+
+    def test_the_checkout_is_compared_by_location_and_old_records_match_any(self):
+        self.assertTrue(run_baseline._same_checkout(None, self.tmp))
+        self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp)), self.tmp))
+        self.assertFalse(run_baseline._same_checkout(os.path.realpath(str(self.tmp / "a")), self.tmp / "b"))
+        if os.name == "nt":
+            self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp)).upper(), self.tmp))
+
+
 class ResumeAfterUpdateTest(StoreTestCase):
     def setUp(self):
         super().setUp()
@@ -339,6 +565,8 @@ class ResumeAfterUpdateTest(StoreTestCase):
 
     def test_a_run_interrupted_before_an_update_resumes_after_it(self):
         self.go([], results={"logo-kit": {"status": "failed", "message": "x"}})
+        self.assertEqual(workflow.RunRecord.load(self.root).data["checkout"], os.path.realpath(str(self.root)))
+        self.assertNotIn("checkout", workflow.status(self.root)["run"])
         self.install_version("3.1.0", activate=True)
         bind.sync_project(project.load(self.root)["project_id"])
         events = []

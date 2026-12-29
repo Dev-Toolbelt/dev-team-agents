@@ -920,7 +920,7 @@ def _idle_check(root):
     holder = live_run(root)
     if holder is None:
         return _check("idle", True, "No workflow is running in this project.")
-    return _check("idle", False, "A workflow is already running in this project (process {}).".format(holder.get("pid")),
+    return _check("idle", False, "A workflow or a bind is already running in this project (process {}).".format(holder.get("pid")),
                   "Wait for it to finish, or stop it, then run this again.")
 
 
@@ -1412,10 +1412,10 @@ def refuse_while_running(root, action):
     if holder is None:
         return
     raise ConflictError(
-        "a workflow is running in {}, so it cannot be {} now".format(root, action),
-        hint="Wait for the run to finish, or stop it, then run this again. Until then the project's "
-             "bind stays as it is. If no workflow is running there and process {} is "
-             "something else, a run that was killed left its lock behind: remove {}.".format(
+        "a workflow is running in {}, or a bind of it is in progress, so it cannot be {} now".format(root, action),
+        hint="Wait for the run to finish, or stop it, then run this again (a bind in progress ends by itself). "
+             "Until then the project's bind stays as it is. If neither is running there and process {} is "
+             "something else, a run or bind that was killed left its lock behind: remove {}.".format(
                  holder.get("pid"), holder.get("path")),
         details={"reason": WORKFLOW_RUNNING_REASON, "pid": holder.get("pid"), "lock": holder.get("path")},
     )
@@ -1508,7 +1508,7 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
             held.acquire()
         except ConflictError as exc:
             raise ConflictError(
-                "another workflow run is already in progress for {}".format(root),
+                "another workflow run or bind is already in progress for {}".format(root),
                 hint="Wait for it to finish, or stop it, before starting another.",
             ) from exc
         try:
@@ -1871,6 +1871,8 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     baseline = data.get("protected_baseline")
     if baseline is None:
         baseline = data["protected_baseline"] = snapshot_protected(root)
+        # Linked worktrees share the record: only a bind of this checkout may move the baseline.
+        data["checkout"] = os.path.realpath(str(root))
         # `.gitignore` is not in the baseline: a step may add a line to it. What must hold is
         # narrower, and recorded here: the client's files were ignored when the run started.
         data["inputs_ignored"] = seams.inputs.still_ignored(root)
@@ -2033,7 +2035,7 @@ def answer(root, step_id, choice, notes=None):
     try:
         held.acquire()
     except ConflictError as exc:
-        raise ConflictError("a workflow run is in progress for {}".format(root),
+        raise ConflictError("a workflow run or a bind is in progress for {}".format(root),
                             hint="Answer once the run has stopped at the approval step.") from exc
     try:
         record, step = _step_of_run(root, step_id)
@@ -2180,7 +2182,7 @@ def _record_writes(data, step_id, before, after):
 
 #: Record fields the engine keeps for itself. `--json` output is a public contract (ADR-0014), and
 #: these are bookkeeping no client should come to depend on.
-INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored", "step_writes")
+INTERNAL_RECORD_KEYS = ("protected_baseline", "checkout", "inputs_ignored", "step_writes")
 
 
 def _workspace_record_path(identity, tool):

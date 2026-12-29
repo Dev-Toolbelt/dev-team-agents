@@ -3,6 +3,7 @@
 **Date:** 2026-12-28  
 **Status:** Accepted  
 **Deciders:** project maintainer  
+**Amends:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (§ 6 the read stage of the Windows sandbox check; § 3 the baseline after a bind, amendments of 2026-12-28)  
 **Applies to:** `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/plugins.py`
 
 ## Context
@@ -66,7 +67,9 @@ Forces:
    which keeps a copy of the harness inside the project, where the sandbox can read it. For a pre-run check,
    the message says that re-binding does not change it, because a check runs in its own temporary folder, and
    that the run can be started without the check; a run that still cannot read the harness stops before the
-   model session.
+   model session. The copy-mode fix applies only to a run in a bound project. It does not help a pre-run check
+   or a tool run with no project, and a tool run with no project has no remedy until the repair in decision 6
+   exists.
 
 5. **A pass is cached, a failure never is.** A pass is kept for the process, per launcher, rule and core
    file. A copy bind, which holds real files inside the project, is not probed for a link.
@@ -85,8 +88,9 @@ making the grant.
 
 The read is a file the sandbox must open, not a directory listing, because that is the access a model
 session needs. `fc.exe` takes paths as plain arguments and returns the exit code the probe relies on, so the
-verdict is the sandbox's own. The 90-second bound is the one observed on an unreadable core; that a grant
-completes within it is not established.
+verdict is the sandbox's own. The 90 seconds is the
+configured limit (`wait_seconds` in `headless-run.json`), so an unreadable core fails at about 90 seconds;
+that a grant completes within it is not established.
 
 Holding the probes until the session ends is the change that protects the grant from devteam's own cleanup. It
 costs nothing on a readable link bind, which returns on the first pass.
@@ -131,6 +135,15 @@ there.
 - A first run of a Codex workflow on Windows can wait up to 90 seconds when the core is unreadable, before the message appears.
 - Until the explicit repair exists, a user with an unreadable core has to copy-bind the project or grant the access by hand.
 - The cause remains unknown on the affected machine, so the copy-mode fix is a workaround that was observed to work, not a diagnosis.
+- Copy mode has costs. Every `sync` moves the existing copies to quarantine without comparing their content,
+  and nothing empties the quarantine: measured on a Codex-only
+  test project with no version change, 1,147 files (13 MiB) after one sync and 2,384 (31 MiB) after two.
+  `devteam update` syncs every project, so the cost repeats on each update.
+- Copied hooks and skills sit in the project folder the sandbox may write. The protected-files check covers
+  them only within a workflow run.
+- `devteam bind` without `--mode` on a copy project returns it to links and now warns (ADR-0073 § 3, amendment
+  of 2026-12-28).
+- Copy mode does not help a pre-run check or a tool run with no project (decision 4).
 
 ### Neutral
 - `fc.exe` is a Windows program; the check exists only where `sandbox_check` maps `win`.

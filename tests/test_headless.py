@@ -2068,6 +2068,15 @@ class HarnessReadCheckTests(unittest.TestCase):
         self.assertEqual(len(self.seen), 1)
         self.assertIn("devteam sync", outcome["message"])
 
+    def test_a_broken_link_in_a_pre_run_check_names_no_step_and_no_resume(self):
+        root, _, skill = self._core()
+        skill.unlink()
+        message = self._check(root, checking=True)["message"]
+        self.assertIn("The check cannot run", message)
+        self.assertNotIn("The step cannot run", message)
+        self.assertNotIn(headless._AFTER_SIGNIN["resume"], message)
+        self.assertNotIn("devteam sync", message)
+
     def test_a_pass_is_checked_again_for_another_core_version_or_location(self):
         root, _, _ = self._core()
         self._check(root)

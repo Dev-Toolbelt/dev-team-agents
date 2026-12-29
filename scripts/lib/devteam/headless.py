@@ -1380,12 +1380,15 @@ def _harness_target(project_root):
     return (target, "linked") if target.is_file() else (link, "broken")
 
 
-def _harness_broken(link):
-    return {"status": "failed", "message": "\n".join([
-        "The step cannot run: this project's link to the devteam harness does not lead to it.",
-        "Link: %s" % link, "", "To fix it:",
-        "1. Run `devteam sync` in the project folder.",
-        "2. %s" % _AFTER_SIGNIN["resume"]])}
+def _harness_broken(link, checking):
+    lines = ["The %s cannot run: this project's link to the devteam harness does not lead to it."
+             % ("check" if checking else "step"), "Link: %s" % link, ""]
+    if checking:
+        lines.append("A pre-run check uses its own temporary folder, which devteam binds itself. Start the run "
+                     "without the check.")
+    else:
+        lines += ["To fix it:", "1. Run `devteam sync` in the project folder.", "2. %s" % _AFTER_SIGNIN["resume"]]
+    return {"status": "failed", "message": "\n".join(lines)}
 
 
 def _harness_unreadable(target, code, checking):
@@ -1451,7 +1454,7 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
     try:
         outcome = _run_sandbox_check(rule, argv, folder, env, should_stop, spawn, held)
         if outcome is None and state == "broken":
-            outcome = _harness_broken(target)
+            outcome = _harness_broken(target, checking)
         elif outcome is None and state == "linked":
             sandboxed = argv[:argv.index("--", len(prefix)) + 1]
             sandboxed += [str(target) if part == "{file}" else part.replace("{system_root}", root)

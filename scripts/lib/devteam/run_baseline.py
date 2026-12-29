@@ -3,32 +3,42 @@
 A run records its protected files before its first command step, a linked bind artifact by the
 core version folder it points at, so a bind to another version would refuse every later resume.
 The baseline is replaced only when the project matched it before the bind's first write and
-every protected file that differs afterwards is one the bind writes. Anything else leaves the
-stored baseline alone, and the resume refuses as it did before. Nothing here raises: the refresh
-never decides whether a bind succeeds.
+every protected file that differs afterwards holds what the bind writes. A file the user owns
+part of is compared with the bind's own writers replayed over its earlier content, in a
+temporary folder. Anything else leaves the stored baseline alone, and the resume refuses as it
+did before. Nothing here raises: the refresh never decides whether a bind succeeds.
 """
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
+import json
 import os
+import sys
+import tempfile
 from pathlib import Path
 
 from . import bind as bind_module
-from . import jsonio, lock, paths, project, providers, registry, versions, workflow
-from .errors import ConflictError
+from . import (claude_grant, default_agent, hooks, instruction_setup, integrations, jsonio, lock, paths,
+               permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project,
+               providers, registry, shells, versions, workflow)
+from .errors import ConflictError, DevteamError
 
 #: Instruction files a bind writes its blocks into, whichever providers it has.
 INSTRUCTION_FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md")
-#: The protected files a bind merges into, per provider. The user owns part of each, so their
-#: content cannot be checked against the core: an edit made to one of them while the bind is
-#: running is accepted with it.
+#: The protected files a bind merges into, per provider. The user owns part of each.
 SHARED_FILES = {
     "claude": (".claude/settings.json", ".claude/settings.local.json", ".mcp.json"),
-    "opencode": (".opencode/opencode.json", ".opencode/opencode.jsonc", "opencode.json"),
+    "opencode": (".opencode/opencode.json",),
     "codex": (".codex/config.toml", ".codex/hooks.json"),
 }
-#: Manifest kinds an installer renders: there is no core file to compare them with.
+#: Manifest kinds an installer renders. Only the files `_rendered_ok` knows have their content
+#: checked; the generated agents and command skills are accepted as the installer left them.
 RENDERED_KINDS = ("delegated", "codex-hooks")
+OPENCODE_PLUGIN = ".opencode/plugins/dev-team-agents.ts"
+#: The command keys `install-opencode.sh` merges in from its rendered snippet; not checked.
+OPENCODE_COMMAND_PREFIX = "devteam:"
 
 
 def _covering(artifacts, path):
@@ -94,8 +104,201 @@ def _missing(source, path, after):
     return False
 
 
-def unexplained(root, before, after, old_manifest, new_manifest):
-    """The protected paths that changed between two snapshots and that the bind does not account for."""
+def _read_as(root, path, value):
+    """``(ok, bytes or None)``: the content of ``path``, only if it is what the snapshot ``value`` saw."""
+    full = Path(root) / path
+    if value is None:
+        return not os.path.lexists(str(full)), None
+    link = workflow.split_link_value(value)
+    digest = value
+    if link is not None:
+        suffix = link[1] or ""
+        digest = suffix[len("sha256:"):] if suffix.startswith("sha256:") else None
+    try:
+        data = full.read_bytes()
+    except OSError:
+        return False, None
+    return hashlib.sha256(data).hexdigest() == digest, data
+
+
+def read_shared(root, snapshot):
+    """``{path: (content, real path)}`` of the files a bind merges into, as ``snapshot`` saw them."""
+    root_real = paths.realpath_normalized(root)
+    found = {}
+    for path in set(INSTRUCTION_FILES).union(*SHARED_FILES.values()):
+        ok, data = _read_as(root, path, snapshot.get(path))
+        if not ok:
+            continue
+        real = path
+        if paths.is_link(Path(root) / path):
+            real = os.path.relpath(str(paths.realpath_normalized(Path(root) / path)), str(root_real))
+            real = real.replace(os.sep, "/")
+        found[path] = (data, real)
+    return found
+
+
+class _Quiet:
+    def warn(self, message):
+        pass
+
+
+def _core_module(version_dir, name):
+    """``scripts/lib/<name>.py`` of the bound core: the code its installer ran."""
+    spec = importlib.util.spec_from_file_location(
+        "devteam_bound_" + name, str(version_dir / "scripts" / "lib" / (name + ".py")))
+    module = importlib.util.module_from_spec(spec)
+    kept = list(sys.path)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path[:] = kept
+    return module
+
+
+def _replay_codex_installer(root, tmp, version_dir, compact):
+    """What `install-codex.sh` writes into ``hooks.json`` and, unless ``compact`` is None, ``AGENTS.md``."""
+    merger = _core_module(version_dir, "codex_hooks_merge")
+    target = tmp / providers.CODEX_HOOKS_FILE
+    windows = shells.is_windows()
+    bash = shells.find_git_bash(avoid=(str(root),)) if windows else None
+    groups = merger.managed_groups(".dev-team-agents/scripts/hooks", windows, bash)
+    existing = merger.load_existing(str(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    merger.write_atomic(str(target), merger.merge(existing, groups))
+    if compact is None:
+        return
+    agents = tmp / "AGENTS.md"
+    script = (version_dir / "scripts" / "install-codex.sh").read_text(encoding="utf-8")
+    banner = script.split("<<'AGENTSEOF'\n", 1)[1].split("\nAGENTSEOF\n", 1)[0] + "\n"
+    text = agents.read_bytes().decode("utf-8") if agents.exists() else ""
+    if "<!-- dev-team-agents: codex-session-banner -->" not in text:
+        plugin_instructions.append_to_file(str(agents), banner)
+    else:
+        agents.write_bytes(text.replace(
+            "reproduce the next three lines **verbatim, unmodified**",
+            "reproduce the lines that follow it, up to the first blank line, **verbatim, unmodified**",
+        ).encode("utf-8"))
+    instruction_setup.sync_compact_rule(tmp, agents, compact)
+
+
+def _replay(root, contents, old_manifest, new_manifest):
+    """``{path: content or None}``: what the bind makes of ``contents``, written by its own writers
+    into a temporary folder, in the order the bind runs them."""
+    version = new_manifest["version"]
+    version_dir = Path(versions.require(version))
+    selected = list(new_manifest.get("providers") or [])
+    template = version_dir.joinpath(*instruction_setup.BLOCKS_DIR, instruction_setup.COMPACT_RULE + ".md")
+    shipped, _invalid = plugins_module.discover(version_dir)
+    real = {path: item[1] for path, item in contents.items()}
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder).resolve()
+        for data, name in contents.values():
+            if data is not None:
+                (tmp / name).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / name).write_bytes(data)
+        if "claude" in selected or new_manifest.get("mode") == "vendored":
+            hooks.wire(tmp, emitter=_Quiet())
+            enabled = prefs.resolve(new_manifest["project_id"], version)["values"].get("orchestrator_default")
+            try:
+                default_agent.apply_project(tmp, "claude", enabled is True)
+            except DevteamError:
+                pass  # the bind leaves such a file alone too
+        # The delegated installers append their rules to a real AGENTS.md, never through a link.
+        compact = template if real.get("AGENTS.md") == "AGENTS.md" else None
+        if "opencode" in selected:
+            config = tmp / plugin_mcp.OPENCODE_FILE
+            data = jsonio.read_json(config, default=None)
+            data = {"$schema": plugin_mcp.OPENCODE_SCHEMA_URL} if data is None else data
+            permissions.merge_opencode(data)
+            config.parent.mkdir(parents=True, exist_ok=True)
+            # Not `jsonio`'s writer, which sorts the keys: the installer keeps their order.
+            config.write_bytes(json.dumps(data).encode("utf-8"))
+            if compact is not None:
+                instruction_setup.sync_compact_rule(tmp, tmp / "AGENTS.md", compact)
+        if "codex" in selected:
+            _replay_codex_installer(root, tmp, version_dir, compact)
+        elif any(a.get("kind") == "codex-hooks" for a in (old_manifest or {}).get("artifacts") or []):
+            providers.unwire_codex_hooks(tmp)
+
+        managed = plugin_mcp.declared(shipped)
+        if managed:
+            want = plugin_mcp.wanted(root, shipped)
+            for name in selected:
+                plugin_mcp.RECONCILERS[name](tmp, want, managed)
+
+        blocks = plugin_instructions.declared(shipped)
+        enabled = plugin_instructions.enabled_names(root, shipped)
+        texts = {n: plugin_instructions.instruction_text(blocks[n]) for n in sorted(set(blocks) & enabled)}
+        retired = [plugin_instructions.retired_key(n) for n in plugin_instructions._replaced(enabled)]
+        targets = list(dict.fromkeys(real[plugin_instructions.FILES[p]] for p in selected
+                                     if plugin_instructions.FILES[p] in real))
+        if blocks or retired:
+            for name in targets:
+                plugin_instructions._reconcile_file(tmp, tmp / name, name, texts, blocks, retired)
+
+        key = str(Path(root).resolve())
+        old, new = [(m or {}).get(claude_grant.MANIFEST_KEY) or {} for m in (old_manifest, new_manifest)]
+        claude_grant.reconcile(tmp, old.get(key), claude_grant.desired_entries() if key in new else None)
+
+        for name in targets:
+            instruction_setup.sync_compact_rule(tmp, tmp / name, template)
+        return {path: (tmp / name).read_bytes() if (tmp / name).is_file() else None
+                for path, name in real.items()}
+
+
+def _comparable(path, data):
+    """``data`` as compared: JSON by value with its key order kept (opencode's last rule wins),
+    anything else by its text."""
+    if data is None:
+        return None
+    try:
+        text = data.decode("utf-8").replace("\r\n", "\n")
+        if not path.endswith(".json"):
+            return text
+        value = json.loads(text.lstrip("\ufeff"))
+        if path == plugin_mcp.OPENCODE_FILE:
+            if value.get("$schema") == plugin_mcp.OPENCODE_SCHEMA_URL:
+                del value["$schema"]
+            commands = value.get("command")
+            if isinstance(commands, dict):
+                for name in [n for n in commands if n.startswith(OPENCODE_COMMAND_PREFIX)]:
+                    del commands[name]
+                if not commands:
+                    del value["command"]
+        return json.dumps(value)
+    except (ValueError, AttributeError):
+        return data
+
+
+def _shared_ok(root, path, was, now, expected):
+    """Whether a changed shared file is the same link as before, if a link, and holds what the bind writes."""
+    old, new = workflow.split_link_value(was), workflow.split_link_value(now)
+    if old is not None or new is not None:
+        if old is None or new is None or old[0] != new[0] or not (new[1] or "").startswith("sha256:"):
+            return False
+    ok, data = _read_as(root, path, now)
+    return ok and path in expected and _comparable(path, data) == _comparable(path, expected[path])
+
+
+def _rendered_ok(root, path, version_dir):
+    """Checks the rendered files that are cheap to produce again; True for the others."""
+    try:
+        if path == OPENCODE_PLUGIN:
+            wanted = (version_dir / "opencode" / "plugin" / "dev-team-agents.ts").read_bytes()
+        elif path == permissions.CODEX_RULES_FILE:
+            wanted = permissions.codex_rules(integrations.callable_names()).encode("utf-8")
+        else:
+            return True
+        return _comparable(path, (Path(root) / path).read_bytes()) == _comparable(path, wanted)
+    except OSError:
+        return False
+
+
+def unexplained(root, before, after, old_manifest, new_manifest, contents):
+    """The protected paths that changed between two snapshots and that the bind does not account for.
+
+    ``contents`` is :func:`read_shared` of ``before``.
+    """
     version_dir = Path(versions.require(new_manifest["version"]))
     claude_sources = {rel.as_posix(): Path(source) for rel, source in providers.claude_artifacts(version_dir)}
     current = {a["path"]: a for a in new_manifest.get("artifacts") or []}
@@ -110,14 +313,22 @@ def unexplained(root, before, after, old_manifest, new_manifest):
         shared.update(SHARED_FILES.get(name, ()))
 
     found = []
+    expected = None
     for path in workflow.changed_protected(before, after):
         value = after.get(path)
         if path in shared:
+            if expected is None:
+                try:
+                    expected = _replay(root, contents, old_manifest, new_manifest)
+                except Exception:  # noqa: BLE001 - what cannot be replayed is not accounted for
+                    expected = {}
+            if not _shared_ok(root, path, before.get(path), value, expected):
+                found.append(path)
             continue
         artifact, rest = _covering(current, path)
         if artifact is not None:
             if artifact.get("kind") in RENDERED_KINDS:
-                if _points_into(value, version_dir):
+                if _points_into(value, version_dir) and (value is None or _rendered_ok(root, path, version_dir)):
                     continue
             else:
                 source = _core_source(version_dir, claude_sources, artifact["path"])
@@ -160,8 +371,21 @@ def _usable_baseline(data):
     return baseline if workflow.resumable(data) else None
 
 
+def _same_checkout(recorded, root):
+    """A record without ``checkout`` predates it and belongs to whichever checkout asks."""
+    if not isinstance(recorded, str):
+        return True
+    here = os.path.realpath(str(root))
+    if os.path.normcase(recorded) == os.path.normcase(here):
+        return True
+    try:
+        return os.path.samefile(recorded, here)
+    except OSError:
+        return False
+
+
 def _pending(root):
-    """``[(record path, run id, baseline)]`` of the unfinished runs recorded for ``root``."""
+    """``[(record path, run id, baseline)]`` of the unfinished runs recorded for this checkout."""
     found = []
     for path in _record_files(root):
         try:
@@ -169,7 +393,7 @@ def _pending(root):
             baseline = _usable_baseline(data)
         except Exception:  # noqa: BLE001 - a record that cannot be read is left exactly as it is
             continue
-        if baseline is not None:
+        if baseline is not None and _same_checkout(data.get("checkout"), root):
             found.append((path, data.get("run_id"), baseline))
     return found
 
@@ -224,6 +448,7 @@ class Refresh:
         self.emitter = emitter
         self.held = held
         self.before = workflow.snapshot_protected(root)
+        self.contents = read_shared(root, self.before)
         self.manifest = bind_module.read_manifest(project_id)
         self.clean = [r for r in pending if not workflow.changed_protected(r[2], self.before)]
         self.drifted = len(pending) - len(self.clean)
@@ -239,7 +464,7 @@ class Refresh:
             if not self.clean:
                 return
             found = unexplained(self.root, self.before, after, self.manifest,
-                                bind_module.read_manifest(self.project_id))
+                                bind_module.read_manifest(self.project_id), self.contents)
             if found:
                 _warn(self.emitter, "changes this bind does not account for: " + _listed(found))
                 return
@@ -302,6 +527,7 @@ def around_own_bind(root, data, emit):
             return nothing
         project_id = project.load(root)["project_id"]
         manifest = bind_module.read_manifest(project_id)
+        contents = read_shared(root, before)
     except Exception:  # noqa: BLE001 - see the module docstring
         return nothing
 
@@ -310,7 +536,7 @@ def around_own_bind(root, data, emit):
             after = workflow.snapshot_protected(root)
             if not workflow.changed_protected(before, after):
                 return
-            found = unexplained(root, before, after, manifest, bind_module.read_manifest(project_id))
+            found = unexplained(root, before, after, manifest, bind_module.read_manifest(project_id), contents)
             if not found:
                 data["protected_baseline"] = after
                 return
