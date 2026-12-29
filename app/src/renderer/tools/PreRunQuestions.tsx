@@ -66,6 +66,7 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
     }
   }, [checking, state.phase, state.notice]);
 
+  const failedMessage = state.phase === 'failed' ? state.failure?.message : undefined;
   const status =
     state.phase === 'checking'
       ? COPY.checking
@@ -98,6 +99,7 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
           },
         ]
       : [];
+  const explanation = state.phase === 'failed' ? state.failure?.answer : undefined;
   const blocked = markerField(state) !== null;
   const lock = disabled || checking;
 
@@ -114,7 +116,8 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
 
       {/* Always mounted, so a change of state is announced. */}
       <div aria-live="polite" className="space-y-1 text-sm text-muted-foreground">
-        <p>{status}</p>
+        {/* A failure is already on screen below, so here it is only for a screen reader. */}
+        {failedMessage !== undefined ? <p className="sr-only">{failedMessage}</p> : <p>{status}</p>}
         {/* A cancelled re-check returns to its questions, whose status would otherwise hide that it was cancelled. */}
         {state.notice === 'cancelled' && (state.phase === 'questions' || state.phase === 'cap-reached') ? <p>{COPY.cancelled}</p> : null}
       </div>
@@ -148,7 +151,13 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
         </>
       ) : null}
 
-      <SectionProblems problems={failure} onRecheck={onRetry} checking={false} onOpenIntegrations={undefined} />
+      <SectionProblems
+        problems={failure}
+        onRecheck={onRetry}
+        checking={false}
+        onOpenIntegrations={undefined}
+        renderDetail={explanation !== undefined ? () => <Explanation text={explanation} /> : undefined}
+      />
 
       {state.phase === 'questions' || state.phase === 'cap-reached' ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -172,6 +181,23 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** What the session itself said about a failed check: untrusted text, drawn as text and bounded so the buttons stay in view. */
+function Explanation({ text }: { text: string }) {
+  const COPY = useToolsCopy().intake.clarify;
+  const labelId = useId();
+  return (
+    <div className="space-y-1">
+      <p id={labelId} className="text-xs font-medium text-muted-foreground">
+        {COPY.explanationLabel}
+      </p>
+      {/* Focusable, so a keyboard user can scroll it. */}
+      <div role="region" aria-labelledby={labelId} tabIndex={0} className="max-h-40 overflow-y-auto rounded-md bg-muted/50 p-2 text-xs break-words whitespace-pre-wrap outline-none [overflow-wrap:anywhere] focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        {text}
+      </div>
+    </div>
   );
 }
 

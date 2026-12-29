@@ -261,6 +261,62 @@ describe("where focus goes as a check starts and ends", () => {
   });
 });
 
+describe("the tool's own words on a failed check", () => {
+  const failedWith = (answer?: string) => reach(begin, outcome({ status: "failed", message: "The check failed", signin: null, ...(answer !== undefined ? { answer } : {}) }));
+
+  it("shows the message, then the answer under its label, with markup as literal text", () => {
+    // Arrange
+    const answer = '<a href="https://example.com">x</a> **bold** [link](https://example.com)';
+
+    // Act
+    const { container } = view(failedWith(answer));
+
+    // Assert
+    const said = screen.getByRole("region", { name: "What the tool said" });
+    expect(said).toHaveTextContent(answer, { normalizeWhitespace: false });
+    expect(said.children).toHaveLength(0);
+    expect(container.querySelector("a")).toBeNull();
+    expect(within(screen.getByRole("group", { name: "What needs attention in this section" })).getByText("The check failed").compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("wraps a long answer in a bounded, scrollable, focusable box", () => {
+    // Act
+    view(failedWith("x".repeat(1000)));
+
+    // Assert
+    const said = screen.getByRole("region", { name: "What the tool said" });
+    expect(said).toHaveClass("max-h-40", "overflow-y-auto", "[overflow-wrap:anywhere]");
+    expect(said).toHaveAttribute("tabindex", "0");
+  });
+
+  // [spec:app-tools#S26]
+  it("S26 announces the failure message in the live region, without the tool's own words", () => {
+    // Arrange
+    const given = handlers();
+    const checking = reach(begin);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const live = document.querySelector("[aria-live='polite']")!;
+
+    // Act
+    rerender(<PreRunQuestions state={failedWith("A long explanation")} activity={null} disabled={false} {...given} />);
+
+    // Assert
+    expect(document.querySelector("[aria-live='polite']")).toBe(live);
+    expect(live).toHaveTextContent("The check failed");
+    expect(live).not.toHaveTextContent("A long explanation");
+    expect(within(live as HTMLElement).getByText("The check failed")).toHaveClass("sr-only");
+  });
+
+  it("adds nothing when the failure carries no answer", () => {
+    // Act
+    view(failedWith());
+
+    // Assert
+    expect(screen.queryByText("What the tool said")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("region")).toHaveLength(1);
+  });
+});
+
 describe("a question's text and the refusal of a marker", () => {
   // [spec:app-tools#S23]
   it("S23 a marker in an answer is announced as an alert, tied to the field", () => {
@@ -350,7 +406,7 @@ describe("when the check fails", () => {
     view(reach(begin, outcome({ status: "failed", message: "<img src=x onerror=alert(1)>", signin: null })));
 
     // Assert
-    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "What needs attention in this section" })).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
   });
 });

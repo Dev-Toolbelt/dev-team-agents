@@ -71,6 +71,10 @@ class ResultError(Exception):
     """A session's result that does not validate; ``str`` is a sentence that quotes none of the model's text."""
 
 
+class NoResultError(ResultError):
+    """The session ended with no result line."""
+
+
 # ── plain text ────────────────────────────────────────────────────────────────
 
 
@@ -300,7 +304,7 @@ def parse_result(final):
     lines = [line.strip() for line in (final or "").splitlines() if line.strip()]
     found = _RESULT_LINE.match(lines[-1]) if lines else None
     if not found:
-        raise ResultError("the session ended without saying whether it has questions")
+        raise NoResultError("the session ended without saying whether it has questions")
     status = found.group(1)
     body = (final or "")[: (final or "").rfind(lines[-1])]
     blocks = _JSON_BLOCK.findall(body)
@@ -596,6 +600,9 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
                 extra = {}
                 if result.get("signin"):
                     extra["signin"] = seams.headless.signin_command(provider)
+                if result.get("answer"):
+                    # The session's own words, redacted and capped: never part of the message.
+                    extra["answer"] = result["answer"]
                 return end("failed", result.get("message") or "The check failed.", **extra)
             said_questions = said_questions or result["status"] == "questions"
             for question in result.get("questions") or []:

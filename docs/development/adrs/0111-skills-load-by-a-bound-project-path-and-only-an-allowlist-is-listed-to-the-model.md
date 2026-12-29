@@ -4,6 +4,7 @@
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
 **Relates to:** [ADR-0020](0020-the-cli-manages-the-providers-global-skill-directories.md), [ADR-0022](0022-delegated-provider-installers-own-files-not-directories.md), [ADR-0040](0040-provenance-and-content-hash-for-skills-installed-into-the-providers-global-skill-directories.md), [ADR-0047](0047-third-party-skills-are-vendored-apart-from-the-framework-s-own-and-pinned-by-commit-and-content-hash.md), [ADR-0093](0093-a-workflow-s-project-step-writes-the-framework-instruction-blocks-from-shipped.md)
+**Amended by:** [ADR-0137](0137-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md) (decision 6: `devteam store access --repair` grants Codex's sandbox group read access to `core` on Windows; this is not a bind grant)
 **Applies to:** `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/doctor.py`, `scripts/lib/devteam/claude_grant.py`, `scripts/lib/render_provider.py`, `scripts/install-opencode.sh`, `scripts/install-codex.sh`, `helpers/skill-listing.py`, `helpers/skill-listing.json`, `helpers/agent-lint.sh`
 
 ## Context
@@ -42,6 +43,8 @@ Claude Code judges a Read by a link's target. In a `link` bind the skills resolv
    only writer; it records its own entries in the bind manifest (`claude_read_grant`), never claims
    an entry it did not add, and removes its entries on that checkout's `unbind`, on a change to a mode other than
    `link`, and when Claude is deselected. Run folders, opencode and Codex get no grant.
+
+**Amended 2026-12-29.** The sentence "Run folders, opencode and Codex get no grant" in decision 3 concerns the Claude settings grant that a bind writes. It does not cover Codex on Windows. `devteam store access --repair` can add a read grant for Codex's sandbox group on `core` (ADR-0137, decision 6). That command is run by hand only: no bind, sync, update or workflow calls it.
 
 ### The Edit deny is not a sandbox
 

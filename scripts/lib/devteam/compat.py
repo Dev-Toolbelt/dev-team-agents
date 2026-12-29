@@ -410,6 +410,8 @@ MUTATING = {
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
     "command can do, not by which flag this invocation passed",
+    ("store", "access"): "with --repair adds an access entry on the core store's folder; classified by what "
+    "the command can do",
     ("start",): "detects, then does exactly what `bind` does with the defaults",
     ("bind",): "writes project.json, the registry entry, the manifest and every artifact",
     ("unbind",): "removes artifacts and rewrites the registry entry",

@@ -365,7 +365,7 @@ describe("a check that does not finish well", () => {
 
     // Assert
     const section = await screen.findByRole("region", { name: "Tool questions" });
-    expect(within(section).getByText("You are not signed in")).toBeInTheDocument();
+    expect(within(within(section).getByRole("group", { name: "What needs attention in this section" })).getByText("You are not signed in")).toBeInTheDocument();
     expect(within(section).getByText("claude login")).toBeInTheDocument();
     expect(start()).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Run without checking" }));
@@ -379,7 +379,7 @@ describe("a check that does not finish well", () => {
     const { user, bridge, start } = await open({ clarify: (call) => (call === 1 ? Promise.reject(new Error("bridge down")) : Promise.resolve(asked(1))) });
     await user.click(start());
     const section = await screen.findByRole("region", { name: "Tool questions" });
-    expect(await within(section).findByText(/bridge down/)).toBeInTheDocument();
+    expect(within(await within(section).findByRole("group", { name: "What needs attention in this section" })).getByText(/bridge down/)).toBeInTheDocument();
 
     // Act
     await user.click(within(section).getByRole("button", { name: "Check again" }));

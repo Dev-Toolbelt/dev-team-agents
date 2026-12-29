@@ -396,8 +396,11 @@ sandbox. Which provider can do that depends on the operating system:
 | Codex | Only a one-off `codex exec` with the `workspace-write` sandbox was checked on macOS (ADR-0073); no complete workflow step is recorded there. | Not covered by the live checks in ADR-0073. | Runs only with the elevated Windows sandbox. The three standalone tools completed on native Windows with Codex 0.175.0 on 2026-12-27; `static-site` is not verified there. |
 | opencode | Not yet. Its bounded mode cannot run the shell commands a devteam command needs. | Not yet. | Not yet. |
 
-On native Windows, the first Codex step of a run checks its sandbox with one no-op command, bounded at 150 seconds, from an empty temporary folder; Windows may ask for administrator approval. A pass is remembered for the rest of that process, a failure never. Preflight does not run the check (the app ends a CLI read after 20 seconds); its `provider` check only notes the one-time setup.
-If the check fails, the step stops and prints the setup steps: start PowerShell as administrator, run
+On native Windows, the first Codex step of a run checks its sandbox in two stages. The first stage runs one no-op command, bounded at 150 seconds, from an empty temporary folder; Windows may ask for administrator approval. The second stage runs inside the Codex sandbox and reads one file from devteam's core (`core`) with `fc.exe /b`. It retries every 5 seconds for up to 90 seconds and returns at the first successful read, so a readable link bind passes in about 2.5 seconds. A pass is remembered for the rest of that process, a failure never. Preflight does not run the check (the app ends a CLI read after 20 seconds); its `provider` check only notes the one-time setup.
+
+If the second stage cannot read the core, the run stops before any model session and prints its own message, which names the folder. Fix it with `devteam store access --repair`, which grants Codex's sandbox group read access to `core` only, or, for a project run, with `devteam bind --mode copy`. A pre-run check and a tool run with no project are not covered by the repair; see [ADR-0137](development/adrs/0137-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md).
+
+If the first stage fails, the step stops and prints the setup steps: start PowerShell as administrator, run
 `codex sandbox setup --elevated --current-user`, then resume the run. The run never falls back to the
 unelevated sandbox or to no sandbox. The desktop app disables a tool that cannot run workflows, says why,
 and preselects one that can.

@@ -233,6 +233,11 @@ def _quote(arg):
     return shlex.quote(arg)
 
 
+#: Said by both contracts: the skill that states the rule may be the very file that cannot be read.
+_UNREADABLE = ("A skill, reference or script the command needs that cannot be read or run is such a failure: stop, "
+               "name its path and the error, and never guess a path, a format or a document name.")
+
+
 def contract():
     """What every unattended session is told through its launch line, outside the command's arguments.
 
@@ -245,8 +250,8 @@ def contract():
         "This session is unattended (a devteam workflow started it): nobody can answer a question or approve "
         "anything. Follow the Unattended Run section of the interaction-patterns skill. The last line of your "
         "final message must be exactly `%s` when every output was written, or `%s` when you stopped on a decision "
-        "only the user can make. If the run failed, say why in one paragraph and write neither line."
-        % (RESULT_DONE, RESULT_NEEDS_INPUT)
+        "only the user can make. If the run failed, say why in one paragraph and write neither line. %s"
+        % (RESULT_DONE, RESULT_NEEDS_INPUT, _UNREADABLE)
     )
 
 
@@ -262,8 +267,8 @@ def clarify_contract():
         "the command you were told to run and references/pre-run-check.md of the interaction-patterns skill. End "
         "your final message with a fenced `json` block `{\"schema\": 1, \"questions\": [{\"id\", \"text\", "
         "\"recommended\"}]}`, then, as the last line, exactly `%s` when it lists questions or `%s` when nothing is "
-        "left to ask. If the check failed, say why in one paragraph and write neither line."
-        % (RESULT_CLARIFY_QUESTIONS, RESULT_CLARIFY_CLEAR)
+        "left to ask. If the check failed, say why in one paragraph and write neither line. %s"
+        % (RESULT_CLARIFY_QUESTIONS, RESULT_CLARIFY_CLEAR, _UNREADABLE)
     )
 
 
@@ -956,7 +961,8 @@ def clarify_outcome(final, error, returncode, stderr_tail=""):
     ``questions`` holds the validated ``{"id", "text", "recommended"}`` of a ``questions`` result. A failure
     keeps ``"signin": True`` when the tool blamed its sign-in; its message is the sentence ``outcome`` composes,
     never the tool's own words, and a block that does not validate is a failure that names what is wrong
-    without quoting it (``clarify.parse_result``).
+    without quoting it (``clarify.parse_result``). A session that ended with no result line at all also
+    carries ``answer``, the excerpt of its final answer, apart from the message.
     """
     if returncode not in (0, None) or error:
         failed = outcome(final, error, returncode, stderr_tail)
@@ -968,7 +974,8 @@ def clarify_outcome(final, error, returncode, stderr_tail=""):
     try:
         parsed = clarify.parse_result(final)
     except clarify.ResultError as exc:
-        return {"status": "failed", "message": "The check failed: %s." % exc}
+        failed = {"status": "failed", "message": "The check failed: %s." % exc}
+        return _with_answer(failed, final) if isinstance(exc, clarify.NoResultError) else failed
     return {"status": parsed["status"], "questions": parsed["questions"],
             "message": "The check finished." if parsed["status"] == "clear" else "The check has questions."}
 
@@ -1329,10 +1336,15 @@ def run_bounded(argv, cwd, env, timeout, stderr=subprocess.DEVNULL):
     return code, b"".join(chunks)
 
 
-def _launch_prefix(binary, env, cwd, platform=None):
-    """``(prefix, problem)``: the program a run starts in place of the map's bare ``argv[0]``."""
+def _launch_prefix(binary, env, cwd, platform=None, avoid=None):
+    """``(prefix, problem)``: the program a run starts in place of the map's bare ``argv[0]``.
+
+    ``avoid`` replaces ``cwd`` as the folders whose ``PATH`` entries are not searched.
+    """
+    if avoid is None:
+        avoid = [str(cwd)] if cwd else ()
     prefix, failure = provider_binary.resolve(
-        binary, platform=platform, path=_env_value(env, "PATH"), avoid=[str(cwd)] if cwd else ())
+        binary, platform=platform, path=_env_value(env, "PATH"), avoid=avoid)
     if failure:
         return None, _launcher_problem(binary, failure)
     if not provider_binary.is_absolute(prefix[0], platform):
@@ -1340,8 +1352,12 @@ def _launch_prefix(binary, env, cwd, platform=None):
     return prefix, None
 
 
-#: Launchers and rules whose sandbox check passed in this process; a failure is never kept.
+#: Launchers, rules and harness files whose sandbox check passed in this process; a failure is never kept.
 _SANDBOX_PASSED = set()
+
+#: The bound core's skills as a project reaches them, and a file every core version ships under them.
+_HARNESS_LINK = (".dev-team-agents", "skills")
+_HARNESS_FILE = ("shared", "project-context", "SKILL.md")
 
 
 def _sandbox_failure(rule, why, code=None):
@@ -1356,65 +1372,156 @@ def _sandbox_failure(rule, why, code=None):
     return {"status": "failed", "message": "\n".join(lines)}
 
 
-def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, activity=None):
+def _harness_target(project_root):
+    """``(file, state)``: the core file the sandbox must be able to read for ``project_root``.
+
+    ``state`` is ``linked`` (``file`` is where the link leads), ``broken`` (``file`` is the link
+    itself), ``copied`` (the bind holds real files inside the project) or ``none`` (nothing to read).
+    """
+    link = Path(project_root).joinpath(*_HARNESS_LINK)
+    if not paths.is_link(link):
+        return None, "copied" if link.is_dir() else "none"
+    target = paths.realpath_normalized(link).joinpath(*_HARNESS_FILE)
+    return (target, "linked") if target.is_file() else (link, "broken")
+
+
+def _harness_broken(link, checking):
+    lines = ["The %s cannot run: this project's link to the devteam harness does not lead to it."
+             % ("check" if checking else "step"), "Link: %s" % link, ""]
+    if checking:
+        lines.append("A pre-run check uses its own temporary folder, which devteam binds itself. Start the run "
+                     "without the check.")
+    else:
+        lines += ["To fix it:", "1. Run `devteam sync` in the project folder.", "2. %s" % _AFTER_SIGNIN["resume"]]
+    return {"status": "failed", "message": "\n".join(lines)}
+
+
+def _harness_unreadable(target, code, checking):
+    """The outcome of a read check that never passed; ``target`` is the file it tried to read."""
+    folder = target.parents[len(_HARNESS_FILE)]
+    why = "The read check did not answer in time." if code is None else "The read check exited with code %d." % code
+    lines = ["The %s cannot run: the tool's sandbox cannot read the devteam harness."
+             % ("check" if checking else "step"), "Folder: %s" % folder, why, ""]
+    lines += ["To fix it:",
+              "1. Run `devteam store access --repair` in a terminal. It covers devteam's core folder only."]
+    if checking:
+        # A check runs in a folder devteam binds itself under its data store, always with links.
+        lines += ["2. Start the run again.",
+                  "A check works in devteam's data folder, which that does not cover. If it still fails, run the "
+                  "tool in a project whose folder the sandbox can read, without the check."]
+    else:
+        lines += ["2. %s" % _AFTER_SIGNIN["resume"],
+                  "If that does not work, run `devteam bind --mode copy` in the project folder.",
+                  "A tool run with no project works in devteam's data folder, which neither covers: run the tool in "
+                  "a project whose folder the sandbox can read."]
+    return {"status": "failed", "message": "\n".join(lines)}
+
+
+def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, activity=None, project_root=None,
+                   checking=False, keep=None):
     """None when the tool's sandbox is ready or the platform needs no check, else the failed outcome.
 
     One sandboxed no-op (``sandbox_check`` in the map) before the model session: a missing setup
     would turn the run's writes into read-only ones, and the tool's own diagnostics take far longer.
-    It runs from a new, empty, private temporary folder, never the project (the tool may load that
-    folder's configuration or start a helper by bare name from it) and never the home folder (the
-    workspace sandbox would make it writable); the folder is removed afterwards. A pass is kept per
-    launcher and rule for this process, a failure never. Bounded, and ``should_stop`` is polled.
+    Then, when ``project_root`` reaches the core through a link, the rule's ``read`` stage reads one
+    core file from inside the sandbox, again and again until ``wait_seconds`` pass: the tool may
+    still be granting that access in the background. Both run from a new, empty, private temporary
+    folder, never the project (the tool may load that folder's configuration or start a helper by
+    bare name from it) and never the home folder (the workspace sandbox would make it writable); the
+    folder is removed afterwards. A pass is kept per launcher, rule and core file for this process,
+    a failure never. Bounded, and ``should_stop`` is polled.
+
+    One readable file does not prove the whole core is granted: on a pass, a caller that gives
+    ``keep`` gets the function that ends the probes and removes the folder appended to it, and must
+    call it once its session is over. Otherwise, and on every other way out, both happen here.
     """
     rule = _on_platform(entry.get("sandbox_check"), platform)
     if not rule:
         return None
-    key = (tuple(prefix), tuple(rule["argv"][1:]))
-    if key in _SANDBOX_PASSED:
+    read = rule.get("read") if project_root is not None else None
+    target, state = _harness_target(project_root) if read else (None, "none")
+    key = (tuple(prefix), tuple(rule["argv"][1:]), str(target) if state == "linked" else None)
+    if state != "broken" and key in _SANDBOX_PASSED:
         return None
     if activity:
         activity("Checking that the tool's sandbox is set up (Windows may ask for administrator approval)")
-    root = _env_value(env, "SYSTEMROOT") or "C:\\Windows"
-    argv = [*prefix, *(part.replace("{system_root}", root) for part in rule["argv"][1:])]
+    argv, sandboxed = _sandbox_commands(rule, prefix, env, target if state == "linked" else None)
     folder = tempfile.mkdtemp(prefix="devteam-sandbox-")
-    try:
-        outcome = _run_sandbox_check(rule, argv, folder, env, should_stop, spawn)
-    finally:
+    # Every probe stays here, its Job Object open, until the whole check is over: a helper the tool
+    # started in the background to grant read access may belong to that job, and would end with it.
+    held = []
+
+    def close():
+        _close_probes(held)
         shutil.rmtree(folder, ignore_errors=True)
-    if outcome is None:
+
+    passed = False
+    try:
+        outcome = _run_sandbox_check(rule, argv, folder, env, should_stop, spawn, held)
+        if outcome is None and state == "broken":
+            outcome = _harness_broken(target, checking)
+        elif outcome is None and state == "linked":
+            outcome = _wait_for_harness(rule, sandboxed, target, folder, env, should_stop, spawn, held, activity,
+                                        checking)
+        elif outcome is None and read and state == "none" and activity:
+            activity("The harness read check was skipped: this folder has no devteam skills to read")
+        passed = outcome is None
+    except OSError:
+        outcome = _sandbox_failure(rule, "the tool could not be started to check its sandbox")
+    finally:
+        if passed and keep is not None:
+            keep.append(close)
+        else:
+            close()
+    if passed:
         _SANDBOX_PASSED.add(key)
     return outcome
 
 
-def _run_sandbox_check(rule, argv, folder, env, should_stop, spawn):
-    try:
-        proc = (spawn or _spawn_process)(argv, folder, env)
-    except OSError:
-        return _sandbox_failure(rule, "the tool could not be started to check its sandbox")
+def _sandbox_commands(rule, prefix, env, target=None):
+    """``(check, read)``: the sandboxed no-op of ``rule`` and, given a ``target`` file, its read of it."""
+    root = _env_value(env, "SYSTEMROOT") or "C:\\Windows"
+    check = [*prefix, *(part.replace("{system_root}", root) for part in rule["argv"][1:])]
+    if target is None:
+        return check, None
+    read = check[:check.index("--", len(prefix)) + 1]
+    read += [str(target) if part == "{file}" else part.replace("{system_root}", root)
+             for part in rule["read"]["argv"]]
+    return check, read
+
+
+def _probe(argv, folder, env, deadline, should_stop, spawn, held):
+    """The exit code of one sandboxed command, None at ``deadline``, ``"stopped"`` when asked to stop.
+
+    The process is added to ``held``; ``_close_probes`` ends it. Raises ``OSError`` when it cannot start.
+    """
+    proc = (spawn or _spawn_process)(argv, folder, env)
     # Both pipes are drained on daemon threads: a descendant that outlives the tool (no Job Object)
     # can hold them open, and a blocking read here would then outlast the deadline.
     pumps = [(proc.stdout, threading.Thread(target=_pump_stdout, args=(proc.stdout, queue.Queue()), daemon=True)),
              (proc.stderr, threading.Thread(target=_pump_stderr, args=(proc.stderr, []), daemon=True))]
     pumps = [(stream, thread) for stream, thread in pumps if stream is not None]
+    held.append((proc, pumps))
     for _, thread in pumps:
         thread.start()
-    deadline = time.monotonic() + rule["timeout_seconds"]
-    code = None
-    try:
-        while True:
-            try:
-                code = proc.wait(timeout=POLL_SECONDS)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            if should_stop():
-                return {"status": "failed", "message": "stopped"}
-            if time.monotonic() >= deadline:
-                break
-    finally:
-        if code is None:
+    while True:
+        try:
+            return proc.wait(timeout=POLL_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+        if should_stop():
+            return "stopped"
+        if time.monotonic() >= deadline:
+            return None
+
+
+def _close_probes(held):
+    """End every probe and whatever its job still runs, then close the pipes."""
+    for proc, _ in held:
+        if proc.poll() is None:
             _terminate(proc)
         _release_job(proc)
+    for _, pumps in held:
         for stream, thread in pumps:
             thread.join(timeout=1)
             if not thread.is_alive():
@@ -1423,12 +1530,103 @@ def _run_sandbox_check(rule, argv, folder, env, should_stop, spawn):
                     stream.close()
                 except (OSError, ValueError):
                     pass
+
+
+def _run_sandbox_check(rule, argv, folder, env, should_stop, spawn, held):
+    """None when the no-op passed, else the failed outcome. Raises ``OSError`` when it cannot start."""
+    code = _probe(argv, folder, env, time.monotonic() + rule["timeout_seconds"], should_stop, spawn, held)
+    if code == "stopped":
+        return {"status": "failed", "message": "stopped"}
     if code == 0:
         return None
     if code is None:
         return _sandbox_failure(rule, "the tool's sandbox did not answer within %d seconds (a Windows "
                                       "administrator prompt may have been waiting)" % rule["timeout_seconds"])
     return _sandbox_failure(rule, "the tool's sandbox is not set up on this computer", code)
+
+
+def _wait_for_harness(rule, argv, target, folder, env, should_stop, spawn, held, activity, checking):
+    """None as soon as one sandboxed read of ``target`` succeeds, else the failed outcome.
+
+    Raises ``OSError`` when a read cannot start.
+    """
+    read = rule["read"]
+    deadline = time.monotonic() + read["wait_seconds"]
+    last, waiting = None, False
+    while True:
+        code = _probe(argv, folder, env, deadline, should_stop, spawn, held)
+        if code == 0:
+            return None
+        if code == "stopped":
+            return {"status": "failed", "message": "stopped"}
+        last = last if code is None else code
+        retry_at = time.monotonic() + read["retry_seconds"]
+        if retry_at >= deadline:
+            return _harness_unreadable(target, last, checking)
+        if activity and not waiting:
+            activity("Waiting for the tool's sandbox to be able to read the devteam harness")
+            waiting = True
+        while time.monotonic() < retry_at:
+            if should_stop():
+                return {"status": "failed", "message": "stopped"}
+            time.sleep(max(0, min(POLL_SECONDS, retry_at - time.monotonic())))
+
+
+def probe_core_read(provider, target, platform=None, table=None, spawn=None):
+    """Whether ``provider``'s sandbox can read ``target``, a core file, outside any session (``store access``).
+
+    ``readable``, ``unreadable``, ``not-setup`` (the no-op of its ``sandbox_check`` failed) or
+    ``unavailable`` (the tool cannot be launched). The same two stages and bounds as before a session.
+    After a successful read, what else the probes started is given time to end before their jobs are
+    closed: the tool may still be granting access in the background.
+    """
+    entry = _entry(provider, table if table is not None else _load())
+    rule = _on_platform(entry.get("sandbox_check"), platform)
+    env = child_env(entry)
+    avoid = _around(os.getcwd())
+    env = provider_binary.with_filtered_path(env, avoid, platform)
+    if spawn is None:
+        prefix, problem = _launch_prefix(rule["argv"][0], env, None, platform, avoid)
+        if problem:
+            return "unavailable"
+    else:
+        prefix = [rule["argv"][0]]
+    check, read = _sandbox_commands(rule, prefix, env, target)
+    folder = tempfile.mkdtemp(prefix="devteam-sandbox-")
+    held = []
+    try:
+        if _run_sandbox_check(rule, check, folder, env, lambda: False, spawn, held):
+            return "not-setup"
+        if _wait_for_harness(rule, read, target, folder, env, lambda: False, spawn, held, None, False):
+            return "unreadable"
+        _wait_for_jobs(held, rule["read"]["wait_seconds"])
+        return "readable"
+    except OSError:
+        return "unavailable"
+    finally:
+        _close_probes(held)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _around(cwd):
+    """``cwd``, every repository around it and every devteam project around it: where no tool is looked for."""
+    here = Path(os.path.abspath(cwd))
+    projects = [str(folder) for folder in (here, *here.parents) if project.project_file(folder).exists()]
+    return shells.avoided_folders([str(here), *projects])
+
+
+def _wait_for_jobs(held, seconds):
+    """Wait until the Job Objects of the probes have no running process, at most ``seconds``.
+
+    A probe without a job, or a job that cannot be queried, is not waited for.
+    """
+    jobs = [job for job in (getattr(proc, "devteam_job", None) for proc, _ in held) if job is not None]
+    deadline = time.monotonic() + seconds
+    while jobs and time.monotonic() < deadline:
+        counts = [plugins._job_active(job) for job in jobs]
+        if not any(counts):
+            return
+        time.sleep(POLL_SECONDS)
 
 
 def _pump_stdout(stream, lines):
@@ -1459,6 +1657,19 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
     marker and contract, no step profile, and ``clarify_outcome`` for the result (``clear``,
     ``questions`` or ``failed``; a sign-in failure keeps ``signin: True``).
     """
+    probes = []
+    try:
+        return _run_session(provider, command, args, cwd, emit, should_stop, profile, table, spawn, timeout,
+                            platform, mode, probes)
+    finally:
+        # The sandbox check's processes live as long as the session does, and no longer.
+        for close in probes:
+            close()
+
+
+def _run_session(provider, command, args, cwd, emit, should_stop, profile, table, spawn, timeout, platform,
+                 mode, probes):
+    """``run_command``, leaving in ``probes`` what the sandbox check asks to have closed afterwards."""
     table = table if table is not None else _load()
     checking = mode == CLARIFY_MODE
     what = "check" if checking else "step"
@@ -1499,7 +1710,8 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
             return {"status": "failed", "message": "The %s cannot run: %s." % (what, problem)}
         env = with_git_bash(env, _avoid(cwd), platform)
         if spawn is None:
-            not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity)
+            not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity,
+                                       project_root=cwd, checking=checking, keep=probes)
             if not_ready:
                 return not_ready
             argv = prefix + argv[1:]

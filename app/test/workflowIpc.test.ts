@@ -28,6 +28,17 @@ vi.mock('../src/main/clarifyAnswers.js', async (importOriginal) => {
   };
 });
 
+// Windows cannot spawn the fake CLI by its shebang: node runs it, so the resume-by-name tests run there too.
+vi.mock('../src/cli/launch.js', async (importOriginal) => {
+  const original = await importOriginal<typeof LaunchModule>();
+  return {
+    ...original,
+    launchCommand: (...call: Parameters<typeof original.launchCommand>) =>
+      process.platform === 'win32' && call[0].endsWith('.mjs') ? { command: process.execPath, args: [call[0], ...call[1]] } : original.launchCommand(...call),
+  };
+});
+
+import type * as LaunchModule from '../src/cli/launch.js';
 import type { CliContext } from '../src/cli/operations.js';
 import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
@@ -86,7 +97,8 @@ afterEach(async () => {
     for (const supervisor of all) supervisor.stopAll();
     for (const supervisor of all) await vi.waitFor(() => expect(supervisor.anyRunning()).toBe(false), { timeout: 5000 });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    // Windows keeps a child's working folder busy until the process is gone, which follows its end line.
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -878,6 +890,82 @@ describe.skipIf(skip)('kit images and saves', () => {
     expect(second).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('already in progress') });
     expect(await first).toEqual({ saved: true });
     expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png')).toEqual({ saved: true });
+  });
+});
+
+describe('resume by workflow name', () => {
+  const CURRENT = '0123456789abcdef';
+  const OLDER = 'fedcba9876543210';
+
+  async function resumed(name: string, runId?: unknown, env: Record<string, string> = {}) {
+    const { handlers, argvs, supervisor, gated } = harness({ record: true, env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT, ...env } });
+    await handlers.chooseWorkflowFolder();
+    const answer = await handlers.workflowResume(project, name, runId);
+    await handlers.workflowStop(project);
+    await vi.waitFor(() => expect(supervisor.isRunning(project)).toBe(false), { timeout: 5000 });
+    const calls = await argvs();
+    return { answer, gated, status: calls.find((entry) => entry[1] === 'status'), run: calls.find((entry) => entry[1] === 'run') };
+  }
+
+  it.each(['static-site', 'logo-kit'])('resumes %s when the run asked for is the current one', async (name) => {
+    const { answer, run } = await resumed(name, CURRENT);
+    expect(answer).toMatchObject({ started: true });
+    expect(run).toContain('--resume');
+  });
+
+  it.each(['static-site', 'logo-kit'])('refuses an older run of %s that a newer one replaced, before starting anything', async (name) => {
+    const { answer, gated, run } = await resumed(name, OLDER);
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('A newer run replaced this one') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each(['static-site', 'logo-kit'])('refuses a run of %s that can no longer continue, before starting anything', async (name) => {
+    const { answer, gated, run } = await resumed(name, CURRENT, { FAKE_WORKFLOW_RECORD_RESUMABLE: 'false' });
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('can no longer be resumed: it has finished') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each([{ FAKE_WORKFLOW_RECORD_RESUMABLE: 'true' }, {}] as Record<string, string>[])('resumes a project run the record does not call finished (%j, none being an older CLI)', async (env) => {
+    const { answer, run } = await resumed('static-site', CURRENT, env);
+    expect(answer).toMatchObject({ started: true });
+    expect(run).toContain('--resume');
+  });
+
+  it.each([undefined, CURRENT])('refuses a current record of another workflow (run id %s), before starting anything', async (runId) => {
+    const { answer, gated, run } = await resumed('static-site', runId, { FAKE_WORKFLOW_RECORD_WORKFLOW: 'logo-kit' });
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('no earlier run') });
+    expect(gated).not.toHaveBeenCalled();
+    expect(run).toBeUndefined();
+  });
+
+  it.each(['', '--x', 5])('refuses %j as a run id before reading any record', async (runId) => {
+    const { answer, status, run } = await resumed('static-site', runId);
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('not a run this app knows') });
+    expect(status).toBeUndefined();
+    expect(run).toBeUndefined();
+  });
+
+  it('resumes a project workflow from the project record, with its repository and visibility', async () => {
+    const { answer, status, run } = await resumed('static-site');
+    expect(answer).toMatchObject({ started: true });
+    expect(status).not.toContain('--workflow');
+    expect(run).toEqual(['workflow', 'run', 'static-site', '--path', project, '--provider', 'claude', '--repo', 'acme/site', '--visibility', 'private', '--resume']);
+  });
+
+  it('resumes a tool from its own record, with no repository', async () => {
+    const { answer, status, run } = await resumed('logo-kit');
+    expect(answer).toMatchObject({ started: true });
+    expect(status).toContain('logo-kit');
+    expect(run).toEqual(['workflow', 'run', 'logo-kit', '--path', project, '--provider', 'claude', '--resume']);
+  });
+
+  it('refuses a name no definition has, before reading any record', async () => {
+    const { answer, status, run } = await resumed('unknown');
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('not one the CLI lists') });
+    expect(status).toBeUndefined();
+    expect(run).toBeUndefined();
   });
 });
 

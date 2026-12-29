@@ -93,6 +93,22 @@ Forces:
    `failed`, `stdin-closed`. A check is stopped the way a run is: the app writes `cancel` and closes
    stdin.
 
+**Amended 2026-12-28 (`answer` on a failed `clarify-end`).** A check whose session ends with no result line
+(exit 0, no `clarify-result` marker) fails with `clarify-end` `status: "failed"`, as before, and now also
+carries an additive `answer` key: the session's own final words, as `headless.answer_excerpt` builds them.
+The excerpt drops the result markers and every control and bidirectional character, redacts anything shaped
+like a secret, is capped at 1000 characters (`ANSWER_MAX`), and reads only the last 20000 characters of the
+output. `answer` is absent on every other failure: a process that exited non-zero, a tool error, a sign-in
+failure, and a block that did not validate (`clarify.NoResultError` is the only case that gets it). A
+consumer that does not know the key ignores it.
+
+It stays apart from `message` on purpose. `message` is a sentence devteam composes, and it never quotes the
+model (§ 6 and `pre-run-check.md` § What the Session Returns: a check that cannot run says why in one paragraph
+of its own words, and the engine never passes the model's text on as a result). Putting the session's words into
+`message` would make unchecked text look like devteam's sentence, and it would break the rule that every
+piece of model text is validated first. The app shows `answer` under the heading "What the tool said", so the
+reader can tell the two apart; the message stays the sentence devteam wrote.
+
 7. **Rounds and the cap.** Later rounds receive the earlier questions and answers through
    `--answers-file`, and the contract asks only for what is still open or what an answer raised. At
    most **3 rounds**: the CLI counts them in the answers file and answers a fourth call with

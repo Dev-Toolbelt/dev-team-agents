@@ -103,7 +103,7 @@ export interface RunsContextValue {
   readonly minimize: () => void;
   /** The shell closed this tab: the Runs tab takes its detail; a way back to another leads to All projects. */
   readonly dropTab: (tabId: string) => void;
-  readonly resumeRun: (path: string, workflow?: string) => Promise<void>;
+  readonly resumeRun: (path: string, workflow?: string, runId?: string) => Promise<void>;
   readonly runAgain: (ref: WorkflowRunRef) => Promise<void>;
   readonly intakeRequest: IntakeRequest | null;
   readonly requestIntake: (view: IntakeView, prefill?: IntakePrefill) => void;
@@ -480,12 +480,12 @@ export function RunsProvider({
   }, []);
 
   const resumeRun = useCallback(
-    async (path: string, workflow?: string) => {
+    async (path: string, workflow?: string, runId?: string) => {
       const tr = tRef.current;
       // The tab that asked keeps the detail, even if another one is on show when the run starts.
       const origin = placeRef.current;
       try {
-        const answer = await window.devteam.workflowResume(path, workflow);
+        const answer = await window.devteam.workflowResume(path, workflow, runId);
         if (answer.started) {
           adoptRun(answer.snapshot);
           openDetailAt(origin, { path, workflow: answer.snapshot.workflow, runId: answer.snapshot.run_id });

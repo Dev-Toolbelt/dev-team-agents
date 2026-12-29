@@ -367,7 +367,7 @@ async function resumeFromTheTab(overrides: Parameters<typeof fakeBridge>[0] = {}
       release({ started: true, snapshot: workflowSnapshot({ projectPath: '/repo/project-1', run_id: 'w1' }) });
       await Promise.resolve();
     });
-  return { ...shell, answer };
+  return { ...shell, answer, workflowResume, release: (value: WorkflowStartAnswer) => release(value) };
 }
 
 describe('run details', () => {
@@ -397,6 +397,20 @@ describe('run details', () => {
 
     expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
+  });
+
+  it('resumes from the detail the run it shows, by its id', async () => {
+    const { user, release, workflowResume } = await resumeFromTheTab();
+    expect(workflowResume).toHaveBeenLastCalledWith('/repo/project-1', 'static-site', 'w1');
+    await act(async () => {
+      release({ started: true, snapshot: workflowSnapshot({ projectPath: '/repo/project-1', run_id: 'w2', state: 'ended', end: { reason: 'failed', failed_step: null } }) });
+      await Promise.resolve();
+    });
+    // The history row behind the detail has a Resume of its own; a failed detail offers it in its header and in its alert.
+    const inDetail = () => screen.queryAllByRole('button', { name: 'Resume' }).filter((button) => button.closest('tr') === null);
+    await waitFor(() => expect(inDetail()).not.toHaveLength(0));
+    await user.click(inDetail()[0]!);
+    expect(workflowResume).toHaveBeenLastCalledWith('/repo/project-1', 'static-site', 'w2');
   });
 
   it('leaves the history unfiltered when a run’s detail opens over a project tab', async () => {
