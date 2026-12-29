@@ -93,7 +93,8 @@ is the same everywhere and can be tested.
 - A key stored in neither the project nor the global layer resolves to the shipped default, so a
   project bound earlier moves to `native-forks` once it syncs to the new version. A v2 preferences
   file holding `worktree`, which its installer or session-start backfill wrote, counts as stored.
-  `devteam prefs set sprint_execution_strategy worktree` keeps the previous behavior.
+  `devteam prefs set sprint_execution_strategy worktree` keeps the previous behavior; other projects
+  pick a global value up at their next `devteam sync`, and a value stored in a project wins over it.
 - A request that selects two or more sprints forks one sprint per fork: `<scope> --all`, several
   numbers or paths, or plain language naming several sprints. One sprint runs in the session unless
   `--orchestrate` asks for a fork, and `--orchestrate` with one sprint forks it. A stored `worktree`

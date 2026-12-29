@@ -627,9 +627,11 @@ STORE_NEUTRAL = {
         for leaf in ("push", "merge", "draft-pr")
     },
     ("autopilot", "delegate"): "writes or revokes a one-use grant in the run record under the machine-local "
-    "`autopilot-runs/` directory, and `--revoke` can end the child run; no declared store shape (ADR-0135)",
+    "`autopilot-runs/` directory, and can end a child run (`--revoke`, or one past its deadline), which may queue a "
+    "machine-local notification; no declared store shape (ADR-0135)",
     ("autopilot", "children"): "lists a run's forked runs; its one write ends a child past its deadline and records "
-    "that in the machine-local `autopilot-runs/` directory; no declared store shape (ADR-0135)",
+    "that in the machine-local `autopilot-runs/` directory, which may queue a machine-local notification; no "
+    "declared store shape (ADR-0135)",
     ("environment", "request"): "writes a pending question to the machine-local approval record, which is not a "
     "declared store shape; it grants nothing (ADR-0127)",
     ("environment", "forget"): "removes remembered approvals from the machine-local record; no declared store "
