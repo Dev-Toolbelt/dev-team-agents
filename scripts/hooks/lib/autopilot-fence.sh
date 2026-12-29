@@ -10,6 +10,15 @@
 # name) always passes. The project is found without git: up from the hook's cwd, $CLAUDE_PROJECT_DIR or the
 # payload's "cwd" to `.git`, following a linked worktree's `gitdir:` line to the main checkout.
 
+# A drive or UNC path gets forward slashes, or the walk up finds no separator. Told by shape, not OSTYPE: in a
+# POSIX path a backslash is part of a name and stays.
+_devteam_autopilot_slashes() {
+    case "$1" in
+        [A-Za-z]:[\\/]*|\\\\*) _AP_PATH="${1//\\//}" ;;
+        *) _AP_PATH="$1" ;;
+    esac
+}
+
 _devteam_autopilot_fences_of() {
     local dir="$1" line state file name
     while [ -n "$dir" ] && [ ! -e "$dir/.git" ]; do
@@ -19,7 +28,8 @@ _devteam_autopilot_fences_of() {
     if [ -f "$dir/.git" ]; then
         IFS= read -r line < "$dir/.git" || [ -n "$line" ] || return 1
         line="${line%$'\r'}"
-        line="${line#gitdir: }"
+        _devteam_autopilot_slashes "${line#gitdir: }"
+        line="$_AP_PATH"
         case "$line" in
             */.git/worktrees/*) line="${line%/.git/worktrees/*}" ;;
             *) return 1 ;;
@@ -31,7 +41,8 @@ _devteam_autopilot_fences_of() {
     if [ -f "$file" ]; then
         IFS= read -r line < "$file" || [ -n "$line" ] || line=""
         line="${line%$'\r'}"
-        [ -z "$line" ] || state="$line"
+        _devteam_autopilot_slashes "$line"
+        [ -z "$line" ] || state="$_AP_PATH"
     fi
     for file in "$state"/autopilot-runs/fences/*.json; do
         [ -f "$file" ] || continue
@@ -44,13 +55,15 @@ _devteam_autopilot_fences_of() {
 }
 
 devteam_autopilot_fenced() {
-    local cwd="" candidate
-    if [[ "$1" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"\\]+)\" ]]; then
+    local cwd="" candidate re='"cwd"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+    if [[ "$1" =~ $re ]]; then
         cwd="${BASH_REMATCH[1]}"
+        cwd="${cwd//\\\\/\\}" # a JSON escaped backslash is one backslash
     fi
     for candidate in "$PWD" "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
-        [ -n "$candidate" ] && [ -d "$candidate" ] || continue
-        _devteam_autopilot_fences_of "$candidate" "$1" && return 0
+        _devteam_autopilot_slashes "$candidate"
+        [ -n "$_AP_PATH" ] && [ -d "$_AP_PATH" ] || continue
+        _devteam_autopilot_fences_of "$_AP_PATH" "$1" && return 0
     done
     return 1
 }
