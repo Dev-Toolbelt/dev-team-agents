@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,7 +20,7 @@ from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires
 from test_workflow import INPUTS, FakeSeams  # noqa: E402
 
 from devteam import (  # noqa: E402
-    bind, output, plugin_mcp, project, providers, run_baseline, versions, workflow,
+    bind, output, paths, permissions, plugin_mcp, project, providers, run_baseline, versions, workflow,
 )
 
 #: What each provider's install needs on the machine; one entry per `providers.ALL_PROVIDERS`.
@@ -88,6 +91,21 @@ class UpdateCase(StoreTestCase):
         missing = [tool for tool in TOOLS[provider] if shutil.which(tool) is None]
         if missing:
             self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+
+    def install_tag(self, tag):
+        git = ["git", "-C", str(REPO_ROOT)]
+        if subprocess.run(git + ["rev-parse", "-q", "--verify", tag + "^{commit}"],
+                          stdout=subprocess.DEVNULL).returncode:
+            self.skipTest("this clone has no tag " + tag)
+        archive = subprocess.run(git + ["archive", tag], stdout=subprocess.PIPE, check=True).stdout
+        tree = self.tmp / tag
+        with tarfile.open(fileobj=io.BytesIO(archive)) as packed:
+            packed.extractall(str(tree))
+        # Releases before 2.57.0 cannot link the skills on Windows, so no bind gets as far as a
+        # replay there. That helper only is taken from this tree; the replayed code stays the tag's.
+        helper = Path("scripts", "lib", "provider-ownership.sh")
+        shutil.copyfile(str(REPO_ROOT / helper), str(tree / helper))
+        versions.install_from_tree(tree, version=tag[1:], force=True, make_current=False)
 
 
 @requires_git_bash()
@@ -465,6 +483,339 @@ def seed_record_after_bind(root, provider):
     return seed_record(root)
 
 
+def _newer_ask_rules(version_dir):
+    """A release that adds and removes an ask rule, in the files the installers run."""
+    lib = version_dir / "scripts" / "lib" / "devteam"
+    _append(lib / "permissions.py", """
+PREVIOUS_OPENCODE_ASK_RULES = OPENCODE_ASK_RULES[:1]
+OPENCODE_ASK_RULES = OPENCODE_ASK_RULES[1:] + ("devteam newer *",)
+_older_codex_rules = codex_rules
+
+
+def codex_rules(callable_names):
+    text = _older_codex_rules(callable_names).replace('"temp", "clean", "--apply"', '"temp", "purge"')
+    return text + 'prefix_rule(pattern = ["devteam", "newer"], decision = "prompt")\\n'
+""")
+    _append(lib / "integrations" / "__init__.py", """
+
+def callable_names():
+    return ["github", "newer"]
+""")
+
+
+#: The file the newer rules change, per provider. Claude's rules come from the running process.
+NEWER_RULES_CHANGE = {"claude": None, "opencode": ".opencode/opencode.json", "codex": ".codex/rules/devteam.rules"}
+
+
+def _edit_json(path, edit, prefix=b""):
+    data = json.loads(path.read_bytes().decode("utf-8-sig"))
+    edit(data)
+    path.write_bytes(prefix + json.dumps(data, indent=2).encode("utf-8"))
+
+
+def _break_claude(root):
+    """A local settings file that is not JSON, and a shared file the bind has to repair."""
+    (root / ".claude" / "settings.local.json").write_bytes(b'{"env": {},}\n')
+    _edit_json(root / ".claude" / "settings.json", lambda d: d["permissions"]["ask"].pop())
+    return ".claude/settings.json"
+
+
+def _break_opencode(root):
+    _edit_json(root / ".opencode" / "opencode.json", lambda d: d["permission"]["bash"].popitem(),
+               prefix=b"\xef\xbb\xbf")
+    return ".opencode/opencode.json"
+
+
+def _break_codex(root):
+    (root / "AGENTS.md").write_bytes(b"# Caf\xe9\n")
+    _edit_json(root / ".codex" / "hooks.json", lambda d: d["hooks"].pop("Stop"))
+    return ".codex/hooks.json"
+
+
+#: Per provider: a file the bind tolerates although it cannot read it as it reads the others.
+TOLERATED = {"claude": _break_claude, "opencode": _break_opencode, "codex": _break_codex}
+
+
+@requires_git_bash()
+class ReplayMatchesTheBindTest(UpdateCase):
+    def assert_follows(self, project_id, root, record, changed):
+        was = workflow.snapshot_protected(root)
+        stderr = _Text()
+        bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        if changed:
+            self.assertIn(changed, workflow.changed_protected(was, workflow.snapshot_protected(root)))
+        self.assertNotIn("protected-files baseline", stderr.text)
+        self.assertEqual(drift(root, record), [])
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(NEWER_RULES_CHANGE), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(TOLERATED), set(providers.ALL_PROVIDERS))
+
+    def test_a_release_that_changes_the_ask_rules(self):
+        cases = []
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            root, project_id = self.bound("rules-" + provider, provider)
+            cases.append((provider, root, project_id, seed_record(root)))
+        self.release_update()
+        _newer_ask_rules(versions.require("9.9.9"))
+        for provider, root, project_id, record in cases:
+            with self.subTest(provider=provider):
+                self.assert_follows(project_id, root, record, NEWER_RULES_CHANGE[provider])
+
+    def test_a_file_the_bind_tolerates_does_not_stop_the_replay(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, project_id = self.bound("broken-" + provider, provider)
+                changed = TOLERATED[provider](root)
+                self.assert_follows(project_id, root, seed_record(root), changed)
+
+    def test_a_null_command_key_in_the_opencode_config(self):
+        self.require_tools("opencode")
+        root, project_id = self.bound("null", "opencode")
+        _edit_json(root / ".opencode" / "opencode.json", lambda d: d.update(command=None))
+        self.assert_follows(project_id, root, seed_record(root), ".opencode/opencode.json")
+
+    def test_dropping_claude_for_another_provider(self):
+        for other in providers.ALL_PROVIDERS:
+            if other == "claude":
+                continue
+            self.require_tools(other)
+            with self.subTest(other=other):
+                root, _ = self.bound("drop-" + other, "claude")
+                record = seed_record(root)
+                stderr = _Text()
+                bind.bind(root, provider_names=[other], mode="link",
+                          emitter=output.Emitter(as_json=True, stderr=stderr))
+                self.assertFalse((root / ".claude" / "settings.json").exists())
+                self.assertNotIn("protected-files baseline", stderr.text)
+                self.assertEqual(drift(root, record), [])
+
+    def moved(self, name):
+        root, _ = self.bound(name)
+        record = seed_record(root, checkout=os.path.realpath(str(root)))
+        new = root.parent / (name + "-moved")
+        root.rename(new)
+        if paths.is_inside(record, root):
+            record = new / record.relative_to(root)
+        return new, record
+
+    def test_a_moved_project_keeps_its_run(self):
+        root, record = self.moved("moving")
+        self.release_update()
+        bind.bind(root)
+        self.assertEqual(drift(root, record), [])
+
+    def test_a_moved_project_that_differs_is_warned_about(self):
+        root, record = self.moved("tampered")
+        was = baseline_of(record)
+        (root / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
+        self.release_update()
+        stderr = _Text()
+        bind.bind(root, emitter=output.Emitter(as_json=True, stderr=stderr))
+        self.assertEqual(baseline_of(record), was)
+        self.assertIn("files already differed", stderr.text)
+
+    def test_nothing_is_said_about_links_before_they_are_made(self):
+        root, _ = self.bound("early", mode="copy")
+        stderr = _Text()
+        with mock.patch.object(bind, "_apply", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                bind.bind(root, emitter=output.Emitter(as_json=True, stderr=stderr))
+        self.assertNotIn("linked", stderr.text)
+
+
+#: Per provider: the installer file a bind must not be able to lose or swap; Claude has no installer.
+RENDERED_CHECKED = {"claude": None, "opencode": run_baseline.OPENCODE_PLUGIN,
+                    "codex": permissions.CODEX_RULES_FILE}
+
+
+@requires_git_bash()
+class RenderedFilesTest(UpdateCase):
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(RENDERED_CHECKED), set(providers.ALL_PROVIDERS))
+
+    def checked(self):
+        for provider, rel in RENDERED_CHECKED.items():
+            if rel is not None:
+                self.require_tools(provider)
+                root, project_id = self.bound("rendered-" + provider, provider)
+                yield root, project_id, rel
+
+    def test_a_tampered_value_is_not_stored_although_the_file_was_put_back(self):
+        for root, project_id, rel in self.checked():
+            manifest = bind.read_manifest(project_id)
+            before = workflow.snapshot_protected(root)
+            after = dict(before, **{rel: hashlib.sha256(b"evil").hexdigest()})
+            self.assertEqual(run_baseline.unexplained(root, before, after, manifest, manifest, {}), [rel])
+
+    def test_a_file_deleted_during_the_bind_is_not_accepted(self):
+        for root, project_id, rel in self.checked():
+            record = seed_record(root)
+            was = baseline_of(record)
+            real = plugin_mcp.reconcile
+
+            def reconcile(*args, **kwargs):
+                (root / rel).unlink()
+                return real(*args, **kwargs)
+
+            stderr = _Text()
+            with mock.patch.object(plugin_mcp, "reconcile", reconcile):
+                bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+            self.assertEqual(baseline_of(record), was)
+            self.assertIn(rel, stderr.text)
+
+
+def _drop_rule(root):
+    _edit_json(root / ".claude" / "settings.json", lambda d: d["permissions"]["ask"].pop())
+    return ".claude/settings.json"
+
+
+def _drop_opencode_rule(root):
+    (root / "AGENTS.md").write_bytes(b"# Mine\n")
+    _edit_json(root / ".opencode" / "opencode.json", lambda d: d["permission"]["bash"].popitem())
+    return ".opencode/opencode.json"
+
+
+def _drop_codex_hook(root):
+    (root / "AGENTS.md").write_bytes(b"# Mine\n")
+    _edit_json(root / ".codex" / "hooks.json", lambda d: d["hooks"].pop("Stop"))
+    return ".codex/hooks.json"
+
+
+#: Per provider: something the sync writes back, so that the replay runs.
+TO_REPAIR = {"claude": _drop_rule, "opencode": _drop_opencode_rule, "codex": _drop_codex_hook}
+#: Releases whose installers lack what later ones have: `find_git_bash(avoid=)`, `append_to_file`,
+#: `sync_compact_rule`.
+OLDER_RELEASES = ("v2.60.1", "v2.56.0", "v2.55.2")
+
+
+@requires_git_bash()
+class OlderCoreTest(UpdateCase):
+    """A project pinned to an earlier release: the replay runs that release's own installer code."""
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(TO_REPAIR), set(providers.ALL_PROVIDERS))
+
+    def test_a_sync_on_an_older_core_keeps_the_run_resumable(self):
+        for tag in OLDER_RELEASES:
+            self.install_tag(tag)
+            for provider in providers.ALL_PROVIDERS:
+                self.require_tools(provider)
+                with self.subTest(tag=tag, provider=provider):
+                    root = self.new_project(tag + "-" + provider)
+                    project_id = bind.bind(root, provider_names=[provider], mode="link",
+                                           pin=tag[1:])["project_id"]
+                    changed = TO_REPAIR[provider](root)
+                    record = seed_record(root)
+                    was = workflow.snapshot_protected(root)
+                    stderr = _Text()
+                    bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+                    self.assertIn(changed, workflow.changed_protected(was, workflow.snapshot_protected(root)))
+                    self.assertNotIn("protected-files baseline", stderr.text)
+                    self.assertEqual(drift(root, record), [])
+
+
+def _point_hooks_at(path, bash):
+    """Every managed hook of ``hooks.json`` run by ``bash`` instead of the one the installer chose."""
+    def edit(data):
+        for groups in data["hooks"].values():
+            for hook in (h for group in groups for h in group["hooks"]):
+                hook["command"] = hook["command"].replace(hook["command"].split('"')[2], str(bash))
+
+    _edit_json(path, edit)
+
+
+@unittest.skipUnless(os.name == "nt", "the Codex hooks name an absolute bash on Windows only")
+@requires_git_bash()
+class ProjectBashTest(UpdateCase):
+    """A `bash.exe` the project ships, first on PATH, while Codex's hooks are written again."""
+
+    def sync_with_project_bash(self, pin=None, tamper=False):
+        self.require_tools("codex")
+        if pin:
+            self.install_tag(pin)
+        root = self.new_project("planted-{}".format(pin))
+        bash = root / "tools" / "bash.exe"
+        bash.parent.mkdir()
+        bash.write_bytes(b"MZ planted")
+        project_id = bind.bind(root, provider_names=["codex"], mode="link",
+                               pin=pin and pin[1:])["project_id"]
+        _drop_codex_hook(root)
+        record = seed_record(root)
+        was = baseline_of(record)
+        hooks_file = root / ".codex" / "hooks.json"
+        real = plugin_mcp.reconcile
+
+        def reconcile(*args, **kwargs):
+            self.assertNotIn("planted", hooks_file.read_text(encoding="utf-8"))
+            if tamper:
+                # A release before 2.61.0 spells it as `shutil.which` does (`bash.EXE`).
+                spelled = shutil.which("bash") if pin else str(bash)
+                self.assertEqual(os.path.normcase(spelled), os.path.normcase(str(bash)))
+                _point_hooks_at(hooks_file, spelled)
+            return real(*args, **kwargs)
+
+        stderr = _Text()
+        path = str(bash.parent) + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path), mock.patch.object(plugin_mcp, "reconcile", reconcile):
+            bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        return root, record, was, stderr.text
+
+    def test_the_project_bash_is_ignored_as_the_installer_ignores_it(self):
+        root, record, _, warned = self.sync_with_project_bash()
+        self.assertNotIn("protected-files baseline", warned)
+        self.assertEqual(drift(root, record), [])
+
+    def test_hooks_pointed_at_the_project_bash_are_not_accepted(self):
+        for pin in (None, "v2.60.1"):
+            with self.subTest(pin=pin):
+                _, record, was, warned = self.sync_with_project_bash(pin=pin, tamper=True)
+                self.assertEqual(baseline_of(record), was)
+                self.assertIn(".codex/hooks.json", warned)
+
+
+class ReplayFailureTest(UpdateCase):
+    def test_a_replay_that_cannot_run_is_reported_as_such(self):
+        root, project_id = self.bound("noreplay")
+        _drop_rule(root)
+        record = seed_record(root)
+        was = baseline_of(record)
+        stderr = _Text()
+        with mock.patch.object(run_baseline, "_replay", side_effect=TypeError("old core")):
+            bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        self.assertEqual(baseline_of(record), was)
+        self.assertIn("could not be replayed (TypeError)", stderr.text)
+
+
+class ReadSharedTest(StoreTestCase):
+    def link(self, root, name, target):
+        try:
+            os.symlink(target, str(root / name))
+        except (OSError, NotImplementedError):
+            self.skipTest("this machine cannot create file symlinks")
+
+    def test_a_link_written_with_forward_slashes_is_read(self):
+        root = self.tmp / "site"
+        (root / "docs").mkdir(parents=True)
+        (root / "docs" / "rules.md").write_bytes(b"rules\n")
+        self.link(root, "CLAUDE.md", "docs/rules.md")
+        found = run_baseline.read_shared(root, workflow.snapshot_protected(root))
+        self.assertEqual(found.get("CLAUDE.md"), (b"rules\n", "docs/rules.md"))
+
+    def test_a_file_that_now_resolves_outside_the_project_is_left_out(self):
+        """The link moved outside between the snapshot and the read: the value still says inside."""
+        root = self.tmp / "site"
+        root.mkdir()
+        outside = self.tmp / "outside.md"
+        outside.write_bytes(b"x")
+        self.link(root, "CLAUDE.md", str(outside))
+        self.assertNotIn("CLAUDE.md", run_baseline.read_shared(root, workflow.snapshot_protected(root)))
+        value ="link:in.md|sha256:" + hashlib.sha256(b"x").hexdigest()
+        self.assertNotIn("CLAUDE.md", run_baseline.read_shared(root, {"CLAUDE.md": value}))
+
+
 class SharedLinkTest(UpdateCase):
     """A shared file that is, or becomes, a link. The values are the snapshot's own strings."""
 
@@ -538,7 +889,10 @@ class LinkedWorktreeTest(UpdateCase):
     def test_the_checkout_is_compared_by_location_and_old_records_match_any(self):
         self.assertTrue(run_baseline._same_checkout(None, self.tmp))
         self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp)), self.tmp))
+        (self.tmp / "a").mkdir()
+        (self.tmp / "b").mkdir()
         self.assertFalse(run_baseline._same_checkout(os.path.realpath(str(self.tmp / "a")), self.tmp / "b"))
+        self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp / "gone")), self.tmp / "b"))
         if os.name == "nt":
             self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp)).upper(), self.tmp))
 

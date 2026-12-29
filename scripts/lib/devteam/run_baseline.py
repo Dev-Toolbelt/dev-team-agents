@@ -12,17 +12,17 @@ did before. Nothing here raises: the refresh never decides whether a bind succee
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from . import bind as bind_module
-from . import (claude_grant, default_agent, hooks, instruction_setup, integrations, jsonio, lock, paths,
-               permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project,
-               providers, registry, shells, versions, workflow)
+from . import (claude_grant, default_agent, hooks, instruction_setup, jsonio, lock, paths, permissions,
+               plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, provider_binary, providers,
+               registry, shells, versions, workflow)
 from .errors import ConflictError, DevteamError
 
 #: Instruction files a bind writes its blocks into, whichever providers it has.
@@ -39,6 +39,28 @@ RENDERED_KINDS = ("delegated", "codex-hooks")
 OPENCODE_PLUGIN = ".opencode/plugins/dev-team-agents.ts"
 #: The command keys `install-opencode.sh` merges in from its rendered snippet; not checked.
 OPENCODE_COMMAND_PREFIX = "devteam:"
+
+#: The two writes the delegated installers append to ``AGENTS.md``, through the bound core's modules.
+#: An older installer has no `append_to_file` (it uses `cat >>`) or writes no compact rule.
+_AGENTS_MD = """
+root, agents, template = sys.argv[1:]
+banner = sys.stdin.buffer.read()
+if banner:
+    try:
+        from devteam.plugin_instructions import append_to_file
+    except ImportError:
+        with open(agents, "ab") as handle:
+            handle.write(banner)
+    else:
+        append_to_file(agents, banner.decode("utf-8"))
+if template:
+    try:
+        from devteam.instruction_setup import sync_compact_rule
+    except ImportError:
+        pass
+    else:
+        sync_compact_rule(root, agents, template)
+"""
 
 
 def _covering(artifacts, path):
@@ -114,6 +136,8 @@ def _read_as(root, path, value):
     if link is not None:
         suffix = link[1] or ""
         digest = suffix[len("sha256:"):] if suffix.startswith("sha256:") else None
+        # Windows opens no link whose target is written with forward slashes.
+        full = paths.realpath_normalized(full)
     try:
         data = full.read_bytes()
     except OSError:
@@ -131,10 +155,21 @@ def read_shared(root, snapshot):
             continue
         real = path
         if paths.is_link(Path(root) / path):
-            real = os.path.relpath(str(paths.realpath_normalized(Path(root) / path)), str(root_real))
-            real = real.replace(os.sep, "/")
+            target = paths.realpath_normalized(Path(root) / path)
+            try:
+                real = target.relative_to(root_real).as_posix()
+            except ValueError:
+                continue  # its name would lead the replay out of its temporary folder
         found[path] = (data, real)
     return found
+
+
+class _ReplayError(Exception):
+    pass
+
+
+def _why(exc):
+    return str(exc) if isinstance(exc, _ReplayError) else type(exc).__name__
 
 
 class _Quiet:
@@ -142,48 +177,56 @@ class _Quiet:
         pass
 
 
-def _core_module(version_dir, name):
-    """``scripts/lib/<name>.py`` of the bound core: the code its installer ran."""
-    spec = importlib.util.spec_from_file_location(
-        "devteam_bound_" + name, str(version_dir / "scripts" / "lib" / (name + ".py")))
-    module = importlib.util.module_from_spec(spec)
-    kept = list(sys.path)
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.path[:] = kept
-    return module
+def _run_bound(args, cwd, stdin=b"", env=None):
+    """Run code of the bound core in its own interpreter: in this process its module names resolve
+    to the running release's, whose rules may differ."""
+    subprocess.run([sys.executable, "-I", "-B"] + [str(a) for a in args], cwd=str(cwd), input=stdin,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=True, env=env)
+
+
+def _run_script(version_dir, folder, name, *args, env=None):
+    """``scripts/lib/<name>`` with the command line the installers give it, which every release
+    takes. Run from ``folder``, its target's: an older script fails on a path of another drive."""
+    _run_bound([version_dir / "scripts" / "lib" / name] + list(args), folder, env=env)
+
+
+def _run_agents_md(version_dir, root, agents, template, banner=""):
+    _run_bound(["-c", "import sys\nsys.path.insert(0, sys.argv.pop(1))\n" + _AGENTS_MD,
+                version_dir / "scripts" / "lib", root, agents, template], root, banner.encode("utf-8"))
 
 
 def _replay_codex_installer(root, tmp, version_dir, compact):
     """What `install-codex.sh` writes into ``hooks.json`` and, unless ``compact`` is None, ``AGENTS.md``."""
-    merger = _core_module(version_dir, "codex_hooks_merge")
     target = tmp / providers.CODEX_HOOKS_FILE
-    windows = shells.is_windows()
-    bash = shells.find_git_bash(avoid=(str(root),)) if windows else None
-    groups = merger.managed_groups(".dev-team-agents/scripts/hooks", windows, bash)
-    existing = merger.load_existing(str(target))
     target.parent.mkdir(parents=True, exist_ok=True)
-    merger.write_atomic(str(target), merger.merge(existing, groups))
+    # The merger looks up bash on PATH and skips only the folder it writes in, here the temp one
+    # (before 2.61.0, nothing): the project's own folders go, as the installer skips them.
+    env = provider_binary.with_filtered_path(os.environ, avoid=shells.avoided_folders((root,)), cwd=str(root))
+    _run_script(version_dir, tmp, "codex_hooks_merge.py", target, ".dev-team-agents/scripts/hooks", env=env)
     if compact is None:
         return
     agents = tmp / "AGENTS.md"
-    script = (version_dir / "scripts" / "install-codex.sh").read_text(encoding="utf-8")
-    banner = script.split("<<'AGENTSEOF'\n", 1)[1].split("\nAGENTSEOF\n", 1)[0] + "\n"
-    text = agents.read_bytes().decode("utf-8") if agents.exists() else ""
+    try:
+        text = agents.read_bytes().decode("utf-8") if agents.exists() else ""
+    except UnicodeDecodeError:
+        return  # the installer leaves such a file alone
+    banner = ""
     if "<!-- dev-team-agents: codex-session-banner -->" not in text:
-        plugin_instructions.append_to_file(str(agents), banner)
+        script = (version_dir / "scripts" / "install-codex.sh").read_text(encoding="utf-8")
+        banner = script.split("<<'AGENTSEOF'\n", 1)[1].split("\nAGENTSEOF\n", 1)[0] + "\n"
     else:
         agents.write_bytes(text.replace(
             "reproduce the next three lines **verbatim, unmodified**",
             "reproduce the lines that follow it, up to the first blank line, **verbatim, unmodified**",
         ).encode("utf-8"))
-    instruction_setup.sync_compact_rule(tmp, agents, compact)
+    _run_agents_md(version_dir, tmp, agents, compact, banner)
 
 
 def _replay(root, contents, old_manifest, new_manifest):
-    """``{path: content or None}``: what the bind makes of ``contents``, written by its own writers
-    into a temporary folder, in the order the bind runs them."""
+    """``{path: content or None}``: what the bind makes of ``contents``, written into a temporary
+    folder in the order the bind runs its writers. The opencode and Codex ask rules, the Codex hooks
+    and the delegated ``AGENTS.md`` blocks come from the bound core; the rest from this process,
+    including two installer writes: the opencode `jq` command merge and the old Codex banner upgrade."""
     version = new_manifest["version"]
     version_dir = Path(versions.require(version))
     selected = list(new_manifest.get("providers") or [])
@@ -207,14 +250,16 @@ def _replay(root, contents, old_manifest, new_manifest):
         compact = template if real.get("AGENTS.md") == "AGENTS.md" else None
         if "opencode" in selected:
             config = tmp / plugin_mcp.OPENCODE_FILE
-            data = jsonio.read_json(config, default=None)
-            data = {"$schema": plugin_mcp.OPENCODE_SCHEMA_URL} if data is None else data
-            permissions.merge_opencode(data)
+            # The installer's `jq` merge: it drops a BOM, fills a null `command` and keeps the key order.
+            data = (json.loads(config.read_bytes().decode("utf-8-sig")) if config.is_file()
+                    else {"$schema": plugin_mcp.OPENCODE_SCHEMA_URL})
+            if data.get("command") is None:
+                data["command"] = {}
             config.parent.mkdir(parents=True, exist_ok=True)
-            # Not `jsonio`'s writer, which sorts the keys: the installer keeps their order.
             config.write_bytes(json.dumps(data).encode("utf-8"))
+            _run_script(version_dir, tmp, "permission_rules.py", "opencode", config)
             if compact is not None:
-                instruction_setup.sync_compact_rule(tmp, tmp / "AGENTS.md", compact)
+                _run_agents_md(version_dir, tmp, tmp / "AGENTS.md", compact)
         if "codex" in selected:
             _replay_codex_installer(root, tmp, version_dir, compact)
         elif any(a.get("kind") == "codex-hooks" for a in (old_manifest or {}).get("artifacts") or []):
@@ -238,11 +283,18 @@ def _replay(root, contents, old_manifest, new_manifest):
 
         key = str(Path(root).resolve())
         old, new = [(m or {}).get(claude_grant.MANIFEST_KEY) or {} for m in (old_manifest, new_manifest)]
-        claude_grant.reconcile(tmp, old.get(key), claude_grant.desired_entries() if key in new else None)
+        try:
+            claude_grant.reconcile(tmp, old.get(key), claude_grant.desired_entries() if key in new else None)
+        except (OSError, DevteamError):
+            pass  # the bind warns and leaves such a file alone
 
         for name in targets:
             instruction_setup.sync_compact_rule(tmp, tmp / name, template)
-        return {path: (tmp / name).read_bytes() if (tmp / name).is_file() else None
+        # A bind that no longer wires Claude retires the settings file the earlier one wired.
+        kept = {a["path"] for a in new_manifest.get("artifacts") or []}
+        retired = {a["path"] for a in (old_manifest or {}).get("artifacts") or []
+                   if a.get("kind") == "settings"} - kept
+        return {path: (tmp / name).read_bytes() if path not in retired and (tmp / name).is_file() else None
                 for path, name in real.items()}
 
 
@@ -280,16 +332,20 @@ def _shared_ok(root, path, was, now, expected):
     return ok and path in expected and _comparable(path, data) == _comparable(path, expected[path])
 
 
-def _rendered_ok(root, path, version_dir):
+def _rendered_ok(root, path, value, version_dir):
     """Checks the rendered files that are cheap to produce again; True for the others."""
     try:
         if path == OPENCODE_PLUGIN:
             wanted = (version_dir / "opencode" / "plugin" / "dev-team-agents.ts").read_bytes()
         elif path == permissions.CODEX_RULES_FILE:
-            wanted = permissions.codex_rules(integrations.callable_names()).encode("utf-8")
+            with tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / "devteam.rules"
+                _run_script(version_dir, folder, "permission_rules.py", "codex", target)
+                wanted = target.read_bytes()
         else:
             return True
-        return _comparable(path, (Path(root) / path).read_bytes()) == _comparable(path, wanted)
+        ok, data = _read_as(root, path, value)  # what the snapshot saw, not what is there by now
+        return ok and _comparable(path, data) == _comparable(path, wanted)
     except OSError:
         return False
 
@@ -320,15 +376,15 @@ def unexplained(root, before, after, old_manifest, new_manifest, contents):
             if expected is None:
                 try:
                     expected = _replay(root, contents, old_manifest, new_manifest)
-                except Exception:  # noqa: BLE001 - what cannot be replayed is not accounted for
-                    expected = {}
+                except Exception as exc:  # noqa: BLE001 - the baseline stays; the warning says why
+                    raise _ReplayError("the bind could not be replayed ({})".format(type(exc).__name__))
             if not _shared_ok(root, path, before.get(path), value, expected):
                 found.append(path)
             continue
         artifact, rest = _covering(current, path)
         if artifact is not None:
             if artifact.get("kind") in RENDERED_KINDS:
-                if _points_into(value, version_dir) and (value is None or _rendered_ok(root, path, version_dir)):
+                if _points_into(value, version_dir) and _rendered_ok(root, path, value, version_dir):
                     continue
             else:
                 source = _core_source(version_dir, claude_sources, artifact["path"])
@@ -381,7 +437,9 @@ def _same_checkout(recorded, root):
     try:
         return os.path.samefile(recorded, here)
     except OSError:
-        return False
+        # Moved or removed, so no other folder owns the run; the baseline still moves only for a
+        # checkout that matched it exactly.
+        return not os.path.lexists(recorded)
 
 
 def _pending(root):
@@ -471,7 +529,7 @@ class Refresh:
             for path, run_id, baseline in self.clean:
                 _replace_baseline(path, run_id, baseline, after)
         except Exception as exc:  # noqa: BLE001 - see the module docstring
-            _warn(self.emitter, "it could not be updated ({})".format(type(exc).__name__))
+            _warn(self.emitter, "it could not be updated ({})".format(_why(exc)))
 
     def close(self):
         for one in self.held:
@@ -542,7 +600,7 @@ def around_own_bind(root, data, emit):
                 return
             message = "changes the bind does not account for: " + _listed(found)
         except Exception as exc:  # noqa: BLE001 - see the module docstring
-            message = "it could not be updated ({})".format(type(exc).__name__)
+            message = "it could not be updated ({})".format(_why(exc))
         emit({"event": "activity", "level": "warn",
               "message": "The run keeps its earlier protected-files baseline: " + message})
 

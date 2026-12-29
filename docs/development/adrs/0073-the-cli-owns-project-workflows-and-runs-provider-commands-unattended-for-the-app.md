@@ -229,15 +229,24 @@ same rule. The instruction files and each provider's shared configuration (`INST
 `SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`) hold content the user owns, so they
 cannot be compared with the core. The bind's own writers are replayed over their earlier content in a
 temporary folder, and the result must equal what is on disk; when it cannot be replayed, the change is not
-accounted for. A change to what an installer writes into one of these files changes the replay with it.
+accounted for. The opencode and Codex ask rules, the Codex hooks and the delegated providers' `AGENTS.md`
+blocks are produced by the bound core's code in a separate interpreter, because the running release may hold
+other rules; the writers `bind` runs itself are replayed from the running process, and so are two installer
+writes: the opencode `jq` command merge and the upgrade of the old Codex banner. From the bound core the
+replay needs the command lines `codex_hooks_merge.py <target> <hooks-dir>` and `permission_rules.py
+<provider> <file>`, the functions `append_to_file` and `sync_compact_rule` (an older core without one is
+mirrored) and the `AGENTSEOF` heredoc of `install-codex.sh`: a rename of one means a refused resume. A change
+to what an installer writes into one of these files changes the replay with it.
 Still refused, the stored baseline left as it was: drift
 from the stored baseline before the bind, a path the bind does not account for, a lock held by another
 process, a baseline without the current snapshot version, and any error. The refresh never decides whether
 the bind succeeds; an error is a warning. A refused resume is the state before this amendment.
 
-The record keeps the checkout the run started in (`checkout`, internal), and only a bind of that checkout
-moves its baseline, because linked worktrees share the record. A record without the field matches any
-checkout. A shared file that becomes a link, stops being one or changes its target during the bind is refused.
+The record keeps the checkout the run started in (`checkout`, internal), and while that folder exists only
+a bind of it moves the baseline, because linked worktrees share the record. When the folder is gone (the
+project was moved, or the worktree removed), any checkout of the project may move it, under the same rule
+that its protected files matched the baseline exactly before the bind. A record without the field matches
+any checkout. A shared file that becomes a link, stops being one or changes its target during the bind is refused.
 
 Accepted without a content check, so a change made to them by something else while the bind runs is not
 seen: the generated `.codex/agents/*.toml`, `.codex/skills/devteam-*/SKILL.md` and `.opencode/agents/*.md`,

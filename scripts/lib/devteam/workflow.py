@@ -1871,7 +1871,7 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     baseline = data.get("protected_baseline")
     if baseline is None:
         baseline = data["protected_baseline"] = snapshot_protected(root)
-        # Linked worktrees share the record: only a bind of this checkout may move the baseline.
+        # Linked worktrees share the record: while this checkout exists, only its binds may move the baseline.
         data["checkout"] = os.path.realpath(str(root))
         # `.gitignore` is not in the baseline: a step may add a line to it. What must hold is
         # narrower, and recorded here: the client's files were ignored when the run started.

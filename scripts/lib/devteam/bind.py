@@ -1139,10 +1139,6 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
     # running on.
     refuse_while_workflow_runs(project.resolve_root(root), "bound")
     ready = _prepare(root, provider_names, mode, pin, emitter, workspace=workspace)
-    if (emitter and mode == "auto" and ready["resolved_mode"] == "link"
-            and ready["previous"].get("mode") == "copy"):
-        emitter.warn("this project was bound with copies and is now linked to the store; "
-                     "run `devteam bind --mode copy` to keep copies")
     # Imported here: it imports `workflow`, which imports this module.
     from . import run_baseline
 
@@ -1151,6 +1147,10 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
     refresh = run_baseline.begin(ready["project_root"], emitter)
     try:
         result = _apply(ready, emitter, workspace)
+        if (emitter and mode == "auto" and result["mode"] == "link"
+                and ready["previous"].get("mode") == "copy"):
+            emitter.warn("this project was bound with copies and is now linked to the store; "
+                         "run `devteam bind --mode copy` to keep copies")
         if refresh is not None:
             refresh.commit()
         return result
