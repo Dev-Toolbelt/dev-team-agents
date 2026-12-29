@@ -1683,6 +1683,9 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             written = _written_paths(root, definition, data)
             data["written"] = written
             ending["written"] = written
+        repair = (entries_by_id.get(failed_step) or {}).get("repair") if reason == "failed" else None
+        if repair:
+            ending["repair"] = repair
         record.save()
         waiting_on = None
         if reason == "needs-input" and failed_step in steps_by_id:
@@ -1744,6 +1747,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         step = steps_by_id[entry["id"]]
         # A step that runs again keeps only this attempt's events.
         entry.update(status="running", started_at=_now(), finished_at=None, message=None, events=[])
+        entry.pop("repair", None)
         record.save()
         emit({"event": "step", "step": entry["id"], "status": "running",
               "started_at": entry["started_at"], "finished_at": None, "message": None})
@@ -1782,10 +1786,15 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         if status == "interrupted":
             message = message or "The run was stopped."
         entry.update(status=status, finished_at=_now(), message=message)
+        if status != "failed":
+            entry.pop("repair", None)
         record.save()
         tidy(tagged)
-        emit({"event": "step", "step": entry["id"], "status": status, "started_at": entry["started_at"],
-              "finished_at": entry["finished_at"], "message": message})
+        ended = {"event": "step", "step": entry["id"], "status": status, "started_at": entry["started_at"],
+                 "finished_at": entry["finished_at"], "message": message}
+        if entry.get("repair"):
+            ended["repair"] = entry["repair"]
+        emit(ended)
         if status == "interrupted":
             return finish("stdin-closed", entry["id"])
         if status in ("failed", "needs-input"):
@@ -1912,6 +1921,8 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
         # The user has to read the question to answer it. The runner caps its length.
         return status, "{}\n\n{}".format(message or "The step needs a decision.", result["decisions"])
     if status != "done":
+        if result.get("repair"):
+            entry["repair"] = result["repair"]
         return status, _with_final_answer(message, result)
     problems = _artifact_problems(root, step, entry["started_at"])
     if problems:
