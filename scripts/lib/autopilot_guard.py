@@ -72,6 +72,12 @@ form and the non-arming subcommands pass. Best effort, and it prefers passing or
 read from a file or a variable set by an earlier call, a script, an alias or another launcher name, ``tmux``,
 interpreter code (``python -c``), a parameter default (``${x:-…}``), a brace group piped into a launcher, text
 rewritten on the way (``sed``, ``tr``), substitutions nested more than three deep and an unclosed quote.
+The command is also read the PowerShell way (``_ps_launch_arms``, ADR-0132): ``Start-Process`` and its aliases,
+``&``, ``iex`` of a literal string, a nested ``pwsh``, backticks, ``.exe``/``.cmd`` paths, a variable or
+here-string set in the same command and text piped into the launcher. A fault of that reading refuses. Not seen
+there: a splatted hashtable, ``iex`` of a variable, a prompt whose start is built by ``-f``, ``-join`` or ``+``
+and a process started through .NET. One unquoted string such as
+``-ArgumentList '-p /devteam:sprint status'`` is split as the program receives it, so it is refused.
 
 2. While a run is active, whatever the session: ``devteam autopilot wait`` from another session than the run's
    or from a sub-agent (the payload carries ``agent_id`` or an opencode ``parent_id``; ``agent_type`` alone does not count); the
@@ -1723,11 +1729,111 @@ def _launch_arms(command, depth=0):
     return _pipelines_arm(pipelines, {}, depth)
 
 
+_PS_ASSIGN = re.compile(r"\$(?:\w+:)?(\w+)\s*=(?!=)\s*(.*)", re.S)
+_PS_VARIABLE = re.compile(r"[$@](?:\w+:)?(\w+)\Z")
+_PS_PIPE_BREAK = re.compile(r"\|[ \t]*\n")
+_PS_ECHOES = ("echo", "write", "write-output")
+
+
+def _heredoc_bodies(pipelines):
+    for pipeline in pipelines:
+        for command in pipeline:
+            yield from command.bodies
+            for sub in command.subs:
+                yield from _heredoc_bodies(sub)
+
+
+def _ps_text(command):
+    """``command`` as the PowerShell arming reading takes it: one kind of newline, a line ending in ``|`` joined,
+    and no POSIX heredoc body, which is data there and a syntax error in PowerShell."""
+    text = command.replace("\r\n", "\n")
+    pipelines = []
+    try:
+        _read_shell(text, found=pipelines)
+    except ValueError:
+        pass
+    for body in _heredoc_bodies(pipelines):
+        if body:
+            text = text.replace("\n" + body + "\n", "\n", 1)
+    return _PS_PIPE_BREAK.sub("| ", text.replace("`\n", " "))
+
+
+def _ps_assigned(value):
+    """Whether a variable set to ``value`` holds a prompt that would arm: the value, an item of its list, or a
+    word of the command line it spells."""
+    if "devteam" not in value:
+        return False
+    items = [value] + pwsh._list_parts(value)
+    if '"' in value or "'" in value:
+        items.extend(arg for c in pwsh.commands("x " + value)[:1] for arg in c.args)
+    return any(_arms(item.strip()) for item in items)
+
+
+def _ps_launch_arms(command, depth=0):
+    """:func:`_launch_arms` read the PowerShell way (ADR-0132): the call operator, ``Start-Process``, ``iex``,
+    a nested shell, a variable or here-string that holds the prompt, and text piped into the launcher."""
+    plain = normalized(command).replace("`", "").lower()
+    # An encoded command names nothing until its shell's script is decoded.
+    if depth > 3 or not any(word in plain for word in ("devteam", "powershell", "pwsh")):
+        return False
+    found = pwsh.commands(_ps_text(command))
+    if not any("devteam" in word for c in found for word in c.raw + c.args):
+        return False
+    values, armed, piped = {}, set(), {}
+    for k, call in enumerate(found):
+        following = found[k + 1].raw if k + 1 < len(found) else []
+        assigned = _PS_ASSIGN.match(" ".join(call.raw)) if call.raw and call.raw[0].startswith("$") else None
+        if assigned:
+            variable, value = assigned.group(1).lower(), assigned.group(2)
+            if value in ("", "@"):  # `$a = @(…)`: the list is the next statement
+                value = " ".join(following)
+            other = _PS_VARIABLE.match(value)
+            if other:
+                source = other.group(1).lower()
+                value, holds = values.get(source, value), source in armed
+            else:
+                holds = _ps_assigned(value)
+            values[variable] = value
+            armed.discard(variable)
+            if holds:
+                armed.add(variable)
+        typed = call.typed
+        held = _PS_VARIABLE.match(typed)
+        if held:
+            typed = values.get(held.group(1).lower(), typed)
+        words = _launch_words([typed] + call.args)
+        name = _program_name(words[0]) if words else ""
+        fed = piped.setdefault(call.pipeline, [])
+        if name in _LAUNCHERS:
+            args = words[1:] + (following if call.grouped else [])
+            used = (m.group(1).lower() for m in map(_PS_VARIABLE.match, args) if m)
+            if _launcher_prompt_arms(name, args) or any(v in armed for v in used) or any(_arms(t) for t in fed):
+                return True
+        elif name in ("iex", "invoke-expression", "powershell", "pwsh") or name in _SHELLS:
+            if any(_ps_launch_arms(t, depth + 1) for t in fed):
+                return True
+        if name in _PS_ECHOES:
+            fed.append(" ".join(words[1:_JOINED_WORDS]))
+        elif len(call.raw) == 1:  # a string, a here-string or a variable sent down the pipe
+            held = _PS_VARIABLE.match(call.raw[0])
+            fed.append(values.get(held.group(1).lower(), "") if held else call.raw[0])
+        del fed[:-_JOINED_WORDS]
+    return False
+
+
 def arming_another_session(kind, payload):
     """What the call sends another session that would arm it, else ``None``."""
     if kind == "shell":
-        if any(_launch_arms(command) for command in _commands_of(payload)):
+        commands = _commands_of(payload)
+        # The POSIX reading of every command first, so a fault of the PowerShell one drops none of them.
+        if any(_launch_arms(command) for command in commands):
             return "this command"
+        for command in commands:
+            try:
+                if _ps_launch_arms(command):
+                    return "this command"
+            except Exception:  # noqa: BLE001 - fail closed, as the other PowerShell readings do
+                return _UNREAD
     elif kind == "session":
         tool = _tool_of(payload)
         fields = SESSION_TOOLS[_session_tool(tool)]

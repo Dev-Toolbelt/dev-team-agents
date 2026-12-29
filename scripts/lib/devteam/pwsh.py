@@ -54,6 +54,7 @@ _SHELL_VALUES = ("executionpolicy", "ep", "version", "windowstyle", "w","inputfo
                  "wd", "configurationname", "psconsolefile", "settingsfile", "custompipename")
 
 
+_TYPED_PROMPT = re.compile(r"[/$]devteam[:-]")
 #: Parameters of ``Start-Process`` whose value is neither the program nor an argument of it.
 _STARTED_VALUES = ("verb", "windowstyle", "workingdirectory", "redirectstandardinput", "redirectstandardoutput",
                    "redirectstandarderror", "credential")
@@ -78,9 +79,11 @@ def _list_parts(word):
 class Command:
     """One command of a line: ``name`` (the cmdlet, or the program without path and ``.exe``), ``typed`` (the name
     before the alias table), ``args``, the ``redirects`` it writes, its ``pipeline`` number and whether a ``(``
-    cut it (``grouped``: an argument of it is an expression, not a word)."""
+    cut it (``grouped``: an argument of it is an expression, not a word). ``raw`` are all the statement's words,
+    with the ``&`` or ``$x =`` before the program."""
 
-    def __init__(self, typed, args, redirects, pipeline, grouped=False):
+    def __init__(self, typed, args, redirects, pipeline, grouped=False, raw=()):
+        self.raw = list(raw)
         self.typed = typed
         self.name = ALIASES.get(typed.lower(), typed.lower())
         self.args = args
@@ -359,7 +362,11 @@ def _started(args):
     if not program and positional:
         program = positional[:1]
         positional = positional[1:]
-    words = [part for arg in listed + positional for part in _list_parts(arg)]
+    words = []
+    for arg in listed + positional:
+        # A whole typed prompt in the list stays one word, so its ``status`` or ``--attended`` stays with it.
+        for part in [arg] if _TYPED_PROMPT.match(arg) else _list_parts(arg):
+            words.append('"{}"'.format(part) if _TYPED_PROMPT.match(part) and '"' not in part else part)
     return " ".join(['"{}"'.format(program[0])] + words) if program else " ".join(words)
 
 
@@ -387,9 +394,9 @@ def commands(text, depth=0):
     """Every command ``text`` runs, including those handed to a nested shell."""
     found = []
     statements = _statements(text)
-    for k, (words, redirects, pipeline, grouped) in enumerate(statements):
-        words = _program(words)
-        command = Command(_name(words[0]) if words else "", words[1:], redirects, (depth, pipeline), grouped)
+    for k, (raw, redirects, pipeline, grouped) in enumerate(statements):
+        words = _program(raw)
+        command = Command(_name(words[0]) if words else "", words[1:], redirects, (depth, pipeline), grouped, raw)
         found.append(command)
         following = statements[k + 1][0] if k + 1 < len(statements) else []
         script = _nested(command, following) if depth < _MAX_DEPTH else None

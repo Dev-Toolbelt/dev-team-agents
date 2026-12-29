@@ -18,7 +18,7 @@ Three options were open:
 
 ## Decision
 
-1. **The autopilot guard reads every command both ways on every provider.** It applies the POSIX reading, then the PowerShell reading from `pwsh.py`, which also covers the environment-approval check. The PowerShell reading only adds refusals. Backslashes are normalised only for the PowerShell reading, because in PowerShell `\` is a path separator, not an escape.
+1. **The autopilot guard reads every command both ways on every provider.** It applies the POSIX reading, then the PowerShell reading from `pwsh.py`, which also covers the environment-approval check and the arming of another session (ADR-0089 § 27). The PowerShell reading only adds refusals. Backslashes are normalised only for the PowerShell reading, because in PowerShell `\` is a path separator, not an escape.
 2. **The other shell guards recognise the `PowerShell` tool by name.** The full-suite guard (02c), the credential guard (03), the staged-secret guard (03b) and the modern-web guard (03c) act on the `PowerShell` tool. The credential guard also matches some PowerShell cmdlets. PostToolUse matchers include `PowerShell`. A project bound before this change migrates its old matchers on `devteam sync`.
 3. **Ask rules exist for both tools.** Permission ask rules are written for `Bash(...)` and `PowerShell(...)` (ADR-0032).
 4. **New PowerShell constructs are added only for a case seen in practice.** The list does not try to cover the whole language.

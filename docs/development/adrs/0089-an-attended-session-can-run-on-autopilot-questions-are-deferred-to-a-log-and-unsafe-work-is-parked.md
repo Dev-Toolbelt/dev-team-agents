@@ -866,6 +866,10 @@ when `autopilot.would_arm` accepts it. `would_arm` is `typed_activation` applied
   substitution, its heredoc or here-string, a variable it uses, a launch written into a shell). A comment, a
   search for the text and text that goes elsewhere in the same command are not judged.
 
+A shell command is also read the PowerShell way (ADR-0132): `Start-Process` and its aliases, the call operator,
+`iex` of a literal string, a nested `pwsh`, backticks, a variable or here-string set in the same command and text
+piped into the launcher.
+
 No matcher changed: each provider's `PreToolUse` wiring already sees every tool.
 
 **Why.** Section 5 rests on the prompt being the user's own. Sprint forks make an agent launch sessions.
@@ -877,6 +881,10 @@ script or build target, an alias or another launcher name, a launch inside `tmux
 (`sed`, `tr`), substitutions nested more than three deep, a command with an unclosed quote, a launch typed
 through a terminal tool or by computer use, and a session tool not listed here. The Codex and Claude tool
 names and argument fields are not confirmed against a live `PreToolUse` payload.
+
+Not seen in the PowerShell reading: a splatted hashtable (`Start-Process @options`), `iex` of a variable, a prompt
+whose start is built by `-f`, `-join` or `+`, and a process started through .NET. One unquoted string such as
+`-ArgumentList '-p /devteam:sprint status'` is split as the program receives it, so it is refused.
 
 **Messages between sessions.** No new automation shape was added for pausing. A message from another session is
 recorded in transcripts as `Another Claude session sent a message:` followed by the envelope, and that prefix is

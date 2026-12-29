@@ -4,8 +4,10 @@ session tool or a provider CLI launch whose prompt would arm, run or no run. Per
 
 from __future__ import annotations
 
+import base64
 import time
 import unittest
+from unittest import mock
 
 import autopilot_hooks_support as support
 from autopilot_hooks_support import CASES, SESSION, _bash, _shapes, _shell, autopilot_guard
@@ -102,6 +104,30 @@ ORDINARY = [
 ]
 
 
+#: Launches only the PowerShell reading sees (ADR-0132); ``{p}`` is the prompt.
+POWERSHELL = [
+    "Start-Process claude -ArgumentList '{p}'", "saps claude '{p}'", "start -FilePath claude -ArgumentList '-p','{p}'",
+    "Start-Process -Fi claude.exe -Arg @('-p', '{p}') -NoNewWindow -Wait",
+    "Start-Process -FilePath:claude -ArgumentList:'{p}'", "Start-Process -ArgumentList '-p \"{p}\"' -FilePath claude",
+    "Start-Process claude -ArgumentList '-p {p}'", "Start-Process 'C:\\tools\\claude.cmd' -a '{p}'",
+    "@'\n{p}\n'@ | claude -p", "@\"\r\n{p}\r\n\"@ | claude -p", "claude -p @'\n{p}\n'@",
+    "$p = '{p}'; claude $p", "$p = @'\n{p}\n'@\n$p | claude -p",
+    "$a = @('-p', '{p}'); Start-Process claude -ArgumentList $a", "$a = '-p','{p}'; & claude @a",
+    "$c = 'claude'; & $c '{p}'", "cl`aude -p '{p}'", "claude `\n -p `\n '{p}'", "claude `\r\n '{p}'",
+    "iex \"claude '{p}'\"", "Invoke-Expression -Command \"claude '{p}'\"", "\"claude '{p}'\" | iex",
+    "claude -p ('{p}')", "Write-Output '{p}' |\n claude -p",
+]
+
+#: Text PowerShell reads that feeds no launcher.
+POWERSHELL_ORDINARY = [
+    "git commit -m 'docs: run claude /devteam:sprint'", "git commit -m @'\nclaude '/devteam:sprint'\n'@",
+    "echo \"claude '/devteam:sprint'\" > n.md", "Select-String '/devteam:sprint' docs | claude -p 'explain'",
+    "Get-Content '/devteam:sprint' | claude -p x", "cat > n.md <<'EOF'\nclaude '/devteam:sprint'\nEOF",
+    "$p = '/devteam:sprint'; Write-Host $p; claude --version",
+    "git commit -m \"$(cat <<'EOF'\nsay \"x\"; claude /devteam:sprint\nEOF\n)\"",
+]
+
+
 def _session_call(provider, tool, field, prompt):
     payload = {"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {field: prompt}}
     if provider == "codex":
@@ -163,6 +189,36 @@ class DecisionTest(support.HookCase):
         for command in ORDINARY:
             with self.subTest(command=command):
                 self.assertEqual(self.refusal(_bash("claude", command)), "")
+
+    def test_powershell_launches_are_refused_and_other_prompts_pass_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            prefix = autopilot.TYPED_PREFIX[provider]
+            for _caller, shape in _shapes():
+                for launch in POWERSHELL:
+                    command = launch.replace("{p}", prefix + "sprint app 1")
+                    with self.subTest(provider=provider, shape=shape, command=command):
+                        self.assertIn("would arm", self.refusal(_shell(shape, command)))
+            for launch in POWERSHELL:
+                if "'-p {p}'" in launch:  # one unquoted string is split, so its prompt is the bare `sprint`
+                    continue
+                for tail in ("sprint status", "sprint app --attended"):
+                    command = launch.replace("{p}", prefix + tail)
+                    with self.subTest(provider=provider, command=command):
+                        self.assertEqual(self.refusal(_bash(provider, command)), "")
+            for command in POWERSHELL_ORDINARY:
+                with self.subTest(provider=provider, command=command):
+                    self.assertEqual(self.refusal(_bash(provider, command)), "")
+
+    def test_an_encoded_powershell_command_is_read(self):
+        for tail, arms in (("sprint app", True), ("sprint status", False)):
+            encoded = base64.b64encode("claude '/devteam:{}'".format(tail).encode("utf-16-le")).decode("ascii")
+            with self.subTest(tail=tail):
+                command = "powershell -NoProfile -enc " + encoded
+                self.assertEqual(bool(self.refusal(_bash("opencode", command))), arms)
+
+    def test_a_fault_of_the_powershell_reading_refuses(self):
+        with mock.patch.object(autopilot_guard, "_ps_launch_arms", side_effect=RuntimeError):
+            self.assertTrue(self.refusal(_bash("claude", "ls")))
 
     def test_a_codex_skill_link_to_another_checkout_is_refused(self):
         link = "[$devteam-sprint](/elsewhere/.codex/skills/devteam-sprint/SKILL.md) app"
@@ -235,6 +291,13 @@ class HookGateTest(support.HookCase):
 
     def test_the_hook_passes_ordinary_work_and_refuses_visible_launches(self):
         for command, code in [(c, 0) for c in ORDINARY] + [(c.format(p=P), 2) for c in VISIBLE]:
+            with self.subTest(command=command):
+                done = self.run_hook(GUARD, _bash("claude", command))
+                self.assertEqual(done.returncode, code, done.stderr)
+
+    def test_the_hook_refuses_powershell_launches_and_passes_their_ordinary_work(self):
+        cases = [(c, 0) for c in POWERSHELL_ORDINARY] + [(c.replace("{p}", P), 2) for c in POWERSHELL]
+        for command, code in cases:
             with self.subTest(command=command):
                 done = self.run_hook(GUARD, _bash("claude", command))
                 self.assertEqual(done.returncode, code, done.stderr)
