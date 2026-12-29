@@ -188,9 +188,10 @@ junction. `vendored` mode never writes a junction (it is absolute, so it would n
 where symlinks are refused it vendors the Claude trees as real copies.
 
 **`link` is the mode to recommend a user** — it is the only one where a `devteam update` to the
-store reaches every bound project with no further action. `copy` and `vendored` both need an
-explicit `devteam sync` (per project) after each update to pick up the change; a user on one of
-those modes who skips that step keeps running the version they bound at. A Codex sandbox on Windows that cannot read the devteam core through the link is a reason to choose `copy`; its costs and the scope of the fix are in ADR-0137. This is a recommendation
+store reaches every bound project with no further action. `copy` and `vendored` pick up each update through
+`devteam update`, which syncs every bound project (a pinned project stays on its pin). A manual
+`devteam sync` (per project) is needed only when the update skipped that project or its sync failed;
+`devteam update` reports both. A Codex sandbox on Windows that cannot read the devteam core through the link is a reason to choose `copy`; its costs and the scope of the fix are in ADR-0137. This is a recommendation
 for a human choosing among the four, not a change to the CLI's own default: `--mode` still
 defaults to `auto`, and `auto` already resolves to `link` on any filesystem that supports it — a
 plain `devteam bind` on macOS or Linux gets the recommended behaviour without the caller having to
