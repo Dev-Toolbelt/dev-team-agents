@@ -4,10 +4,12 @@ variable. Per provider over `providers.ALL_PROVIDERS`; `SURFACE_OF` fails the pa
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -847,7 +849,7 @@ class FenceTest(DelegationCase):
         allowed = ("git status --porcelain", "git --no-pager log --oneline -5", "git diff --stat main HEAD",
                    "git log -n 3 --format=%h main..HEAD", "git show --name-only HEAD", "git rev-parse --short HEAD",
                    "cat a.txt", "ls -la", "devteam autopilot report ap-x --json", "devteam autopilot status --json",
-                   "python3 {} autopilot children --run ap-x --json".format(cli))
+                   "python3 {} autopilot children --run ap-x --json".format(cli.as_posix()))
         denied = ("git commit -m x", "git add -A", "echo x > a.txt", "rm a.txt", "cat a > b", "ls; rm a",
                   "git log | tee a", "git diff --output=a.txt", "git -c core.pager=x log", "sed -i s/a/b/ a",
                   "cat $(rm a)", "git status\nrm a", "devteam autopilot end --reason done", "python3 x.py",
@@ -1045,12 +1047,63 @@ class HookScriptTest(DelegationCase, support.HookCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(self.run_hook(GUARD, call, provider=provider).returncode, 0)
 
+    def test_an_unreadable_fence_lib_still_holds_a_fenced_session(self):
+        run = self.parent()
+        with enabled():
+            _grant, child = self.child(run)
+        autopilot.end(self.root, "stopped", run_id=run["run_id"])
+        hooks = self.hooks_with_surfaces_enabled()
+        (hooks / "lib" / "autopilot-fence.sh").unlink()
+        call = {"session_id": CHILD, "hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": str(self.trees[ONE]),
+                "tool_input": {"file_path": str(self.trees[ONE] / "a.txt"), "content": "x"}}
+        done = self.run_hook(GUARD, call, hooks=hooks)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn(child["run_id"], done.stderr)
+        self.assertIn("autopilot-fence.sh", done.stderr)
+
     def test_the_shell_gate_stamps_the_delegate_claim(self):
         run = self.parent()
         payload = dict(_bash("claude", GuardTest.CALL.format(run=run["run_id"])), session_id=SESSION, cwd=str(self.root))
         done = self.run_hook(GUARD, payload)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("claim", jsonio.read_json(self.run_dir(run) / delegation.DELEGATIONS_FILE))
+
+
+@requires_bash()
+class FencePathTest(support.HookCase):
+    """The paths Git for Windows hands a hook, simulated with names only a POSIX filesystem can hold."""
+
+    def test_a_hook_started_by_a_backslash_path_finds_the_fence_lib(self):
+        hooks = self.tmp / "hooks-copy"
+        shutil.copytree(str(REPO_ROOT / "scripts" / "hooks"), str(hooks))
+        name = GUARD.replace("/", "\\")
+        shutil.copy(str(hooks / GUARD), str(hooks / name))
+        payload = {"session_id": CHILD, "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}}
+        done = subprocess.run([self.bash_exe, name], input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(hooks), timeout=120)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_the_fence_is_found_from_windows_shaped_paths(self):
+        project = self.tmp / "C:" / "proj"
+        fences = project / ".dev-team-agents" / "user-data" / "autopilot-runs" / "fences"
+        fences.mkdir(parents=True)
+        (fences / "{}.json".format(CHILD)).write_text("{}", encoding="utf-8")
+        (project / ".git").mkdir()
+        (project / "sub").mkdir()
+        outside = self.tmp / "nowhere"
+        outside.mkdir()
+        deep = "C:\\proj\\sub"
+        lib = REPO_ROOT / "scripts" / "hooks" / "lib" / "autopilot-fence.sh"
+        script = 'cd "$1" && PWD="$2" && . "$3" && devteam_autopilot_fenced "$4"'
+        plain = json.dumps({"session_id": CHILD})
+        for case, pwd, env, payload in (("PWD", deep, "", plain), ("CLAUDE_PROJECT_DIR", str(outside), deep, plain),
+                                        ("payload cwd", str(outside), "",
+                                         json.dumps({"session_id": CHILD, "cwd": deep}))):
+            with self.subTest(case=case):
+                done = subprocess.run([self.bash_exe, "-c", script, "-", str(self.tmp), pwd, str(lib), payload],
+                                      capture_output=True, text=True, timeout=60,
+                                      env=dict(os.environ, CLAUDE_PROJECT_DIR=env))
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
 
 
 if __name__ == "__main__":
