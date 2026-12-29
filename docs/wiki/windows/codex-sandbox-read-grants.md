@@ -1,6 +1,6 @@
 # Codex grants its sandbox users read access to a profile folder in a background helper, so devteam's check must wait for it
 
-**Origin:** Windows static-site and Logo Kit runs under Codex, and the sandbox check of ADR-0135 | 2026-12-28
+**Origin:** Windows static-site and Logo Kit runs under Codex, and the sandbox check of ADR-0137 | 2026-12-28
 **Tags:** codex sandbox, CodexSandboxUsers, Windows read ACL, fc.exe, sandbox_check, Job Object, bind --mode copy, icacls, harness readable, read grant
 
 > A Codex sandbox on Windows cannot read a devteam core folder until Codex's background helper has granted it, and that grant is not finished when the sandbox command returns. Ending the check's Job Object early can end the helper.
@@ -44,7 +44,7 @@ before relying on the names:
 
 - A passing no-op does not prove the grant. devteam's check reads one core file inside the sandbox, every 5
   seconds for up to 90 seconds. On a failure every probe's Job Object is ended at once. On a pass the probes stay
-  open until the model session ends (ADR-0135, decision 3).
+  open until the model session ends (ADR-0137, decision 3).
 - Ending a Job Object midway may end Codex's helper. Whether that leaves the access missing for good is not
   established, and this page does not say it does.
 - The 90 seconds is the configured limit (`wait_seconds` in `headless-run.json`), so an unreadable core fails
@@ -54,7 +54,7 @@ before relying on the names:
 - The cause on the affected user's machine is not established. The four read-only checks in
   `docs/development/plan-windows-harness-access.md` § Evidence needed were not returned.
 - `devteam store access` checks the group's read access to `core`; `--repair` adds it and verifies with a
-  sandbox read (ADR-0135, decision 6). With the group's access removed from a throwaway store, `--repair` took
+  sandbox read (ADR-0137, decision 6). With the group's access removed from a throwaway store, `--repair` took
   about 3 seconds, the read included.
 - `icacls /grant` removes an explicit deny entry of the same account. Observed on Windows 10, 2026-12-29. The
   explicit allow it adds also outranks a deny inherited from a parent. The repair therefore grants nothing when
@@ -70,7 +70,7 @@ before relying on the names:
 
 ## References
 
-- `docs/development/adrs/0135-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md`
+- `docs/development/adrs/0137-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md`
 - `scripts/lib/devteam/headless.py` (`_sandbox_ready`, `_wait_for_harness`, `_harness_unreadable`)
 - `scripts/lib/devteam/headless-run.json` (`sandbox_check.read` and `group` for Codex on `win`)
 - `scripts/lib/devteam/sandbox_access.py`

@@ -1,6 +1,7 @@
 # Plan — macOS off CI, a local Mac gate and a locally built dmg
 
-**Status:** Approved on 2026-12-27, both phases.
+**Status:** Approved on 2026-12-27, both phases. Finished on 2026-12-29 with app-v0.15.1, the first app release made this way.
+What to do with the Apple secrets in GitHub is still the user's decision (ADR-0136, open question 1).
 
 **Approval covers** local work, commits on `ci/macos-off-ci` and in-scope review fixes. Every push, merge,
 tag, release and hook installation is asked separately.
@@ -28,7 +29,7 @@ Facts that shape the plan, read on 2026-12-27:
 
 - Phase 1: the local gate and its hook, `ci.yml`, the release status check, the formula check on Linux, the
   shape tests, ADR-0134 and the docs.
-- Phase 2: the local dmg build, the job that collects it, ADR-0135 and the release docs.
+- Phase 2: the local dmg build, the job that collects it, ADR-0136 and the release docs.
 
 **Out of scope**
 
@@ -154,7 +155,7 @@ macOS timings file stays for the gate.
 
 ### 10. ADRs
 
-- **ADR-0134:** no macOS runner in CI, and the local gate. **ADR-0135:** the locally built dmg.
+- **ADR-0134:** no macOS runner in CI, and the local gate. **ADR-0136:** the locally built dmg.
 - PR 14's CI ADR is 0132 on this branch and becomes 0133 with the merge of step 1. Step 6 checks the numbers
   again on every branch before writing.
 - Dated notes go on ADR-0027, 0079, 0097, 0108, 0119 and PR 14's CI ADR, and on 0101 if its text places Mac
@@ -183,7 +184,7 @@ macOS timings file stays for the gate.
 |---|---|---|---|---|---|
 | 11 | Write the release script. Replace `app-build-mac` with `app-collect-mac`. Teach `after-build.cjs` keychain signing. Commit the public key | `devops-specialist` | `helpers/mac-release.sh`, `.github/workflows/release.yml`, `app/build/after-build.cjs`, `app/electron-builder.yml` (comments), `packaging/cli-update-public-key.pem` | High | --- |
 | 12 | Test `mac-build.json`, a wrong digest or commit, a missing Mac build and the job order. Remove the `app-build-mac` exception from the no-macOS test | `backend-test-specialist` | `tests/test_mac_release.py`, `tests/test_ci_runs.py`, `tests/test_release_sha_pin.py`, `tests/test_release_cli_update_key.py` | Medium | C |
-| 13 | Write ADR-0135, its dated notes and the index | `software-architect` | `docs/development/adrs/` | Medium | C |
+| 13 | Write ADR-0136, its dated notes and the index | `software-architect` | `docs/development/adrs/` | Medium | C |
 | 14 | Update the release docs | `technical-writer` | `packaging/README.md`, `app/README.md`, `CLAUDE-md/versioning.md`, `CLAUDE-md/integrated-updater.md`, `.claude/skills/repo-release-prep/SKILL.md`, `CHANGELOG.md` | Low | C |
 | 15 | **By the user:** the one-time Apple setup below | User | Login keychain | Low | --- |
 | 16 | Rehearse with `--dry-run`: build, sign, notarise and verify, and upload nothing | Main session | None | Medium | --- |
@@ -231,7 +232,7 @@ Steps with the same Par. letter run at the same time. `---` waits for the steps 
 **Phase 2**
 
 - [ ] No workflow uses a macOS runner, and the test has no exception
-- [ ] The dry run gives a dmg that `verify-mac-notarised.sh` accepts
+- [x] The dry run gives a dmg that `verify-mac-notarised.sh` accepts
 - [ ] A missing Mac build, a wrong digest or another commit blocks publication
 
 **Both**

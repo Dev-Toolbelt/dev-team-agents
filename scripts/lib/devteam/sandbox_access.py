@@ -1,4 +1,4 @@
-"""``devteam store access``: the Codex Windows sandbox's read access to devteam's ``core`` (ADR-0135 § 6).
+"""``devteam store access``: the Codex Windows sandbox's read access to devteam's ``core`` (ADR-0137 § 6).
 
 The sandbox runs as separate users of a local group and reads a profile folder only through an entry for
 that group. :func:`check` reads the access lists and writes nothing. :func:`repair` adds one read-and-execute

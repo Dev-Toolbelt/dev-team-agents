@@ -1,4 +1,4 @@
-# ADR-0135: Codex sandbox read access to the devteam harness on Windows is probed before a session
+# ADR-0137: Codex sandbox read access to the devteam harness on Windows is probed before a session
 
 **Date:** 2026-12-28  
 **Status:** Accepted  

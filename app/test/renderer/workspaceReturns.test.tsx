@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowEventMessage }from '../../src/shared/api.js';
 import { DEFAULT_NAVIGATION_STATE, type NavigationState, type ProjectSectionId } from '../../src/shared/navigationState.js';
 import { boardProject, boardSession, tasksOf } from '../fixtures/board.js';
-import { projectTab, renderProject, sectionButton, Shell, TAB_ID } from './projectShell.js';
+import { projectTabButton, renderProject, sectionButton, Shell, TAB_ID } from './projectShell.js';
 import {
   boardFeed,
   deferred,
@@ -84,8 +84,8 @@ describe('the health check', () => {
     await user.click(screen.getByRole('button', { name: /^Run health check|^Health check$/ }));
     await user.keyboard('{Escape}');
 
-    await user.click(projectTab('project-2')!);
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-2'));
+    await user.click(projectTabButton('project-1'));
     await openMenu('project-1');
     expect(screen.getByRole('button', { name: /Checking/ })).toBeDisabled();
 
@@ -94,8 +94,8 @@ describe('the health check', () => {
       return Promise.resolve();
     });
     await user.keyboard('{Escape}');
-    await user.click(projectTab('project-2')!);
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-2'));
+    await user.click(projectTabButton('project-1'));
     await openMenu('project-1');
     expect(within(screen.getByRole('group', { name: 'Health check' })).getByRole('status')).toBeInTheDocument();
     expect(projectHealthCheck).toHaveBeenCalledOnce();

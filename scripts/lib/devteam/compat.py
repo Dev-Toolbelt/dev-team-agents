@@ -506,6 +506,8 @@ READ_ONLY = {
         ("autopilot", leaf): "reads the machine-local `autopilot-runs/` record of the project; writes nothing"
         for leaf in ("status", "report", "list", "show", "prime")
     },
+    ("autopilot", "surfaces"): "reads the static table of where forked sprint runs are enabled, never a run "
+    "record; writes nothing (ADR-0135)",
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
     ("compat",): "the question itself — gating it would leave an incompatible client no "
@@ -626,6 +628,12 @@ STORE_NEUTRAL = {
         "store shape"
         for leaf in ("push", "merge", "draft-pr")
     },
+    ("autopilot", "delegate"): "writes or revokes a one-use grant in the run record under the machine-local "
+    "`autopilot-runs/` directory, and can end a child run (`--revoke`, or one past its deadline), which may queue a "
+    "machine-local notification; no declared store shape (ADR-0135)",
+    ("autopilot", "children"): "lists a run's forked runs; its one write ends a child past its deadline and records "
+    "that in the machine-local `autopilot-runs/` directory, which may queue a machine-local notification; no "
+    "declared store shape (ADR-0135)",
     ("environment", "request"): "writes a pending question to the machine-local approval record, which is not a "
     "declared store shape; it grants nothing (ADR-0127)",
     ("environment", "forget"): "removes remembered approvals from the machine-local record; no declared store "

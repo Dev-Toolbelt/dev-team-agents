@@ -1,4 +1,4 @@
-"""``devteam store access`` (ADR-0135 § 6): every state and refusal, and the grant on a real access list.
+"""``devteam store access`` (ADR-0137 § 6): every state and refusal, and the grant on a real access list.
 
 Most tests replace the Windows calls with :class:`FakeAcl` and the sandbox read with a stub. The real-ACL
 tests change only throwaway folders, and are skipped off Windows or without the Codex sandbox group.

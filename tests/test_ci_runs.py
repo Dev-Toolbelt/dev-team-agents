@@ -5,7 +5,7 @@ without the network. The workflows themselves can only run on GitHub, so `Workfl
 reads them as text and checks what this change relies on: a tag no longer runs CI, every job of a
 release waits for `ci-passed`, the retry reacts to the right workflows and only for this
 repository, the provider contracts still cover every provider, no workflow uses a macOS runner
-beyond the named exception, and a release requires the `macos-gate` status (ADR-0134).
+at all, and a release requires the `macos-gate` status (ADR-0134).
 """
 
 from __future__ import annotations
@@ -23,8 +23,6 @@ from devteam_support import REPO_ROOT
 from devteam import providers
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-#: ``(workflow, job)`` still on a macOS runner. Empty this when the dmg is built locally (phase 2).
-MACOS_RUNNER_EXCEPTIONS = {("release.yml", "app-build-mac")}
 SCRIPT = REPO_ROOT / ".github" / "scripts" / "ci" / "ci_runs.py"
 
 _spec = importlib.util.spec_from_file_location("ci_runs", SCRIPT)
@@ -412,7 +410,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.retry)
         self.assertIn("ci_runs.py retry-runner-loss", self.retry)
 
-    def test_no_workflow_uses_a_macos_runner_beyond_the_named_exception(self):
+    def test_no_workflow_uses_a_macos_runner(self):
         label = re.compile(r"\bmacos-(?:latest|\d)", re.I)
         found = set()
         for path in sorted(WORKFLOWS.glob("*.y*ml")):
@@ -421,7 +419,57 @@ class WorkflowContractTest(unittest.TestCase):
             found |= {(path.name, name) for name, block in jobs.items() if label.search(block)}
             self.assertEqual(len(label.findall(text)), sum(len(label.findall(b)) for b in jobs.values()),
                              "%s names a macOS runner outside its jobs" % path.name)
-        self.assertEqual(found, MACOS_RUNNER_EXCEPTIONS)
+        self.assertEqual(found, set())
+
+    def test_the_app_release_takes_the_mac_files_from_the_draft_and_holds_no_apple_secret(self):
+        jobs = _jobs(self.release)
+        self.assertNotIn("app-build-mac", jobs)
+        self.assertEqual(_needs(jobs["app-publish"]), {"app-prepare", "app-collect-mac", "app-build-win"})
+        self.assertEqual(_needs(jobs["app-collect-mac"]), {"app-prepare"})
+        code = re.sub(r"(?m)^\s*#.*$", "", self.release)
+        self.assertNotRegex(code, r"(?:secrets|vars)\.(?:MAC_|APPLE_|CSC_)")
+        self.assertNotIn("secrets: inherit", code)
+        self.assertNotRegex(code, r"(?m)^\s+(?:MAC_CSC|APPLE_|CSC_)\w*:")
+
+    def test_only_the_download_step_of_the_mac_job_receives_the_token(self):
+        block = _jobs(self.release)["app-collect-mac"]
+        header, *steps = re.split(r"(?m)^      - ", block)
+        self.assertNotIn("github.token", header)
+        holders = [step for step in steps if re.search(r"github\.token|secrets\.|GH_TOKEN", step)]
+        self.assertEqual(len(holders), 1)
+        self.assertTrue(holders[0].startswith("name: Download the Mac files"))
+        for write in ("release create", "release upload", "release edit", "release delete", "--method", " -X "):
+            self.assertNotIn(write, holders[0])
+        self.assertIn("persist-credentials: false", block)
+        order = [block.index(part) for part in
+                 ("release download", "mac_release.py verify", "notarised=true", "actions/upload-artifact@")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_update_key_is_checked_before_anything_is_stamped_or_built(self):
+        block = _jobs(self.release)["app-build-win"]
+        check = block.index("check-cli-update-key.cjs packaging/cli-update-public-key.pem")
+        for later in ("stamp-code-signed.cjs", "stamp-cli-update-key.cjs", "npm ci", "npm run build",
+                      "electron-builder --win"):
+            self.assertLess(check, block.index(later), later)
+        step = block[block.rindex("      - ", 0, check):check]
+        self.assertNotRegex(step, r"(?m)^\s+(?:if|continue-on-error):")
+
+    def test_app_publish_checks_the_assets_around_the_upload(self):
+        block = _jobs(self.release)["app-publish"]
+        order = [block.index(part) for part in (
+            'mac_release check-assets --tag "$TAG" "${names[@]}"',
+            'gh release upload "$TAG"',
+            'gh release delete-asset "$TAG" mac-build.json',
+            'mac_release check-assets --tag "$TAG" --dir . "${names[@]:2}"',
+            "--draft=false 2>&1")]
+        self.assertEqual(order, sorted(order))
+
+    def test_every_action_of_the_release_is_pinned_by_commit(self):
+        used = re.findall(r"(?m)^\s*(?:- )?uses:\s*(\S+)", self.release)
+        self.assertTrue(used)
+        for action in used:
+            if not action.startswith("./"):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
 
     def test_a_release_requires_the_macos_gate_status_before_waiting_for_ci(self):
         gate = _jobs(self.release)["ci-passed"]

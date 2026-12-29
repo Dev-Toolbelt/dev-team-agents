@@ -100,7 +100,7 @@ Report the overview, the specs with their status, every sprint with its theme, d
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — run on its own, the working tree is left dirty on purpose; inside the static-site workflow the engine commits this output instead. Close with one line: `/devteam:commit` to commit the plan, then `/devteam:sprint --orchestrate --all <scope>` to run the dependency chain.
+2. **Hand off** — run on its own, the working tree is left dirty on purpose; inside the static-site workflow the engine commits this output instead. Close with one line: `/devteam:commit` to commit the plan, then `/devteam:sprint <scope> --all` to run the dependency chain (one fork per sprint under the default strategy). Under a stored `sprint_execution_strategy=worktree`, the line is `/devteam:sprint --orchestrate <scope> --all` instead.
 
 ## Unattended run
 

@@ -459,30 +459,34 @@ renderer receives aggregates and ranked rows, not the project's raw trace histor
 
 ## Direct-download beta
 
-[ADR-0027](../docs/development/adrs/0027-the-desktop-app-ships-an-unsigned-direct-download-beta-until-it-is-signed.md)
-lets these unsigned installers be published as a GitHub Release, linked from the website, until the
-app is signed. Never to the Homebrew cask or winget. The ADR holds the conditions and the risks; the
-steps are:
+The steps for publishing the desktop app are in [`packaging/README.md`](../packaging/README.md#the-macos-app-built-on-the-maintainers-mac).
+That is the only release procedure. Do not upload installers to a release by hand, and do not push an `app-v` tag
+except as that procedure describes. Pushing an `app-v` tag starts `release.yml`, which refuses a release that is
+already published.
 
-1. Once per repository: turn on GitHub's immutable releases, so a published asset cannot be swapped
-   after users have checked its digest.
-2. Raise `version` in `package.json` (and `package-lock.json`), commit, and tag the commit
-   `app-v<version>` — never `v<version>`, which starts the framework release workflow.
-3. On a Mac, with a clean tree: `npm ci`, then `npm run dist:beta`. It refuses to build unless HEAD
-   carries exactly that tag and nothing is uncommitted, then runs `dist:all`.
-4. Create the Release from that tag **as a pre-release, not marked latest**
-   (`gh release create app-v<version> --prerelease --latest=false …`), and upload the four installers
-   plus `release/SHA256SUMS.txt`. Not the `-unsigned.zip`: it is for test machines and the digests do
-   not cover it. GitHub's "latest release" must stay a framework `vX.Y.Z`: `devteam update`,
-   `install.sh` and the update check read it (ADR-0028).
+[ADR-0027](../docs/development/adrs/0027-the-desktop-app-ships-an-unsigned-direct-download-beta-until-it-is-signed.md)
+lets unsigned installers be published as a GitHub Release, linked from the website, until the app is signed.
+They are never published to the Homebrew cask or winget. The ADR holds the conditions and the risks. Keep these
+conditions:
+
+- GitHub's immutable releases setting must be on, so a published asset cannot be swapped after users have checked its
+  digest. It was off on 2026-12-28.
+- The release is a pre-release, and it is never marked "Latest". GitHub's "latest release" must stay a framework
+  `vX.Y.Z`: `devteam update`, `install.sh` and the update check read it (ADR-0028).
+- The Mac files are not part of the beta. Since ADR-0136, a macOS app release needs the Mac files from
+  `helpers/mac-release.sh`, so a macOS installer is not published as an unsigned beta.
+
+`npm run dist:beta` still exists. It checks that HEAD carries the `app-v` tag and that the tree is clean, then
+runs `dist:all` locally. It builds the installers in `release/` and uploads nothing. Use it to check a local
+build. It is not a release path.
 
 Text for the download page — adapt the wording, keep every point. Replace `<release URL>` with the
 Release's address:
 
-- **Beta, unsigned.** macOS and Windows cannot confirm who built these files, so they warn before the
-  first launch. Download only from `<release URL>`. The packaged Windows app does not repeat this
-  state in an in-app banner; SmartScreen, About, the build log and the signing-gated updater remain
-  authoritative. macOS keeps its in-app unsigned/notarisation warning.
+- **Beta. The Windows installers are unsigned; the macOS app is signed and notarised.** Windows cannot
+  confirm who built its installer, so it warns before the first launch. Download only from `<release URL>`.
+  The packaged Windows app does not repeat this state in an in-app banner; SmartScreen, About, the build
+  log and the signing-gated updater remain authoritative.
 - **The app needs the `devteam` CLI** and does nothing without it. No package exists yet, so install
   it from a clone of the repository (Python 3.9+ required):
   - macOS: in the clone, `python3 scripts/cli/devteam store install --from .`, then
@@ -497,12 +501,10 @@ Release's address:
   - Windows PowerShell, in the download folder:
     `(Get-FileHash .\<installer>.exe -Algorithm SHA256).Hash` and compare it with the installer's line
     in `SHA256SUMS.txt`. PowerShell prints uppercase, the file lowercase; the letters are the same.
-- **macOS, only for the verified file.** Drag the app to Applications and open it once. When macOS
-  refuses, open System Settings → Privacy & Security and choose **Open Anyway** (Control-click → Open
-  no longer works from macOS 15). If macOS instead says the app "is damaged", that is the quarantine
-  flag on an unsigned download; with the checksum already passed, clear it for this app only:
-  `xattr -dr com.apple.quarantine "/Applications/Dev Team Agents.app"`. Never run that command because
-  another website or app tells you to — it is how fake apps get past Gatekeeper.
+- **macOS.** Drag the app to Applications and open it. macOS asks once whether to open an app downloaded
+  from the internet. If it says instead that the developer cannot be verified or that the app "is damaged",
+  delete the file and download it again from `<release URL>`. Do not choose **Open Anyway** and do not clear
+  the quarantine flag: a genuine copy needs neither.
 - **Windows, only for the verified file.** SmartScreen shows "Windows protected your PC" with
   **Unknown publisher**: choose **More info → Run anyway**. If it names any other publisher, stop. The
   installer is per-user and asks for no administrator rights. Pick the `x64` or `arm64` installer for
