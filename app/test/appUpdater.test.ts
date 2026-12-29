@@ -85,14 +85,71 @@ describe('AppUpdateService', () => {
     expect(port.checkForUpdates).not.toHaveBeenCalled();
   });
 
-  it('keeps a stable signed build off a stable-numbered version published as a GitHub pre-release', async () => {
-    const port = updater();
-    const service = new AppUpdateService(runtime({ currentVersion: '0.7.0' }), port, () => Promise.resolve([
-      { tag_name: 'app-v0.8.0', draft: false, prerelease: true, html_url: 'https://example.test/unsigned', assets: [{ name: 'latest-mac.yml' }] },
-      { tag_name: 'app-v0.7.0', draft: false, prerelease: false, html_url: 'https://example.test/stable', assets: [{ name: 'latest-mac.yml' }] },
-    ]));
-    expect(await service.check()).toEqual({ kind: 'current', version: '0.7.0' });
-    expect(port.setFeedURL).not.toHaveBeenCalled();
+  describe('a stable signed build and versions published as GitHub pre-releases', () => {
+    const feed = (version: string) => ({ provider: 'generic', url: `https://github.com/Dev-Toolbelt/dev-team-agents/releases/download/app-v${version}` });
+    const flagged = (version: string, assets: readonly string[] = ['latest-mac.yml']): ReleaseRecord => ({
+      tag_name: `app-v${version}`,
+      draft: false,
+      prerelease: true,
+      html_url: `https://example.test/${version}`,
+      assets: assets.map((name) => ({ name })),
+    });
+    const published = [flagged('0.14.0'), flagged('0.13.1'), flagged('0.13.0')];
+
+    it('offers one that carries this platform\'s updater metadata', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ currentVersion: '0.13.1' }), port, () => Promise.resolve(published));
+      await service.check();
+      expect(port.setFeedURL).toHaveBeenCalledWith(feed('0.14.0'));
+      port.emit('update-available', { version: '0.14.0' });
+      expect(service.snapshot()).toEqual({ kind: 'available', version: '0.14.0' });
+    });
+
+    it('offers Windows one that carries latest.yml', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ platform: 'win32', currentVersion: '0.13.1' }), port, () => Promise.resolve([flagged('0.14.0', ['latest.yml']), flagged('0.13.1', ['latest.yml'])]));
+      await service.check();
+      expect(port.setFeedURL).toHaveBeenCalledWith(feed('0.14.0'));
+      port.emit('update-available', { version: '0.14.0' });
+      expect(service.snapshot()).toEqual({ kind: 'available', version: '0.14.0' });
+    });
+
+    it.each([[[]], [['latest.yml']]])('does not offer one whose assets are %j on macOS', async (assets) => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ currentVersion: '0.13.1' }), port, () => Promise.resolve([flagged('0.14.0', assets), flagged('0.13.1')]));
+      expect(await service.check()).toEqual({ kind: 'current', version: '0.13.1' });
+      expect(port.setFeedURL).not.toHaveBeenCalled();
+    });
+
+    it('selects an unflagged one without metadata and reports it as unsupported', async () => {
+      const release = { ...flagged('0.14.0', []), prerelease: false };
+      const service = new AppUpdateService(runtime({ currentVersion: '0.13.1' }), updater(), () => Promise.resolve([release, flagged('0.13.1')]));
+      expect(await service.check()).toEqual({ kind: 'unsupported', reason: 'release', releaseUrl: release.html_url });
+    });
+
+    it('reports an up-to-date Mac as current', async () => {
+      const service = new AppUpdateService(runtime({ currentVersion: '0.14.0' }), updater(), () => Promise.resolve(published));
+      expect(await service.check()).toEqual({ kind: 'current', version: '0.14.0' });
+    });
+
+    it.each(['0.13.1', '0.14.0'])('offers nothing to Windows %s from releases with macOS metadata only, without claiming it is current', async (currentVersion) => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ platform: 'win32', currentVersion }), port, () => Promise.resolve(published));
+      expect(await service.check()).toEqual({ kind: 'unsupported', reason: 'release', releaseUrl: 'https://github.com/Dev-Toolbelt/dev-team-agents/releases' });
+      expect(port.setFeedURL).not.toHaveBeenCalled();
+      expect(port.checkForUpdates).not.toHaveBeenCalled();
+    });
+
+    it('ignores a suffixed tag even when it carries metadata and no GitHub flag', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime({ currentVersion: '0.14.0' }), port, () => Promise.resolve([
+        flagged('0.15.0-beta.1'),
+        { ...flagged('0.15.0-beta.2'), prerelease: false },
+        ...published,
+      ]));
+      expect(await service.check()).toEqual({ kind: 'current', version: '0.14.0' });
+      expect(port.setFeedURL).not.toHaveBeenCalled();
+    });
   });
 
   it('allows a prerelease build to promote to the next stable release', async () => {
