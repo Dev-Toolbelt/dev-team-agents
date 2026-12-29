@@ -37,6 +37,7 @@ import {
   catalogListing,
   catalogSummary,
   doctorMachine,
+  repairStoreAccess,
   projectDoctor,
   checkForUpdate,
   applyUpdate,
@@ -129,6 +130,7 @@ import {
   type DirectoryChoice,
   type DetectReport,
   type DoctorReport,
+  type StoreAccessReport,
   type UpdateCheck,
   type UpdateReport,
   type EnvironmentReport,
@@ -825,6 +827,19 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
    * could have edited, and `start` (which carries the chosen provider) replaces `detect`'s.
    */
   const firstTasks = new Map<string, FirstTaskLaunch | null>();
+
+  /** The repair in flight: one at a time whichever window asks, and every asker gets its outcome. */
+  let repairing: Promise<OperationResult<StoreAccessReport>> | null = null;
+  // Takes no argument: the argv is fixed, and anything the renderer sends is ignored.
+  handle(CHANNELS.storeAccessRepair, (): Promise<OperationResult<StoreAccessReport>> => {
+    repairing ??= (async (): Promise<OperationResult<StoreAccessReport>> => {
+      const gated = await gatedContext('store access');
+      return gated.ready ? repairStoreAccess(gated.ctx) : gated.problem;
+    })().finally(() => {
+      repairing = null;
+    });
+    return repairing;
+  });
 
   handle(CHANNELS.doctorMachine, async (): Promise<OperationResult<DoctorReport>> => {
     const gated = await gatedContext('doctor');

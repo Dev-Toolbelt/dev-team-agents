@@ -15,6 +15,7 @@ vi.mock('../src/cli/invoke.js', () => ({
 import {
   GATED_COMMANDS,
   GATED_TIMEOUT_MS,
+  STORE_ACCESS_TIMEOUT_MS,
   TOOLS_INSTALL_TIMEOUT_MS,
   installTools,
   bindProject,
@@ -25,6 +26,8 @@ import {
   integrationResources,
   integrationTest,
   run,
+  asStoreAccessReport,
+  repairStoreAccess,
 } from '../src/cli/operations.js';
 import { WORKFLOW_EXPORT_TIMEOUT_MS, workflowExport, workflowExportWritten } from '../src/cli/workflowOperations.js';
 
@@ -80,6 +83,7 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   'cred local secure': ['cred', 'local', 'secure', '--path', '/p', '--apply'],
   'tools install': ['tools', 'install'],
   'store gc': ['store', 'gc', '--apply'],
+  'store access': ['store', 'access', '--repair'],
   update: ['update'],
   start: ['start', '--path', '/p', '--provider', 'claude', '--type', 'new', '--no-tools'],
   'workflow run': ['workflow', 'run', 'static-site', '--path', '/p', '--provider', 'claude', '--repo', 'acme/site'],
@@ -97,10 +101,43 @@ describe('run() deadlines', () => {
       await run(CONTEXT, argv, (body) => body);
       // Mutation: dropping the gated branch leaves `timeoutMs` unset (20 s) for a write.
       expect(invokeDevteam.mock.calls[0]?.[0].timeoutMs, command.join(' ')).toBe(
-        command.join(' ') === 'tools install' ? TOOLS_INSTALL_TIMEOUT_MS : GATED_TIMEOUT_MS,
+        command.join(' ') === 'tools install' ? TOOLS_INSTALL_TIMEOUT_MS : command.join(' ') === 'store access' ? STORE_ACCESS_TIMEOUT_MS : GATED_TIMEOUT_MS,
       );
     }
     expect(GATED_TIMEOUT_MS).toBeGreaterThan(20_000);
+  });
+
+  it('repairs store access with a fixed argv, and reads an exit 1 with a body as an answer', async () => {
+    const body = { ok: false, state: 'not-set-up', changed: false, detail: 'No sandbox\u202e group.', fix: 'Run `codex` once.' };
+    invokeDevteam.mockResolvedValue({
+      outcome: 'findings',
+      exitCode: 1,
+      document: { kind: 'payload', ok: false, body },
+      stderr: '',
+      command: { binary: 'x', args: [], display: 'devteam store access --repair' },
+      durationMs: 1,
+    });
+    const result = await repairStoreAccess(CONTEXT);
+    expect(invokeDevteam.mock.calls[0]?.[0]).toMatchObject({ args: ['store', 'access', '--repair'], timeoutMs: STORE_ACCESS_TIMEOUT_MS });
+    expect(result).toMatchObject({ ok: true, outcome: 'findings', data: { state: 'not-set-up', detail: 'No sandbox  group.', fix: 'Run `codex` once.' } });
+
+    const listed = {
+      state: 'failed',
+      changed: false,
+      detail: null,
+      fix: null,
+      problems: [{ path: '/core/a\u202e', reason: 'deny' }, { path: 1, reason: 'deny' }],
+      problem_count: 30,
+      tool_folders: { problems: [{ path: '/tools', reason: 'hard-link' }], problem_count: 1 },
+    };
+    expect(asStoreAccessReport(listed)).toMatchObject({
+      problems: [{ path: '/core/a', reason: 'deny' }, { path: '/tools', reason: 'hard-link' }],
+      problemCount: 31,
+    });
+
+    for (const bad of [{ ...body, state: 'mystery' }, { ...body, changed: 'no' }, { ...body, fix: 3 }]) {
+      expect(asStoreAccessReport(bad)).toEqual(expect.any(String));
+    }
   });
 
   it('leaves a read-only command on invokeDevteam\'s default', async () => {

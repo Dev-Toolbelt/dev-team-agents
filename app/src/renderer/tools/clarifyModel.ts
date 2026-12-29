@@ -9,7 +9,7 @@
  * Nothing here talks to main; the screen drives the calls and feeds their outcomes back in.
  */
 
-import type { ToolClarifyAnswers, ToolClarifyItem, ToolClarifyOutcome, ToolClarifyQuestion } from '../../shared/api.js';
+import type { RepairKind, ToolClarifyAnswers, ToolClarifyItem, ToolClarifyOutcome, ToolClarifyQuestion } from '../../shared/api.js';
 import { CLARIFY_ROUND_CAP, hasMarker, plainAnswer } from '../../shared/clarify.js';
 
 export type ClarifyPhase = 'idle' | 'checking' | 'clear' | 'questions' | 'rechecking' | 'cap-reached' | 'failed' | 'cancelled' | 'stale';
@@ -30,6 +30,8 @@ export interface ClarifyFailure {
   readonly message: string;
   /** The command that signs in to the AI tool, when sign-in is the cause. */
   readonly signin: string | null;
+  /** Set when the app can repair what made the check fail. */
+  readonly repair?: RepairKind;
 }
 
 export interface ClarifyState {
@@ -201,7 +203,7 @@ export function clarifyReducer(state: ClarifyState, action: ClarifyAction): Clar
       const back = state.previous ?? initialClarifyState(state.key);
       const { outcome } = action;
       if (outcome.status === 'cancelled') return returned(back, state.key);
-      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin, ...(outcome.answer !== undefined ? { answer: outcome.answer } : {}) }, notice: null, previous: null };
+      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin, ...(outcome.answer !== undefined ? { answer: outcome.answer } : {}), ...(outcome.repair !== undefined ? { repair: outcome.repair } : {}) }, notice: null, previous: null };
       const sent = itemsOf(back);
       if (outcome.status === 'clear') return { ...initialClarifyState(state.key), phase: 'clear', round: outcome.round, settled: sent };
       const fields = fieldsOf(outcome.questions, sent);

@@ -19,6 +19,7 @@ import { StopRunDialog } from '../runs/StopRunDialog.js';
 import { clockTime } from '../runs/runsText.js';
 import { endToneOf } from '../runs/runsModel.js';
 import { toastAnswer, toastInfo, toastRefusal } from '../toasts.js';
+import { RepairAccess } from '../RepairAccess.js';
 import { useToolsCopy } from '../tools/copy.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
 import { hasPreRunAnswers, PreRunAnswers } from './PreRunAnswers.js';
@@ -129,6 +130,7 @@ export function RunScreen({
   const [confirmStop, setConfirmStop] = useState(false);
   const [activityOpen, setActivityOpen] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<'zip' | null>(null);
+  const [repairing, setRepairing] = useState(false);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
   const agentSteps = useMemo(() => snapshot.steps.filter((step) => runsAgent(definition, step.id)), [snapshot.steps, definition]);
   const { byStep: artifacts, retry } = useStepArtifacts(snapshot.projectPath, agentSteps, toolName, past?.runId);
@@ -146,6 +148,7 @@ export function RunScreen({
   const live = !readOnly && kind === null;
   const failedIndex = snapshot.steps.findIndex((step) => step.id === snapshot.end?.failed_step);
   const failedStep = failedIndex === -1 ? undefined : snapshot.steps[failedIndex];
+  const repair = snapshot.end?.repair ?? failedStep?.repair ?? snapshot.steps.find((step) => step.status === 'failed')?.repair;
   // A run that failed with no failed step says why in its last run-level error; the list below leaves that line out.
   const messages = useMemo(() => runMessages(snapshot.activity), [snapshot.activity]);
   const failureReason = kind === 'failed' && failedStep === undefined ? [...messages].reverse().find((entry) => entry.level === 'error') : undefined;
@@ -207,7 +210,7 @@ export function RunScreen({
     isTool && onRunAgain !== undefined ? (
       <Hint content={runAgainGone ? t('runs.detail.runAgainGone') : null}>
         <span>
-          <Button type="button" size="sm" disabled={runAgainGone} onClick={onRunAgain}>
+          <Button type="button" size="sm" disabled={runAgainGone || repairing} onClick={onRunAgain}>
             <RotateCcw aria-hidden="true" />
             {kind === 'completed' ? t('runs.detail.runAgainSame') : t('runs.detail.runAgain')}
           </Button>
@@ -218,7 +221,7 @@ export function RunScreen({
     kind === null || kind === 'needs-input' ? null : isTool ? (
       runAgainButton
     ) : resumable && onResume !== undefined ? (
-      <Button type="button" size="sm" onClick={onResume}>
+      <Button type="button" size="sm" disabled={repairing} onClick={onResume}>
         <Play aria-hidden="true" />
         {t('runs.detail.resume')}
       </Button>
@@ -407,6 +410,10 @@ export function RunScreen({
                     <p className="break-words whitespace-pre-wrap">{failureReason.message}</p>
                   ) : snapshot.problem === null ? (
                     <p>{t('runs.detail.failedNoReason')}</p>
+                  ) : null}
+                  {repair === 'store-access' ? (
+                    // The button that tries again is the header's: Resume for a project run, Run again for a tool.
+                    <RepairAccess nextAction={primary === null ? null : isTool ? t('runs.detail.runAgain') : t('runs.detail.resume')} onRunningChange={setRepairing} />
                   ) : null}
                   {!readOnly && primary !== null ? <div className="mt-2">{primary}</div> : null}
                 </AlertDescription>

@@ -16,11 +16,14 @@ export function SectionProblems({
   checking = false,
   onOpenIntegrations,
   renderDetail,
+  recheckDisabled = false,
 }: {
   problems: readonly WorkflowCheck[];
   onRecheck: () => void;
   /** A check is running: the button says so instead of looking as if nothing happened. */
   checking?: boolean;
+  /** Something this section shows is still working, and asking again would take it away. */
+  recheckDisabled?: boolean;
   onOpenIntegrations: (() => void) | undefined;
   /** More about one problem, drawn between what is wrong and what fixes it. */
   renderDetail?: ((check: WorkflowCheck) => ReactNode) | undefined;
@@ -45,7 +48,7 @@ export function SectionProblems({
           </li>
         ))}
       </ul>
-      <Button type="button" variant="outline" size="xs" disabled={checking} onClick={onRecheck}>
+      <Button type="button" variant="outline" size="xs" disabled={checking || recheckDisabled} onClick={onRecheck}>
         {checking ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
         {checking ? COPY.intake.checks.checking : COPY.intake.checks.recheck}
       </Button>
