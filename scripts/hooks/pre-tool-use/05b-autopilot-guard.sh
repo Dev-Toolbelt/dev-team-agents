@@ -127,9 +127,15 @@ shopt -u nocasematch
 # A session whose forked sprint run ended is judged on EVERY tool call (ADR-0135). Every other session pays only
 # the fork-free file tests of the lib.
 FENCED=""
+# Git Bash can start this script by a backslash path: cut at either separator, without forking `dirname`.
+_HERE="${BASH_SOURCE[0]%[/\\]*}"
+[ "$_HERE" != "${BASH_SOURCE[0]}" ] || _HERE=.
 # shellcheck source=../lib/autopilot-fence.sh
-. "${BASH_SOURCE[0]%/*}/../lib/autopilot-fence.sh"
-devteam_autopilot_fenced "$INPUT" && FENCED=1
+if . "$_HERE/../lib/autopilot-fence.sh"; then
+    devteam_autopilot_fenced "$INPUT" && FENCED=1
+else
+    FENCED=1 # unreadable lib (bash has said so on stderr): the guard itself decides, never silently unfenced
+fi
 [ -n "$ALWAYS$NEED_RUN$FENCED" ] || exit 0
 
 # shellcheck source=scripts/hooks/lib/autopilot.sh
