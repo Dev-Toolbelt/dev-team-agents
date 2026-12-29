@@ -54,7 +54,7 @@ PS_RE="(^|[^[:alnum:]_.-])${PS_ALIAS}([^[:alnum:]_-]|\$)|-content|out-file|-item
 # line (`nri`): the same aliases beside such an escape, read in the raw payload.
 PS_ESCAPE='\\([nrt]|u000[9aAdD])'
 PS_RAW_RE="${PS_ESCAPE}[[:space:]]*${PS_ALIAS}([^[:alnum:]_-]|\$)|(^|[^[:alnum:]_.-])${PS_ALIAS}${PS_ESCAPE}"
-PS_HIDDEN_RE='[[:alnum:]_-]`[[:alnum:]_-]|(powershell|pwsh)(\.exe)?([[:space:]].*)?[[:space:]][-/]e[a-z]*[[:space:]]'
+PS_HIDDEN_RE='[[:alnum:]_-]`[[:alnum:]_-]|(powershell|pwsh)(\.exe)?([[:space:]].*)?[[:space:],:(][-/]e[a-z]*[[:space:],:]'
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request|remove_sub_issue|delete_project_item|projects_write|copilot|update_pull_request|pull_request_review|pending_review|pull_request_comment|review_write|create_issue|update_issue|add_issue_comment|add_sub_issue|issue_write|label_write|sub_issue_write|reprioritize_sub_issue|create_label|update_label|add_project_item|update_project_item)[^"]*"'
 SESSION_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+(__|\.))*(start_session|hand_off_to_session|send_message|SendMessage|send_message_to_thread|create_thread|fork_thread|create_scheduled_task|update_scheduled_task|CronCreate|ScheduleWakeup)"'

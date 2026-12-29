@@ -32,6 +32,16 @@ class ShellScriptTest(unittest.TestCase):
 
 
 class StartProcessTest(unittest.TestCase):
+    def test_a_listed_argument_is_split_whatever_it_starts_with(self):
+        command = "Start-Process rm -ArgumentList '/devteam-data/x','-r','/srv/y'"
+        nested = pwsh.commands(command)[-1]
+        self.assertEqual((nested.name, nested.args), ("remove-item", ["/devteam-data/x", "-r", "/srv/y"]))
+        self.assertTrue(nested.recursive())
+        nested = pwsh.commands("Start-Process rm @('-r', '/srv/y')")[1]
+        self.assertEqual(nested.args, ["-r", "/srv/y"])
+        nested = pwsh.commands("Start-Process rm -ArgumentList '$devteam-x -r /srv/y'")[-1]
+        self.assertEqual(nested.args, ["$devteam-x", "-r", "/srv/y"])
+
     def test_a_positional_argument_after_a_named_value_still_counts(self):
         for command in ("Start-Process -FilePath cmd '/c rd /s /q x'", "Start-Process -Verb RunAs cmd '/c rd /s /q x'",
                         "saps -WorkingDirectory C:\\tmp cmd '/c rd /s /q x'"):

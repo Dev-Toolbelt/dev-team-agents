@@ -123,8 +123,37 @@ POWERSHELL_ORDINARY = [
     "git commit -m 'docs: run claude /devteam:sprint'", "git commit -m @'\nclaude '/devteam:sprint'\n'@",
     "echo \"claude '/devteam:sprint'\" > n.md", "Select-String '/devteam:sprint' docs | claude -p 'explain'",
     "Get-Content '/devteam:sprint' | claude -p x", "cat > n.md <<'EOF'\nclaude '/devteam:sprint'\nEOF",
-    "$p = '/devteam:sprint'; Write-Host $p; claude --version",
+    "$p = '/devteam:sprint'; Write-Host $p; claude --version", "claude -p (Get-Content '/devteam:sprint')",
+    "$a = @(\n  'see (claude) /devteam:sprint',\n  'x'\n)\ngit commit -m $a",
     "git commit -m \"$(cat <<'EOF'\nsay \"x\"; claude /devteam:sprint\nEOF\n)\"",
+]
+
+
+#: ``Start-Process`` adds no quotes to its list, so only a prompt that carries its own stays whole.
+SPLIT = [
+    "Start-Process claude -ArgumentList '{p}'", "saps claude '{p}'", "start -FilePath claude -ArgumentList '-p','{p}'",
+    "Start-Process claude -ArgumentList '-p {p}'", "$a = '-p','{p}'; Start-Process claude -ArgumentList $a",
+    "$p = '{p}'; saps claude $p",
+]
+
+#: The same launches with the prompt's own quotes, and other forms that keep it one argument.
+WHOLE = [
+    "Start-Process claude -ArgumentList '\"{p}\"'", "Start-Process claude -ArgumentList '-p','\"{p}\"'",
+    "$a = '-p','\"{p}\"'; Start-Process claude -ArgumentList $a", "cmd /c claude \"{p}\"",
+    "cmd.exe /c claude -p '{p}'", "$a = '-p','{p}'; & claude @a", "$q = '{p}'; claude \"${q}\"",
+    "[string]$p = '{p}'; claude $p", "[string] $p = '{p}'; claude -p $p",
+]
+
+#: More launches that must be refused.
+MORE = [
+    "Start-Process claude -ArgumentList @(\n'-p',\n'{p}'\n)", "Start-Process claude -ArgumentList @(\n  '-p'\n  '{p}'\n)",
+    "$a = @(\n  '-p',\n  '{p}'\n)\n& claude @a", "$a = @(\n  '-p'\n  '{p}'  # (the prompt)\n)\n& claude @a",
+    "$a = @(\n  '-p'\n  '{p}'\n)\nStart-Process claude -ArgumentList $a",
+    "Start-Process claude -ArgumentList '-p',\n '{p}'", "$a = '-p',\n'{p}'\n& claude @a",
+    "Start-Process claude @('-p', '{p}')", "Start-Process -ErrorAction Stop claude '{p}'", "Start-Process -ea SilentlyContinue -FilePath claude '{p}'",
+    "& (Get-Command claude).Source '{p}'", "& (gcm claude).Path -p '{p}'", "& (gcm claude) '{p}'",
+    "$c = (Get-Command claude).Source; & $c '{p}'", "$c = Get-Command claude\n& $c.Source '{p}'",
+    "wt claude '{p}'", "wt -d . nt claude '{p}'", "wsl -- claude '{p}'", "wsl -d Ubuntu bash -lc \"claude '{p}'\"",
 ]
 
 
@@ -199,8 +228,8 @@ class DecisionTest(support.HookCase):
                     with self.subTest(provider=provider, shape=shape, command=command):
                         self.assertIn("would arm", self.refusal(_shell(shape, command)))
             for launch in POWERSHELL:
-                if "'-p {p}'" in launch:  # one unquoted string is split, so its prompt is the bare `sprint`
-                    continue
+                if ("Start-Process" in launch or launch.startswith(("saps ", "start "))) and '"{p}"' not in launch:
+                    continue  # its list is joined without quotes: see SPLIT
                 for tail in ("sprint status", "sprint app --attended"):
                     command = launch.replace("{p}", prefix + tail)
                     with self.subTest(provider=provider, command=command):
@@ -208,6 +237,34 @@ class DecisionTest(support.HookCase):
             for command in POWERSHELL_ORDINARY:
                 with self.subTest(provider=provider, command=command):
                     self.assertEqual(self.refusal(_bash(provider, command)), "")
+
+    def test_start_process_splits_an_unquoted_prompt_and_keeps_a_quoted_one(self):
+        for provider in providers.ALL_PROVIDERS:
+            prefix = autopilot.TYPED_PREFIX[provider]
+            for tail, arms in (("sprint app 1", True), ("sprint status", False), ("sprint app --attended", False)):
+                for launch in SPLIT:
+                    command = launch.replace("{p}", prefix + tail)
+                    with self.subTest(provider=provider, command=command):
+                        self.assertIn("would arm", self.refusal(_bash(provider, command)))
+                for launch in WHOLE:
+                    command = launch.replace("{p}", prefix + tail)
+                    with self.subTest(provider=provider, command=command):
+                        self.assertEqual("would arm" in self.refusal(_bash(provider, command)), arms)
+            for launch in MORE:
+                command = launch.replace("{p}", prefix + "sprint app 1")
+                with self.subTest(provider=provider, command=command):
+                    self.assertIn("would arm", self.refusal(_bash(provider, command)))
+
+    def test_the_claude_powershell_tool_is_judged(self):
+        call = _bash("claude", "Start-Process claude -ArgumentList '-p','/devteam:sprint app'")
+        call["tool_name"] = "PowerShell"
+        self.assertIn("would arm", self.refusal(call))
+        call["tool_input"]["command"] = "& 'C:\\Tools\\claude.exe' '/devteam:sprint status'"
+        self.assertEqual(self.refusal(call), "")
+
+    def test_a_bash_quote_that_powershell_reads_as_a_launch_is_refused(self):
+        command = 'git commit -m "the \\"guard (claude /devteam:sprint)\\" rule"'
+        self.assertIn("would arm", self.refusal(_bash("claude", command)))
 
     def test_an_encoded_powershell_command_is_read(self):
         for tail, arms in (("sprint app", True), ("sprint status", False)):
@@ -218,7 +275,7 @@ class DecisionTest(support.HookCase):
 
     def test_a_fault_of_the_powershell_reading_refuses(self):
         with mock.patch.object(autopilot_guard, "_ps_launch_arms", side_effect=RuntimeError):
-            self.assertTrue(self.refusal(_bash("claude", "ls")))
+            self.assertIn("could not be checked", self.refusal(_bash("claude", "ls")))
 
     def test_a_codex_skill_link_to_another_checkout_is_refused(self):
         link = "[$devteam-sprint](/elsewhere/.codex/skills/devteam-sprint/SKILL.md) app"
@@ -258,6 +315,15 @@ class DecisionTest(support.HookCase):
 
 class ReaderTest(unittest.TestCase):
     """The arming reader on its own: cost, arithmetic, `coproc` and a broken later line."""
+
+    def test_a_large_variable_reused_often_is_judged_once(self):
+        value = "see /devteam:sprint " * 2600
+        for use in ("$p | claude -p\n", "claude $p\n", "Start-Process claude $p\n", "$p | iex\n", "& $p x\n"):
+            command = "$p = 'x {}'\n".format(value) + use * 3000
+            with self.subTest(use=use):
+                started = time.monotonic()
+                autopilot_guard._ps_launch_arms(command)
+                self.assertLess(time.monotonic() - started, 2.0)
 
     def test_many_assignments_from_substitutions_stay_linear(self):
         command = "A=$A$(echo x) " * 3000 + "claude -p 'devteam'"
@@ -301,6 +367,15 @@ class HookGateTest(support.HookCase):
             with self.subTest(command=command):
                 done = self.run_hook(GUARD, _bash("claude", command))
                 self.assertEqual(done.returncode, code, done.stderr)
+
+    def test_the_hook_routes_every_spelling_of_an_encoded_command(self):
+        for tail, code in (("sprint app", 2), ("sprint status", 0)):
+            encoded = base64.b64encode("claude '/devteam:{}'".format(tail).encode("utf-16-le")).decode("ascii")
+            for command in ("Start-Process pwsh -ArgumentList '-enc','{}'", "pwsh -EncodedCommand:{}",
+                            "saps powershell @('-NoProfile', '-e', '{}')", "pwsh -enc {}"):
+                with self.subTest(tail=tail, command=command):
+                    done = self.run_hook(GUARD, _bash("claude", command.format(encoded)))
+                    self.assertEqual(done.returncode, code, done.stderr)
 
     def test_the_hook_refuses_per_provider_and_passes_the_attended_form(self):
         for provider in providers.ALL_PROVIDERS:

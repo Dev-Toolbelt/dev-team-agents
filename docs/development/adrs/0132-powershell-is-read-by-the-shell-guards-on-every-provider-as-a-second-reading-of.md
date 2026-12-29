@@ -33,6 +33,11 @@ Three options were open:
 - The PowerShell ask-rule behaviour is not confirmed live on Claude Code.
 - The task board (`tasks.py` `_DIRECT_SHELL_TOOLS`) does not know the `PowerShell` tool yet.
 
+**Note (2026-12-28), arming check.** The reading of a provider CLI launch (ADR-0089 § 27) models forms that were not
+seen in practice first, against decision 4: multi-line lists, variables, `Get-Command`, `wt`, `wsl` and encoded
+commands. A review of the check found them as bypasses, and a launch that gets through arms an unattended session,
+which is worse than a missed accident. Decision 4 still applies to the other guards.
+
 ## Consequences
 
 ### Positive

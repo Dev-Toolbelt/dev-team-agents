@@ -867,8 +867,10 @@ when `autopilot.would_arm` accepts it. `would_arm` is `typed_activation` applied
   search for the text and text that goes elsewhere in the same command are not judged.
 
 A shell command is also read the PowerShell way (ADR-0132): `Start-Process` and its aliases, the call operator,
-`iex` of a literal string, a nested `pwsh`, backticks, a variable or here-string set in the same command and text
-piped into the launcher.
+`iex` of a literal string, a nested `pwsh`, `cmd /c`, `wt`, `wsl`, `Get-Command` as the program, backticks, a list
+over several lines, a variable or here-string set in the same command and text piped into the launcher.
+`Start-Process` joins its list with spaces and adds no quotes, so a prompt in it reaches the program split unless it
+carries its own quotes.
 
 No matcher changed: each provider's `PreToolUse` wiring already sees every tool.
 
@@ -882,9 +884,14 @@ script or build target, an alias or another launcher name, a launch inside `tmux
 through a terminal tool or by computer use, and a session tool not listed here. The Codex and Claude tool
 names and argument fields are not confirmed against a live `PreToolUse` payload.
 
-Not seen in the PowerShell reading: a splatted hashtable (`Start-Process @options`), `iex` of a variable, a prompt
-whose start is built by `-f`, `-join` or `+`, and a process started through .NET. One unquoted string such as
-`-ArgumentList '-p /devteam:sprint status'` is split as the program receives it, so it is refused.
+Not seen in the PowerShell reading: a splatted hashtable (`Start-Process @options`), `iex` of a variable,
+`$a += ...`, a `foreach` variable, `Set-Variable`, a prompt built by interpolation or whose start is built by `-f`,
+`-join` or `+`, a variable passed to a nested `pwsh -Command`, a list over several lines inside a nested script,
+other spellings of `Get-Command` as the program, and a process started through .NET.
+
+Refused although harmless: an unquoted `/devteam:sprint status` given to `Start-Process`, and a bash commit message
+such as `"a \"(claude /devteam:sprint)\" rule"`. PowerShell ends the string at `\"` and would run the launch, and
+the `bash` tool runs PowerShell on Windows, so the refusal stays.
 
 **Messages between sessions.** No new automation shape was added for pausing. A message from another session is
 recorded in transcripts as `Another Claude session sent a message:` followed by the envelope, and that prefix is

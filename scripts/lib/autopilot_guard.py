@@ -73,11 +73,15 @@ read from a file or a variable set by an earlier call, a script, an alias or ano
 interpreter code (``python -c``), a parameter default (``${x:-…}``), a brace group piped into a launcher, text
 rewritten on the way (``sed``, ``tr``), substitutions nested more than three deep and an unclosed quote.
 The command is also read the PowerShell way (``_ps_launch_arms``, ADR-0132): ``Start-Process`` and its aliases,
-``&``, ``iex`` of a literal string, a nested ``pwsh``, backticks, ``.exe``/``.cmd`` paths, a variable or
-here-string set in the same command and text piped into the launcher. A fault of that reading refuses. Not seen
-there: a splatted hashtable, ``iex`` of a variable, a prompt whose start is built by ``-f``, ``-join`` or ``+``
-and a process started through .NET. One unquoted string such as
-``-ArgumentList '-p /devteam:sprint status'`` is split as the program receives it, so it is refused.
+``&``, ``iex`` of a literal string, a nested ``pwsh``, ``cmd /c``, ``wt``, ``wsl``, ``Get-Command`` as the program,
+backticks, ``.exe``/``.cmd`` paths, a list over several lines, a variable or here-string set in the same command and
+text piped into the launcher. A fault of that reading refuses. Not seen there: a splatted hashtable, ``iex`` of a
+variable, ``$a += …``, a ``foreach`` variable, ``Set-Variable``, a prompt built by interpolation or whose start is
+built by ``-f``, ``-join`` or ``+``, a variable passed to a nested ``pwsh -Command``, a list over several lines
+inside a nested script, ``(gcm …)`` spelled any other way and a process started through .NET. ``Start-Process``
+joins its list without quotes, so a prompt there is split unless it carries its own quotes: an unquoted
+``/devteam:sprint status`` is refused. A bash ``\\"`` ends a PowerShell string, so a commit message such as
+``"a \\"(claude /devteam:sprint)\\" rule"`` is refused too.
 
 2. While a run is active, whatever the session: ``devteam autopilot wait`` from another session than the run's
    or from a sub-agent (the payload carries ``agent_id`` or an opencode ``parent_id``; ``agent_type`` alone does not count); the
@@ -138,6 +142,7 @@ the call through. Waiting for a lock (2 s each, ``HOOK_LOCK_TIMEOUT``) or a slow
 import bisect
 import faulthandler
 import fnmatch
+import functools
 import itertools
 import json
 import os
@@ -243,6 +248,10 @@ ARMING_REASON = (
     "Refused: {what} carries a prompt that would arm autopilot in another session, and only the user's own typed "
     "command or chosen option arms it (ADR-0089). Add --attended to that prompt, or give the user the command to "
     "type."
+)
+ARMING_UNREAD_REASON = (
+    "Refused: this command could not be checked the PowerShell way for a prompt that would arm autopilot in another "
+    "session (ADR-0089). Run a shorter or simpler command."
 )
 UNREADABLE_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: the call's arguments nest too deeply to be checked. Put the content in a file "
@@ -1729,10 +1738,17 @@ def _launch_arms(command, depth=0):
     return _pipelines_arm(pipelines, {}, depth)
 
 
-_PS_ASSIGN = re.compile(r"\$(?:\w+:)?(\w+)\s*=(?!=)\s*(.*)", re.S)
-_PS_VARIABLE = re.compile(r"[$@](?:\w+:)?(\w+)\Z")
+_PS_ASSIGN = re.compile(r"(?:\[[\w.\[\]]*\]\s*)*\$(?:\w+:)?(\w+)\s*=(?!=)\s*(.*)", re.S)
+_PS_VARIABLE = re.compile(r"(?:[$@](?:\w+:)?(\w+)|\$\{(?:\w+:)?(\w+)\})\Z")
+#: ``Get-Command claude``, the value of a variable that then runs the launcher.
+_PS_COMMAND_OF = re.compile(r"(?:get-command|gcm)\s+(?:-name\s+)?(\S+)(?:\s+\.(?:source|path))?\Z", re.I)
+_PS_MEMBER = re.compile(r"\.(?:source|path)\Z", re.I)
 _PS_PIPE_BREAK = re.compile(r"\|[ \t]*\n")
 _PS_ECHOES = ("echo", "write", "write-output")
+_CMD_SWITCHES = ("/c", "/k", "//c", "//k")
+#: Options of the ``wt`` and ``wsl`` wrappers that take a value, and words before the program they run.
+_WRAPPER_VALUES = ("-d", "--distribution", "-u", "--user", "--cd", "-p", "--profile", "--title", "--startingdirectory")
+_WRAPPER_WORDS = ("--", "-e", "--exec", "nt", "new-tab", "sp", "split-pane")
 
 
 def _heredoc_bodies(pipelines):
@@ -1744,8 +1760,8 @@ def _heredoc_bodies(pipelines):
 
 
 def _ps_text(command):
-    """``command`` as the PowerShell arming reading takes it: one kind of newline, a line ending in ``|`` joined,
-    and no POSIX heredoc body, which is data there and a syntax error in PowerShell."""
+    """``command`` as the PowerShell arming reading takes it: one kind of newline, a line ending in ``|`` or a comma
+    joined, a list on one line, and no POSIX heredoc body, which is data there and a syntax error in PowerShell."""
     text = command.replace("\r\n", "\n")
     pipelines = []
     try:
@@ -1755,23 +1771,53 @@ def _ps_text(command):
     for body in _heredoc_bodies(pipelines):
         if body:
             text = text.replace("\n" + body + "\n", "\n", 1)
-    return _PS_PIPE_BREAK.sub("| ", text.replace("`\n", " "))
+    return pwsh.join_lists(_PS_PIPE_BREAK.sub("| ", text.replace("`\n", " ")))
+
+
+def _ps_variable(word):
+    """The name of the variable ``word`` is, in lower case, else ``""``."""
+    found = _PS_VARIABLE.match(word)
+    return (found.group(1) or found.group(2)).lower() if found else ""
 
 
 def _ps_assigned(value):
-    """Whether a variable set to ``value`` holds a prompt that would arm: the value, an item of its list, or a
-    word of the command line it spells."""
+    """``(whole, split)`` of a variable set to ``value``: whether it holds a prompt that would arm when each item
+    stays one argument, and the words its items become when ``Start-Process`` joins them without quotes."""
     if "devteam" not in value:
-        return False
-    items = [value] + pwsh._list_parts(value)
+        return False, ()
+    parts = [part.strip() for part in pwsh._list_parts(value)]
+    items = [value] + parts
     if '"' in value or "'" in value:
         items.extend(arg for c in pwsh.commands("x " + value)[:1] for arg in c.args)
-    return any(_arms(item.strip()) for item in items)
+    split = [word for c in pwsh.commands("x " + " ".join(parts)) for word in c.raw][1:]
+    return any(_arms(item.strip()) for item in items), tuple(split)
+
+
+def _cmd_direct(call):
+    """The words ``cmd /c`` runs when its program is a launcher given as separate words, which keep the quoting
+    the joined reading of them loses; else ``None``."""
+    if call is None or call.typed.lower() != "cmd":
+        return None
+    for k, arg in enumerate(call.args):
+        if arg.lower() in _CMD_SWITCHES:
+            rest = call.args[k + 1:]
+            plain = len(rest) > 1 and not any(word in ("&", "&&", "|", "||") for word in rest)
+            return rest if plain and _program_name(rest[0]) in _LAUNCHERS else None
+    return None
+
+
+def _wrapped(args):
+    """The command ``wt`` or ``wsl`` runs: past its own options."""
+    k = 0
+    while k < len(args) and (args[k].startswith("-") or args[k] in _WRAPPER_WORDS):
+        k += 2 if args[k].lower() in _WRAPPER_VALUES else 1
+    return args[k:]
 
 
 def _ps_launch_arms(command, depth=0):
     """:func:`_launch_arms` read the PowerShell way (ADR-0132): the call operator, ``Start-Process``, ``iex``,
-    a nested shell, a variable or here-string that holds the prompt, and text piped into the launcher."""
+    a nested shell, ``wt``/``wsl``, ``Get-Command``, a variable or here-string that holds the prompt, and text
+    piped into the launcher."""
     plain = normalized(command).replace("`", "").lower()
     # An encoded command names nothing until its shell's script is decoded.
     if depth > 3 or not any(word in plain for word in ("devteam", "powershell", "pwsh")):
@@ -1779,46 +1825,78 @@ def _ps_launch_arms(command, depth=0):
     found = pwsh.commands(_ps_text(command))
     if not any("devteam" in word for c in found for word in c.raw + c.args):
         return False
-    values, armed, piped = {}, set(), {}
+    values, armed, split, piped = {}, set(), {}, {}
+    # A variable is judged once, however often it is used.
+    arms = functools.lru_cache(maxsize=None)(_arms)
+    fed_to_shell = functools.lru_cache(maxsize=None)(lambda text: _ps_launch_arms(text, depth + 1))
+    split_arms = functools.lru_cache(maxsize=None)(
+        lambda launcher, variable: _launcher_prompt_arms(launcher, list(split[variable])))
     for k, call in enumerate(found):
+        if _cmd_direct(call.via):
+            continue
         following = found[k + 1].raw if k + 1 < len(found) else []
-        assigned = _PS_ASSIGN.match(" ".join(call.raw)) if call.raw and call.raw[0].startswith("$") else None
+        assigned = _PS_ASSIGN.match(" ".join(call.raw)) if call.raw and call.raw[0][:1] in ("$", "[") else None
         if assigned:
             variable, value = assigned.group(1).lower(), assigned.group(2)
             if value in ("", "@"):  # `$a = @(…)`: the list is the next statement
                 value = " ".join(following)
-            other = _PS_VARIABLE.match(value)
-            if other:
-                source = other.group(1).lower()
-                value, holds = values.get(source, value), source in armed
+            source = _ps_variable(value)
+            of = _PS_COMMAND_OF.match(value)
+            if source:
+                value, holds, words = values.get(source, value), source in armed, split.get(source, ())
+            elif of:
+                value, holds, words = of.group(1), False, ()
             else:
-                holds = _ps_assigned(value)
-            values[variable] = value
+                holds, words = _ps_assigned(value)
+            values[variable], split[variable] = value, words
+            split_arms.cache_clear()
             armed.discard(variable)
             if holds:
                 armed.add(variable)
         typed = call.typed
-        held = _PS_VARIABLE.match(typed)
-        if held:
-            typed = values.get(held.group(1).lower(), typed)
-        words = _launch_words([typed] + call.args)
+        held = values.get(_ps_variable(_PS_MEMBER.sub("", typed)), "")
+        if held and len(held) < 300:
+            typed = held
+        words = _cmd_direct(call) or _launch_words([typed] + call.args)
         name = _program_name(words[0]) if words else ""
+        if name in ("wt", "wsl"):
+            words = _wrapped(words[1:])
+            name = _program_name(words[0]) if words else ""
+            if name in _SHELLS and any(_launch_arms(word) for word in words[1:]):
+                return True
         fed = piped.setdefault(call.pipeline, [])
         if name in _LAUNCHERS:
-            args = words[1:] + (following if call.grouped else [])
-            used = (m.group(1).lower() for m in map(_PS_VARIABLE.match, args) if m)
-            if _launcher_prompt_arms(name, args) or any(v in armed for v in used) or any(_arms(t) for t in fed):
+            args = words[1:] + (following[:1] if call.grouped else [])
+            if (_launcher_prompt_arms(name, args) or any(_ps_variable(a) in armed for a in args)
+                    or any(arms(t) for t in fed)):
                 return True
         elif name in ("iex", "invoke-expression", "powershell", "pwsh") or name in _SHELLS:
-            if any(_ps_launch_arms(t, depth + 1) for t in fed):
+            if any(fed_to_shell(t) for t in fed):
+                return True
+        if call.name == "start-process":
+            given = [part for word in call.args + (following if call.grouped else [])
+                     for part in pwsh._list_parts(word.partition(":")[2] if word.startswith("-") else word)]
+            used = [v for v in map(_ps_variable, given) if split.get(v)]
+            if used:
+                launchers = [_program_name(values.get(_ps_variable(w), w)[:300]) for w in given]
+                if any(split_arms(launcher, v) for launcher in launchers if launcher in _LAUNCHERS for v in used):
+                    return True
+        if call.name in ("get-command", "gcm") and k + 1 < len(found) and found[k + 1].pipeline == call.pipeline:
+            rest = following[1:] if following[:1] and _PS_MEMBER.match(following[0]) else following
+            launchers = [n for n in map(_program_name, call.args) if n in _LAUNCHERS]
+            if rest and launchers and _launcher_prompt_arms(launchers[0], rest):
                 return True
         if name in _PS_ECHOES:
             fed.append(" ".join(words[1:_JOINED_WORDS]))
         elif len(call.raw) == 1:  # a string, a here-string or a variable sent down the pipe
-            held = _PS_VARIABLE.match(call.raw[0])
-            fed.append(values.get(held.group(1).lower(), "") if held else call.raw[0])
+            variable = _ps_variable(call.raw[0])
+            fed.append(values.get(variable, "") if variable else call.raw[0])
         del fed[:-_JOINED_WORDS]
     return False
+
+
+#: What :func:`arming_another_session` returns when its PowerShell reading fails.
+_ARMING_UNREAD = "unread"
 
 
 def arming_another_session(kind, payload):
@@ -1833,7 +1911,7 @@ def arming_another_session(kind, payload):
                 if _ps_launch_arms(command):
                     return "this command"
             except Exception:  # noqa: BLE001 - fail closed, as the other PowerShell readings do
-                return _UNREAD
+                return _ARMING_UNREAD
     elif kind == "session":
         tool = _tool_of(payload)
         fields = SESSION_TOOLS[_session_tool(tool)]
@@ -2914,6 +2992,8 @@ def _pre_tool(root, payload, claims):
     forbidden = arming_another_session(kind, payload)
     if forbidden:
         prefix = _logged(root, payload) if root and _active_run(root, payload) is not None else "[DEVTEAM:AUTOPILOT] "
+        if forbidden == _ARMING_UNREAD:
+            return prefix + ARMING_UNREAD_REASON
         return prefix + ARMING_REASON.format(what=forbidden)
     if kind == "session":
         return ""

@@ -54,10 +54,11 @@ _SHELL_VALUES = ("executionpolicy", "ep", "version", "windowstyle", "w","inputfo
                  "wd", "configurationname", "psconsolefile", "settingsfile", "custompipename")
 
 
-_TYPED_PROMPT = re.compile(r"[/$]devteam[:-]")
 #: Parameters of ``Start-Process`` whose value is neither the program nor an argument of it.
 _STARTED_VALUES = ("verb", "windowstyle", "workingdirectory", "redirectstandardinput", "redirectstandardoutput",
-                   "redirectstandarderror", "credential")
+                   "redirectstandarderror", "credential", "environment", "erroraction", "errorvariable", "warningaction",
+                   "warningvariable", "informationaction", "informationvariable", "outvariable", "outbuffer",
+                   "pipelinevariable", "ea", "ev", "wa", "wv", "infa", "iv", "ov", "ob", "pv")
 
 
 def _list_parts(word):
@@ -80,10 +81,11 @@ class Command:
     """One command of a line: ``name`` (the cmdlet, or the program without path and ``.exe``), ``typed`` (the name
     before the alias table), ``args``, the ``redirects`` it writes, its ``pipeline`` number and whether a ``(``
     cut it (``grouped``: an argument of it is an expression, not a word). ``raw`` are all the statement's words,
-    with the ``&`` or ``$x =`` before the program."""
+    with the ``&`` or ``$x =`` before the program. ``via`` is the command that handed this one to another shell."""
 
     def __init__(self, typed, args, redirects, pipeline, grouped=False, raw=()):
         self.raw = list(raw)
+        self.via = None
         self.typed = typed
         self.name = ALIASES.get(typed.lower(), typed.lower())
         self.args = args
@@ -261,6 +263,56 @@ def _statements(text):
     return found
 
 
+def join_lists(text):
+    """``text`` with each ``@( … )`` list on one line, its items separated by commas, and a line that ends in a
+    comma joined to the next. Quotes, here-strings and comments are honoured. Linear."""
+    out, stack, last = [], [], ""
+    closable = {True: True, False: True}
+    i, n = 0, len(text)
+    while i < n:
+        ch, end = text[i], i + 1
+        if ch == "`":
+            end = i + 2
+        elif ch == "@" and _HERE_OPEN.match(text, i):
+            here = _HERE_OPEN.match(text, i)
+            close = text.find("\n" + here.group(1) + "@", here.end() - 1)
+            end = close + 3 if close >= 0 else end
+        elif ch in _SINGLE or ch in _DOUBLE:
+            double = ch in _DOUBLE
+            found = _quoted(text, i + 1, double, []) if closable[double] else None
+            closable[double] = found is not None
+            end = found or end
+        elif ch == "<" and text.startswith("<#", i):
+            close = text.find("#>", i + 2)
+            i = n if close < 0 else close + 2
+            continue
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t\r\n;|(){},"):
+            close = text.find("\n", i)
+            i = n if close < 0 else close
+            continue
+        elif ch in "({":
+            stack.append(ch == "(" and text[i - 1:i] == "@")
+        elif ch in ")}":
+            if stack:
+                stack.pop()
+        elif ch in "\n;" and stack and stack[-1]:
+            while out and out[-1] in (" ", "\t", "\r"):
+                out.pop()
+            out.append(" " if last in (",", "(") else ", ")
+            last = last if last == "(" else ","
+            i += 1
+            continue
+        elif ch == "\n" and last == ",":
+            out.append(" ")
+            i += 1
+            continue
+        out.append(text[i:end])
+        if not ch.isspace():
+            last = ch
+        i = end
+    return "".join(out)
+
+
 def _quoted(text, at, double, parts):
     """Reads a quoted string from ``at`` into ``parts``; the index after it, or ``None`` when it never closes."""
     stop = _DOUBLE_STOP if double else _SINGLE_END
@@ -309,14 +361,16 @@ def _shell_script(args):
     """The script ``powershell``/``pwsh`` runs: after ``-c``/``-enc`` wherever it is, else the first word no
     parameter takes."""
     for k, arg in enumerate(args):
-        name = arg[1:].lower() if len(arg) > 1 and arg[0] in "-/" else ""
+        name, colon, value = arg[1:].partition(":") if len(arg) > 1 and arg[0] in "-/" else ("", "", "")
+        name = name.lower()
         if not name:
             continue
+        rest = ([value] if colon else []) + args[k + 1:]
         if "command".startswith(name):
-            return " ".join(args[k + 1:])
+            return " ".join(rest)
         if name == "ec" or "encodedcommand".startswith(name):
             try:
-                return base64.b64decode("".join(args[k + 1:k + 2]), validate=True).decode("utf-16-le")
+                return base64.b64decode("".join(rest[:1]), validate=True).decode("utf-16-le")
             except ValueError:
                 return None
     k = 0
@@ -336,8 +390,8 @@ def _started(args):
     program, listed, positional = [], [], []
     target = None
     for arg in args:
-        # A quoted ``'-c','x'`` list starts with a dash and is the value, not a parameter.
-        item = target is listed and (not listed or listed[-1].endswith(","))
+        # A quoted ``'-c','x'`` list starts with a dash and is the value, not a parameter: no parameter name has a comma.
+        item = "," in arg.partition(":")[0] or (target is listed and (not listed or listed[-1].endswith(",")))
         if arg.startswith("-") and not item:
             flag, _colon, value = arg[1:].lower().partition(":")
             if flag and "filepath".startswith(flag):
@@ -362,11 +416,7 @@ def _started(args):
     if not program and positional:
         program = positional[:1]
         positional = positional[1:]
-    words = []
-    for arg in listed + positional:
-        # A whole typed prompt in the list stays one word, so its ``status`` or ``--attended`` stays with it.
-        for part in [arg] if _TYPED_PROMPT.match(arg) else _list_parts(arg):
-            words.append('"{}"'.format(part) if _TYPED_PROMPT.match(part) and '"' not in part else part)
+    words = [part for arg in listed + positional for part in _list_parts(arg)]
     return " ".join(['"{}"'.format(program[0])] + words) if program else " ".join(words)
 
 
@@ -401,7 +451,10 @@ def commands(text, depth=0):
         following = statements[k + 1][0] if k + 1 < len(statements) else []
         script = _nested(command, following) if depth < _MAX_DEPTH else None
         if script:
-            found.extend(commands(script, depth + 1))
+            inner = commands(script, depth + 1)
+            for nested in inner:
+                nested.via = nested.via or command
+            found.extend(inner)
     return found
 
 
