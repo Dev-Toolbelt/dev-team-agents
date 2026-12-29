@@ -17,7 +17,7 @@ If `gh` is not configured or there are no workflow files, push normally and skip
 
 ## Local macOS Gate
 
-`ci.yml` has no macOS job. `helpers/mac-gate.sh` runs on the maintainer's Mac what those jobs ran: the desktop app's install and unit tests, the full Python suite, and the provider contracts for every provider. Lint is not part of it. The decision is [ADR-0134](../docs/development/adrs/0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md). The macOS app is built, signed and notarised on the maintainer's Mac by `helpers/mac-release.sh`, and `release.yml` only collects it (ADR-0135). The procedure is in `packaging/README.md` § The macOS app, built on the maintainer's Mac.
+`ci.yml` has no macOS job. `helpers/mac-gate.sh` runs on the maintainer's Mac what those jobs ran: the desktop app's install and unit tests, the full Python suite, and the provider contracts for every provider. Lint is not part of it. The decision is [ADR-0134](../docs/development/adrs/0134-the-macos-checks-leave-ci-for-a-local-gate-on-the-maintainers-mac.md). The macOS app is built, signed and notarised on the maintainer's Mac by `helpers/mac-release.sh`, and `release.yml` only collects it (ADR-0136). The procedure is in `packaging/README.md` § The macOS app, built on the maintainer's Mac.
 
 ### Install
 

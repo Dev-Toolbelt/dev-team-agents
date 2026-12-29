@@ -1,4 +1,4 @@
-# ADR-0135: The macOS app is built, signed and notarised on the maintainer's Mac, and CI only collects it
+# ADR-0136: The macOS app is built, signed and notarised on the maintainer's Mac, and CI only collects it
 
 **Date:** 2026-12-28
 **Status:** Accepted; amends ADR-0027 (the 2026-10-02 note and the build provenance alternative), ADR-0079 (section 2), ADR-0087 (decision 5) and ADR-0134 (decision 1)

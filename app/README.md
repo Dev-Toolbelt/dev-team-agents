@@ -473,7 +473,7 @@ conditions:
   digest. It was off on 2026-12-28.
 - The release is a pre-release, and it is never marked "Latest". GitHub's "latest release" must stay a framework
   `vX.Y.Z`: `devteam update`, `install.sh` and the update check read it (ADR-0028).
-- The Mac files are not part of the beta. Since ADR-0135, a macOS app release needs the Mac files from
+- The Mac files are not part of the beta. Since ADR-0136, a macOS app release needs the Mac files from
   `helpers/mac-release.sh`, so a macOS installer is not published as an unsigned beta.
 
 `npm run dist:beta` still exists. It checks that HEAD carries the `app-v` tag and that the tree is clean, then

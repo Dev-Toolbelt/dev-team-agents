@@ -66,7 +66,7 @@ maintainer's Mac, by a release path that has only run as a dry run.** `app/` hol
 `npm run dist:mac` builds a universal `Dev Team Agents.app` inside a `.dmg` on a Mac. That local build is not a
 release. Nothing in the tree is the artifact (`app/.gitignore` excludes `dist/` and `release/`), and no CI job runs
 `dist:mac`: `.github/scripts/ci/05-app.sh` runs `typecheck`, `lint` and `test` only. Since
-[ADR-0135](../docs/development/adrs/0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md),
+[ADR-0136](../docs/development/adrs/0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md),
 a release's macOS files come from `helpers/mac-release.sh` (§ The macOS app, built on the maintainer's Mac). The
 published app-v0.14.0 zip was signed and notarised by the former CI job, with the `APPLE_API_*` secrets. Do not read
 that as the current build path: the current path is the Mac script, and the workflow no longer has a macOS job.
@@ -129,7 +129,7 @@ Windows installers are unsigned, and the release is a prerelease (ADR-0027). The
 not optional.
 
 **The `MAC_CSC_*` and `APPLE_*` secrets are no longer read.** No job and no script reads them
-since ADR-0135. The macOS app is signed and notarised on the maintainer's Mac (§ The macOS app).
+since ADR-0136. The macOS app is signed and notarised on the maintainer's Mac (§ The macOS app).
 Whether to delete these secrets from GitHub is the maintainer's decision, taken after a local
 release has worked. Windows signing has no `.pfx` path: since the 2023 CA/B Forum rule a
 new certificate cannot be exported to one, so the key stays in SSL.com's cloud HSM and
@@ -462,7 +462,7 @@ shipped without anyone noticing it doesn't match the actual artifact.
 
 The desktop app's dmg and zip are built, signed and notarised on the maintainer's Mac, by
 `helpers/mac-release.sh`. CI does not build them. The decision is
-[ADR-0135](../docs/development/adrs/0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).
+[ADR-0136](../docs/development/adrs/0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).
 `app-collect-mac` (Ubuntu) takes the files from a draft release and checks their identity. It does not
 check the signature. See [Limits](#limits).
 
@@ -714,11 +714,11 @@ gate. Until another Mac is ready, these releases stop:
 
 Test the restore of the certificate on the replacement Mac before you depend on it.
 
-**Option 2: the emergency route.** Revert the workflow change of ADR-0135, which restores the old
+**Option 2: the emergency route.** Revert the workflow change of ADR-0136, which restores the old
 `macos-latest` job. This works only while the `MAC_CSC_*` and `APPLE_*` secrets still exist in GitHub,
 and no job reads them now. Deleting those secrets is the step that closes this route. That is why the
 maintainer should decide to delete them only after a local release has worked and one restore of the
-certificate backup has been tested (ADR-0135, open question 1). The revert is a code change and a PR, not
+certificate backup has been tested (ADR-0136, open question 1). The revert is a code change and a PR, not
 a single click, and it is a decision for the maintainer.
 
 ## Steps — routine release (once every prerequisite above is met)

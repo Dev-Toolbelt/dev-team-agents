@@ -45,7 +45,7 @@ dev-team-agents/
 │   ├── canonical-facts.py         ← fails on claims known to be wrong (facts in canonical-facts.json); runs in CI
 │   ├── mac-gate.sh                ← local macOS gate: runs on the maintainer's Mac what CI's macOS jobs ran (ADR-0134)
 │   ├── git-hooks/pre-push         ← hook that runs the gate for pushes to main and release tags; installed by mac-gate.sh
-│   ├── mac-release.sh             ← builds, signs, notarises and uploads one release's macOS app on the maintainer's Mac (ADR-0135)
+│   ├── mac-release.sh             ← builds, signs, notarises and uploads one release's macOS app on the maintainer's Mac (ADR-0136)
 │   ├── third-party-skills.py      ← vendors skills/third-party/ at the pinned commit (sync) and checks their hashes (verify)
 │   ├── gen-cpanel-uapi-reference.sh ← regenerates the cPanel skill's generated UAPI
 │   │                                reference from the official OpenAPI spec (`--check` = drift)

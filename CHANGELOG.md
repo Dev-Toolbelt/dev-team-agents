@@ -10,10 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Desktop app 0.15.1.** The first version whose macOS app is built on the maintainer's Mac (ADR-0135). It changes no feature.
+- **Desktop app 0.15.1.** The first version whose macOS app is built on the maintainer's Mac (ADR-0136). It changes no feature.
 - **Desktop app 0.15.0.** It ships the canvas, board and git cleanup changes and the Windows run fixes listed under 2.61.0.
-- **The macOS desktop app is built on the maintainer's Mac and CI only collects it.** `helpers/mac-release.sh` builds, signs and notarises the dmg and zip, then uploads them to a draft release. `app-collect-mac` replaces the `macos-latest` build job, which was removed. The release does not read `MAC_CSC_*` or `APPLE_*` secrets any more. The app is signed and notarised as before, and app users get the same signed app. Framework and CLI users see no change (ADR-0135).
-- **App releases are published with `--latest=false`.** GitHub's "Latest" release stays a framework `vX.Y.Z` (ADR-0135, open question 2).
+- **The macOS desktop app is built on the maintainer's Mac and CI only collects it.** `helpers/mac-release.sh` builds, signs and notarises the dmg and zip, then uploads them to a draft release. `app-collect-mac` replaces the `macos-latest` build job, which was removed. The release does not read `MAC_CSC_*` or `APPLE_*` secrets any more. The app is signed and notarised as before, and app users get the same signed app. Framework and CLI users see no change (ADR-0136).
+- **App releases are published with `--latest=false`.** GitHub's "Latest" release stays a framework `vX.Y.Z` (ADR-0136, open question 2).
 - **`helpers/mac-release.sh` checks more before it builds and uploads.** It refuses while a Release run for the tag is queued or running,
   accepts only team `3YUPW966XU`, checks team, bundle id and version on the dmg and the zip app, re-checks the draft before each upload,
   and refuses an unexpected draft asset. `app-publish` refuses a draft file with no digest.
@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Publish-button rule, leftover drafts, the two re-run buttons and a replacement Mac.
 - **The Windows app job needs `CLI_UPDATE_PUBLIC_KEY` on every release**, signed or not, because its key check always runs.
 - **Known open question.** A signed older build with a higher version in the feed passes the signature check. `ElectronSquirrelPreventDowngrades`
-  is not set (ADR-0135, "The change of trust").
+  is not set (ADR-0136, "The change of trust").
 
 ### Fixed
 - **A signed desktop app is offered app releases published as GitHub pre-releases (ADR-0087 amendment).** Until both platforms are signed, app releases carry that flag so that the latest GitHub release stays the CLI (ADR-0028), and a signed, stable build ignored every one of them. A release whose tag has no suffix is now offered when it carries this platform's updater metadata. An up-to-date Mac reports that it is current. **Macs on 0.14.0 or earlier need one manual download of 0.15.0, because the old filter is inside the installed app.**
