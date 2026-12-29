@@ -58,7 +58,8 @@ devteam_autopilot_fenced() {
     local cwd="" candidate re='"cwd"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
     if [[ "$1" =~ $re ]]; then
         cwd="${BASH_REMATCH[1]}"
-        cwd="${cwd//\\\\/\\}" # a JSON escaped backslash is one backslash
+        # A JSON escaped backslash is one backslash. Capped: bash 3.2 needs seconds for a very long string.
+        [ "${#cwd}" -gt 4096 ] || cwd="${cwd//\\\\/\\}"
     fi
     for candidate in "$PWD" "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
         _devteam_autopilot_slashes "$candidate"
