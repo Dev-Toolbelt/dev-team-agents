@@ -156,7 +156,7 @@ preferences, markers, `.worktrees/`), between managed markers.
 | Mode | Artifacts | Default where | Notes |
 |------|-----------|---------------|-------|
 | `link` | symlinks into `core/versions/<v>`; NTFS junctions on Windows without symlink privilege | macOS, Linux, Windows | `devteam update` re-points every project at once |
-| `copy` | real copies, refreshed by `sync` | a filesystem with neither symlinks nor junctions | Recorded in `registry.json`, so the fallback is never silent |
+| `copy` | real copies, refreshed by `sync` | a filesystem with neither symlinks nor junctions | Recorded in `registry.json`, so the fallback is never silent. Also the choice where a Codex sandbox on Windows cannot read the core through a link (ADR-0135) |
 | `vendored` | full tree in the project, relative links — v2 behaviour; real trees where symlinks are refused | opt-in | CI, containers, air-gapped, repos that must ship the harness |
 
 **Every mode serves every provider** (Provider Parity Rule). In `vendored` mode the opencode and
@@ -190,7 +190,7 @@ where symlinks are refused it vendors the Claude trees as real copies.
 **`link` is the mode to recommend a user** — it is the only one where a `devteam update` to the
 store reaches every bound project with no further action. `copy` and `vendored` both need an
 explicit `devteam sync` (per project) after each update to pick up the change; a user on one of
-those modes who skips that step keeps running the version they bound at. This is a recommendation
+those modes who skips that step keeps running the version they bound at. A Codex sandbox on Windows that cannot read the devteam core through the link is a reason to choose `copy`; its costs and the scope of the fix are in ADR-0135. This is a recommendation
 for a human choosing among the four, not a change to the CLI's own default: `--mode` still
 defaults to `auto`, and `auto` already resolves to `link` on any filesystem that supports it — a
 plain `devteam bind` on macOS or Linux gets the recommended behaviour without the caller having to

@@ -32,6 +32,12 @@ Re-taking the baseline on resume was tried and reverted after a security review.
 |-----------|--------|
 | The change was unintended | Restore the file to its earlier content, then resume |
 | The change is the new intended state | Start a new run; the new run takes a fresh baseline |
+| A `devteam bind` or `sync` moved the project during the paused run | Resume. Since 2026-12-28 the baseline moves with that bind when its conditions hold (ADR-0073 § 3). If the resume is still refused, start a new run |
+
+**Amended 2026-12-28.** A bind or `sync` that runs on the run's own project moves its baseline only when the
+run's protected files matched it before the bind, and the bind changes only files it accounts for. A run whose
+files already differed before the bind, including one that failed before this fix on a project already synced,
+stays refused. Its way on is a new run.
 
 Do not clear `protected_baseline` by hand to get past the failure. That removes the check for every path.
 

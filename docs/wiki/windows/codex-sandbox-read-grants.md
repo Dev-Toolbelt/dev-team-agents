@@ -43,11 +43,12 @@ before relying on the names:
 ## Gotchas
 
 - A passing no-op does not prove the grant. devteam's check reads one core file inside the sandbox, every 5
-  seconds for up to 90 seconds, and keeps every probe's Job Object open until the check ends (ADR-0135).
+  seconds for up to 90 seconds. On a failure every probe's Job Object is ended at once. On a pass the probes stay
+  open until the model session ends (ADR-0135, decision 3).
 - Ending a Job Object midway may end Codex's helper. Whether that leaves the access missing for good is not
   established, and this page does not say it does.
-- The 90-second bound is the one observed on an unreadable core. That a grant completes within it is not
-  established.
+- The 90 seconds is the configured limit (`wait_seconds` in `headless-run.json`), so an unreadable core fails
+  at about 90 seconds. That a grant completes within it is not established.
 - A copy bind copies the harness into the project, where the sandbox can read it. That was observed to work;
   it does not change the core's readability.
 - The cause on the affected user's machine is not established. The four read-only checks in
