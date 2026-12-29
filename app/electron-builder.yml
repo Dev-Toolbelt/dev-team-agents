@@ -137,7 +137,8 @@ mac:
         - universal
   # Signing and notarisation: environment-driven, see the header. `hardenedRuntime` and the
   # entitlements are electron-builder's defaults, which are what Electron needs to pass
-  # notarisation; they have never been exercised against a real Apple account.
+  # notarisation. Notarisation has run on a real Apple account: a dry run of 0.14.0 on
+  # 2026-12-28 passed. Any change here needs a new dry run before a release.
   extendInfo:
     # The app never loads remote content, so ATS exceptions are not needed and are not
     # added. Declared here so the absence is visibly deliberate.

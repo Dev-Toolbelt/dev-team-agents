@@ -61,15 +61,15 @@ tables at the end give the split, item by item; some older rows still describe t
 first release.
 
 **The app exists. Its Windows build is unsigned. Its macOS build is signed and notarised on the
-maintainer's Mac, by a release path that has not run yet.** `app/` holds the Electron client
+maintainer's Mac, by a release path that has only run as a dry run.** `app/` holds the Electron client
 ([ADR-0015](../docs/development/adrs/0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md)).
 `npm run dist:mac` builds a universal `Dev Team Agents.app` inside a `.dmg` on a Mac. That local build is not a
 release. Nothing in the tree is the artifact (`app/.gitignore` excludes `dist/` and `release/`), and no CI job runs
 `dist:mac`: `.github/scripts/ci/05-app.sh` runs `typecheck`, `lint` and `test` only. Since
 [ADR-0135](../docs/development/adrs/0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md),
 a release's macOS files come from `helpers/mac-release.sh` (§ The macOS app, built on the maintainer's Mac). The
-published app-v0.14.0 zip was signed and notarised by the former CI job, with the `APPLE_API_*` secrets. That is
-the last macOS build CI made.
+published app-v0.14.0 zip was signed and notarised by the former CI job, with the `APPLE_API_*` secrets. Do not read
+that as the current build path: the current path is the Mac script, and the workflow no longer has a macOS job.
 
 The Windows build is unsigned by configuration. `app/electron-builder.yml` signs it only when the eSigner secrets
 exist. `app/build/after-build.cjs` prints `UNSIGNED, UNNOTARISED BUILD — DIRECT-DOWNLOAD BETA ONLY` for an unsigned
@@ -102,10 +102,11 @@ earlier version of this file said "on every push" in four places; it was simply 
 
 ## What is left for the maintainer (by hand, and by exact name)
 
-`release.yml` is written so that once the items below exist, **one tag push publishes
-everything it can with no further code change**: `vX.Y.Z` for the framework and the CLI
-channels, `app-vX.Y.Z` for the desktop app. Nothing in this section has been done, and
-the workflow has never run — read § What is unverified before relying on any line of it.
+`release.yml` is written so that once the items below exist, a tag push publishes what it
+can with no further code change: `vX.Y.Z` for the framework and the CLI channels, and
+`app-vX.Y.Z` for the desktop app. For an app tag, the Mac files must already be in the
+draft release (§ The macOS app). The app jobs in their current form have never run on GitHub — read
+§ What is unverified before relying on any line of it.
 
 ### One-time: repository settings (Settings of `Dev-Toolbelt/dev-team-agents`)
 
@@ -120,10 +121,12 @@ the workflow has never run — read § What is unverified before relying on any 
 |--------|-----------|------------|
 | `HOMEBREW_TAP_TOKEN` | `publish-homebrew-tap`: a fine-grained token, Contents read/write on `Dev-Toolbelt/homebrew-devteam` only | the job **fails** with a message naming the secret; the formula is then copied by hand |
 | `WIN_ESIGNER_USERNAME`, `WIN_ESIGNER_PASSWORD`, `WIN_ESIGNER_CREDENTIAL_ID`, `WIN_ESIGNER_TOTP_SECRET` | Windows signing through SSL.com eSigner (ADR-0055), for the app's installers and the CLI's: the SSL.com account, the certificate's credential id and the eSigner TOTP secret (the base32 text behind the enrollment QR code). Put them in the **`esigner-production` environment**, not the repository secrets (below) | the installers are built **unsigned**; a partial set **fails** the release |
-| `WIN_SIGNER_PUBLISHER` | Non-secret `esigner-production` environment variable containing the exact `SignerCertificate.Subject` of the production Authenticode certificate, including its `CN=` form | a build with all signing secrets fails closed and publishes no Windows updater metadata |
+| `WIN_SIGNER_PUBLISHER` | Non-secret `esigner-production` environment variable containing the exact `SignerCertificate.Subject` of the production Authenticode certificate, including its `CN=` form. Read by `app-build-win` and `windows-cli.yml`, not by the Mac script | a build with all signing secrets fails closed and publishes no Windows updater metadata |
+| `CLI_UPDATE_PUBLIC_KEY` | Repository secret: the Ed25519 public key PEM that matches `packaging/cli-update-public-key.pem` (§ The CLI update key) | `app-build-win` **fails** on every release, signed or not, because its key check always runs |
 
-No secret is ever needed for an unsigned build: that is the ADR-0027 beta, published as a
-GitHub **prerelease**.
+Only the `WIN_ESIGNER_*` and `WIN_SIGNER_PUBLISHER` items are optional: without them the
+Windows installers are unsigned, and the release is a prerelease (ADR-0027). The public key is
+not optional.
 
 **The `MAC_CSC_*` and `APPLE_*` secrets are no longer read.** No job and no script reads them
 since ADR-0135. The macOS app is signed and notarised on the maintainer's Mac (§ The macOS app).
@@ -200,7 +203,7 @@ creates the package; the app's follows once `DevToolbelt.Devteam` is accepted.
 | `../.github/workflows/release.yml` | On a `vX.Y.Z` tag push, downloads that tag's release tarball, hashes it, rewrites a copy of the formula (the repo's stays a template), uploads the rewritten formula as an artifact, then on `ubuntu-latest` asserts that artifact's `url`/`sha256` against the computed digest and that nothing else in the file changed, and brew-installs it against the real tarball | Automated; first ran on v2.51.0, when the install ran on macOS. The install on Linux (ADR-0134) passed on 2026-12-28 in a temporary workflow, not yet in this one. **That job gates the tap**: `publish-homebrew-tap` needs it. No PR is opened. |
 | `../.github/workflows/winget-manifests.yml` | Reusable workflow: renders a winget scaffold at the real version with the digests from the release's `SHA256SUMS.txt`, runs the `04-packaging.sh` winget gate over it, uploads it, and runs `winget validate` on `windows-latest` | Written, never run. The renderer is tested (`tests/test_release_render.py`); the Windows job is not |
 | `../.github/scripts/release/render-winget-manifests.py`, `render-app-cask.py` | The renderers behind that workflow and the app's cask job | `tests/test_release_render.py` drives both, and runs the real gate over the rendered winget tree |
-| `../.github/scripts/release/verify-mac-notarised.sh`, `stamp-code-signed.cjs` | Mounts the dmg and runs `codesign`, `stapler validate`, `spctl`; flips `CODE_SIGNED` in the CI working copy only | The negative path was run locally (an ad-hoc-signed dmg fails all but the first check, exit 1). On 2026-12-28, `codesign` and `xcrun stapler validate` passed by hand on the published app-v0.14.0 zip. The script itself has not run on a build from `helpers/mac-release.sh` |
+| `../.github/scripts/release/verify-mac-notarised.sh`, `stamp-code-signed.cjs` | Mounts the dmg and runs `codesign`, `stapler validate`, `spctl`; `stamp-code-signed.cjs` flips `CODE_SIGNED` in the checked-out copy of `app/src/main/build-info.ts` only, never in the committed file | The negative path was run locally (an ad-hoc-signed dmg fails all but the first check, exit 1). On 2026-12-28 every check passed for the dmg app and the zip app in a `mac-release.sh --dry-run` of 0.14.0. |
 
 ## Version source of truth
 
@@ -458,10 +461,17 @@ shipped without anyone noticing it doesn't match the actual artifact.
 ## The macOS app, built on the maintainer's Mac
 
 The desktop app's dmg and zip are built, signed and notarised on the maintainer's Mac, by
-`helpers/mac-release.sh`. CI does not build them. This path has not run yet; see [Limits](#limits). The decision is
+`helpers/mac-release.sh`. CI does not build them. The decision is
 [ADR-0135](../docs/development/adrs/0135-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).
 `app-collect-mac` (Ubuntu) takes the files from a draft release and checks their identity. It does not
 check the signature. See [Limits](#limits).
+
+This is the only procedure for an app release. `app/README.md` § Direct-download beta links here.
+
+**Status.** Two `--dry-run`s of version 0.14.0 passed on 2026-12-28. The second (432 seconds) ran the script
+with every check listed below: signature, notarisation, stapled ticket, Gatekeeper, team, bundle id and version
+for the dmg app and the zip app, and `mac_release.py verify`. The zip app also started. Nothing was uploaded. Still never run: a real upload to a draft, and the
+new `release.yml` jobs on GitHub. The first real release made this way is the first test of both.
 
 Run the script from the repository root. It needs `gh` signed in and a Node version that matches
 `app/.nvmrc`. It takes a version and an optional commit (default `HEAD`):
@@ -469,6 +479,22 @@ Run the script from the repository root. It needs `gh` signed in and a Node vers
 ```bash
 bash helpers/mac-release.sh <version> [commit] [--dry-run]
 ```
+
+What the script refuses, and when:
+
+- **Before the build and again before the upload:** a published release, a second draft, an unexpected file on
+  the draft, or a Release run of the tag that has not ended. That run could publish while files are being replaced.
+- **Before the build:** a signing identity that is not of the project's Developer ID team, `3YUPW966XU`.
+- **After packaging:** an app, in the dmg or in the zip, with another team, bundle id or version, or one that
+  fails the signature, notarisation or Gatekeeper checks.
+- **Before each upload:** a release that is no longer a draft.
+
+`app-publish` publishes with `--latest=false`, so an app release never becomes GitHub's "Latest". It also
+refuses a draft file whose digest GitHub does not report.
+
+Dependencies install with `--ignore-scripts`. The Electron and electron-builder caches live in the temporary
+folder, because a file that another project left in the shared caches could otherwise end up in the signed app.
+Each run therefore downloads them again.
 
 ### One-time setup (the maintainer, on the Mac)
 
@@ -478,7 +504,8 @@ bash helpers/mac-release.sh <version> [commit] [--dry-run]
    security find-identity -v -p codesigning | grep "Developer ID Application"
    ```
 
-   If more than one identity matches, set `MAC_RELEASE_IDENTITY` to the SHA-1 of the one to use.
+   If more than one identity matches, set `MAC_RELEASE_IDENTITY` to the SHA-1 of the one to use. The identity
+   must belong to team `3YUPW966XU`; the script refuses any other team.
 
 2. **Notarisation profile.** In App Store Connect, create an API key that `notarytool` can use. Keep its
    `.p8` file outside the repository. Then run this in your own terminal:
@@ -495,7 +522,17 @@ bash helpers/mac-release.sh <version> [commit] [--dry-run]
 
 4. **Encrypted backup.** Export the Developer ID certificate with its private key as a `.p12`, with a
    strong password. Store that file encrypted, away from this Mac. Keep the password in a password
-   manager.
+   manager. No backup is known to exist yet: make one, and test a restore on a second Mac (§ When this Mac
+   is unavailable).
+
+5. **Pre-push hook.** Install the local gate once, from the repository root:
+
+   ```bash
+   bash helpers/mac-gate.sh install
+   ```
+
+   Without it, a tag can reach GitHub with no `macos-gate` status, and `ci-passed` then stops the release.
+   The setup and the push rules are in `CLAUDE-md/push-and-ci.md` § Local macOS Gate.
 
 **Never paste the API key, its key ID, the issuer ID or the `.p8` path into a chat, into a file in the
 repository or into a script.** If one of them leaks, revoke the key in App Store Connect, create a new
@@ -515,7 +552,8 @@ The script reads three variables. Set them only to override the defaults:
 bash helpers/mac-release.sh <version> <commit> --dry-run
 ```
 
-The dry run builds, signs, notarises and verifies the app. It uploads nothing. The release conditions
+The dry run builds, signs, notarises and verifies the app. It uploads nothing. The recorded rehearsal is
+the 0.14.0 run of 2026-12-28 described in § The macOS app, built on the maintainer's Mac. The release conditions
 (the commit is on `origin/main`, CI is green, the gate has passed, the tag is free) only warn in a dry
 run. The signing identity and the notary profile are still required. The files stay in
 `mac-release/out/<version>/` under the shared git directory. Print that directory with
@@ -524,6 +562,11 @@ run. The signing identity and the notary profile are still required. The files s
 ### Real release, in this order
 
 Each step is its own command. The gate comes first, then `main`, then the tag. Do not combine the pushes.
+
+0. **Raise the version, and commit it.** Set `version` in `app/package.json` and in `app/package-lock.json`
+   to the new version, commit, and use that commit for every step below. The version must be new: a
+   version that has a tag or a published release cannot be reused. The script refuses a tag that points
+   at another commit.
 
 1. **Run the gate on the commit.** Start it in its own terminal. It takes 21 to 32 minutes:
 
@@ -552,6 +595,10 @@ Each step is its own command. The gate comes first, then `main`, then the tag. D
    `<version>` must equal `app/package.json`'s `version` at `<commit>`. The script creates the draft
    release `app-v<version>` if it does not exist, uploads the dmg, the zip and `latest-mac.yml`, and
    uploads `mac-build.json` last. It never creates the tag.
+
+   **Never press "Publish release" on the draft by hand.** Publishing the draft at this point releases
+   the Mac files alone, without the Windows files and `SHA256SUMS.txt`. Users who update would then get
+   a release with one platform missing, and the version is used up. Only the Release workflow publishes.
 
 5. **Create and push the tag, as two commands.** The script prints these lines when it finishes:
 
@@ -584,9 +631,25 @@ Each step is its own command. The gate comes first, then `main`, then the tag. D
 | 6, `app-collect-mac` finds no draft or incomplete Mac files | The upload was not finished, or the tag came first | Run the script for the tagged commit. Then choose "Re-run failed jobs" on the Release run |
 | 6, `app-collect-mac` finds another commit or a wrong digest | The draft holds another build | Run the script for the tagged commit. Then choose "Re-run failed jobs" |
 | 6, `app-publish` fails after it removed `mac-build.json`, or "Re-run all jobs" was chosen after that | "Re-run failed jobs" works: `app-publish` takes the Mac files from the workflow artifact. "Re-run all jobs" runs `app-collect-mac` again, and it fails because `mac-build.json` is gone | Choose "Re-run failed jobs". For "Re-run all jobs", run the script for the tagged commit first |
+| 4, a Release run for the tag is queued or running | The script refuses before the build and again before the upload | Wait for that run to end, then run the script again |
+| 4 or 6, unexpected asset in the draft | The script stops before it builds. The draft holds a file it did not make | Delete the extra asset in the draft, then run the script again |
+| 6, `app-publish` finds a draft file with no GitHub digest | It retries, then stops before publishing | **Re-run failed jobs**, which uploads the files again |
 | Published release has a wrong file | Nothing changes a published release | Bump the version |
 
-Choose **Re-run failed jobs**, not **Re-run all jobs**, unless every job of the run must run again.
+**Re-run failed jobs or Re-run all jobs.** These two buttons do different things:
+
+- **Re-run failed jobs** runs only the jobs that failed. A job that already passed keeps its earlier result.
+  Use it after `app-publish` failed, because `app-publish` takes the Mac files from the workflow artifact.
+- **Re-run all jobs** runs every job again, including `app-collect-mac`. Use it after a new Mac build, when
+  `app-collect-mac` had already passed on the old files. Only "all jobs" takes the new build.
+  After `app-publish` has deleted `mac-build.json`, "all jobs" fails in `app-collect-mac`. Run the script for
+  the tagged commit first.
+
+Choose **Re-run failed jobs** unless every job of the run must run again.
+
+**A leftover draft.** A version that you abandon before its tag is pushed leaves a draft `app-v<version>`
+with Mac files in it. Delete that draft on the Releases page and do not push its tag. Use the next version
+for the next attempt. If the tag was pushed, treat the version as used: do not move or reuse the tag.
 
 ### The CLI update key
 
@@ -604,10 +667,10 @@ Choose **Re-run failed jobs**, not **Re-run all jobs**, unless every job of the 
 
 | Name | Kind | Read by |
 |------|------|---------|
-| `CLI_UPDATE_PUBLIC_KEY` | secret | `app-build-win`, the CLI installer jobs |
+| `CLI_UPDATE_PUBLIC_KEY` | secret | `app-build-win`, the CLI installer jobs (the Mac build stamps the committed file instead) |
 | `CLI_UPDATE_SIGNING_PRIVATE_KEY` | secret | the CLI manifest signing in `release.yml` and `windows-cli.yml` |
 | `WIN_ESIGNER_USERNAME`, `WIN_ESIGNER_PASSWORD`, `WIN_ESIGNER_CREDENTIAL_ID`, `WIN_ESIGNER_TOTP_SECRET` | secret | `app-build-win`, `windows-cli.yml`; see the eSigner section above |
-| `WIN_SIGNER_PUBLISHER` | variable | `app-build-win`, `windows-cli.yml`, and `helpers/mac-release.sh` (it stamps the value into the Mac build) |
+| `WIN_SIGNER_PUBLISHER` | variable | `app-build-win`, `windows-cli.yml` (the Mac script no longer reads it) |
 | `HOMEBREW_TAP_TOKEN` | secret | `publish-homebrew-tap` |
 
 No job and no script reads `MAC_CSC_*` or `APPLE_*`.
@@ -624,8 +687,41 @@ No job and no script reads `MAC_CSC_*` or `APPLE_*`.
   environment variables and an empty `HOME`. That is not a sandbox. The packaging step runs with the real
   `HOME`, because the login keychain is found through it.
 - **Every app release depends on this Mac**, its keychain and the certificate backup.
-- **Packaging, signing, notarisation and upload through `helpers/mac-release.sh` have not run yet**, and neither has the new workflow. The published app-v0.14.0 was signed and notarised by the former CI job. The first rehearsal is step 16 of
-  [the plan](../docs/development/plan-macos-off-ci.md). The first real release is step 18.
+- **A real upload through `helpers/mac-release.sh` and the new `release.yml` jobs have not run.** The 2026-12-28
+  `--dry-run` of 0.14.0 did packaging, signing, notarisation and verification. The published app-v0.14.0 was
+  signed and notarised by the former CI job. The plan is in
+  [the plan](../docs/development/plan-macos-off-ci.md): the dry run is its step 16, and the first real release is step 18.
+
+### When this Mac is unavailable
+
+The Mac is the only place an app release can be built and signed, and the CLI release needs its
+gate. Until another Mac is ready, these releases stop:
+
+- **Desktop app, macOS and Windows.** The Windows app is released by the same tag, so it stops too.
+- **CLI and framework releases.** A `vX.Y.Z` tag needs the `macos-gate` status, and only this Mac's pre-push
+  hook posts it.
+
+**Option 1: a replacement Mac.** Prepare it before you need it:
+
+1. Import the `.p12` backup of the Developer ID certificate into the login keychain. The backup is
+   not known to exist yet (step 4 of the one-time setup). Without it there is no replacement.
+2. Create a notary profile from the same App Store Connect API key, with `xcrun notarytool store-credentials`.
+   Use the default name or set `APPLE_KEYCHAIN_PROFILE`.
+3. Install the hook: `bash helpers/mac-gate.sh install`.
+4. Run the gate once, then `bash helpers/mac-release.sh <version> <commit> --dry-run` on a commit of
+   `main` that has `packaging/cli-update-public-key.pem`. Check that it reports the same result as the 0.14.0 rehearsal.
+5. Only then run a real release.
+
+Test the restore of the certificate on the replacement Mac before you depend on it.
+
+**Option 2: the emergency route.** Revert the workflow change of ADR-0135, which restores the old
+`macos-latest` job. This works only while the `MAC_CSC_*` and `APPLE_*` secrets still exist in GitHub,
+and no job reads them now. Deleting those secrets is the step that closes this route. That is why the
+maintainer should decide to delete them only after a local release has worked and one restore of the
+certificate backup has been tested (ADR-0135, open question 1). The revert is a code change and a PR, not
+a single click, and it is a decision for the maintainer.
+
+## Steps — routine release (once every prerequisite above is met)
 
 ## Steps — routine release (once every prerequisite above is met)
 
@@ -893,10 +989,10 @@ belong in this table.
 | `brew install` from a **published tap** | There is no `homebrew-devteam` tap repository. `verify-formula-locally.sh` removes the *tap-less* obstacle: Homebrew 7 rejects a formula file that is **not inside a tap** ("Homebrew requires formulae to be in a tap"), and separately disables `brew audit <path>` outright in favour of `brew audit <name>`, and refuses to load a formula from an untrusted tap. So the script creates a throwaway tap, trusts it inside a sandboxed `trust.json`, and installs from a path **inside that tap** — `brew install --build-from-source <tap>/Formula/devteam.rb` is a file-path install and it works, because the path is in a tap. What that cannot reach is the published path: nobody has ever run `brew tap` against a real repository and installed this formula from it |
 | `brew install` of a **real release tarball** | The formula's `url` and `sha256` are still placeholders, and no release tarball exists for any digest to describe. The local verification installs from `git archive … HEAD` — committed sources, the same file layout but not the same bytes GitHub's codeload serves. Worth naming precisely, because it is the gap inside the gap: the recorded run packaged **committed** sources while testing a formula copy whose own edits were **uncommitted**, so what was installed and what was audited did not come from the same tree state. `release.yml`'s formula check installs from the real tarball, so it covers the codeload half on every tag |
 | `release.yml` itself running end to end | It ran on v2.51.0: the bump, the `macos-latest` verification, the tap publish, the Windows CLI installers and the CLI's winget manifests passed. The rewrite logic lives in `bump-homebrew-formula.sh` with its tests. The install has since moved to `ubuntu-latest` (ADR-0134), where the verify script passed against v2.60.1 in a temporary workflow; the job itself first runs there at the next tag. It gates the tap: `publish-homebrew-tap` needs it, and no PR is opened |
-| macOS signing and notarisation through `helpers/mac-release.sh` | Not run. Packaging, signing, notarisation and upload need the keychain identity and the `notarytool` profile on the maintainer's Mac. Already known: the published app-v0.14.0 was signed and notarised by the former CI job with the `APPLE_API_*` secrets, and `codesign` and `xcrun stapler validate` passed on its zip on 2026-12-28. Whether electron-builder 26.15.3 notarises by default from the variables the script sets, and whether its default entitlements pass notarisation, are read from its documentation, not run in this repository. |
+| macOS signing and notarisation through `helpers/mac-release.sh` | Partly run. The second `--dry-run` of 0.14.0 on 2026-12-28 passed packaging with electron-builder 26.17.0 (the version in `app/package-lock.json`), Developer ID signature, notarisation, stapling, Gatekeeper for the dmg and the zip, and `mac_release.py verify`. Not run: the upload to a draft, and a real release. The published app-v0.14.0 was signed and notarised by the former CI job with the `APPLE_API_*` secrets. |
 | The `app-*` jobs and the `winget-*` jobs | Never executed. Specifically unconfirmed: that `winget` exists on `windows-latest` and validates ManifestVersion 1.10.0; that `winget validate` accepts the `PackageDependencies` shape; that the Homebrew on the `ubuntu-latest` image is >= 7; that `choco install nsis --version 3.13.0` resolves; the draft-then-publish flow against the immutable-releases setting; the `CODE_SIGNED` stamp; the unpinned `actions/setup-node@v4` (the other actions are SHA-pinned) |
 | `brew audit --cask` on the rendered cask | Not run anywhere: the render job checks `ruby -c` only. Run it on the tap once a notarised cask exists |
-| The app's own signing banner | `app/src/main/build-info.ts` keeps `CODE_SIGNED = false`. The Mac path (`helpers/mac-release.sh`) and the Windows job flip it in their working copy for a credentialed build. The Mac path has not run yet. |
+| The app's own signing banner | `app/src/main/build-info.ts` keeps `CODE_SIGNED = false` in the committed file. The Mac path (`helpers/mac-release.sh`) and the Windows job flip it in their own working copy for a credentialed build. |
 | `brew audit --cask` / any install of `devteam-app.rb` | The app now exists and builds, so the reason has moved: app-v0.14.0 has a published dmg from a build that was signed and notarised, but the cask has not been rendered into the tap or audited against it. An unsigned local build cannot stand in — `brew audit --cask` verifies a Developer ID signature and a notarisation ticket, which an ad-hoc-signed build does not have, so the audit's correct verdict on it is *reject*. The template cask in this directory still points at a 404 and carries `sha256 "NO_RELEASE_SHA256_DOES_NOT_EXIST_YET"`. **Static checking is not blocked, and is not clean:** `brew style` on the cask reports four genuine cask-cop findings today (`Cask/StanzaOrder` ×2, `Cask/StanzaGrouping`, `Cask/ArrayAlphabetization`), all unfixed — see § Verification. What is no longer unverified: the macOS floor and the bundle id, both now read off `app/electron-builder.yml` and the pinned Electron's `Info.plist` rather than guessed |
 | Whether the dmg filename the cask builds is the one the build produces | The two `version` values that decide it are hand-maintained in two files and no step derives either from the `app-v*` tag. Nothing compares them: `04-packaging.sh` runs `ruby -c` on the cask and never reads `app/package.json`, and `05-app.sh` never reads the cask. A release whose stamping step is missing produces a cask whose `url` 404s for a reason that looks like a mirror problem |
 | The app on winget, published | The manifest scaffold now exists (M4.3 closeout) — this row is no longer "there is no manifest", it is "the manifest has never been validated or installed". No Windows build of the app has ever been produced, so `InstallerUrl`/`InstallerSha256` are placeholders and there is nothing for `winget validate` to fetch yet |

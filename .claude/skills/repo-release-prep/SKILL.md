@@ -15,6 +15,10 @@ Source of truth for versioning rules: `CLAUDE.md § Versioning`.
 
 Invoke this skill before creating any `vX.Y.Z` git tag. Do not tag directly — always run through this checklist first.
 
+This also applies to an `app-vX.Y.Z` tag for the desktop app. Its Mac files must already be in the draft release
+(`helpers/mac-release.sh`, see `packaging/README.md` § The macOS app, built on the maintainer's Mac). Do not
+push an app tag before that. The skill does not run the Mac script.
+
 ---
 
 ## Step 0 — Present the Release Plan

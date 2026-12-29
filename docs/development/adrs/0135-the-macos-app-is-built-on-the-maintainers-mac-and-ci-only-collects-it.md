@@ -19,7 +19,8 @@ do that work. The updater adds a constraint: it picks the newest app release fir
 
 1. **The Mac builds first, the tag comes second, and CI publishes last.**
    1. `helpers/mac-release.sh <version>` checks that the commit is on `origin/main`, its CI run is green, it has a macOS gate pass,
-      and no tag or published release conflicts with it.
+      and no tag or published release conflicts with it. It refuses while a Release workflow run for the tag is queued or running,
+      both before the build and before the upload.
    2. It builds in a clean clone of that commit, signs, notarises and verifies the result. It then uploads the dmg, the zip and
       `latest-mac.yml` to a draft release, and `mac-build.json` last. The presence of that file says the other three are complete.
    3. The maintainer creates and pushes `app-v<version>`. The script never creates the tag.
@@ -30,10 +31,13 @@ do that work. The updater adds a constraint: it picks the newest app release fir
    release, a `notarised: true` statement, the SHA-256 of each file, and a `latest-mac.yml` whose names, sizes and SHA-512 values match
    the files. Any mismatch stops the release.
 3. **The Mac verifies the signature and the notarisation.** `verify-mac-notarised.sh` runs `codesign`, `stapler` and `spctl` on the app
-   inside the dmg. The script also runs `codesign` and `stapler` on the app inside the zip, which is what the updater installs.
+   inside the dmg and on the app inside the zip, which is what the updater installs. It also checks the team, bundle id and version of both.
    Nothing is uploaded unless all of them pass.
 4. **Credentials stay in the login keychain.** `CSC_NAME` selects the signing identity and `APPLE_KEYCHAIN_PROFILE` names a `notarytool`
-   profile. The script writes no credential to a file or an argument. No job reads an Apple secret.
+   profile. The script writes no credential to a file or an argument. No job reads an Apple secret. The script accepts only the
+   project's Developer ID team (`3YUPW966XU`), and it checks team, bundle id and version on both the dmg and the zip app.
+   The dependencies install with `--ignore-scripts`, and the Electron and electron-builder caches are new for each run, so a
+   file left in the shared caches of the account cannot end up in the signed app.
 5. **The CLI update trust key is committed**, as `packaging/cli-update-public-key.pem`. The Mac build stamps this file and the Windows
    build stamps the `CLI_UPDATE_PUBLIC_KEY` secret. `app-build-win` compares the two before it builds and fails when they differ.
 
@@ -64,6 +68,11 @@ What still protects a user:
 - **An update of an installed app.** `electron-updater` hands the zip to Squirrel.Mac, which checks the new app against the designated
   requirement of the running one. A replacement signed by another developer is refused. The hashes in `latest-mac.yml` add nothing here,
   because they come from the same release.
+  - **Open question (not fixed):** a genuinely signed OLD build, with a feed that claims a higher version, also passes this check.
+    Electron has `ElectronSquirrelPreventDowngrades` (an `Info.plist` key). It is not set in this app today. Setting it is not decided here.
+- **The Apple secrets are repository-level.** Any account or token that can push a workflow file can read them from any branch, and sign
+  as the project. This is the reason the secrets should be deleted after the first successful local release and one tested restore of
+  the certificate backup. The maintainer decides.
 - **A first download.** Gatekeeper checks the signature and the notarisation of a quarantined app. It does not check that the developer is
   this project: an app notarised by another developer passes. `SHA256SUMS.txt` does not help either, because CI computes it from the same files.
 
@@ -83,6 +92,9 @@ run beside the signing identity and the other files of the account. The npm cach
 | The upload stops half way | `mac-build.json` is missing, so `app-collect-mac` refuses the draft. Run the script again; it replaces the files in the draft |
 | The tag is pushed with no complete Mac build | `app-collect-mac` fails and nothing is published. Run the script, then "Re-run failed jobs" |
 | The draft holds a build of another commit, or a wrong digest | The release stops. Run the script for the tagged commit, then "Re-run failed jobs" |
+| The draft holds an unexpected asset | The script stops before it builds. Remove the asset from the draft, then run the script again |
+| GitHub reports no digest for a draft file | `app-publish` retries, then stops before publishing. "Re-run failed jobs" uploads the files again |
+| "Publish" pressed on the draft by hand | The Mac files alone are released, without the Windows files, and the version is used up. Bump the version |
 | The tag already points at another commit | The script refuses. Bump the version |
 | `app-publish` fails after it deleted `mac-build.json` | "Re-run failed jobs" works, because the job takes the Mac files from the workflow artifact |
 | "Re-run all jobs" after that deletion | `app-collect-mac` runs again and fails. Run the script again first, or use "Re-run failed jobs" |
@@ -110,12 +122,13 @@ signing identity and the `notarytool` profile are still required. The files stay
 
 ### Negative
 - **CI no longer proves that the Mac app is signed.** It repeats what the Mac reported.
-- **An app release depends on one Mac**, its keychain and its integrity. The certificate and its private key need an encrypted backup.
+- **An app release depends on one Mac**, its keychain and its integrity. The certificate and its private key need an encrypted backup. No backup is known to exist yet. The runbook (`packaging/README.md` § When this Mac is unavailable) names the replacement-Mac steps and the emergency revert.
 - **There is no unsigned Mac path in the release any more.** A tag with no notarised Mac build stops, and the Windows files wait with it.
 - **The Windows job needs the `CLI_UPDATE_PUBLIC_KEY` secret on every release**, even for an unsigned build, because the comparison always runs.
 - **A key rotation has two places to change**, the secret and the committed file.
-- **`app-collect-mac` holds `contents: write`**, because GitHub shows a draft only to a token with push access. Only its download step
-  receives the token, and that step writes nothing.
+- **`app-collect-mac` holds `contents: write`**, because GitHub shows a draft only to a token with push access. `actions/checkout`
+  receives that token by default too. `persist-credentials: false` only stops the token being saved in the git configuration; it does
+  not keep the token from the checkout step. The download step writes nothing.
 
 ### Neutral
 - The Windows build and its signing do not change, and the cask job only takes its input from the new job.
@@ -123,23 +136,27 @@ signing identity and the `notarytool` profile are still required. The files stay
 
 ## Not tested yet
 
-The tests run the manifest checks on real files, and `mac-release.sh` with fake Apple tools and a fake `gh`. On the date of this ADR nobody
-has run:
+The tests run the manifest checks on real files, and `mac-release.sh` with fake Apple tools and a fake `gh`.
 
-- real packaging, signing or notarisation through this script;
+Rehearsal evidence: two `--dry-run`s of version 0.14.0 passed on 2026-12-28. The first, at commit `28df9e8`, took 511 seconds and ran
+`spctl` on the dmg app only. The second, with the fixes of the scoped review, took 432 seconds. It installed with `--ignore-scripts` and
+new caches, and the signature, notarisation, ticket, Gatekeeper, team, bundle id and version checks passed for the dmg app and the zip
+app. Nothing was uploaded. These are steps 16 and 17 of `docs/development/plan-macos-off-ci.md`.
+
+Still not run:
+
 - a real upload to a draft release;
 - the new jobs of `release.yml` on GitHub.
 
-The first three real stages are step 16 of `docs/development/plan-macos-off-ci.md`, a `--dry-run`. The upload and the workflow first run with
-the first app release made this way (step 18).
+Both first run with the first real app release made this way (step 18).
 
 ## Open questions for the maintainer
 
 1. **The Apple secrets in GitHub.** No job reads `MAC_CSC_*` or `APPLE_*` any more. While they exist, reverting this decision restores the CI
-   build, and they stay a copy of the signing credentials outside the Mac. Whether to delete them is decided after a local release has worked.
-2. **The repository's "Latest" release.** Once Windows is signed too, `app-publish` publishes the app as a normal release, and it does not
-   pass `--latest=false`. GitHub could then mark `app-v*` as "Latest". `install.sh`, `devteam update` and the update check read
-   `releases/latest` and expect a `v*` release (ADR-0028, decision 7). The risk is older than this ADR and has no fix yet.
+   build, and they stay a copy of the signing credentials outside the Mac. Whether to delete them is decided after a local release has worked and one restore of the certificate backup has been tested. The maintainer decides.
+2. **The repository's "Latest" release. Solved.** App releases are published with `--latest=false`, so GitHub does not mark an `app-v*`
+   release as "Latest". `install.sh`, `devteam update` and the update check keep reading a `v*` release (ADR-0028, decision 7).
+   The risk is older than this ADR. The fix is in `app-publish`, not yet proven by a real release.
 
 ## Revisit when
 

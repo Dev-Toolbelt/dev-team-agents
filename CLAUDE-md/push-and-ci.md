@@ -57,7 +57,7 @@ git push origin main                    # returns at once after a recorded pass
 git push origin vX.Y.Z
 ```
 
-The pushes are separate commands. A single push with both is refused, because the commit is not on the remote's `main` when the hook runs. `release.yml` builds nothing unless the tagged commit has the `macos-gate` status. The desktop app is different: push `main`, run `helpers/mac-release.sh` for the commit, then push the `app-v` tag (`packaging/README.md` § The macOS app).
+The pushes are separate commands. A single push with both is refused, because the commit is not on the remote's `main` when the hook runs. `release.yml` builds nothing unless the tagged commit has the `macos-gate` status. The desktop app is different: push `main`, run `helpers/mac-release.sh` for the commit, then push the `app-v` tag (`packaging/README.md` § The macOS app, built on the maintainer's Mac). `helpers/mac-release.sh` refuses while a Release run for the tag is queued or running.
 
 ### When something goes wrong
 
