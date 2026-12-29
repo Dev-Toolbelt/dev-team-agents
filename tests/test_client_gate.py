@@ -41,7 +41,7 @@ from devteam_support import CLI, StoreTestCase, make_git_project
 # reports full coverage of a classification that is missing a command.
 from test_json_contract import discover_commands
 
-from devteam import compat, errors, paths, project, sprint_consent, store
+from devteam import cli, compat, errors, paths, project, sprint_consent, store
 
 
 class ClientGateTestCase(StoreTestCase):
@@ -1041,6 +1041,28 @@ class CompatErrorDocumentsAreADecidedShapeTest(ClientGateTestCase):
             set(errors.UsageError("no hint here").payload()), {"ok", "error", "exit_code"}
         )
         self.assertIn("hint", errors.UsageError("x", hint="y").payload())
+
+
+class AutopilotStartClassificationTest(ClientGateTestCase):
+    """`--command` once overwrote the root subcommand dest, so `start` was gated as the unclassified `()`."""
+
+    ARGV = ("autopilot", "start", "--plan", "docs/plan.md", "--command", "sprint")
+
+    def test_the_real_parse_resolves_to_the_declared_class(self):
+        parser = cli.build_parser()
+        path = cli.resolved_command_path(parser, parser.parse_args(list(self.ARGV)))
+        self.assertEqual(path, ("autopilot", "start"))
+        self.assertFalse(compat.is_mutating(path))
+
+    def test_a_behind_client_is_not_refused(self):
+        code, out, err = self.run_in(
+            self.fresh_project(), *self.ARGV, "--json", "--client-schemas", str(self.one_behind())
+        )
+        body = json.loads(out)
+        # The run itself is refused (the project is unbound and unarmed); the client gate is not why.
+        self.assertFalse(body["ok"], err)
+        self.assertNotEqual(code, errors.EXIT_CONFLICT, body)
+        self.assertNotIn("may_write", body.get("details") or {})
 
 
 class PreSplitStoreTest(ClientGateTestCase):

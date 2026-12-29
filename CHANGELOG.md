@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **The account check no longer applies to `devteam autopilot delegate` (with `--revoke`) and `children` (ADR-0135).** A parent run already passed it at `start`. `autopilot surfaces` and a forked child's own `start` are still checked, so once the check is enforced, an account that lapses overnight starts no new run. This release only warns.
 
+### Fixed
+- **`devteam autopilot start --command <name>` is read as `autopilot start`.** The option overwrote the parsed command name, so the account message said `devteam  is blocked` and a client that declared older store schemas was refused. The flag is unchanged.
+
 ## [2.62.0] - 2026-12-29
 
 ### Added

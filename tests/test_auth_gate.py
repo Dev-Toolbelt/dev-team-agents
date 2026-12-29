@@ -239,10 +239,7 @@ class DelegationVerbsGateTest(DelegationCase, AuthTestCase):
         self.assertEqual(verb("delegate", "--revoke", grant["delegation_id"])["state"], "revoked")
 
     def assert_gated_verbs(self, mode, check, exit_code):
-        # `--command` shares its dest with the root parser, so any other value hides the path from the gate (it
-        # sees `()`, gated by default). `autopilot` is the one value that resolves to ("autopilot", "start").
-        start = ("start", "--path", str(self.root), "--plan", "docs/plan.md", "--command", "autopilot",
-                 "--step", "one")
+        start = ("start", "--path", str(self.root), "--plan", "docs/plan.md", "--command", "sprint", "--step", "one")
         for argv in (("surfaces",), start):
             with self.subTest(gated=argv[0]):
                 code, body, checked = self.call(mode, check, *argv)
