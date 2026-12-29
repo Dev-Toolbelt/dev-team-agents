@@ -234,9 +234,12 @@ def _lay_out(tmp, contents):
             (tmp / name).write_bytes(data)
 
 
-def _wired(contents, shipped):
+def _wired(contents, shipped, bound):
     """The plugins whose MCP server or instruction block ``contents`` holds: those the project had
-    on when the run stored its baseline. Found by having the bind's writers remove everything."""
+    on when the run stored its baseline. Found by having the bind's writers remove everything.
+
+    Only the files of the ``bound`` providers count: what another provider's file holds was never
+    kept in step with this project's settings, a teammate's committed config included."""
     managed = plugin_mcp.declared(shipped)
     blocks = plugin_instructions.declared(shipped)
     servers = {p.manifest["mcp"]["server"]: name for name, p in shipped.items() if p.manifest.get("mcp")}
@@ -248,19 +251,20 @@ def _wired(contents, shipped):
         if config.is_file():  # the installer's `jq` drops a BOM before the servers are written
             config.write_bytes(config.read_bytes().lstrip(b"\xef\xbb\xbf"))
         if managed:
-            for name in providers.ALL_PROVIDERS:
+            for name in bound:
                 changes, _problems = plugin_mcp.RECONCILERS[name](tmp, {}, managed)
                 found.update(servers[c["server"]] for c in changes if c.get("server") in servers)
-        for rel in {name for path, (_data, name) in contents.items() if path in INSTRUCTION_FILES}:
+        instructions = {plugin_instructions.FILES[p] for p in bound}
+        for rel in {name for path, (_data, name) in contents.items() if path in instructions}:
             changes, _problems = plugin_instructions._reconcile_file(tmp, tmp / rel, rel, {}, blocks, [])
             found.update(c["plugin"] for c in changes if "plugin" in c)
     return found
 
 
-def _trusted_plugins(contents, shipped):
+def _trusted_plugins(contents, shipped, bound):
     """The plugins the replay holds as enabled. Never the project's settings files: an unattended
     step can write them, and they are not protected."""
-    wired = _wired(contents, shipped)
+    wired = _wired(contents, shipped, bound)
     found = set()
     for name, plugin in shipped.items():
         try:
@@ -277,11 +281,11 @@ def _trusted_plugins(contents, shipped):
     return found
 
 
-def _settings_note(root, contents, version):
+def _settings_note(root, contents, version, bound):
     """Says which plugin settings of the project differ from what the replay assumed."""
     try:
         shipped, _invalid = plugins_module.discover(Path(versions.require(version)))
-        differ = plugin_instructions.enabled_names(root, shipped) ^ _trusted_plugins(contents, shipped)
+        differ = plugin_instructions.enabled_names(root, shipped) ^ _trusted_plugins(contents, shipped, bound)
     except Exception:  # noqa: BLE001 - only the wording of a warning
         return ""
     if not differ:
@@ -330,7 +334,7 @@ def _replay(root, contents, old_manifest, new_manifest, orchestrator=None):
         elif any(a.get("kind") == "codex-hooks" for a in (old_manifest or {}).get("artifacts") or []):
             providers.unwire_codex_hooks(tmp)
 
-        enabled = _trusted_plugins(contents, shipped)
+        enabled = _trusted_plugins(contents, shipped, (old_manifest or {}).get("providers") or ())
         managed = plugin_mcp.declared(shipped)
         if managed:
             want = {p.manifest["mcp"]["server"]: p.manifest["mcp"]
@@ -603,7 +607,8 @@ class Refresh:
                                 self.orchestrator)
             if found:
                 _warn(self.emitter, "changes this bind does not account for: " + _listed(found)
-                      + _settings_note(self.root, self.contents, manifest["version"]), self.clean)
+                      + _settings_note(self.root, self.contents, manifest["version"],
+                                       self.manifest.get("providers") or ()), self.clean)
                 return
             for path, run_id, baseline, _name in self.clean:
                 _replace_baseline(path, run_id, baseline, after)
@@ -693,7 +698,7 @@ def around_own_bind(root, data, emit):
                 data["protected_baseline"] = after
                 return
             message = ("changes the bind does not account for: " + _listed(found)
-                       + _settings_note(root, contents, bound["version"]))
+                       + _settings_note(root, contents, bound["version"], manifest.get("providers") or ()))
         except Exception as exc:  # noqa: BLE001 - see the module docstring
             message = "it could not be updated ({})".format(_why(exc))
         emit({"event": "activity", "level": "warn",

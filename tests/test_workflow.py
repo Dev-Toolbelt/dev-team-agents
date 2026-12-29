@@ -1901,6 +1901,7 @@ class BaselineTest(StoreTestCase):
         failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
         self.assertIn(".git/hooks/pre-push", failed["message"])
         self.assertIn("restoring them lets the run resume", failed["message"])
+        self.assertIn("the run cannot be resumed", failed["message"])
 
     def test_a_resume_after_restoring_continues(self):
         self.go(self.seams(mutate={"logo-kit": self.tamper}))
@@ -2976,6 +2977,25 @@ class ApprovalStepTest(_ApprovalFixture):
         only = {Path(rel).name for rel in seams.commits[-1]["only"] if "/specs/" in rel}
         self.assertEqual(only, {"first.md", "second.md"})
         self.assertNotIn("step_writes", workflow.status(self.root)["run"])
+
+    def test_a_dead_run_s_fresh_lock_blocks_neither_an_answer_nor_a_resume(self):
+        import socket
+
+        self.go(self.seams())
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        owner = {"pid": ended.pid, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"}
+        path = lock.store_lock(workflow.run_lock_name(self.root.resolve())).path
+
+        def plant():
+            path.mkdir(parents=True)
+            (path / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+
+        plant()
+        self.assertEqual(workflow.answer(self.root, "approval", "a")["choice"], "a")
+        plant()
+        _, result = self.resume()
+        self.assertEqual(result["reason"], "completed")
 
     def test_the_run_stops_at_the_approval_then_an_answer_and_a_resume_finish_it(self):
         result = self.go(self.seams())

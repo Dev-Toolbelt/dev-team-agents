@@ -226,8 +226,12 @@ The stored baseline is replaced only when all three hold: the project matched it
 write; every protected path that differs afterwards is one the bind's own manifest accounts for; and the
 run locks of every checkout of the project are held. A run lock whose recorded owner is a dead process of
 this host is taken at any age, so a run killed moments earlier does not block the refresh; a lock of another
-host, or one with no readable owner, waits out the usual stale age. The run's own bind (`around_own_bind`)
-follows the same rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
+host, or one with no readable owner, waits out the usual stale age. A stale lock is broken by first moving
+its folder to a unique name and deleting it only if it is still the lock that was judged; otherwise it is
+put back and counts as held. Two limits are accepted: a third taker arriving while a live lock is moved
+aside wins, and its first holder learns of it from the lock token; a process killed in that window leaves a
+`*.lock.broken-*` folder, which nothing reads. The run's own bind (`around_own_bind`) follows the same
+rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
 `SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`) hold content the user owns, so they
 cannot be compared with the core. The bind's own writers are replayed over their earlier content in a
 temporary folder, and the result must equal what is on disk; when it cannot be replayed, the change is not
@@ -248,8 +252,10 @@ the bind succeeds; an error is a warning. A refused resume is the state before t
 decides what the replay accepts:
 
 - **Plugins.** A plugin counts as enabled when the protected files, as they matched the baseline before the
-  bind, already hold its MCP server or instruction block; a global choice comes from the store. The
-  project's `plugin-settings/*.json` does not decide it. A plugin turned on or off during the run makes the
+  bind, already hold its MCP server or instruction block; a global choice comes from the store. Only the
+  files of the providers in the manifest from before the bind count, so an entry left in another provider's
+  config, such as a teammate's committed `.mcp.json`, vouches for nothing. The project's
+  `plugin-settings/*.json` does not decide it. A plugin turned on or off during the run makes the
   refresh be refused, and the warning names it. The baseline is the capture, taken before the step's
   session, so the record gains no field and a record written by an earlier release is judged the same way.
 - **`orchestrator_default`.** Read from the user's global and project preference layers in the store before

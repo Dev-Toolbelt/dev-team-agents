@@ -1880,7 +1880,7 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     else:
         drift = changed_protected(baseline, snapshot_protected(root))
         if drift:
-            return "failed", _drift_message(drift, "differ from when this run started")
+            return "failed", _drift_message(drift, "differ from when this run started", after_bind=True)
     if _inputs_exposed(seams, data, root):
         return "failed", _exposed_message(inputs_rel, "is no longer ignored by git")
     tip = seams.project_step.head(root)
@@ -2060,10 +2060,15 @@ def answer(root, step_id, choice, notes=None):
     return {"step": step_id, "choice": picked["id"], "label": picked.get("label")}
 
 
-def _drift_message(paths, what):
+def _drift_message(paths, what, after_bind=False):
+    """``after_bind``: a resume, where devteam itself may have moved the files and kept the baseline."""
     shown = ", ".join(paths[:10]) + (" and {} more".format(len(paths) - 10) if len(paths) > 10 else "")
-    return ("Files an unattended run must not change {}: {}. Review them; restoring them lets the run resume."
-            .format(what, shown))
+    message = ("Files an unattended run must not change {}: {}. Review them; restoring them lets the run resume."
+               .format(what, shown))
+    if after_bind:
+        message += (" If a `devteam bind`, `sync` or `update` changed these files, the run cannot be resumed: "
+                    "start a new one.")
+    return message
 
 
 def _inputs_exposed(seams, data, root):

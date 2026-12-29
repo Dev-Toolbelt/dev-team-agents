@@ -23,7 +23,8 @@ from test_workflow import INPUTS, FakeSeams  # noqa: E402
 from test_workflow_standalone import Standalone  # noqa: E402
 
 from devteam import (  # noqa: E402
-    bind, global_plugins, jsonio, lock, output, paths, permissions, plugin_mcp, prefs, project, providers,
+    bind, global_plugins, jsonio, lock, output, paths, permissions, plugin_instructions, plugin_mcp, prefs, project,
+    providers,
     run_baseline, versions, workflow,
 )
 
@@ -973,6 +974,30 @@ class ProjectInputsTest(UpdateCase):
                 self.assert_refused(*self.settled(
                     "off-" + provider, provider, before=self.plugins_on, during=lambda r: set_plugins(r, False)))
 
+    def test_a_leftover_entry_of_a_provider_not_bound_here_vouches_for_nothing(self):
+        """A teammate's committed config holds the plugin; the step then turns it on here."""
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+        donors = {}
+        for provider in providers.ALL_PROVIDERS:
+            donor, project_id = self.bound("donor-" + provider, provider)
+            self.plugins_on(donor, project_id)
+            donors[provider] = donor
+        for provider in providers.ALL_PROVIDERS:
+            for other in providers.ALL_PROVIDERS:
+                if other == provider:
+                    continue
+                for rel in (plugin_mcp.FILES[other], plugin_instructions.FILES[other]):
+                    if rel == plugin_instructions.FILES[provider]:
+                        continue  # the bound provider's own file
+                    with self.subTest(bound=provider, unbound=other, file=rel):
+                        text = (donors[other] / rel).read_text(encoding="utf-8")
+                        self.assertIn("codegraph", text)
+                        self.assert_refused(*self.settled(
+                            "left-{}-{}-{}".format(provider, other, Path(rel).name), provider,
+                            before=lambda root, _: write_files(root, {rel: text}),
+                            during=lambda root: set_plugins(root, True)))
+
     def test_plugins_on_before_the_run_keep_it_resumable(self):
         for provider in providers.ALL_PROVIDERS:
             self.require_tools(provider)
@@ -1079,7 +1104,7 @@ class DeadRunLockTest(UpdateCase):
 class StandaloneResumeAfterUpdateTest(Standalone):
     """A tool run with no project: ``--resume`` rebinds its folder itself, inside the engine."""
 
-    def resume(self, provider, during=None):
+    def resume(self, provider, during=None, between=None):
         missing = [tool for tool in TOOLS[provider] if shutil.which(tool) is None]
         if missing:
             self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
@@ -1092,6 +1117,8 @@ class StandaloneResumeAfterUpdateTest(Standalone):
         workflow.run(None, "logo-tool", provider, None, inputs=INPUTS, standalone=True, emit=events.append,
                      should_stop=stop, seams=seams.namespace)
         folder = Path(events[0]["path"])
+        if between:
+            between()
         UpdateCase.release_update(self)
         del events[:]
         result = workflow.run(folder, "logo-tool", provider, None, resume=True, emit=events.append,
@@ -1110,6 +1137,18 @@ class StandaloneResumeAfterUpdateTest(Standalone):
                 result, messages = self.resume(provider, during=lambda cwd: set_plugins(Path(cwd), True))
                 self.assertEqual(result["reason"], "failed", messages)
                 self.assertTrue(any("keeps its earlier protected-files baseline" in m for m in messages), messages)
+
+    def test_the_resume_follows_a_persona_the_user_turned_on_between_runs(self):
+        versions.install_from_tree(REPO_ROOT, version="9.9.8", force=True, make_current=True)
+        prefs.set_value("orchestrator_default", "false", "9.9.8")
+        for provider, rel in ORCHESTRATOR_FILE.items():
+            if rel is None:
+                continue
+            with self.subTest(provider=provider):
+                result, messages = self.resume(
+                    provider, between=lambda: prefs.set_value("orchestrator_default", "true", "9.9.8"))
+                self.assertEqual(result["reason"], "completed", messages)
+                self.assertIn('"agent"', (self.folders()[0] / rel).read_text(encoding="utf-8"))
 
 
 class ResumeAfterUpdateTest(StoreTestCase):
