@@ -157,6 +157,13 @@ MORE = [
 ]
 
 
+#: A list or an expression after ``@(`` or ``(`` is read as a whole; ``{p}`` is the bare sprint command.
+GROUPED = [
+    "claude @('-p', '{p}')", "& claude @('-p', '{p}')", "& claude @(\n  '-p',\n  '{p}'\n)",
+    "claude @('-p','{p}')", "claude -p (Write-Output '{p}')", "claude -p (echo '{p}')", "& (Get-Command claude).Source @('-p', '{p}')",
+]
+
+
 def _session_call(provider, tool, field, prompt):
     payload = {"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {field: prompt}}
     if provider == "codex":
@@ -254,6 +261,17 @@ class DecisionTest(support.HookCase):
                 command = launch.replace("{p}", prefix + "sprint app 1")
                 with self.subTest(provider=provider, command=command):
                     self.assertIn("would arm", self.refusal(_bash(provider, command)))
+
+    def test_a_grouped_argument_is_read_whole_unless_it_reads_a_file(self):
+        for provider in providers.ALL_PROVIDERS:
+            prompt = autopilot.TYPED_PREFIX[provider] + "sprint"
+            for launch in GROUPED:
+                command = launch.replace("{p}", prompt)
+                with self.subTest(provider=provider, command=command):
+                    self.assertIn("would arm", self.refusal(_bash(provider, command)))
+            command = "claude -p (Get-Content '{}')".format(prompt)
+            with self.subTest(provider=provider, command=command):
+                self.assertEqual(self.refusal(_bash(provider, command)), "")
 
     def test_the_claude_powershell_tool_is_judged(self):
         call = _bash("claude", "Start-Process claude -ArgumentList '-p','/devteam:sprint app'")

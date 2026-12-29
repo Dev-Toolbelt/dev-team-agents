@@ -1745,6 +1745,8 @@ _PS_COMMAND_OF = re.compile(r"(?:get-command|gcm)\s+(?:-name\s+)?(\S+)(?:\s+\.(?
 _PS_MEMBER = re.compile(r"\.(?:source|path)\Z", re.I)
 _PS_PIPE_BREAK = re.compile(r"\|[ \t]*\n")
 _PS_ECHOES = ("echo", "write", "write-output")
+#: Commands in ``( … )`` whose words name a file or a pattern, not what the launcher receives.
+_PS_FILE_READS = ("get-content", "gc", "cat", "type", "select-string", "sls")
 _CMD_SWITCHES = ("/c", "/k", "//c", "//k")
 #: Options of the ``wt`` and ``wsl`` wrappers that take a value, and words before the program they run.
 _WRAPPER_VALUES = ("-d", "--distribution", "-u", "--user", "--cd", "-p", "--profile", "--title", "--startingdirectory")
@@ -1866,7 +1868,10 @@ def _ps_launch_arms(command, depth=0):
                 return True
         fed = piped.setdefault(call.pipeline, [])
         if name in _LAUNCHERS:
-            args = words[1:] + (following[:1] if call.grouped else [])
+            reads = following[:1] and following[0].lower() in _PS_FILE_READS
+            # The items of a list carry their commas: `'-p','x'` is one word, `'x',` ends in one.
+            grouped = following if call.grouped and not reads else []
+            args = words[1:] + [part for word in grouped for part in pwsh._list_parts(word)]
             if (_launcher_prompt_arms(name, args) or any(_ps_variable(a) in armed for a in args)
                     or any(arms(t) for t in fed)):
                 return True
@@ -1883,7 +1888,10 @@ def _ps_launch_arms(command, depth=0):
                     return True
         if call.name in ("get-command", "gcm") and k + 1 < len(found) and found[k + 1].pipeline == call.pipeline:
             rest = following[1:] if following[:1] and _PS_MEMBER.match(following[0]) else following
+            if rest[:1] == ["@"]:  # `… @(…)`: the list is the statement after
+                rest = found[k + 2].raw if k + 2 < len(found) else []
             launchers = [n for n in map(_program_name, call.args) if n in _LAUNCHERS]
+            rest = [part for word in rest for part in pwsh._list_parts(word)]
             if rest and launchers and _launcher_prompt_arms(launchers[0], rest):
                 return True
         if name in _PS_ECHOES:
