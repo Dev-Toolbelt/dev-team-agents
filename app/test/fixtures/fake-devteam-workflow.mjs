@@ -240,6 +240,8 @@ switch (args[1]) {
     }
     if (kind === 'die') process.exit(1);
     if (kind === 'clear') ended({ status: 'clear', round: 1 });
+    // A check that failed for something the app can repair.
+    else if (kind === 'harness') ended({ status: 'failed', round: 0, message: 'Codex cannot read devteam folders', repair: 'store-access' });
     else if (kind === 'failed') ended({ status: 'failed', round: 0, message: 'Not signed in', signin: 'claude login' });
     else ended({ status: 'questions', round: 1, questions: [{ n: 1, id: 'logo-kit.q1', step: 'logo-kit', text: 'Which colors?', recommended: 'Blue' }] });
     process.exit(0);

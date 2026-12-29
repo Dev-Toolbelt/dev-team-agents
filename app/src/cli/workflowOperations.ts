@@ -51,7 +51,7 @@ import type {
   WorkflowSubstepStatus,
   WorkflowVisibility,
 } from '../shared/api.js';
-import { WORKFLOW_HISTORY_LIMITS, WORKFLOW_INPUT_LIMITS, WORKFLOW_NOTES_MAX } from '../shared/api.js';
+import { repairKind, WORKFLOW_HISTORY_LIMITS, WORKFLOW_INPUT_LIMITS, WORKFLOW_NOTES_MAX, type RepairKind } from '../shared/api.js';
 import { CLARIFY_ITEM_ID, CLARIFY_QUESTION_MAX, CLARIFY_RECOMMENDED_MAX, CLARIFY_ROUND_CAP, isPlainText } from '../shared/clarify.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { folderProblem } from './onboardingOperations.js';
@@ -288,6 +288,12 @@ export function parseWorkflowPreflight(body: Record<string, unknown>): WorkflowP
   return { ready: body['ready'], checks };
 }
 
+/** `repair` spread into a document: present only for the value this app knows. */
+function repairField(raw: unknown): { readonly repair?: RepairKind } {
+  const repair = repairKind(raw);
+  return repair !== undefined ? { repair } : {};
+}
+
 function recordStep(raw: unknown): WorkflowRecordStep | string {
   if (!isRecord(raw)) return 'a step is not an object';
   const stepId = id(raw['id']);
@@ -307,6 +313,7 @@ function recordStep(raw: unknown): WorkflowRecordStep | string {
     started_at: started,
     finished_at: finished,
     message: text(raw['message']),
+    ...repairField(raw['repair']),
     ...(choices !== undefined ? { choices } : {}),
     ...(preview !== undefined ? { preview } : {}),
     events: storedEvents(raw['events'], stepId),
@@ -596,6 +603,7 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
         started_at: started,
         finished_at: finished,
         message: message(raw['message']),
+        ...repairField(raw['repair']),
       };
     }
     case 'substep': {
@@ -654,6 +662,7 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
         failed_step: id(raw['failed_step']),
         ...(written !== undefined ? { written } : {}),
         ...(cause !== undefined ? { stop_cause: cause } : {}),
+        ...repairField(raw['repair']),
       };
     }
     default:
@@ -1201,6 +1210,7 @@ export type ClarifyEvent =
       readonly signin: string | null;
       /** The session's own explanation of a failure. Absent when the CLI sent none. */
       readonly answer?: string;
+      readonly repair?: RepairKind;
     };
 
 const CLARIFY_STATUSES = ['clear', 'questions', 'cap-reached', 'failed', 'stdin-closed'] as const;
@@ -1260,7 +1270,7 @@ export function parseClarifyEvent(raw: Record<string, unknown>): ClarifyEvent | 
       }
       const signin = typeof raw['signin'] === 'string' && SIGNIN_COMMAND.test(raw['signin']) ? raw['signin'] : null;
       const answer = clarifyExplanation(raw['answer']);
-      return { event: 'clarify-end', status, round, questions, message: streamRefusal({ error: raw['message'] }), signin, ...(answer !== undefined ? { answer } : {}) };
+      return { event: 'clarify-end', status, round, questions, message: streamRefusal({ error: raw['message'] }), signin, ...(answer !== undefined ? { answer } : {}), ...repairField(raw['repair']) };
     }
     default:
       return null;

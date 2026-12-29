@@ -137,6 +137,9 @@ import type {
   ToolStatus,
   UnbindReport,
   UpdateCheck,
+  StoreAccessProblem,
+  StoreAccessReport,
+  StoreAccessState,
   UpdateReport,
   UpgradePlan,
   UpgradeReport,
@@ -312,6 +315,8 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   // ADR-0076: removes the core versions no project uses. Run by `main/storeGc.ts` in the
   // background with `--apply`; which versions stay is decided by the CLI's keep-set alone.
   ['store', 'gc'],
+  // Grants Codex's Windows sandbox read access to devteam's folders. Run only as `--repair`, after a confirmation.
+  ['store', 'access'],
   // ADR-0078: the update banner. `update` installs a release, moves `current` and syncs every
   // unpinned project (`compat.MUTATING`), and runs only from the banner's button. `update
   // --check` only reads GitHub and runs when the app starts and on an `update.available` click;
@@ -340,6 +345,13 @@ export const GATED_TIMEOUT_MS = 5 * 60_000;
  * wedged download ends.
  */
 export const TOOLS_INSTALL_TIMEOUT_MS = 30 * 60_000;
+
+/** Deadline for `store access --repair`: it walks access lists, runs the sandbox and may wait on a Windows approval prompt. */
+export const STORE_ACCESS_TIMEOUT_MS = 15 * 60_000;
+
+function isStoreAccessArgv(args: readonly string[]): boolean {
+  return args[0] === 'store' && args[1] === 'access';
+}
 
 function isToolsInstallArgv(args: readonly string[]): boolean {
   return args[0] === 'tools' && args[1] === 'install';
@@ -507,6 +519,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'tools list': { operands: 0, flags: {} },
   'tools install': { operands: 0, flags: {} },
   'store gc': { operands: 0, flags: { '--apply': 'bare' } },
+  'store access': { operands: 0, flags: { '--repair': 'bare' } },
   // ADR-0078. No `--ref`, `--force` or `--sha256`: the app installs the newest release only.
   update: { operands: 0, flags: { '--check': 'bare' } },
   ...ACCOUNT_SHAPES,
@@ -735,7 +748,13 @@ export async function run<T>(
   // keeps `invokeDevteam`'s default.
   const timeoutMs =
     context.timeoutMs ??
-    (isToolsInstallArgv(args) ? TOOLS_INSTALL_TIMEOUT_MS : isGatedArgv(args) ? GATED_TIMEOUT_MS : undefined);
+    (isToolsInstallArgv(args)
+      ? TOOLS_INSTALL_TIMEOUT_MS
+      : isStoreAccessArgv(args)
+        ? STORE_ACCESS_TIMEOUT_MS
+        : isGatedArgv(args)
+          ? GATED_TIMEOUT_MS
+          : undefined);
   // Protect the actual execution, not the earlier async context lookup. A context can
   // have been resolved before the updater reserved exclusivity. Finite read calls also
   // drain because replacing the CLI may replace modules they have not imported yet.
@@ -1053,6 +1072,56 @@ export function asStoreGcReport(body: Record<string, unknown>): StoreGcReport | 
 /** Removes the core versions no project uses (ADR-0076). The CLI decides which ones. */
 export function collectOldVersions(context: CliContext): Promise<OperationResult<StoreGcReport>> {
   return run(context, ['store', 'gc', '--apply'], asStoreGcReport);
+}
+
+const STORE_ACCESS_STATES: readonly StoreAccessState[] = ['granted', 'already-readable', 'repaired', 'not-applicable', 'missing', 'unreadable', 'unverified', 'failed', 'not-set-up'];
+
+/** The CLI's sentence as plain bounded text: line breaks stay, any other control or format character goes. */
+function accessText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const plain = value.replace(/[^\P{Cc}\n]|\p{Cf}/gu, ' ').trim().slice(0, 2_000);
+  return plain === '' ? null : plain;
+}
+
+/** How many problems of one list the app keeps, above what the CLI sends. */
+const STORE_ACCESS_PROBLEM_LIMIT = 40;
+
+/** The `problems` and `problem_count` of the core or of `tool_folders`. Absent or odd entries are left out, never a refusal. */
+function accessProblems(source: unknown): { readonly problems: readonly StoreAccessProblem[]; readonly count: number } {
+  if (!isRecord(source)) return { problems: [], count: 0 };
+  const listed = Array.isArray(source['problems']) ? (source['problems'] as unknown[]).slice(0, STORE_ACCESS_PROBLEM_LIMIT) : [];
+  const problems: StoreAccessProblem[] = [];
+  for (const entry of listed) {
+    if (!isRecord(entry) || typeof entry['path'] !== 'string' || typeof entry['reason'] !== 'string') continue;
+    const path = entry['path'].replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 500);
+    if (path !== '') problems.push({ path, reason: entry['reason'].slice(0, 64) });
+  }
+  const count = source['problem_count'];
+  return { problems, count: typeof count === 'number' && Number.isInteger(count) && count > problems.length ? count : problems.length };
+}
+
+export function asStoreAccessReport(body: Record<string, unknown>): StoreAccessReport | string {
+  const state = STORE_ACCESS_STATES.find((known) => known === body['state']);
+  if (state === undefined) return 'no known `state`';
+  if (typeof body['changed'] !== 'boolean') return 'no boolean `changed`';
+  for (const key of ['detail', 'fix'] as const) {
+    if (body[key] !== null && typeof body[key] !== 'string') return `\`${key}\` is neither a string nor null`;
+  }
+  const core = accessProblems(body);
+  const tools = accessProblems(body['tool_folders']);
+  return {
+    state,
+    changed: body['changed'],
+    detail: accessText(body['detail']),
+    fix: accessText(body['fix']),
+    problems: [...core.problems, ...tools.problems],
+    problemCount: core.count + tools.count,
+  };
+}
+
+/** Restores Codex's read access to devteam's folders. The argv is fixed: nothing about it comes from a caller. */
+export function repairStoreAccess(context: CliContext): Promise<OperationResult<StoreAccessReport>> {
+  return run(context, ['store', 'access', '--repair'], asStoreAccessReport);
 }
 
 /**

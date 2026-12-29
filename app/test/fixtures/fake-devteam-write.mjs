@@ -22,7 +22,7 @@
  * `test/ipc.test.ts` can assert on `result.data`, not only on `result.command`.
  */
 
-import { readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 const rawArgs = process.argv.slice(2);
 const args = [...rawArgs];
@@ -622,6 +622,28 @@ switch (command) {
       quarantined_to: '/store/quarantine/x',
     });
     process.exit(0);
+    break;
+  }
+
+  // `store access --repair`. A test picks the answer with `store-access-fixture.json` in the working directory
+  // (`{body?, exit?, delayMs?, oldCli?}`); every call's argv is appended to `store-access.log` beside it.
+  case 'store': {
+    appendFileSync('store-access.log', `${JSON.stringify(args)}\n`);
+    const wanted = existsSync('store-access-fixture.json') ? JSON.parse(readFileSync('store-access-fixture.json', 'utf8')) : {};
+    if (wanted.oldCli) {
+      // An older CLI's argparse: exit 2, the error document.
+      emit({ ok: false, error: "invalid choice: 'access'", exit_code: 2 });
+      process.exit(2);
+    }
+    const body = wanted.body ?? {
+      ok: true, state: 'repaired', core: '/store/core', group: 'CodexSandboxUsers', changed: true,
+      problems: [], problem_count: 0, detail: 'The sandbox read the devteam harness in core.', fix: null,
+      tool_folders: { state: 'repaired', paths: [], changed: true, problems: [], problem_count: 0 },
+    };
+    setTimeout(() => {
+      emit(body);
+      process.exit(wanted.exit ?? 0);
+    }, wanted.delayMs ?? 0);
     break;
   }
 

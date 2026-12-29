@@ -100,6 +100,7 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
       started_at: stored?.started_at ?? null,
       finished_at: stored?.finished_at ?? null,
       message: stored?.message ?? null,
+      ...(stored?.repair !== undefined ? { repair: stored.repair } : {}),
       substeps: [],
       findings: [],
     };

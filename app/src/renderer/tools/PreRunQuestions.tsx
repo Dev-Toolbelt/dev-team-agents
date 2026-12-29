@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Play, RefreshCw, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,8 @@ import { CLARIFY_ANSWER_MAX, CLARIFY_ROUND_CAP, hasMarker } from '../../shared/c
 import type { SectionState } from '../newProject/intakeModel.js';
 import { SectionProblems } from '../newProject/SectionProblems.js';
 import { SectionTitle } from '../newProject/SectionTitle.js';
+import { useCopy } from '../newProject/copy.js';
+import { RepairAccess } from '../RepairAccess.js';
 import { canCheckAgain, isChecking, markerField, type ClarifyState } from './clarifyModel.js';
 import { useToolsCopy } from './copy.js';
 
@@ -46,6 +48,9 @@ function sectionState(state: ClarifyState): SectionState {
  */
 export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecommendation, onCheckAgain, onRunAnyway, onCancel, onDismiss, onRetry }: PreRunQuestionsProps) {
   const COPY = useToolsCopy().intake.clarify;
+  // The problem box's own button asks again after a failure: what a repair points at.
+  const recheckLabel = useCopy().intake.checks.recheck;
+  const [repairing, setRepairing] = useState(false);
   const headingId = useId();
   const checking = isChecking(state);
   const showFields = state.fields.length > 0;
@@ -152,10 +157,12 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
       <SectionProblems
         problems={failure}
         onRecheck={onRetry}
+        recheckDisabled={repairing}
         checking={false}
         onOpenIntegrations={undefined}
         renderDetail={explanation !== undefined ? () => <Explanation text={explanation} /> : undefined}
       />
+      {state.phase === 'failed' && state.failure?.repair === 'store-access' ? <RepairAccess nextAction={recheckLabel} onRunningChange={setRepairing} /> : null}
 
       {state.phase === 'questions' || state.phase === 'cap-reached' ? (
         <div className="flex flex-wrap items-center gap-2">

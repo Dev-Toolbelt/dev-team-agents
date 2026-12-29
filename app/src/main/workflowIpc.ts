@@ -67,6 +67,7 @@ import {
   type ToolClarifyActivity,
   type ToolClarifyAnswers,
   type ToolClarifyOutcome,
+  type RepairKind,
   type ToolPreflightRequest,
   type ToolDestination,
   type ToolRequest,
@@ -571,7 +572,13 @@ export function clarifyOutcome(
   end: { readonly kind: string; readonly stderr?: string; readonly detail?: string },
   refusal: string | null,
 ): ToolClarifyOutcome {
-  const failed = (message: string, signin: string | null = null, answer?: string): ToolClarifyOutcome => ({ status: 'failed', message, signin, ...(answer !== undefined ? { answer } : {}) });
+  const failed = (message: string, signin: string | null = null, answer?: string, repair?: RepairKind): ToolClarifyOutcome => ({
+    status: 'failed',
+    message,
+    signin,
+    ...(answer !== undefined ? { answer } : {}),
+    ...(repair !== undefined ? { repair } : {}),
+  });
   if (ended !== null) {
     switch (ended.status) {
       case 'clear':
@@ -581,7 +588,7 @@ export function clarifyOutcome(
         // A round that "has questions" and lists none is not a result the intake can show.
         return ended.questions.length > 0 ? { status: ended.status, round: ended.round, questions: ended.questions } : failed(tx('dialog.clarify.unreadable'));
       case 'failed':
-        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin, ended.answer);
+        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin, ended.answer, ended.repair);
       case 'stdin-closed':
         return { status: 'cancelled' };
     }
