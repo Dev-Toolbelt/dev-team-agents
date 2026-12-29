@@ -61,7 +61,7 @@ tables at the end give the split, item by item; some older rows still describe t
 first release.
 
 **The app exists. Its Windows build is unsigned. Its macOS build is signed and notarised on the
-maintainer's Mac, by a release path that has only run as a dry run.** `app/` holds the Electron client
+maintainer's Mac, by a release path first used for app-v0.15.1.** `app/` holds the Electron client
 ([ADR-0015](../docs/development/adrs/0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md)).
 `npm run dist:mac` builds a universal `Dev Team Agents.app` inside a `.dmg` on a Mac. That local build is not a
 release. Nothing in the tree is the artifact (`app/.gitignore` excludes `dist/` and `release/`), and no CI job runs
@@ -105,7 +105,8 @@ earlier version of this file said "on every push" in four places; it was simply 
 `release.yml` is written so that once the items below exist, a tag push publishes what it
 can with no further code change: `vX.Y.Z` for the framework and the CLI channels, and
 `app-vX.Y.Z` for the desktop app. For an app tag, the Mac files must already be in the
-draft release (§ The macOS app). The app jobs in their current form have never run on GitHub — read
+draft release (§ The macOS app). The app jobs ran for app-v0.15.1 without production
+Windows signing — read
 § What is unverified before relying on any line of it.
 
 ### One-time: repository settings (Settings of `Dev-Toolbelt/dev-team-agents`)
@@ -470,8 +471,10 @@ This is the only procedure for an app release. `app/README.md` § Direct-downloa
 
 **Status.** Two `--dry-run`s of version 0.14.0 passed on 2026-12-28. The second (432 seconds) ran the script
 with every check listed below: signature, notarisation, stapled ticket, Gatekeeper, team, bundle id and version
-for the dmg app and the zip app, and `mac_release.py verify`. The zip app also started. Nothing was uploaded. Still never run: a real upload to a draft, and the
-new `release.yml` jobs on GitHub. The first real release made this way is the first test of both.
+for the dmg app and the zip app, and `mac_release.py verify`. The zip app also started.
+The first real release made this way is app-v0.15.1, published on 2026-12-29 from commit `eb8a20d`
+([run 52525242140](https://github.com/Dev-Toolbelt/dev-team-agents/actions/runs/52525242140)). Its build and
+upload took about 11 minutes, and the published Mac files have the SHA-256 values of the local build.
 
 Run the script from the repository root. It needs `gh` signed in and a Node version that matches
 `app/.nvmrc`. It takes a version and an optional commit (default `HEAD`):
@@ -592,6 +595,9 @@ Each step is its own command. The gate comes first, then `main`, then the tag. D
    bash helpers/mac-release.sh <version> <commit>
    ```
 
+   **Keep the Mac unlocked until the script ends.** On 2026-12-29 `notarytool` did not find its profile while
+   the screen was locked, and the script stopped before the build.
+
    `<version>` must equal `app/package.json`'s `version` at `<commit>`. The script creates the draft
    release `app-v<version>` if it does not exist, uploads the dmg, the zip and `latest-mac.yml`, and
    uploads `mac-build.json` last. It never creates the tag.
@@ -622,6 +628,7 @@ Each step is its own command. The gate comes first, then `main`, then the tag. D
 | 2, push refused | The hook has no pass for the tree, or its own files are missing | If it reports missing files, run `bash helpers/mac-gate.sh install`. Otherwise run the gate again |
 | 3, CI not green | The script says CI on `main` is not green for the commit | Open the failed job in the CI run. Fix it on `main`, then start again at step 1 |
 | 4, precondition | The commit is not on `origin/main`, or there is no gate pass | Go back to the step the message names |
+| 4, "the notarytool profile … does not work" | `notarytool` did not find the profile. A locked screen can cause this even when the profile exists | Unlock the Mac and run the script again. Create the profile again only if it still fails |
 | 4, tag conflict | `app-v<version>` already points at another commit | Do not move the tag. Bump the version |
 | 4, build, signing, notarisation or verification | The script stops. Nothing is uploaded | Fix the cause and run the script again |
 | 4, upload stops half way | `mac-build.json` is missing from the draft | Run the script again. It replaces the files in the draft |
@@ -687,10 +694,8 @@ No job and no script reads `MAC_CSC_*` or `APPLE_*`.
   environment variables and an empty `HOME`. That is not a sandbox. The packaging step runs with the real
   `HOME`, because the login keychain is found through it.
 - **Every app release depends on this Mac**, its keychain and the certificate backup.
-- **A real upload through `helpers/mac-release.sh` and the new `release.yml` jobs have not run.** The 2026-12-28
-  `--dry-run` of 0.14.0 did packaging, signing, notarisation and verification. The published app-v0.14.0 was
-  signed and notarised by the former CI job. The plan is in
-  [the plan](../docs/development/plan-macos-off-ci.md): the dry run is its step 16, and the first real release is step 18.
+- **Not tested yet:** an installed 0.15.0 updating itself to 0.15.1, and the recovery paths on GitHub, such as
+  "Re-run failed jobs" after a failed `app-publish`.
 
 ### When this Mac is unavailable
 
@@ -989,8 +994,8 @@ belong in this table.
 | `brew install` from a **published tap** | There is no `homebrew-devteam` tap repository. `verify-formula-locally.sh` removes the *tap-less* obstacle: Homebrew 7 rejects a formula file that is **not inside a tap** ("Homebrew requires formulae to be in a tap"), and separately disables `brew audit <path>` outright in favour of `brew audit <name>`, and refuses to load a formula from an untrusted tap. So the script creates a throwaway tap, trusts it inside a sandboxed `trust.json`, and installs from a path **inside that tap** — `brew install --build-from-source <tap>/Formula/devteam.rb` is a file-path install and it works, because the path is in a tap. What that cannot reach is the published path: nobody has ever run `brew tap` against a real repository and installed this formula from it |
 | `brew install` of a **real release tarball** | The formula's `url` and `sha256` are still placeholders, and no release tarball exists for any digest to describe. The local verification installs from `git archive … HEAD` — committed sources, the same file layout but not the same bytes GitHub's codeload serves. Worth naming precisely, because it is the gap inside the gap: the recorded run packaged **committed** sources while testing a formula copy whose own edits were **uncommitted**, so what was installed and what was audited did not come from the same tree state. `release.yml`'s formula check installs from the real tarball, so it covers the codeload half on every tag |
 | `release.yml` itself running end to end | It ran on v2.51.0: the bump, the `macos-latest` verification, the tap publish, the Windows CLI installers and the CLI's winget manifests passed. The rewrite logic lives in `bump-homebrew-formula.sh` with its tests. The install has since moved to `ubuntu-latest` (ADR-0134), where the verify script passed against v2.60.1 in a temporary workflow; the job itself first runs there at the next tag. It gates the tap: `publish-homebrew-tap` needs it, and no PR is opened |
-| macOS signing and notarisation through `helpers/mac-release.sh` | Partly run. The second `--dry-run` of 0.14.0 on 2026-12-28 passed packaging with electron-builder 26.17.0 (the version in `app/package-lock.json`), Developer ID signature, notarisation, stapling, Gatekeeper for the dmg and the zip, and `mac_release.py verify`. Not run: the upload to a draft, and a real release. The published app-v0.14.0 was signed and notarised by the former CI job with the `APPLE_API_*` secrets. |
-| The `app-*` jobs and the `winget-*` jobs | Never executed. Specifically unconfirmed: that `winget` exists on `windows-latest` and validates ManifestVersion 1.10.0; that `winget validate` accepts the `PackageDependencies` shape; that the Homebrew on the `ubuntu-latest` image is >= 7; that `choco install nsis --version 3.13.0` resolves; the draft-then-publish flow against the immutable-releases setting; the `CODE_SIGNED` stamp; the unpinned `actions/setup-node@v4` (the other actions are SHA-pinned) |
+| macOS signing and notarisation through `helpers/mac-release.sh` | Run for app-v0.15.1 on 2026-12-29: build, upload to the draft and publication. Before it, the second `--dry-run` of 0.14.0 on 2026-12-28 passed packaging with electron-builder 26.17.0 (the version in `app/package-lock.json`), Developer ID signature, notarisation, stapling, Gatekeeper for the dmg and the zip, and `mac_release.py verify`. Not tested: an installed 0.15.0 updating itself to 0.15.1. |
+| The `app-*` jobs and the `winget-*` jobs | The app jobs passed for app-v0.15.1 ([run 52525242140](https://github.com/Dev-Toolbelt/dev-team-agents/actions/runs/52525242140)): the Mac collection, the check of the update key against its secret, unsigned Windows installers, draft-then-publish and the cask render. The app's winget job was skipped. Still unconfirmed: that `winget` exists on `windows-latest` and validates ManifestVersion 1.10.0; that `winget validate` accepts the `PackageDependencies` shape; that the Homebrew on the `ubuntu-latest` image is >= 7; that `choco install nsis --version 3.13.0` resolves; the draft-then-publish flow with immutable releases turned on (they are off); the `CODE_SIGNED` stamp of the Windows job; the unpinned `actions/setup-node@v4` (the other actions are SHA-pinned) |
 | `brew audit --cask` on the rendered cask | Not run anywhere: the render job checks `ruby -c` only. Run it on the tap once a notarised cask exists |
 | The app's own signing banner | `app/src/main/build-info.ts` keeps `CODE_SIGNED = false` in the committed file. The Mac path (`helpers/mac-release.sh`) and the Windows job flip it in their own working copy for a credentialed build. |
 | `brew audit --cask` / any install of `devteam-app.rb` | The app now exists and builds, so the reason has moved: app-v0.14.0 has a published dmg from a build that was signed and notarised, but the cask has not been rendered into the tap or audited against it. An unsigned local build cannot stand in — `brew audit --cask` verifies a Developer ID signature and a notarisation ticket, which an ad-hoc-signed build does not have, so the audit's correct verdict on it is *reject*. The template cask in this directory still points at a 404 and carries `sha256 "NO_RELEASE_SHA256_DOES_NOT_EXIST_YET"`. **Static checking is not blocked, and is not clean:** `brew style` on the cask reports four genuine cask-cop findings today (`Cask/StanzaOrder` ×2, `Cask/StanzaGrouping`, `Cask/ArrayAlphabetization`), all unfixed — see § Verification. What is no longer unverified: the macOS floor and the bundle id, both now read off `app/electron-builder.yml` and the pinned Electron's `Info.plist` rather than guessed |

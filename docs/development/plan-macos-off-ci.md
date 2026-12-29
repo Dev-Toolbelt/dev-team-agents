@@ -1,6 +1,7 @@
 # Plan — macOS off CI, a local Mac gate and a locally built dmg
 
-**Status:** Approved on 2026-12-27, both phases.
+**Status:** Approved on 2026-12-27, both phases. Finished on 2026-12-29 with app-v0.15.1, the first app release made this way.
+What to do with the Apple secrets in GitHub is still the user's decision (ADR-0136, open question 1).
 
 **Approval covers** local work, commits on `ci/macos-off-ci` and in-scope review fixes. Every push, merge,
 tag, release and hook installation is asked separately.
@@ -231,7 +232,7 @@ Steps with the same Par. letter run at the same time. `---` waits for the steps 
 **Phase 2**
 
 - [ ] No workflow uses a macOS runner, and the test has no exception
-- [ ] The dry run gives a dmg that `verify-mac-notarised.sh` accepts
+- [x] The dry run gives a dmg that `verify-mac-notarised.sh` accepts
 - [ ] A missing Mac build, a wrong digest or another commit blocks publication
 
 **Both**

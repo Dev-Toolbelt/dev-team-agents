@@ -134,7 +134,7 @@ signing identity and the `notarytool` profile are still required. The files stay
 - The Windows build and its signing do not change, and the cask job only takes its input from the new job.
 - An unsigned Windows build still makes the release a pre-release (ADR-0027).
 
-## Not tested yet
+## Test evidence
 
 The tests run the manifest checks on real files, and `mac-release.sh` with fake Apple tools and a fake `gh`.
 
@@ -143,12 +143,19 @@ Rehearsal evidence: two `--dry-run`s of version 0.14.0 passed on 2026-12-28. The
 new caches, and the signature, notarisation, ticket, Gatekeeper, team, bundle id and version checks passed for the dmg app and the zip
 app. Nothing was uploaded. These are steps 16 and 17 of `docs/development/plan-macos-off-ci.md`.
 
-Still not run:
+**First real release: app-v0.15.1, published on 2026-12-29 from commit `eb8a20d`.** The script built, signed, notarised and verified the dmg
+and zip apps in about 11 minutes and uploaded them to the draft. After the tag push, [run 52525242140](https://github.com/Dev-Toolbelt/dev-team-agents/actions/runs/52525242140)
+collected the Mac files, built the Windows installers and published the release. The published Mac files have the SHA-256 values of the
+local build, `mac-build.json` is gone, and "Latest" stayed v2.61.0. It is a pre-release, because Windows is unsigned.
 
-- a real upload to a draft release;
-- the new jobs of `release.yml` on GitHub.
+The first attempt stopped before the build: `notarytool` did not find its profile while the Mac's screen was locked. The same profile
+worked after the unlock.
 
-Both first run with the first real app release made this way (step 18).
+Still not tested:
+
+- an installed 0.15.0 updating itself to 0.15.1;
+- the recovery paths on GitHub, such as "Re-run failed jobs" after a failed `app-publish`;
+- a release with production Windows signing.
 
 ## Open questions for the maintainer
 
@@ -156,7 +163,7 @@ Both first run with the first real app release made this way (step 18).
    build, and they stay a copy of the signing credentials outside the Mac. Whether to delete them is decided after a local release has worked and one restore of the certificate backup has been tested. The maintainer decides.
 2. **The repository's "Latest" release. Solved.** App releases are published with `--latest=false`, so GitHub does not mark an `app-v*`
    release as "Latest". `install.sh`, `devteam update` and the update check keep reading a `v*` release (ADR-0028, decision 7).
-   The risk is older than this ADR. The fix is in `app-publish`, not yet proven by a real release.
+   The risk is older than this ADR. app-v0.15.1 confirmed the fix: "Latest" stayed v2.61.0 after publication.
 
 ## Revisit when
 
