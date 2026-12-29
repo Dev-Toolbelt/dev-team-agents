@@ -37,6 +37,8 @@ async function open(state: NavigationState) {
   installBridge(bridge);
   render(<Shell environment={environment()} />);
   await screen.findByRole('navigation', { name: 'Sections' });
+  // Tabs are named once the project list loads, and `user.click(null)` clicks <body> without failing.
+  await screen.findByRole('tab', { name: /^project-1/ });
   return { bridge, user: userEvent.setup() };
 }
 
