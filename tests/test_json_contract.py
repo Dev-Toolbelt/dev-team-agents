@@ -75,6 +75,28 @@ class DiscoveryTest(unittest.TestCase):
                 "-- the walk is broken".format(" ".join(group)),
             )
 
+    def test_no_argument_reuses_the_dest_of_a_subcommand_on_its_path(self):
+        # Such an argument overwrites the parsed subcommand name, so the resolved command path comes out empty
+        # and the account gate, the client gate and the classification tables see no command.
+        clashes, seen = [], []
+
+        def walk(node, path, taken):
+            subparsers = None
+            for action in node._actions:
+                if action.dest in taken:
+                    clashes.append("{}: {}".format(" ".join(path), action.dest))
+                if isinstance(action, argparse._SubParsersAction):
+                    subparsers = action
+            clashes.extend("{}: default {}".format(" ".join(path), dest) for dest in set(node._defaults) & taken)
+            if subparsers is not None:
+                seen.append(subparsers.dest)
+                for name, child in subparsers.choices.items():
+                    walk(child, path + (name,), taken | {subparsers.dest})
+
+        walk(devteam_cli.build_parser(), (), frozenset())
+        self.assertIn("command", seen)
+        self.assertEqual(clashes, [])
+
     def test_every_leaf_has_a_handler(self):
         # `main()` calls `args.func(args, emitter)` unconditionally once a command
         # resolves to a leaf; a leaf with no handler would crash there regardless
