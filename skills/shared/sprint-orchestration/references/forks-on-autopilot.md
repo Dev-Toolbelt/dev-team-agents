@@ -66,6 +66,8 @@ For each ready sprint, in order:
    - delegate once more (step 1, a new grant);
    - on a second failure, park the sprint (§ 5, `defer` then `park`).
 
+   A child whose `start` the account gate refused follows § 8 instead.
+
 **Replacing a grant.** A new `delegate` for a branch replaces its unused grant (`issued`). It is refused
 with `child_live` only while the branch's child is `redeemed` or `started`. A child that never reached
 `started` blocks the new grant too. End it first with the revoke verb (§ 4, step 5), then delegate
@@ -96,8 +98,8 @@ as it is known.
    The result is `state: ended` for a started child (its run is stopped) or `revoked` for an unused or
    unstarted grant. Its commits stay. The verb refuses `no_such_delegation` for an unknown id and
    `delegation_not_live` for a grant that is already over. A child that had `started`: park the sprint
-   (§ 5). One that never did: delegate once more (§ 3, step 3) and park after a second failure. Never
-   delegate a parked sprint.
+   (§ 5). One that never did: delegate once more (§ 3, step 3) and park after a second failure. For an
+   account gate refusal, § 8 decides. Never delegate a parked sprint.
 
 ## 5. Act on a child's result
 
@@ -105,7 +107,7 @@ as it is known.
 |---|---|
 | `ended`, `result: done` | Verify (below). Then `devteam autopilot step <step id> --status done --commit <head_end> --run <run id>`. Then the dependents (§ 6) |
 | `ended`, other result (`blocked`, `stalled`, `budget-exhausted`, `expired`, `stopped`) | `devteam autopilot defer --kind <kind> --class C --question "…" --step <step id> --blocks <step id>… --run <run id> --json`, then `devteam autopilot park <step id> --entry <D-id> --blocks <dependent step id>… --run <run id> --json` (autopilot § Park). Read the child's `parked` row into the report |
-| `revoked` or `expired` before `started` | Delegate again (§ 3, step 3). A second failure parks the sprint |
+| `revoked` or `expired` before `started` | Delegate again (§ 3, step 3). A second failure parks the sprint. Exception: an account gate refusal (§ 8) |
 | `started` or `redeemed` | Keep waiting |
 
 Verify a `done` child before its step is marked:
@@ -170,6 +172,18 @@ delegated.
 | `delegated_head_moved` | `merge`, `push`, `draft-pr` | § 6: park the dependent. The parent does not push or open a PR for a branch that moved |
 | `child_run` | `merge`, `delegate` called with a child's run | The parent passed the wrong `--run`: repeat with its own run ID. In a child, `push` and `draft-pr` refuse `authorization_not_granted` |
 | `child_live` | `merge`, `push`, `draft-pr` | The branch, or the source's commits, belong to a live child. Wait for its `ended` row (§ 4), then repeat |
+
+**Account refusal at a child's `start`** (`details.gate: "account"`). The child's final message reports
+it with the exit code, and its row stays `redeemed`, so read that message before any new `delegate`,
+an `expired` row included.
+
+| Exit code | Action |
+|---|---|
+| 1: lasting (signed out, trial ended, banned, invalid license) | Revoke the grant if still live, park the sprint, and do not delegate it or any sprint not yet started (each would be refused too: park them) |
+| Any other: temporary (3: an online check is needed, or the check could not run) | Revoke the grant if still live and delegate once more. A second failure parks only that sprint |
+
+In both cases keep waiting for running children, and in the report tell the user to run
+`devteam auth status`.
 
 ## 9. Push and draft PR
 

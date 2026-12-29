@@ -4,8 +4,8 @@
 **Status:** Accepted
 **Deciders:** user, dev-team-agents maintainers
 **Amends:** [ADR-0089](0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md) (section 5: a third way a session is armed), [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (one live run per branch and worktree), [ADR-0130](0130-attended-sprint-orchestration-forks-the-session-per-sprint-on-every-provider.md) (forks are no longer attended only, once a surface is enabled)
-**Relates to:** [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (sprint worktrees), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (additive JSON)
-**Applies to:** `scripts/lib/devteam/autopilot_delegation.py`, `scripts/lib/devteam/autopilot.py`, `scripts/lib/autopilot_guard.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `opencode/plugin/dev-team-agents.ts`
+**Relates to:** [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (sprint worktrees), [ADR-0029](0029-mandatory-accounts-owned-by-the-cli-licensed-through-a-signed-offline-entitlement.md) (the account gate), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (additive JSON)
+**Applies to:** `scripts/lib/devteam/autopilot_delegation.py`, `scripts/lib/devteam/autopilot.py`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/auth_gate.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `opencode/plugin/dev-team-agents.ts`
 
 ## Context
 
@@ -78,6 +78,21 @@ its live probe passed with the user. Codex CLI is unsupported (ADR-0130).
 10. **A live child schedules no prompt of its own:** `ScheduleWakeup`, `CronCreate`, `RemoteTrigger`,
     the scheduled-task create, run and update tools and Codex `automation_update` are refused.
 
+11. **The account gate (ADR-0029 SR-30)**, decided 2026-12-29:
+
+    | Verb | Account gate | Reason |
+    |---|---|---|
+    | `children` | Exempt | The parent's main session repeats it with `--wait`, unattended. It reads; its only write ends a child past its deadline |
+    | `delegate`, `delegate --revoke` | Exempt | It acts only on a live parent run whose own `start` passed the gate, on branches that `start` listed, within that run's hard maximum (24 h at most), from the run's main session with a hook claim. It does not check the chosen deadline (`until`): a grant issued past it is already expired and is not redeemed. The gate matches the command path, not arguments, and the parent must always be able to stop a child |
+    | `surfaces` | Gated | Attended pre-flight |
+    | The child's own `start` | Gated | Every new run passes one check |
+
+    **Limit.** In `enforce`, when the check refuses during the night, children already running finish and
+    are integrated, and a sprint not yet started is refused at its child's `start`, after the fork was
+    launched. A lasting refusal (exit 1: signed out, trial ended, banned, invalid license) parks that
+    sprint and every one not yet started. Any other exit (3: an online check is needed, or the check could
+    not run) is retried once, and a second failure parks only that sprint.
+
 ## Threat model
 
 | Threat | Answer |
@@ -130,3 +145,5 @@ fence; probe 6 covers a parent stopped midway, where its live children end fence
 | One shared run for the parent and every child | The run is bound to one session; sharing it would make the Stop gate, pause, permission denial and the log ambiguous, and any child could use the parent's authorizations |
 | Extend the unattended `sprint-run` admission to every provider | It needs hook receipts and lineage events the hosts may not deliver (ADR-0130) |
 | Only the parent runs on autopilot, children attended | A child waits at its first question, so nothing finishes overnight |
+| Also exempt a delegated child's `start` from the account gate (point 11) | The gate would depend on autopilot records, which changes SR-30, and a blocked account could start new runs until the parent's deadline |
+| Exempt only `children` from the account gate (point 11) | A sprint would be refused before its fork is launched, but a blocked parent could not revoke a child |
