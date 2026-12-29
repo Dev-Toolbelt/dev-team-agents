@@ -40,6 +40,9 @@ devteam autopilot start --path <WORKTREE_PATH> --plan <sprint file path> --comma
 - If `start` is refused, do no work. Report the error code (`details.reason`) and stop. The codes
   this route meets are `parent_inactive`, `delegation_invalid`, `delegation_mismatch` and
   `delegation_head_moved`, and `not_armed` when the grant did not reach this session.
+- An account refusal carries `details.gate: "account"`; its `details.reason`, when present, is the
+  account's state (for example `no_session`), not one of the codes above. Report both and the exit
+  code (`exit_code`), then stop.
 
 **Ids.** `start` returns `run_id` and `run.steps`, each with `id` ("1", "2", …) and `title`. Keep the
 map from task id to step id. Every later call takes `--run <run_id>`, the child's own run.

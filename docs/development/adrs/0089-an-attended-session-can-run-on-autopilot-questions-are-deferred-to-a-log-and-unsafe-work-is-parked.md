@@ -308,7 +308,7 @@ Their `--json` bodies are `{pushed: {remote, branch, refspec, head, push_url}, e
 of a command, and the Markdown report escapes `<!--`, `[//]:` and `[DEVTEAM:` so a logged string cannot pose
 as a marker. The account gate (ADR-0029) exempts the hook leaves, the leaves a running run calls,
 and `report`, which runs unattended at the run's end; `start`, `resume`, `list`, `show` and
-`resolve` are gated. Read and review ones work from the record alone, with no session: `report`
+`resolve` are gated (the delegation verbs: ADR-0135 point 11). Read and review ones work from the record alone, with no session: `report`
 (the morning report, in Markdown without `--json`), `list`, `show` and `resolve`. The plan's
 Interface Contract holds the fields; the `--json` output falls under the contract of ADR-0011 and
 ADR-0014.
@@ -405,7 +405,7 @@ them. Each is recorded in the section named.
    counting as the CLI, plus `git stash push`, `merge-base`, `--release` and `--publish`; the shape
    words also catch `git-push`, `git-merge`, `send-pack` and `http-push` (section 4).
 6. `report` is exempt from the account gate; `start`, `resume`, `list`, `show` and `resolve` are
-   gated (section 9).
+   gated (section 9). ADR-0135 point 11 later classified its delegation verbs.
 7. `merge` refuses `dirty_tree`, returns `merge_conflict` with `details.files`, and `git_failed`
    for any other failure (section 9).
 8. No-progress counts settled steps by high-water mark (section 4).
