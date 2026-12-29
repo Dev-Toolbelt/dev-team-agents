@@ -536,7 +536,9 @@ class AppFacingKeySetContractTest(StoreTestCase):
         },
         "store list": {"installed", "current", "pinned"},
         # ADR-0137: the same keys for the check, the repair and every state.
-        "store access": {"state", "core", "group", "changed", "problems", "problem_count", "detail", "fix"},
+        "store access": {"state", "core", "group", "changed", "problems", "problem_count", "detail", "fix",
+                         "tool_folders"},
+        "store access.tool_folders": {"state", "paths", "changed", "problems", "problem_count"},
         "catalog": {"version", "project_id", "counts", "malformed"},
         "catalog agents": {"version", "project_id", "agents", "count"},
         "catalog agents.record": {"name", "tier", "model", "description", "path", "version"},
@@ -974,7 +976,10 @@ class AppFacingKeySetContractTest(StoreTestCase):
         # Exit 1 is a well-formed answer here (the temporary core may not be granted), so no `_run_ok`.
         code, out, err = self.run_cli("store", "access", "--json")
         self.assertIn(code, (0, 1), err)
-        self._assert_exact_keys("store access", json.loads(out), self.EXPECTED["store access"])
+        payload = json.loads(out)
+        self._assert_exact_keys("store access", payload, self.EXPECTED["store access"])
+        self._assert_record_keys("store access.tool_folders", payload["tool_folders"],
+                                 self.EXPECTED["store access.tool_folders"])
 
     def test_catalog(self):
         payload = self._run_ok("catalog", "--path", str(self.project_root), "--json")

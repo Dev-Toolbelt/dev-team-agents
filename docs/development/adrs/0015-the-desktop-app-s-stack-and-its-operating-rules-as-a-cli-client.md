@@ -630,3 +630,5 @@ Every row is a condition in the shipped code or in the shipped absence of code.
 > workflow runs. It declares its schemas like every other write, so § 6's exit-4 refusal still
 > protects a newer store. The app chooses no version: which versions stay is decided only by the
 > CLI's keep-set. `store install`, `store use` and `update` stay unwired.
+
+> **Amendment (2026-12-29, ADR-0137): `store access --repair` is a gated command.** The app runs it, gated under the name `store access`, from the **Repair access** button. Nothing else runs it.

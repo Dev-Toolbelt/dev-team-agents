@@ -4,8 +4,8 @@
 **Status:** Accepted  
 **Deciders:** project maintainer  
 **Amends:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md) (§ 6 the read stage of the Windows sandbox check; § 3 the baseline after a bind, amendments of 2026-12-28)  
-**Amended:** 2026-12-29 (decision 6 is built; the messages of decision 4 name it)  
-**Applies to:** `scripts/lib/devteam/sandbox_access.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/plugins.py`
+**Amended:** 2026-12-29 (decision 6 is built and covers the two working folders; the messages of decision 4 name it; the app's Repair access button)  
+**Applies to:** `scripts/lib/devteam/sandbox_access.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/clarify.py`, `scripts/lib/devteam/plugins.py`, `app/src/main/ipc.ts`, `app/src/renderer/RepairAccess.tsx`
 
 ## Context
 
@@ -40,7 +40,7 @@ Forces:
   fix the user can run.
 - The sandbox must stay the bounded one. The unelevated mode, no sandbox, and any new writable root are out
   of scope.
-- devteam must not change ACLs on the user's data store, which holds `secrets` (ADR-0010).
+- devteam changes access only on `core`, the two working folders and read-attributes on their parents (decision 6). Nothing else in the user's data store, which holds `secrets` (ADR-0010), is changed.
 - A first run must not wait for the grant longer than it needs to, and a pass must not be checked again for
   every step.
 
@@ -66,17 +66,11 @@ Forces:
    "the tool's sandbox cannot read the devteam harness" (the read stage did not pass) are separate messages.
    The read message names the folder it could not read. Its first fix is `devteam store access --repair`
    (decision 6). For a step, the alternative is `devteam bind --mode copy`, which keeps a copy of the harness
-   inside the project, where the sandbox can read it. For a pre-run check, the alternative is to start the
-   run without the check, because a check runs in its own temporary folder and re-binding does not change it.
+   inside the project, where the sandbox can read it. For a pre-run check, the
+   message names `devteam store access --repair` and then starting the run again. It does not offer starting the run without the check.
    Copy mode applies only to a run in a bound project.
 
-   **The repair is a complete fix for a run in a project, not for a pre-run check or a tool run with no
-   project.** Those two work in a folder under the data store. When the sandbox cannot read that folder's
-   parents, Codex grants the folder itself, yet Windows PowerShell inside the sandbox falls back to `C:\` and
-   finds no file, so the session fails although `core` is readable. Observed with Codex 0.175.0: 4 of 4 such
-   sessions failed under a blocked data folder and 4 of 4 succeeded under a readable parent. The way out is to
-   run the tool in a project whose folder the sandbox can read, without the check. devteam grants nothing on
-   the data store.
+   **The repair also covers the two working folders.** A pre-run check and a tool run with no project work there. The boundary and the reason are in decision 6.
 
 5. **A pass is cached, a failure never is.** A pass is kept for the process, per launcher, rule and core
    file. A copy bind, which holds real files inside the project, is not probed for a link.
@@ -84,7 +78,7 @@ Forces:
 6. **Restoring read access to `core` is an explicit command, `devteam store access`** (built 2026-12-29).
 
    - Without a flag it reads the access lists and writes nothing. `--repair` grants, then verifies. It takes
-     no path: the only target is the active store's `core`.
+     no path. Its targets are `core`, the two working folders and read-attributes on their parents (boundary below).
    - **Refusals.** A `core` that is missing, is a link or a junction, resolves to a network path, or equals,
      contains or lies inside the data store (resolved paths): the active one, and the platform's default one
      whatever `DEVTEAM_HOME` says. `--repair` also refuses, before any write, a `core` with no current version
@@ -101,11 +95,13 @@ Forces:
      entry, and the explicit allow it adds outranks a deny inherited from a parent. So when `core` has any deny
      for the group and lacks the access, nothing is granted and the command says so. A failed or timed-out
      `icacls` is followed by a re-read of `core`, and `changed` reports what is there.
+   - **Working folders.** The same command checks `tool-clarify`, `tool-outputs` and their parents. The tool-folder grant is refused on a link, a hard link, more than 200,000 items, or a deny from any identity that overlaps the rights granted (a generic write deny counts); `core` is still repaired. The reasons are `no-grant` on a working folder or `core`, and `no-attributes` on a parent. `--repair` holds each parent and both folders open from before the first grant until the last check, so none can be swapped for a link, and briefly creates delete-on-close `.devteam-access-*` files in the two folders. It also creates the two folders and this machine's folder when missing. The result carries them in `tool_folders` (`state`, `paths`, `changed`, `problems`, `problem_count`). The top-level `changed` and `problems` cover `core` only.
+   - **Boundary.** The repair changes `core`, the two working folders and read-attributes on their parents, and nothing else in the data store. The parents need read-attributes because a pre-run check and a tool run with no project work in the working folders, and a sandbox that cannot read the parents does not stay in them. Sandbox tests on throwaway folders (Codex 0.175.0): read and execute on a working folder alone failed 3 of 3; with read-attributes on `data`, `machines` and the machine's folder it worked 3 of 3; a file under `secrets` and a listing of `data` stayed unreadable, which is intended. Every path component needs its attributes readable, through its own access list or its parent's list. A deny of the group, or of any identity the grant would outrank, on a working folder or a parent stops that grant, as on `core`.
    - **Subfolders.** Every file and folder under `core` is checked, without following links or junctions. One
      that does not inherit the access, or carries a deny, is listed and success is not claimed. devteam
      changes neither.
    - **Verification.** `--repair` reports success only after the sandbox read one core file, with the probe
-     and bounds of decisions 1 and 2. Success covers `core` only. After a successful read the command waits,
+     and bounds of decisions 1 and 2. Success covers a read of a file in `core` and a read from inside each working folder (decision 7). After a successful read the command waits,
      at most `wait_seconds`, for the other processes of the probes' Job Objects to end before closing them, so
      that it does not end a grant Codex started. States: `already-readable`, `repaired`, `unreadable`,
      `unverified` (the tool cannot be launched), `not-set-up`, `not-applicable`, `failed`. The
@@ -118,6 +114,17 @@ Forces:
    | codex | Windows only | Its sandbox users read a profile folder through the group. Its sandbox on macOS and Linux does not restrict reads |
    | claude | No | Refused unattended on native Windows; elsewhere its launch settings allow the core explicitly |
    | opencode | No | Its bounded mode refuses the shell commands devteam needs, so it runs no workflow |
+
+7. **A third stage reads a file from inside the working folder.** It runs only on Codex on Windows, as `folder_read` in the `sandbox_check` of `headless-run.json`, and only when the session's folder is a pre-run check's folder (`tool-clarify`) or the folder of a run with no project (`tool-outputs`). It runs after the earlier stages have passed or were skipped. The program is Windows PowerShell started in that folder. It exits 0 only when the folder is not a drive root and the file reads, else 3. A plain absolute read does not show the failure, because the fallback to `C:\` is what fails. Bounds: `wait_seconds` 90 and `retry_seconds` 5, as the core stage; `should_stop` is polled. Cache: a pass is kept per launcher, rule, core file and working folder for this process, a failure never. On failure the message names the folder and the reason, then `devteam store access --repair`, then starting the run again for a check or resuming for a step. The outcome carries `repair: store-access`. A working path holding `[` or `]` fails at once with its own message and no `repair` field, because Windows PowerShell reads those as a pattern; `--repair` refuses the tool folders there, and the read-only check does not report it.
+
+### Amendment 2026-12-29: cause on the affected machine, and the working folders
+
+- **Cause established on the affected machine.** Its `%LOCALAPPDATA%\dev-team-agents` and `%APPDATA%\dev-team-agents` folders have inheritance off. Only SYSTEM, Administrators and the user keep access, so the group's grant on `AppData` never reaches them. Nearly every program folder in its AppData is the same (Google, Docker, Code, npm and others), so devteam did not cause it. Who turned inheritance off is not known.
+- **Result on that machine.** On 2.63.0-dev.1 the check stopped before the session and named the folder. After `devteam store access --repair`, a later run reported `already-readable` for `core` (Codex 0.179.0, Windows build 26300). A project run and the tool-folder repair have not been confirmed there.
+- **Decision 6 now covers the working folders** (`tool-clarify` and `tool-outputs`), as described in decision 6. The app shows a **Repair access** button on the tool screen's pre-run check section and in the "run failed" alert. It asks for confirmation, lists the folders it cannot fix, then runs the same command. It never runs on its own, it has a 15-minute limit, and it reports the outcome as a toast if the user has left the screen. The app runs the command as a gated command, under the name `store access`.
+- **Evidence (2026-12-29, Codex 0.175.0, throwaway store with the affected machine's access lists).** The pre-run check stopped before the session with its reason. `--repair` took 9 seconds. Afterwards a real pre-run check with no project returned its questions, and a real no-project Design system run completed and wrote both files. Only the machine's folder (its attributes) and the two working folders gained access.
+- **Cost on healthy Windows machines.** The extra read probe adds about 3.6 seconds to the first probe pair (measured on the maintainer's machine).
+- **Not yet confirmed:** the working-folder repair on the affected machine. It was tested on throwaway folders only.- **Failures the repair can address** carry the additive field `"repair": "store-access"` on the `clarify-end` line, on the failed `step` event, on `end`, and on the failed step entry of the run record.
 
 ## Rationale
 
@@ -134,8 +141,8 @@ that a grant completes within it is not established.
 Holding the probes until the session ends is the change that protects the grant from devteam's own cleanup. It
 costs nothing on a readable link bind, which returns on the first pass.
 
-The repair changes one folder, once, and is enough for a run in a project whose folder the sandbox can read. It
-does not reach the data store, where a pre-run check and a tool run with no project work (decision 4). Copy mode
+The repair changes `core`, the two working folders and read-attributes on their parents (decision 6). That is
+enough for a run in a project, and for a pre-run check or a run with no project when the sandbox can read those parents. It does not reach the rest of the data store. Copy mode
 stays as the alternative for a project run: it was observed to work, the user already knows it, and it needs no
 ACL write.
 
@@ -149,7 +156,9 @@ there.
 |-------------|-------------|
 | Copy mode as the default bind for every Codex project | Each update would need a re-sync per project, and the failure would still go undetected, so it would not fix the cause |
 | Unelevated sandbox mode, no sandbox, or a new writable root | Weakens a control that only the user's Codex manages; out of scope for this plan |
-| A grant on the data store (`%APPDATA%\dev-team-agents\data`, with `secrets`) | Out of scope; the store holds credential data, and whether Codex's own grant on `AppData` already reaches it is a separate security question (plan Decision 4) |
+| A grant on the whole data store (`%APPDATA%\dev-team-agents\data`, with `secrets`) | Out of scope; the store holds credential data, and whether Codex's own grant on `AppData` already reaches it is a separate security question (plan Decision 4) |
+| Moving the working folders out of the data store | Worked 2 of 2 in the sandbox tests, but it changes the app's folder contract, the history of old runs, and where existing outputs are found; rejected |
+| Turning inheritance on again for the affected machine's `dev-team-agents` folders | Would let Codex's grant on `AppData` reach `data` and `secrets`, the credential store, which is the exposure this ADR avoids; rejected |
 | An automatic repair at bind or run time | An ACL write on the user's profile that the user did not ask for; the repair is explicit (decision 6) |
 | A single no-op with no read stage | Passes while a read grant is still in progress; a first run can pass the check and still fail its briefing step |
 | A read probe through `cmd.exe` (`type`, `dir`) | `cmd.exe` parses `&`, `^` and `%` in a path, which the project's paths may hold |
@@ -159,11 +168,10 @@ there.
 
 - Whether ending a probe's Job Object midway leaves the read access missing for good. Not established; the
   change above only stops devteam from doing it while a passed check's session runs.
-- The cause on the affected user's machine. The four read-only checks in the plan have not been returned.
+- Who turned inheritance off on the affected machine's `dev-team-agents` folders. Not known; devteam did not cause it.
+- Whether a project run and the tool-folder repair work on the affected machine. Not confirmed yet.
 - Whether 90 seconds covers the grant in every case. Observed: about 22 seconds for the first `AppData` grant
   on the maintainer's machine; not measured on a machine where it is slower.
-- An unreadable data folder, which fails a pre-run check and a tool run with no project, is not detected
-  before a session: the read check reads `core` only. A probe for it is not decided.
 
 ## Consequences
 
@@ -176,9 +184,10 @@ there.
 ### Negative
 - A first run of a Codex workflow on Windows can wait up to 90 seconds when the core is unreadable, before the message appears.
 - The repair writes an access entry on a folder of the user's profile, which devteam did nowhere else.
-- A pre-run check and a tool run with no project can still fail after a successful repair, when the sandbox
-  cannot read the parents of their folder under the data store (decision 4).
-- The cause remains unknown on the affected machine, so the repair and copy mode are remedies for the effect, not a diagnosis.
+- Limits: a hard link created between the walk and the grant is not caught. The `core` grant holds no handles and runs no hard-link walk.
+- A pre-run check or a tool run with no project can still fail when the sandbox cannot read the ancestors of its
+  folder (decision 6). If the repair does not report success, run the tool in a project without the check.
+- The affected machine's cause is established (dated 2026-12-29, Consequences below): its `dev-team-agents` folders in `%LOCALAPPDATA%` and `%APPDATA%` have inheritance off. The repair and copy mode still remedy the effect; they do not change the inheritance.
 - Copy mode has costs. Every `sync` moves the existing copies to quarantine without comparing their content,
   and nothing empties the quarantine: measured on a Codex-only
   test project with no version change, 1,147 files (13 MiB) after one sync and 2,384 (31 MiB) after two.

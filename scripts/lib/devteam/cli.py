@@ -3055,7 +3055,7 @@ def build_parser():
     gc = leaf(store, "gc", help="remove versions nothing references")
     gc.add_argument("--apply", action="store_true", help="actually remove (default: preview)")
     gc.set_defaults(func=cmd_store_gc)
-    access = leaf(store, "access", help="Codex Windows sandbox: read access to devteam's core")
+    access = leaf(store, "access", help="Codex Windows sandbox: read access to devteam's core and working folders")
     access.add_argument("--repair", action="store_true", help="grant it (default: check only)")
     access.set_defaults(func=cmd_store_access)
 
