@@ -1,6 +1,11 @@
 # Plan - Fix harness access, honest failures and resume for workflows on Windows
 
-**Status:** Approved on 2026-12-28, in progress
+**Status:** Closed on 2026-12-29 without steps 1 and 7. The cause of the blocked reads is not confirmed
+
+> **Closing note (2026-12-29).**
+> - **Step 1, not done:** the maintainer has no access to the affected machine. The diagnostics came back from a different machine, which has no devteam store, so they neither support nor rule out candidates A to E. On that machine Codex granted read access to `AppData` in 13 seconds and completed.
+> - **Step 7, not started:** no repair command exists. devteam detects an unreadable harness, stops before the model session and explains it, but does not restore the access.
+> - **To reopen:** run the commands under "Evidence needed from the user's machine" there. `codex` may be missing from PATH when only the Codex desktop app is installed; look in `%LOCALAPPDATA%\OpenAI\Codex\bin`.
 
 > **Pre-flight decisions (2026-12-28).**
 > 1. The whole plan is approved. Step 7 waits for the evidence of step 1.
