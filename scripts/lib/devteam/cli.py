@@ -22,7 +22,7 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, local_process, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, temp_files, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
-from . import clarify, environment, environment_approval
+from . import clarify, environment, environment_approval, sandbox_access
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
@@ -267,6 +267,16 @@ def cmd_store_gc(args, emitter):
             ", ".join(result["would_remove"]) or "(nothing)", ", ".join(result["kept"])
         )
     return result, human
+
+
+def cmd_store_access(args, emitter):
+    if not args.repair:
+        result = sandbox_access.check()
+    else:
+        sandbox_access.refuse_unattended()
+        note = "checking with Codex's sandbox; this can take minutes and Windows may ask for approval"
+        result = sandbox_access.repair(before_probe=None if emitter.as_json else lambda: emitter.warn(note))
+    return result, sandbox_access.human(result)
 
 
 def cmd_bind(args, emitter):
@@ -3012,6 +3022,9 @@ def build_parser():
     gc = leaf(store, "gc", help="remove versions nothing references")
     gc.add_argument("--apply", action="store_true", help="actually remove (default: preview)")
     gc.set_defaults(func=cmd_store_gc)
+    access = leaf(store, "access", help="Codex Windows sandbox: read access to devteam's core")
+    access.add_argument("--repair", action="store_true", help="grant it (default: check only)")
+    access.set_defaults(func=cmd_store_access)
 
     bind_parser = leaf(sub, "bind", help="bind a project to the store")
     bind_parser.add_argument("path", nargs="?", help="project root (default: current directory)")
@@ -4408,7 +4421,7 @@ def _main(argv, stdout, stderr):
 
     if not getattr(args, "command", None) or not hasattr(args, "func"):
         if getattr(args, "command", None) == "store":
-            return emitter.fail(UsageError("store needs a subcommand: list, install, use, gc"))
+            return emitter.fail(UsageError("store needs a subcommand: list, install, use, gc, access"))
         if getattr(args, "command", None) == "prefs":
             return emitter.fail(UsageError("prefs needs a subcommand: list, get, set, unset"))
         if getattr(args, "command", None) == "plugin":
@@ -4506,6 +4519,10 @@ def _main(argv, stdout, stderr):
         # with no `--client` has `may_write is None` and stays a clean `0`: nothing
         # was asked, so nothing can be incompatible.
         if payload.get("may_write") is False:
+            ok = False
+            exit_code = 1
+    elif args.command == "store" and getattr(args, "store_cmd", None) == "access":
+        if payload.get("state") not in sandbox_access.OK_STATES:
             ok = False
             exit_code = 1
     elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):

@@ -515,8 +515,8 @@ Job Object stays open until the session ends; on a failure it is ended at once. 
 before the model session, with the folder and the fix, and no marker. A project that holds real copies of the
 harness is not probed. A command that needs a skill or script it cannot read ends with the reason and no
 marker, and never guesses the file's content (`interaction-patterns` § Unattended run, "Unreadable harness").
-Decision and rejected alternatives: ADR-0135. Restoring read access to `core` is decided there and not built:
-no command in this amendment exists yet.
+Decision and rejected alternatives: ADR-0135. `devteam store access --repair` restores read access to `core`
+(ADR-0135 decision 6, built 2026-12-29).
 
 ### 7. Unattended Run is a canonical rule with one home
 

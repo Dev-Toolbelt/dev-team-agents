@@ -53,11 +53,25 @@ before relying on the names:
   it does not change the core's readability.
 - The cause on the affected user's machine is not established. The four read-only checks in
   `docs/development/plan-windows-harness-access.md` § Evidence needed were not returned.
-- An explicit repair of read access to `core` is decided in ADR-0135 and is not built. Do not tell a user it exists.
+- `devteam store access` checks the group's read access to `core`; `--repair` adds it and verifies with a
+  sandbox read (ADR-0135, decision 6). With the group's access removed from a throwaway store, `--repair` took
+  about 3 seconds, the read included.
+- `icacls /grant` removes an explicit deny entry of the same account. Observed on Windows 10, 2026-12-29. The
+  explicit allow it adds also outranks a deny inherited from a parent. The repair therefore grants nothing when
+  `core` carries any deny for the group.
+- A readable `core` is not enough for a pre-run check or a tool run with no project, which work in a folder
+  under the data store. When the sandbox cannot read that folder's parents, Codex grants the folder itself, yet
+  Windows PowerShell inside the sandbox falls back to `C:\` and finds no file. Codex 0.175.0: 4 of 4 sessions
+  failed under a blocked data folder, 4 of 4 succeeded under a readable parent. `store access` does not cover
+  this and devteam grants nothing on the data store: run the tool in a project whose folder the sandbox can
+  read, without the check.
+- A folder under `core` with inheritance turned off does not receive the grant. The command lists it.
+- `icacls` output is in the system's language. Compare SIDs through the Win32 API instead of parsing it.
 
 ## References
 
 - `docs/development/adrs/0135-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md`
 - `scripts/lib/devteam/headless.py` (`_sandbox_ready`, `_wait_for_harness`, `_harness_unreadable`)
-- `scripts/lib/devteam/headless-run.json` (`sandbox_check.read` for Codex on `win`)
+- `scripts/lib/devteam/headless-run.json` (`sandbox_check.read` and `group` for Codex on `win`)
+- `scripts/lib/devteam/sandbox_access.py`
 - `docs/wiki/windows/git-bash-children-escape-taskkill.md` (why a Job Object is the tool that ends a process tree)

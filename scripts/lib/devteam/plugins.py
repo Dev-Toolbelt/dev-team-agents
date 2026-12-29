@@ -778,6 +778,29 @@ def _windows_job(proc):
         return None
 
 
+def _job_active(job):
+    """How many processes of the Job Object ``job`` are running, None when it cannot be queried."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Accounting(ctypes.Structure):
+            # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+            _fields_ = [("times", ctypes.c_int64 * 4), ("faults", wintypes.DWORD), ("total", wintypes.DWORD),
+                        ("active", wintypes.DWORD), ("terminated", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel32.QueryInformationJobObject
+        query.restype = wintypes.BOOL
+        query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        found = Accounting()
+        if not query(job, 1, ctypes.byref(found), ctypes.sizeof(found), None):
+            return None
+        return found.active
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None
+
+
 def _resume_process(proc):
     """Resume a process created with CREATE_SUSPENDED; True when it is running.
 

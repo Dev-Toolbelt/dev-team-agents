@@ -1954,7 +1954,9 @@ class HarnessReadCheckTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "failed")
         self.assertIn("cannot read the devteam harness", outcome["message"])
         self.assertIn("Folder: %s\n" % core, outcome["message"])
-        self.assertIn("devteam bind --mode copy", outcome["message"])
+        message = outcome["message"]
+        self.assertIn("1. Run `devteam store access --repair`", message)
+        self.assertLess(message.index("store access --repair"), message.index("devteam bind --mode copy"))
         self.assertNotIn("not set up", outcome["message"])
         self.assertNotIn(SETUP_COMMAND, outcome["message"])
         self.assertTrue(all(proc.poll() is not None for proc in self.procs))
@@ -1964,7 +1966,9 @@ class HarnessReadCheckTests(unittest.TestCase):
         root, _, _ = self._core()
         message = self._check(root, codes=(0, 2), checking=True, wait_seconds=0.2)["message"]
         self.assertIn("The check cannot run", message)
-        self.assertIn("if the run cannot read the harness either", message)
+        self.assertIn("1. Run `devteam store access --repair`", message)
+        self.assertIn("devteam's data folder, which that does not cover", message)
+        self.assertIn("in a project whose folder the sandbox can read, without the check", message)
         self.assertNotIn("--mode copy", message)
 
     def test_a_read_that_succeeds_on_a_retry_passes_and_no_job_ends_before_that(self):
@@ -2088,6 +2092,73 @@ class HarnessReadCheckTests(unittest.TestCase):
             self._check(other)
             self.assertEqual(len(self.seen), before + 2)
             self.assertEqual(self.seen[-1][-1], str(skill))
+
+    def test_the_probe_outside_a_session_tells_the_three_answers_apart(self):
+        _, _, skill = self._core()
+        codex = headless._load()["providers"]["codex"]
+        rule = dict(self.rule, read=dict(self.rule["read"], wait_seconds=0.2, retry_seconds=1))
+        table = {"providers": {"codex": dict(codex, sandbox_check={"win": rule})}}
+        for codes, answer in (((0, 0), "readable"), ((0, 2), "unreadable"), ((1, 0), "not-setup")):
+            left, folders = list(codes), []
+
+            def spawn(argv, cwd, env):
+                folders.append(cwd)
+                code = left.pop(0) if len(left) > 1 else left[0]
+                return self.real_spawn([sys.executable, "-c", "raise SystemExit(%d)" % code], cwd, env)
+            with self.subTest(answer=answer):
+                self.assertEqual(headless.probe_core_read("codex", skill, "win32", table, spawn), answer)
+                self.assertFalse(os.path.exists(folders[0]))
+        with mock.patch.object(headless, "_launch_prefix", return_value=(None, "not found")):
+            self.assertEqual(headless.probe_core_read("codex", skill, "win32", table), "unavailable")
+        for fails_at in (1, 2):
+            calls = []
+
+            def cannot_start(argv, cwd, env):
+                calls.append(argv)
+                if len(calls) == fails_at:
+                    raise OSError("no")
+                return self.real_spawn([sys.executable, "-c", "pass"], cwd, env)
+            with self.subTest(cannot_start=fails_at):
+                self.assertEqual(headless.probe_core_read("codex", skill, "win32", table, cannot_start),
+                                 "unavailable")
+
+    def test_the_jobs_of_a_readable_probe_are_waited_for_within_the_bound(self):
+        held = [(mock.Mock(devteam_job=11), []), (mock.Mock(devteam_job=None), [])]
+        for counts, calls in (([2, 1, 0], 3), ([None], 1), ([0], 1)):
+            with self.subTest(counts=counts), \
+                    mock.patch.object(headless.plugins, "_job_active", side_effect=counts) as active:
+                headless._wait_for_jobs(held, 30)
+                self.assertEqual(active.call_count, calls)
+        began = time.monotonic()
+        with mock.patch.object(headless.plugins, "_job_active", return_value=1):
+            headless._wait_for_jobs(held, 0.3)
+        self.assertLess(time.monotonic() - began, 5)
+        two = [(mock.Mock(devteam_job=11), []), (mock.Mock(devteam_job=12), [])]
+        with mock.patch.object(headless.plugins, "_job_active", side_effect=[None, 1, None, 0]) as active:
+            headless._wait_for_jobs(two, 30)
+            self.assertEqual(active.call_count, 4)
+
+    @unittest.skipUnless(os.name == "nt", "Job Objects")
+    def test_the_job_of_a_running_process_is_counted(self):
+        proc = headless._spawn_process([sys.executable, "-c", "import time; time.sleep(60)"], None, dict(os.environ))
+        self.addCleanup(headless._release_job, proc)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stderr.close)
+        self.assertGreaterEqual(headless.plugins._job_active(proc.devteam_job), 1)
+        headless._terminate(proc)
+        headless._wait_for_jobs([(proc, [])], 10)
+        self.assertEqual(headless.plugins._job_active(proc.devteam_job), 0)
+
+    def test_the_probe_looks_for_the_tool_outside_every_enclosing_project(self):
+        project = Path(self.base) / "outer"
+        inner = project / "a" / "b"
+        inner.mkdir(parents=True)
+        (project / ".dev-team-agents").mkdir()
+        (project / ".dev-team-agents" / "project.json").write_text("{}", encoding="utf-8")
+        (project / "a" / ".git").mkdir()
+        around = headless._around(str(inner))
+        for folder in (project, project / "a", inner):
+            self.assertIn(str(folder), around)
 
     def test_other_platforms_and_providers_read_nothing(self):
         root, _, _ = self._core()

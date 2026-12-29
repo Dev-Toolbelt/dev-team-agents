@@ -9,13 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`devteam store access` restores the Codex sandbox's read access to devteam's core on Windows.** Without a flag it only reports, and exits 1 when access is missing. `--repair` gives the local group `CodexSandboxUsers` read and execute on the store's `core` folder, and reports success only after the sandbox reads a file there. It takes no path, never touches the data store, removes no entry and is refused in an unattended run. Nothing runs it for you. The messages about an unreadable harness now name it first. It covers `core` only: it is a complete fix for a run in a project, not for a pre-run check or a tool run with no project, which work in devteam's data folder. Run those tools in a project whose folder the sandbox can read, without the check (ADR-0135).
+
 ### Changed
 - **A failed pre-run check shows the tool's own words.** When a check ends without a result, the form shows what the tool said under "What the tool said", redacted and cut to 1000 characters. The message above it still says why the check stopped.
 
 ### Fixed
 - **The app resumes a project workflow by its name.** Resume from the run list or the run detail works for a project workflow such as `static-site`, as it already did for a tool. An unknown name is still refused.
 - **A run that a newer run replaced cannot be resumed.** The app refuses to resume it.
-- **Harness read check on Windows.** Before a Codex session, devteam checks that the sandbox can read the bound devteam core. When it cannot, the workflow step stops before the model session, names the folder, and says to run `devteam bind --mode copy`; the pre-run check stops and says to start the run without the check. Copy mode applies only to runs in a bound project. Before, the session started, and the failure appeared later with no reason. Verified on Codex 0.175.0 on Windows with a link bind and a core the sandbox could not read (ADR-0135).
+- **Harness read check on Windows.** Before a Codex session, devteam checks that the sandbox can read the bound devteam core. When it cannot, the workflow step stops before the model session, names the folder, and says to run `devteam store access --repair`, with `devteam bind --mode copy` as the alternative; the pre-run check stops and names the same command, or starting the run without the check. Copy mode applies only to runs in a bound project. Before, the session started, and the failure appeared later with no reason. Verified on Codex 0.175.0 on Windows with a link bind and a core the sandbox could not read (ADR-0135).
 - **The sandbox check no longer ends Codex's helper early.** The check's processes stay open until the session ends, because Codex's background helper may still be granting read access.
 - **A command stops instead of guessing when it cannot read a file it needs.** A skill, reference or script the command must read that cannot be read ends the run with the reason and no result marker. The session no longer writes a path or format from memory.
 - **Resume after an update.** A run interrupted before `devteam bind` or `devteam sync` can resume after it, when the bind changed only the files it manages. A run whose protected files changed some other way, or already differed from its baseline before the bind, still refuses to resume, and so does one whose shared configuration something else edited while the bind ran. A bind of another worktree leaves the run as it was. A project folder that was moved keeps its run.
