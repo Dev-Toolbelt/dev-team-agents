@@ -163,7 +163,7 @@ def check_assets(tag, lines, names, directory=None):
         if assets[name].get("size") != os.path.getsize(path):
             raise Refused("%s on the draft is not the verified file (size)" % name)
         remote = assets[name].get("digest")
-        if remote and remote != "sha256:" + digest(path, "sha256").hexdigest():
+        if remote != "sha256:" + digest(path, "sha256").hexdigest():
             raise Refused("%s on the draft is not the verified file (digest)" % name)
 
 

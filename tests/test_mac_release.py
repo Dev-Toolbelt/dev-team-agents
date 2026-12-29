@@ -241,13 +241,13 @@ class ReleaseStateTest(BuiltFiles):
         done = self.check([release(assets=[self.asset(n) for n in self.NAMES])])
         self.assertEqual(done.returncode, 0, done.stderr)
 
-    def test_an_absent_digest_falls_back_to_the_size(self):
-        for absent in ({"digest": None}, {"digest": ""}):
-            with self.subTest(absent=absent):
-                assets = [self.asset(n, **absent) for n in self.NAMES]
-                self.assertEqual(self.check([release(assets=assets)]).returncode, 0)
-        assets = [{"name": n, "size": self.asset(n)["size"]} for n in self.NAMES]
-        self.assertEqual(self.check([release(assets=assets)]).returncode, 0)
+    def test_an_absent_digest_is_refused(self):
+        unnamed = [{"name": n, "size": self.asset(n)["size"]} for n in self.NAMES]
+        for assets in ([self.asset(n, digest=None) for n in self.NAMES],
+                       [self.asset(n, digest="") for n in self.NAMES], unnamed):
+            done = self.check([release(assets=assets)])
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("(digest)", done.stderr)
 
     def test_each_difference_from_the_verified_files_is_refused(self):
         good = [self.asset(n) for n in self.NAMES]
@@ -280,7 +280,8 @@ class ReleaseStateTest(BuiltFiles):
 PEM = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n-----END PUBLIC KEY-----"
 NODE_VERSION = "24.21.0"
 IDENTITY = "A" * 40
-LINE = '  %d) %s "Developer ID Application: Someone (TEAM000000)"'
+TEAM = "3YUPW966XU"
+LINE = '  %d) %s "Developer ID Application: Someone (' + TEAM + ')"'
 SECRETS = ("GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN", "CSC_LINK", "CSC_KEY_PASSWORD",
            "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID", "APPLE_API_KEY", "SSH_AUTH_SOCK")
 
@@ -288,8 +289,24 @@ SECRETS = ("GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN", "CSC_LINK
 SHIMS = {
     "uname": "echo Darwin",
     "security": "cat {t}/identities",
-    "xcrun": 'echo "xcrun $*" >>{t}/calls\ncase "$1" in notarytool) [ ! -f {t}/fail-profile ] ;; esac',
-    "codesign": 'echo "codesign $*" >>{t}/calls\n[ ! -f {t}/fail-codesign ]',
+    "xcrun": ('echo "xcrun $*" >>{t}/calls\ncase "$*" in\n'
+              '  notarytool*) [ ! -f {t}/fail-profile ] ;;\n'
+              '  stapler*/unzipped/*) [ ! -f {t}/fail-stapler-zip ] ;;\n'
+              '  stapler*) [ ! -f {t}/fail-stapler ] ;;\n'
+              'esac'),
+    # A fail-<tool>-zip file fails the check of the app taken from the zip only.
+    "codesign": ('echo "codesign $*" >>{t}/calls\ncase "$*" in\n'
+                 '  -dvv*) echo "Authority=Developer ID Application: x" ;;\n'
+                 '  *" -R "*) [ ! -f {t}/fail-requirement ] ;;\n'
+                 '  */unzipped/*) [ ! -f {t}/fail-codesign-zip ] ;;\n'
+                 '  *) [ ! -f {t}/fail-codesign ] ;;\n'
+                 'esac'),
+    "spctl": "exit 0",
+    "hdiutil": ('if [ "$1" = attach ]; then\n'
+                '  while [ "$1" != -mountpoint ]; do shift; done\n  mkdir -p "$2/Fake.app"\n'
+                'elif [ "$1" = detach ]; then rm -rf "$2/Fake.app"; fi'),
+    "plutil": 'if [ -f {t}/bundle-version ]; then cat {t}/bundle-version; else echo 0.0.0-unset; fi',
+    "sleep": "exit 0",
     "ditto": 'mkdir -p "$4/Fake.app"',
     "node": ('if [ "$1" = --version ]; then echo v' + NODE_VERSION + '; exit 0; fi\n'
              'env >{t}/env.node\necho "node $*" >>{t}/calls'),
@@ -307,6 +324,10 @@ with open(t + "/calls", "a") as f:
     f.write("electron-builder " + " ".join(sys.argv[1:]) + "\\n")
 if os.path.exists(t + "/fail-signing"):
     sys.exit(1)
+if os.path.exists(t + "/during-build"):
+    # What someone else does while the build runs.
+    import subprocess
+    subprocess.check_call(["/bin/sh", t + "/during-build"], cwd=t)
 os.makedirs("release")
 def put(name, data):
     with open("release/" + name, "wb") as f:
@@ -344,19 +365,43 @@ def fail(name):
     if os.path.exists(t + "/fail-" + name):
         sys.exit("gh: forced failure: " + name)
 current = load()
-if args[:2] == ["variable", "list"]:
-    fail("variable")
-    print("CN=Publisher")
+if args[0] == "api" and "/actions/workflows/release.yml/runs" in " ".join(args):
+    fail("runs")
+    if os.path.exists(t + "/live-run"):
+        print("https://example.invalid/run/1")
 elif args[0] == "api" and "/commits/" in " ".join(args):
     with open(t + "/tag-sha") as f:
         print(f.read().strip())
 elif args[0] == "api":
+    # listing-once makes the next listing fail, or answer nothing.
+    if os.path.exists(t + "/listing-once"):
+        with open(t + "/listing-once") as f:
+            mode = f.read().strip()
+        os.remove(t + "/listing-once")
+        if mode == "empty":
+            sys.exit(0)
+        sys.exit("gh: listing failed")
     fail("api")
+    # publish-at-listing holds N: the release is published from the Nth listing on.
+    if os.path.exists(t + "/publish-at-listing"):
+        with open(t + "/listings", "a") as f:
+            f.write(".")
+        with open(t + "/publish-at-listing") as f:
+            if os.path.getsize(t + "/listings") >= int(f.read()):
+                current["draft"] = False
+                save(current)
     if current:
         print(json.dumps(current, separators=(",", ":")))
 elif args[1] == "create":
     save({{"tag_name": args[2], "draft": True, "assets": []}})
 elif args[1] == "upload":
+    if os.path.exists(t + "/flaky-upload"):
+        os.rename(t + "/flaky-upload", t + "/listing-once")
+        sys.exit("gh: upload failed")
+    if os.path.exists(t + "/publish-on-upload"):
+        current["draft"] = False
+        save(current)
+        sys.exit("gh: upload failed")
     fail("upload")
     files = [a for a in args[3:] if a != "--clobber"]
     if "--repo" in files:
@@ -426,8 +471,9 @@ class ScriptTest(unittest.TestCase):
         self.write(".github/scripts/ci/ci_runs.py",
                    "import os, sys\nopen(%r, 'a').write('ci ' + ' '.join(sys.argv[1:]) + '\\n')\n"
                    "sys.exit(os.path.exists(%r))" % (str(self.t / "calls"), str(self.t / "fail-ci")))
-        self.write(".github/scripts/release/verify-mac-notarised.sh",
-                   'echo "verify $1" >>%s/calls\n[ ! -f %s/fail-verify ]' % (quoted, quoted))
+        verify = ".github/scripts/release/verify-mac-notarised.sh"
+        self.write(verify, (REPO_ROOT / verify).read_text(encoding="utf-8"))
+        self.say("bundle-version", VERSION)
         self.write("app/package.json", json.dumps({"version": VERSION}))
         self.write("app/.nvmrc", NODE_VERSION)
         self.write("packaging/cli-update-public-key.pem", PEM)
@@ -527,6 +573,18 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(package["CSC_NAME"], IDENTITY)
         self.assertEqual(package["APPLE_KEYCHAIN_PROFILE"], "devteam-notary")
         self.assertIn("--mac --publish never --config.mac.forceCodeSigning", self.read("calls"))
+        self.assertIn("npm ci --ignore-scripts", self.read("calls"))
+        cache = Path(package["ELECTRON_BUILDER_CACHE"])
+        self.assertEqual(cache.name, "builder-cache")
+        self.assertIn(str(self.t / "tmp") + os.sep, str(cache), "inside the work folder of this run")
+        self.assertIn("--config.electronDownload.cache=" + str(cache.parent / "electron-cache"), self.read("calls"))
+        requirements = [line for line in self.read("calls").splitlines() if " -R " in line]
+        self.assertEqual(len(requirements), 2, "the app of the dmg and the app of the zip")
+        for line in requirements:
+            for part in ('=identifier "com.devtoolbelt.dev-team-agents-app"', "anchor apple generic",
+                         "certificate leaf[field.1.2.840.113635.100.6.1.13]",
+                         'certificate leaf[subject.OU] = "%s"' % TEAM):
+                self.assertIn(part, line)
 
     def test_the_profile_keychain_and_identity_overrides_reach_the_packaging(self):
         self.say("identities", LINE % (1, IDENTITY) + "\n" + LINE % (2, "B" * 40))
@@ -611,9 +669,100 @@ class ScriptTest(unittest.TestCase):
                 self.refused("notarytool profile 'devteam-notary' does not work", *dry)
                 (self.t / "fail-profile").unlink()
 
-    def test_unreadable_repository_variables_stop_the_build(self):
-        self.say("fail-variable")
-        self.refused("could not read the repository variables")
+    def test_no_repository_variable_is_read(self):
+        self.ok()
+        self.assertNotIn("variable", self.read("gh.log"))
+
+    def test_an_identity_of_another_team_does_not_count(self):
+        other = '  2) %s "Developer ID Application: Other (OTHER00000)"' % ("B" * 40)
+        self.say("identities", other)
+        self.refused("identity of team " + TEAM)
+        self.say("identities", LINE % (1, IDENTITY) + "\n" + other)
+        self.ok()
+        self.assertEqual(self.seen("env.package")["CSC_NAME"], IDENTITY)
+
+    def test_a_release_run_that_has_not_ended_is_refused_but_not_by_a_dry_run(self):
+        self.say("live-run")
+        done = self.refused("has not ended")
+        self.assertIn("Wait for it to end or cancel it", done.output)
+        self.assertIn('.status != "completed"', self.read("gh.log"))
+        self.ok(VERSION, "--dry-run")
+        (self.t / "live-run").unlink()
+        (self.t / "calls").unlink()
+        self.say("fail-runs")
+        self.refused("could not list the Release runs")
+
+    def test_an_unexpected_asset_is_refused_before_building(self):
+        self.put_release(assets=[{"name": "evil.sh"}])
+        self.refused("fix the draft")
+
+    def test_what_changes_during_the_build_is_seen_before_the_upload(self):
+        quoted = shlex.quote(str(self.t))
+        old = self.head
+        self.write("later", "x")
+        self.commit("later")
+        self.git("push", "-q", "origin", "main")
+
+        def release_json(**fields):
+            value = json.dumps(dict({"tag_name": TAG, "draft": True, "assets": []}, **fields))
+            return "printf '%%s' %s >%s/release.json" % (shlex.quote(value), quoted)
+
+        cases = (
+            ("tag", "git -C repo push -q origin %s:refs/tags/%s" % (old, TAG), "is already on origin at"),
+            ("published", release_json(draft=False), "is already published"),
+            ("run", "touch %s/live-run" % quoted, "has not ended"),
+            ("asset", release_json(assets=[{"name": "evil.sh"}]), "fix the draft"),
+        )
+        for name, action, message in cases:
+            with self.subTest(name):
+                self.say("during-build", action)
+                self.refused(message, built=True)
+                for leftover in ("calls", "live-run", "release.json"):
+                    if (self.t / leftover).exists():
+                        (self.t / leftover).unlink()
+                if name == "tag":
+                    self.git("push", "-q", "origin", ":refs/tags/" + TAG)
+        with self.subTest("a draft someone else made"):
+            self.say("during-build", release_json())
+            self.ok()
+            self.assertNotIn("release create", self.read("gh.log"))
+
+    def test_publication_between_upload_attempts_stops_the_retry(self):
+        self.say("publish-on-upload")
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0, done.output)
+        self.assertIn("is already published", done.output)
+        self.assertEqual(self.read("gh.log").count("release upload"), 1)
+        self.assertNotIn("failed: upload", done.output, "stops at once, not after the retries")
+
+    def test_a_listing_that_fails_between_upload_attempts_is_retried(self):
+        for mode in ("fail", "empty"):
+            with self.subTest(mode):
+                self.say("flaky-upload", mode)
+                self.ok()
+                uploads = [line for line in self.read("gh.log").splitlines() if line.startswith("release upload")]
+                self.assertEqual(len(uploads), 3, "the failed one, its retry and the manifest")
+                self.assertFalse((self.t / "listing-once").exists())
+                for leftover in ("gh.log", "release.json"):
+                    (self.t / leftover).unlink()
+
+    def test_publication_before_the_old_manifest_is_removed_stops_the_delete(self):
+        self.put_release(assets=[{"name": MANIFEST}])
+        # Listings: two early, two after the build, then the one before delete-asset.
+        self.say("publish-at-listing", "5")
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0, done.output)
+        self.assertIn("is already published", done.output)
+        self.assert_nothing_written()
+
+    def test_a_second_run_is_refused_while_the_lock_is_held(self):
+        import fcntl
+
+        state = self.repo / ".git" / "mac-release"
+        state.mkdir()
+        with open(str(state / "lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.refused("holds the lock")
 
     def test_a_commit_without_the_key_is_refused(self):
         (self.repo / "packaging" / "cli-update-public-key.pem").unlink()
@@ -632,17 +781,19 @@ class ScriptTest(unittest.TestCase):
     def test_a_failed_build_or_check_uploads_nothing(self):
         for flag, message in (("fail-signing", "packaging, signing or notarisation failed"),
                               ("not-notarised", "not reported as signed and notarised"),
-                              ("fail-verify", "the dmg did not verify"),
-                              ("fail-codesign", "fails codesign --verify")):
+                              ("fail-codesign", "the dmg did not verify"),
+                              ("fail-stapler", "the dmg did not verify"),
+                              ("fail-requirement", "the dmg did not verify"),
+                              ("fail-codesign-zip", "the app inside %s did not verify" % ZIP),
+                              ("fail-stapler-zip", "the app inside %s did not verify" % ZIP)):
             with self.subTest(flag):
                 self.say(flag)
                 self.refused(message, built=True)
                 (self.t / flag).unlink()
                 (self.t / "calls").unlink()
-
-    def test_an_unexpected_asset_on_the_draft_stops_the_upload(self):
-        self.put_release(assets=[{"name": "evil.sh"}])
-        self.refused("fix the draft", built=True)
+        with self.subTest("version of the bundle"):
+            self.say("bundle-version", "9.9.9")
+            self.refused("the dmg did not verify", built=True)
 
 # ── app/build/after-build.cjs ───────────────────────────────────────────────
 

@@ -678,7 +678,8 @@ jobs:
 
   # The dmg, zip and update metadata, built by helpers/mac-release.sh and uploaded to the draft
   # release of this tag. A draft is visible only to a token with push access, hence
-  # contents: write; only the download step receives that token, and it writes nothing.
+  # contents: write. actions/checkout and the download step receive that token
+  # (persist-credentials: false only keeps checkout from saving it), and neither step writes.
   # The files are untrusted data until mac_release.py has checked them.
   app-collect-mac:
     name: Collect and check the locally built macOS files
@@ -983,7 +984,8 @@ jobs:
               rc=0
               out=$(tag_is_validated_commit 2>&1) || rc=$?
               if [ "$rc" -eq 2 ]; then echo "$out"; exit 1; fi
-              if [ "$rc" -eq 0 ] && out=$(gh release edit "$TAG" --draft=false 2>&1); then exit 0; fi
+              # An app release is never "Latest": install.sh and devteam update read releases/latest.
+              if [ "$rc" -eq 0 ] && out=$(gh release edit "$TAG" --latest=false --draft=false 2>&1); then exit 0; fi
             fi
             last_error="$out"
             [ "$attempt" -lt 6 ] && sleep $((attempt * 5))

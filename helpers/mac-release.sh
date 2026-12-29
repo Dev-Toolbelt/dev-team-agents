@@ -21,6 +21,9 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(dirname "$SELF_DIR")"
 BASE_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The project's Developer ID team and bundle id, both readable in every signed app.
+TEAM="3YUPW966XU"
+APP_ID="com.devtoolbelt.dev-team-agents-app"
 
 say() { printf 'mac-release: %s\n' "$*"; }
 die() { printf 'mac-release: %s\n' "$*" >&2; exit 1; }
@@ -42,6 +45,17 @@ done
 [ -n "$VERSION" ] || usage
 printf '%s\n' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || die "not a version (X.Y.Z): $VERSION"
 TAG="app-v$VERSION"
+DMG="dev-team-agents-$VERSION.dmg"
+ZIP="dev-team-agents-$VERSION-mac.zip"
+# What a draft of this tag may hold: these files and what app-publish adds.
+NAME_ARGS=()
+for name in mac-build.json "$DMG" "$ZIP" latest-mac.yml SHA256SUMS.txt latest.yml; do
+  NAME_ARGS+=(--name "$name")
+done
+for suffix in "" -x64 -arm64; do
+  NAME_ARGS+=(--name "dev-team-agents-Setup-$VERSION$suffix.exe")
+  NAME_ARGS+=(--name "dev-team-agents-Setup-$VERSION$suffix.exe.blockmap")
+done
 
 # A release precondition: fatal for a release, a warning for a rehearsal.
 unmet() {
@@ -103,6 +117,23 @@ check_release() {
     || die "the release of $TAG cannot take this build."
 }
 
+# A run that has not ended could publish while the files are being replaced.
+check_run() {
+  local live
+  live="$(gh api --hostname github.com --paginate "repos/$SLUG/actions/workflows/release.yml/runs?branch=$TAG&per_page=100" \
+    --jq ".workflow_runs[] | select(.head_branch == \"$TAG\" and .status != \"completed\") | .html_url")" \
+    || die "could not list the Release runs of $TAG."
+  [ -z "$live" ] || die "a Release run of $TAG has not ended: $live
+Wait for it to end or cancel it, then run this script again."
+}
+
+CURRENT=""
+check_assets() {
+  CURRENT="$(releases)" || die "could not list the releases of $SLUG."
+  printf '%s\n' "$CURRENT" | helper check-assets --tag "$TAG" "${NAME_ARGS[@]}" \
+    || die "fix the draft, then run this script again."
+}
+
 say "release $TAG from commit $COMMIT of $SLUG"
 if git fetch --quiet --no-tags origin refs/heads/main; then
   git merge-base --is-ancestor "$COMMIT" FETCH_HEAD || unmet "$COMMIT is not on origin/main."
@@ -116,16 +147,22 @@ GH_HOST=github.com python3 -I "$ROOT/.github/scripts/ci/ci_runs.py" wait-green \
 bash "$SELF_DIR/mac-gate.sh" check "$COMMIT" \
   || unmet "no macOS gate pass. Run: bash helpers/mac-gate.sh run $COMMIT"
 check_tag
-[ "$DRY_RUN" -eq 1 ] || check_release
+if [ "$DRY_RUN" -eq 0 ]; then
+  check_release
+  check_run
+  check_assets
+fi
 
 # ── Signing preflight, before anything is built ─────────────────────────────
 
-IDENTITIES="$(security find-identity -v -p codesigning | grep '"Developer ID Application:' || true)"
+IDENTITIES="$(security find-identity -v -p codesigning \
+  | grep '"Developer ID Application:' | grep -F "($TEAM)\"" || true)"
 if [ -n "${MAC_RELEASE_IDENTITY:-}" ]; then
   IDENTITIES="$(printf '%s\n' "$IDENTITIES" | grep -F -- "$MAC_RELEASE_IDENTITY" || true)"
 fi
 IDENTITY="$(printf '%s\n' "$IDENTITIES" | awk 'NF { print $2 }' | sort -u)"
-[ -n "$IDENTITY" ] || die "no valid Developer ID Application identity (see: security find-identity -v -p codesigning)."
+[ -n "$IDENTITY" ] \
+  || die "no valid Developer ID Application identity of team $TEAM (see: security find-identity -v -p codesigning)."
 [ "$(printf '%s\n' "$IDENTITY" | wc -l | tr -d ' ')" = "1" ] \
   || die "several Developer ID Application identities; set MAC_RELEASE_IDENTITY to one SHA-1."
 
@@ -134,10 +171,6 @@ KEYCHAIN_ARGS=()
 [ -z "${APPLE_KEYCHAIN:-}" ] || KEYCHAIN_ARGS=(--keychain "$APPLE_KEYCHAIN")
 xcrun notarytool history --keychain-profile "$PROFILE" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} >/dev/null \
   || die "the notarytool profile '$PROFILE' does not work. Create it: xcrun notarytool store-credentials $PROFILE"
-
-# Absent is normal; a failed lookup is not the same thing.
-PUBLISHER="$(gh variable list --repo "$SLUG" --json name,value \
-  --jq '.[] | select(.name == "WIN_SIGNER_PUBLISHER") | .value')" || die "could not read the repository variables."
 
 # ── Toolchain and clean clone ───────────────────────────────────────────────
 
@@ -191,11 +224,15 @@ clean_env git -C "$REPO" remote remove origin
 
 cd "$REPO"
 clean_env node .github/scripts/release/stamp-code-signed.cjs app/src/main/build-info.ts
-clean_env CLI_UPDATE_PUBLIC_KEY="$(cat packaging/cli-update-public-key.pem)" WIN_SIGNER_PUBLISHER="$PUBLISHER" \
+clean_env CLI_UPDATE_PUBLIC_KEY="$(cat packaging/cli-update-public-key.pem)" \
   node .github/scripts/release/stamp-cli-update-key.cjs app/src/main/updateTrustKey.ts
 cd "$REPO/app"
-clean_env npm ci || die "npm ci failed."
+clean_env npm ci --ignore-scripts || die "npm ci failed."
 clean_env npm run build || die "the build failed."
+
+# Caches of this run only: nothing from ~/Library/Caches may end up in the signed app.
+# The Electron zip cache has no variable, only the electronDownload.cache setting.
+mkdir "$WORK/builder-cache" "$WORK/electron-cache"
 
 # The real HOME, because the login keychain is found through it. forceCodeSigning makes a
 # missing identity fail instead of producing an unsigned app with a warning.
@@ -203,26 +240,29 @@ say "packaging, signing and notarising (macOS may ask to let codesign use the ke
 env -i PATH="$WORK/tools:$BASE_PATH" HOME="$HOME" TMPDIR="$WORK/tmp" \
   USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash LANG=en_US.UTF-8 \
   npm_config_cache="$STATE/npm-cache" npm_config_userconfig=/dev/null \
+  ELECTRON_BUILDER_CACHE="$WORK/builder-cache" \
   CSC_NAME="$IDENTITY" APPLE_KEYCHAIN_PROFILE="$PROFILE" \
   ${APPLE_KEYCHAIN:+APPLE_KEYCHAIN="$APPLE_KEYCHAIN"} \
   node_modules/.bin/electron-builder --mac --publish never --config.mac.forceCodeSigning \
+  --config.electronDownload.cache="$WORK/electron-cache" \
   || die "packaging, signing or notarisation failed; nothing was uploaded."
 
 # ── Verify ──────────────────────────────────────────────────────────────────
 
 grep -q '"mac": "signed-notarised"' release/signing-status.json \
   || die "the build is not reported as signed and notarised; nothing was uploaded."
-DMG="dev-team-agents-$VERSION.dmg"
-ZIP="dev-team-agents-$VERSION-mac.zip"
-bash "$REPO/.github/scripts/release/verify-mac-notarised.sh" "release/$DMG" \
-  || die "the dmg did not verify; nothing was uploaded."
+REQUIREMENT="identifier \"$APP_ID\" and anchor apple generic\
+ and certificate 1[field.1.2.840.113635.100.6.2.6] exists\
+ and certificate leaf[field.1.2.840.113635.100.6.1.13] exists\
+ and certificate leaf[subject.OU] = \"$TEAM\""
+VERIFY="$REPO/.github/scripts/release/verify-mac-notarised.sh"
+bash "$VERIFY" "release/$DMG" "$REQUIREMENT" "$VERSION" || die "the dmg did not verify; nothing was uploaded."
 # The updater installs the zip, not the dmg.
 mkdir "$WORK/unzipped"
 ditto -x -k "release/$ZIP" "$WORK/unzipped"
 APP="$(find "$WORK/unzipped" -maxdepth 1 -name '*.app' -print -quit)"
 [ -n "$APP" ] || die "no .app inside $ZIP."
-codesign --verify --deep --strict "$APP" || die "the app inside $ZIP fails codesign --verify."
-xcrun stapler validate "$APP" || die "the app inside $ZIP carries no notarisation ticket."
+bash "$VERIFY" "$APP" "$REQUIREMENT" "$VERSION" || die "the app inside $ZIP did not verify; nothing was uploaded."
 
 OUT="$STATE/out/$VERSION"
 rm -rf "${OUT:?}"
@@ -248,35 +288,41 @@ retry() {
   die "failed: $*. The draft is incomplete; run this script again."
 }
 draft_listed() { [ -n "$(releases)" ]; }
+# Publication can happen at any moment, and a published release is never written to.
+still_a_draft() {
+  check_release
+  [ "$RELEASE_STATE" = "draft" ] || die "the draft release of $TAG is gone; run this script again."
+}
+upload() {
+  local json state
+  # A failed or empty listing is left to retry; a release that refuses the build stops here.
+  json="$(releases)" || return 1
+  state="$(printf '%s\n' "$json" | helper release-state --tag "$TAG")" \
+    || die "the release of $TAG cannot take this build."
+  [ "$state" = "draft" ] || return 1
+  gh release upload "$TAG" "$@" --repo "$SLUG" --clobber
+}
 
 # The build took a while: look again.
 check_tag
 check_release
+check_run
 if [ "$RELEASE_STATE" = "none" ]; then
   gh release create "$TAG" --repo "$SLUG" --draft --prerelease --target "$COMMIT" \
     --title "Dev Team Agents $VERSION" --notes "Draft: the Mac build waits for the tag." \
     || die "could not create the draft release."
   retry draft_listed
 fi
-NAME_ARGS=()
-for name in mac-build.json "$DMG" "$ZIP" latest-mac.yml SHA256SUMS.txt latest.yml; do
-  NAME_ARGS+=(--name "$name")
-done
-for suffix in "" -x64 -arm64; do
-  NAME_ARGS+=(--name "dev-team-agents-Setup-$VERSION$suffix.exe")
-  NAME_ARGS+=(--name "dev-team-agents-Setup-$VERSION$suffix.exe.blockmap")
-done
-CURRENT="$(releases)" || die "could not list the releases of $SLUG."
-printf '%s\n' "$CURRENT" | helper check-assets --tag "$TAG" "${NAME_ARGS[@]}" \
-  || die "fix the draft, then run this script again."
+check_assets
 # An old manifest must not stand beside new files.
 case "$CURRENT" in
   *'"name":"mac-build.json"'*)
+    still_a_draft
     gh release delete-asset "$TAG" mac-build.json --repo "$SLUG" --yes || die "could not remove the old mac-build.json." ;;
 esac
-retry gh release upload "$TAG" "$OUT/$DMG" "$OUT/$ZIP" "$OUT/latest-mac.yml" --repo "$SLUG" --clobber
+retry upload "$OUT/$DMG" "$OUT/$ZIP" "$OUT/latest-mac.yml"
 # Last: its presence says the three files above are complete.
-retry gh release upload "$TAG" "$OUT/mac-build.json" --repo "$SLUG" --clobber
+retry upload "$OUT/mac-build.json"
 
 say "uploaded to the draft release of $TAG. Now create and push the tag:"
 printf '  git tag %s %s\n  git push origin %s\n' "$TAG" "$COMMIT" "$TAG"

@@ -114,6 +114,8 @@ t = {t!r}
 args = sys.argv[1:]
 with open(t + "/gh.log", "a") as f:
     f.write(" ".join(args[:2]) + "\\n")
+with open(t + "/gh.full", "a") as f:
+    f.write(" ".join(args) + "\\n")
 def load():
     with open(t + "/release.json") as f:
         return json.load(f)
@@ -146,8 +148,10 @@ else:
             with open(name, "rb") as f:
                 data = f.read()
             current["assets"] = [a for a in current["assets"] if a["name"] != name]
-            current["assets"].append({{"name": name, "size": len(data),
-                                      "digest": "sha256:" + hashlib.sha256(data).hexdigest()}})
+            found = "sha256:" + hashlib.sha256(data).hexdigest()
+            if os.path.exists(t + "/corrupt-upload"):
+                found = "sha256:" + "0" * 64
+            current["assets"].append({{"name": name, "size": len(data), "digest": found}})
     elif args[1] == "delete-asset":
         current["assets"] = [a for a in current["assets"] if a["name"] != args[3]]
     elif "--draft=false" in args:
@@ -210,6 +214,26 @@ class AppPublishScriptTest(unittest.TestCase):
                 done = self.publish(signed)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assert_published(signed == "true")
+
+    def test_an_app_release_is_never_latest_and_the_prerelease_flag_follows_the_signing(self):
+        for signed, prerelease in (("true", "false"), ("false", "true")):
+            with self.subTest(signed=signed):
+                self.draft([{"name": "mac-build.json"}])
+                (self.t / "gh.full").write_text("", encoding="utf-8")
+                done = self.publish(signed)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                edits = [line for line in (self.t / "gh.full").read_text(encoding="utf-8").splitlines()
+                         if line.startswith("release edit")]
+                self.assertEqual(len(edits), 2)
+                self.assertTrue(edits[0].endswith("--prerelease=" + prerelease), edits[0])
+                self.assertEqual(edits[1], "release edit app-v%s --latest=false --draft=false" % VERSION)
+
+    def test_a_draft_that_does_not_hold_the_verified_files_is_not_published(self):
+        (self.t / "corrupt-upload").write_text("x", encoding="utf-8")
+        done = self.publish()
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("(digest)", done.stderr)
+        self.assertIs(self.release()["draft"], True)
 
     def test_a_re_run_succeeds_after_the_manifest_is_already_gone(self):
         (self.t / "fail-publish").write_text("x", encoding="utf-8")
