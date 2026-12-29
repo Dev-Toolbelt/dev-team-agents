@@ -199,6 +199,14 @@ class CliUpdateKeyPairTest(unittest.TestCase):
         private, public, _ = next(self.keys())
         self.assertEqual(self.run_guard(private, public).returncode, 0)
 
+    def test_rejects_the_private_key_in_place_of_the_public_one_without_printing_it(self):
+        private, public, _ = next(self.keys())
+        for value in (private, public + private):
+            done = self.run_guard(private, value)
+            self.assertTrue(done.returncode != 0, "the private key was accepted")
+            body = private.splitlines()[1][:16]
+            self.assertFalse(body in done.stdout + done.stderr, "the output quotes the key")
+
     def test_rejects_mismatch_and_missing_key(self):
         private, _, wrong = next(self.keys())
         self.assertNotEqual(self.run_guard(private, wrong).returncode, 0)
