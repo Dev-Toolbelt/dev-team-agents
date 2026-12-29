@@ -276,7 +276,7 @@ describe("the tool's own words on a failed check", () => {
     expect(said).toHaveTextContent(answer, { normalizeWhitespace: false });
     expect(said.children).toHaveLength(0);
     expect(container.querySelector("a")).toBeNull();
-    expect(screen.getByText("The check failed").compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "What needs attention in this section" })).getByText("The check failed").compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("wraps a long answer in a bounded, scrollable, focusable box", () => {
@@ -287,6 +287,24 @@ describe("the tool's own words on a failed check", () => {
     const said = screen.getByRole("region", { name: "What the tool said" });
     expect(said).toHaveClass("max-h-40", "overflow-y-auto", "[overflow-wrap:anywhere]");
     expect(said).toHaveAttribute("tabindex", "0");
+  });
+
+  // [spec:app-tools#S26]
+  it("S26 announces the failure message in the live region, without the tool's own words", () => {
+    // Arrange
+    const given = handlers();
+    const checking = reach(begin);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const live = document.querySelector("[aria-live='polite']")!;
+
+    // Act
+    rerender(<PreRunQuestions state={failedWith("A long explanation")} activity={null} disabled={false} {...given} />);
+
+    // Assert
+    expect(document.querySelector("[aria-live='polite']")).toBe(live);
+    expect(live).toHaveTextContent("The check failed");
+    expect(live).not.toHaveTextContent("A long explanation");
+    expect(within(live as HTMLElement).getByText("The check failed")).toHaveClass("sr-only");
   });
 
   it("adds nothing when the failure carries no answer", () => {
@@ -388,7 +406,7 @@ describe("when the check fails", () => {
     view(reach(begin, outcome({ status: "failed", message: "<img src=x onerror=alert(1)>", signin: null })));
 
     // Assert
-    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "What needs attention in this section" })).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
   });
 });

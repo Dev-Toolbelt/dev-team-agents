@@ -90,6 +90,7 @@ describe("the session's explanation of a failed check", () => {
     expect(parseClarifyEvent(failed({ answer: 'x'.repeat(5000) }))).toMatchObject({ answer: 'x'.repeat(999) + '…' });
     expect(parseClarifyEvent(failed({ answer: '😀'.repeat(1000) }))).toMatchObject({ answer: '😀'.repeat(1000) });
     expect(parseClarifyEvent(failed({ answer: 'one\ntwo\u202Ethree' }))).toMatchObject({ answer: 'one two three' });
+    expect(parseClarifyEvent(failed({ answer: 'one\u2028two\u2029three' }))).toMatchObject({ answer: 'one two three' });
   });
 });
 

@@ -66,6 +66,7 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
     }
   }, [checking, state.phase, state.notice]);
 
+  const failedMessage = state.phase === 'failed' ? state.failure?.message : undefined;
   const status =
     state.phase === 'checking'
       ? COPY.checking
@@ -115,7 +116,8 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
 
       {/* Always mounted, so a change of state is announced. */}
       <div aria-live="polite" className="space-y-1 text-sm text-muted-foreground">
-        <p>{status}</p>
+        {/* A failure is already on screen below, so here it is only for a screen reader. */}
+        {failedMessage !== undefined ? <p className="sr-only">{failedMessage}</p> : <p>{status}</p>}
         {/* A cancelled re-check returns to its questions, whose status would otherwise hide that it was cancelled. */}
         {state.notice === 'cancelled' && (state.phase === 'questions' || state.phase === 'cap-reached') ? <p>{COPY.cancelled}</p> : null}
       </div>

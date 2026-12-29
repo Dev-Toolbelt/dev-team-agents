@@ -1214,7 +1214,7 @@ const MAX_CLARIFY_EXPLANATION = 1000;
 function clarifyExplanation(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   // Twice the cap in UTF-16 units covers the cap in code points without walking an unbounded string.
-  const points = Array.from(raw.slice(0, 2 * MAX_CLARIFY_EXPLANATION + 2).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim());
+  const points = Array.from(raw.slice(0, 2 * MAX_CLARIFY_EXPLANATION + 2).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim());
   if (points.length === 0) return undefined;
   return points.length <= MAX_CLARIFY_EXPLANATION ? points.join('') : points.slice(0, MAX_CLARIFY_EXPLANATION - 1).join('') + '…';
 }
