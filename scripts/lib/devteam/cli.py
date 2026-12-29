@@ -1612,7 +1612,7 @@ def cmd_autopilot_start(args, emitter):
         raise UsageError("--branch and --worktree come in pairs, one --worktree per --branch",
                          hint="Pass `--branch <b> --worktree <path>` once per integration branch, the primary first.")
     result = autopilot.start(
-        _autopilot_root(args), args.plan, args.command, until=args.until, hours=args.hours,
+        _autopilot_root(args), args.plan, args.run_command, until=args.until, hours=args.hours,
         allow=args.allow or (), steps=args.step or (), branches=list(zip(branches, worktrees)))
     return result, "started {}".format(_run_line(result["run"]))
 
@@ -3354,7 +3354,9 @@ def build_parser():
     ap_start = ap_leaf("start", help="start the run for the armed session (after the attended pre-flight)")
     autopilot_path(ap_start)
     ap_start.add_argument("--plan", required=True, metavar="FILE", help="the approved plan or sprint file")
-    ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
+    # Its own dest: `command` is the root subparsers' dest, and overwriting it hides the command path from the gates.
+    ap_start.add_argument("--command", dest="run_command", metavar="{%s}" % ",".join(autopilot.COMMANDS),
+                          required=True, choices=autopilot.COMMANDS)
     ap_start.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: 12 h from now)")
     ap_start.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="budget in hours (default 12, at most 24)")
     ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED,

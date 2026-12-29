@@ -110,6 +110,12 @@ export function tabStrip(): HTMLElement {
   return screen.getByRole('tablist', { name: 'Open projects' });
 }
 
+/** For asserting presence or absence: null when the tab is not there. */
 export function projectTab(name = 'project-1'): HTMLElement | null {
   return screen.queryByRole('tab', { name: new RegExp(`^${name}`) });
+}
+
+/** For acting on the tab: throws when absent, where `user.click(null)` would click <body> without failing. */
+export function projectTabButton(name = 'project-1'): HTMLElement {
+  return screen.getByRole('tab', { name: new RegExp(`^${name}`) });
 }

@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_NAVIGATION_STATE, type NavigationState } from '../../src/shared/navigationState.js';
-import { projectState, projectTab, renderProject, sectionButton, Shell, TAB_ID } from './projectShell.js';
+import { projectState, projectTab, projectTabButton, renderProject, sectionButton, Shell, TAB_ID } from './projectShell.js';
 import { environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -160,7 +160,7 @@ describe('section tabs', () => {
     const { user } = renderShell(tabs());
     await screen.findByRole('switch', { name: 'Learn before every commit' });
     await user.click(sectionButton('Runs'));
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     await user.click(sectionButton('Runs'));
     expect(stripNames()).toEqual(['All projects', 'project-1 · Preferences', 'project-2 · Git', 'Runs']);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
