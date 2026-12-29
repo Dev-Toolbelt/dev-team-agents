@@ -86,6 +86,7 @@ A signed-in account with a usable entitlement (§ 4) is required to run the fram
 
 - Gated: every `devteam` subcommand not on the exempt list. The list is an allowlist matched on
   the parsed command path, so a subcommand added later is gated by default (SR-30).
+- The current list is `auth_gate.EXEMPT`; ADR-0135 point 11 classifies the delegation verbs.
 - Never gated: `auth *`, `version`, `path`, `compat`, `doctor` (diagnosis), the removal paths
   `unbind`, `uninstall` and quarantine restore, `export` of the user's own data, and the hook
   plumbing `tasks *` (a PreToolUse hook runs it on every tool call, and a hook must never wait on

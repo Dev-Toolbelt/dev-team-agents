@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The account check no longer applies to `devteam autopilot delegate` (with `--revoke`) and `children` (ADR-0135).** A parent run already passed it at `start`. `autopilot surfaces` and a forked child's own `start` are still checked, so once the check is enforced, an account that lapses overnight starts no new run. This release only warns.
+
 ## [2.62.0] - 2026-12-29
 
 ### Added
