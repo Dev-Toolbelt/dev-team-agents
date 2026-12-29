@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { NavigationState } from '../../src/shared/navigationState.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
-import { projectTab, Shell, TAB_ID, tabStrip } from './projectShell.js';
+import { projectTab, projectTabButton, Shell, TAB_ID, tabStrip } from './projectShell.js';
 import { environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -114,8 +114,8 @@ describe.each([
   it('names the keys where the buttons are', async () => {
     await renderShell(twoTabs(), platform);
     expect(newTabButton()).toHaveAttribute('aria-keyshortcuts', `${ariaName}+T`);
-    expect(projectTab('project-1')!.getAttribute('aria-keyshortcuts')).toContain(`${ariaName}+W`);
-    expect(projectTab('project-2')!.getAttribute('aria-keyshortcuts')).not.toContain(`${ariaName}+W`);
+    expect(projectTabButton('project-1').getAttribute('aria-keyshortcuts')).toContain(`${ariaName}+W`);
+    expect(projectTabButton('project-2').getAttribute('aria-keyshortcuts')).not.toContain(`${ariaName}+W`);
     expect(screen.getByRole('tablist', { name: 'Open projects' })).toHaveAttribute('aria-keyshortcuts', 'Control+Tab Control+Shift+Tab');
     expect(document.querySelector(`button[title="Close tab (${shownName}W)"]`)).not.toBeNull();
   });
@@ -166,7 +166,7 @@ describe('closing', () => {
 
   it('moves the focus from the closed tab to the neighbor tab', async () => {
     await renderShell();
-    projectTab('project-1')!.focus();
+    projectTabButton('project-1').focus();
     press('w', { ctrlKey: true });
     await waitFor(() => expect(projectTab('project-2')).toHaveFocus());
   });
@@ -181,7 +181,7 @@ describe('closing', () => {
 
   it('lands on All projects when the last tab closes', async () => {
     await renderShell({ ...twoTabs(), tabs: twoTabs().tabs.slice(0, 1) });
-    projectTab('project-1')!.focus();
+    projectTabButton('project-1').focus();
     press('w', { ctrlKey: true });
     await waitFor(() => expect(screen.getByRole('tab', { name: 'All projects' })).toHaveFocus());
     expect(shown()).toBe(screen.getByRole('tab', { name: 'All projects' }));

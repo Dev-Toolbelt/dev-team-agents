@@ -16,7 +16,18 @@ import type { WorkflowHistoryEntry, WorkflowStartAnswer } from '../../src/shared
 import type { NavigationState } from '../../src/shared/navigationState.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
 import { boardProject, boardSession, tasksOf } from '../fixtures/board.js';
-import { closeButton, projectState, projectTab, renderProject, sectionButton, sectionState, Shell, TAB_ID, tabStrip } from './projectShell.js';
+import {
+  closeButton,
+  projectState,
+  projectTab,
+  projectTabButton,
+  renderProject,
+  sectionButton,
+  sectionState,
+  Shell,
+  TAB_ID,
+  tabStrip,
+} from './projectShell.js';
 import {
   boardFeed,
   cliResolutionFound,
@@ -77,9 +88,9 @@ describe('sections', () => {
     await edit(user);
     expect(projectTab('project-1')).toHaveAccessibleName(/unsaved changes/);
 
-    await user.click(projectTab('project-2')!);
+    await user.click(projectTabButton('project-2'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     expect(screen.getAllByText('1 unsaved change').length).toBeGreaterThan(0);
   });
 
@@ -103,8 +114,8 @@ describe('sections', () => {
     await user.click((await chips())[1]!);
     const chosen = (await chips()).filter((chip) => chip.getAttribute('aria-pressed') === 'true').map((chip) => chip.textContent);
 
-    await user.click(projectTab('project-2')!);
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-2'));
+    await user.click(projectTabButton('project-1'));
     expect((await chips()).filter((chip) => chip.getAttribute('aria-pressed') === 'true').map((chip) => chip.textContent)).toEqual(chosen);
     expect((await chips())[0]).toHaveAttribute('aria-pressed', 'false');
   });
@@ -115,7 +126,7 @@ describe('sections', () => {
       workflowHistory: vi.fn(() => Promise.resolve(ok({ runs: [], next_cursor: null, total: 0, facets: { projects: [], standalone: false } }))),
     });
     await user.type(await screen.findByRole('searchbox', { name: 'Search by name' }), 'acme');
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     await user.click(screen.getByRole('tab', { name: 'Runs' }));
     expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('acme');
   });
@@ -208,7 +219,7 @@ describe('closing and switching', () => {
     expect(filter).toHaveValue('proj-1');
     expect(projectTab('project-1')).toHaveAccessibleName(/Metrics/);
 
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     await user.click(screen.getByRole('button', { name: 'project-1, switch project' }));
     await user.click(await screen.findByRole('option', { name: /project-2/ }));
     await user.click(sectionButton('Runs'));
@@ -297,7 +308,7 @@ describe('unbound projects', () => {
     const { user } = renderShell(twoTabs(null), { listProjects });
     await screen.findByRole('tab', { name: /^project-1/ });
     listProjects.mockImplementation(() => Promise.resolve(ok({ current: '2.48.0', projects: [two()[1]!] })));
-    await user.click(projectTab('project-2')!);
+    await user.click(projectTabButton('project-2'));
     await user.click(screen.getByRole('tab', { name: 'All projects' }));
     expect(await screen.findByText('project-1 is no longer bound, so its tab was closed.')).toBeInTheDocument();
   });
@@ -391,7 +402,7 @@ describe('run details', () => {
   it('leaves the history unfiltered when a run’s detail opens over a project tab', async () => {
     const workflowHistory = vi.fn(() => Promise.resolve(ok({ runs: [waitingRun], next_cursor: null, total: 1, facets: { projects: [], standalone: false } })));
     const { user, answer } = await resumeFromTheTab({ workflowHistory });
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     await answer();
 
     expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
@@ -404,7 +415,7 @@ describe('run details', () => {
     await answer();
     expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
 
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     await user.click(sectionButton('Runs'));
     expect(await screen.findByRole('searchbox', { name: 'Search by name' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Minimize' })).not.toBeInTheDocument();
@@ -457,7 +468,7 @@ describe('notifications', () => {
     expect(bridge.projectHealthCheck).toHaveBeenCalledWith('proj-2');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Notifications/ })).toHaveFocus());
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     expect(screen.getAllByText('1 unsaved change').length).toBeGreaterThan(0);
   });
 });
@@ -495,6 +506,6 @@ describe('Account', () => {
     await user.click(sectionButton('Account'));
     expect(await screen.findByRole('heading', { level: 2, name: 'Account' })).toBeInTheDocument();
     await waitFor(() => expect(document.getElementById('account-heading')).not.toBeNull());
-    expect(screen.getByRole('tab', { name: /^project-1/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /^project-1/ })).toBeInTheDocument();
   });
 });
