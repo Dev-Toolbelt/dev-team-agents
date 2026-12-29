@@ -7,6 +7,11 @@ every protected file that differs afterwards holds what the bind writes. A file 
 part of is compared with the bind's own writers replayed over its earlier content, in a
 temporary folder. Anything else leaves the stored baseline alone, and the resume refuses as it
 did before. Nothing here raises: the refresh never decides whether a bind succeeds.
+
+The replay takes nothing from a project file an unattended step can change unnoticed. Which
+plugins are on comes from the protected files as the baseline saw them (a global choice from
+the store), and ``orchestrator_default`` from the user's preference layers as they were before
+the bind imported any file of the project.
 """
 
 from __future__ import annotations
@@ -20,9 +25,9 @@ import tempfile
 from pathlib import Path
 
 from . import bind as bind_module
-from . import (claude_grant, default_agent, hooks, instruction_setup, jsonio, lock, paths, permissions,
-               plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, provider_binary, providers,
-               registry, shells, versions, workflow)
+from . import (claude_grant, default_agent, global_plugins, hooks, instruction_setup, jsonio, lock, paths,
+               permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project,
+               provider_binary, providers, registry, shells, versions, workflow)
 from .errors import ConflictError, DevteamError
 
 #: Instruction files a bind writes its blocks into, whichever providers it has.
@@ -222,7 +227,70 @@ def _replay_codex_installer(root, tmp, version_dir, compact):
     _run_agents_md(version_dir, tmp, agents, compact, banner)
 
 
-def _replay(root, contents, old_manifest, new_manifest):
+def _lay_out(tmp, contents):
+    for data, name in contents.values():
+        if data is not None:
+            (tmp / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / name).write_bytes(data)
+
+
+def _wired(contents, shipped):
+    """The plugins whose MCP server or instruction block ``contents`` holds: those the project had
+    on when the run stored its baseline. Found by having the bind's writers remove everything."""
+    managed = plugin_mcp.declared(shipped)
+    blocks = plugin_instructions.declared(shipped)
+    servers = {p.manifest["mcp"]["server"]: name for name, p in shipped.items() if p.manifest.get("mcp")}
+    found = set()
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder).resolve()
+        _lay_out(tmp, contents)
+        config = tmp / plugin_mcp.OPENCODE_FILE
+        if config.is_file():  # the installer's `jq` drops a BOM before the servers are written
+            config.write_bytes(config.read_bytes().lstrip(b"\xef\xbb\xbf"))
+        if managed:
+            for name in providers.ALL_PROVIDERS:
+                changes, _problems = plugin_mcp.RECONCILERS[name](tmp, {}, managed)
+                found.update(servers[c["server"]] for c in changes if c.get("server") in servers)
+        for rel in {name for path, (_data, name) in contents.items() if path in INSTRUCTION_FILES}:
+            changes, _problems = plugin_instructions._reconcile_file(tmp, tmp / rel, rel, {}, blocks, [])
+            found.update(c["plugin"] for c in changes if "plugin" in c)
+    return found
+
+
+def _trusted_plugins(contents, shipped):
+    """The plugins the replay holds as enabled. Never the project's settings files: an unattended
+    step can write them, and they are not protected."""
+    wired = _wired(contents, shipped)
+    found = set()
+    for name, plugin in shipped.items():
+        try:
+            if plugins_module.scope_of(plugin) == "global":
+                state = global_plugins.read_settings(name)
+                if state["exists"]:
+                    if state["enabled"]:
+                        found.add(name)
+                    continue
+        except (OSError, DevteamError):
+            continue  # reads as disabled, as the bind reads it
+        if name in wired:
+            found.add(name)
+    return found
+
+
+def _settings_note(root, contents, version):
+    """Says which plugin settings of the project differ from what the replay assumed."""
+    try:
+        shipped, _invalid = plugins_module.discover(Path(versions.require(version)))
+        differ = plugin_instructions.enabled_names(root, shipped) ^ _trusted_plugins(contents, shipped)
+    except Exception:  # noqa: BLE001 - only the wording of a warning
+        return ""
+    if not differ:
+        return ""
+    return (" (the settings of {} in this project differ from what its protected files held when the run "
+            "stored its baseline)".format(", ".join(sorted(differ))))
+
+
+def _replay(root, contents, old_manifest, new_manifest, orchestrator=None):
     """``{path: content or None}``: what the bind makes of ``contents``, written into a temporary
     folder in the order the bind runs its writers. The opencode and Codex ask rules, the Codex hooks
     and the delegated ``AGENTS.md`` blocks come from the bound core; the rest from this process,
@@ -235,13 +303,10 @@ def _replay(root, contents, old_manifest, new_manifest):
     real = {path: item[1] for path, item in contents.items()}
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder).resolve()
-        for data, name in contents.values():
-            if data is not None:
-                (tmp / name).parent.mkdir(parents=True, exist_ok=True)
-                (tmp / name).write_bytes(data)
+        _lay_out(tmp, contents)
         if "claude" in selected or new_manifest.get("mode") == "vendored":
             hooks.wire(tmp, emitter=_Quiet())
-            enabled = prefs.resolve(new_manifest["project_id"], version)["values"].get("orchestrator_default")
+            enabled = prefs.defaults(version).get("orchestrator_default") if orchestrator is None else orchestrator
             try:
                 default_agent.apply_project(tmp, "claude", enabled is True)
             except DevteamError:
@@ -265,14 +330,15 @@ def _replay(root, contents, old_manifest, new_manifest):
         elif any(a.get("kind") == "codex-hooks" for a in (old_manifest or {}).get("artifacts") or []):
             providers.unwire_codex_hooks(tmp)
 
+        enabled = _trusted_plugins(contents, shipped)
         managed = plugin_mcp.declared(shipped)
         if managed:
-            want = plugin_mcp.wanted(root, shipped)
+            want = {p.manifest["mcp"]["server"]: p.manifest["mcp"]
+                    for name, p in shipped.items() if name in enabled and p.manifest.get("mcp")}
             for name in selected:
                 plugin_mcp.RECONCILERS[name](tmp, want, managed)
 
         blocks = plugin_instructions.declared(shipped)
-        enabled = plugin_instructions.enabled_names(root, shipped)
         texts = {n: plugin_instructions.instruction_text(blocks[n]) for n in sorted(set(blocks) & enabled)}
         retired = [plugin_instructions.retired_key(n) for n in plugin_instructions._replaced(enabled)]
         targets = list(dict.fromkeys(real[plugin_instructions.FILES[p]] for p in selected
@@ -350,10 +416,11 @@ def _rendered_ok(root, path, value, version_dir):
         return False
 
 
-def unexplained(root, before, after, old_manifest, new_manifest, contents):
+def unexplained(root, before, after, old_manifest, new_manifest, contents, orchestrator=None):
     """The protected paths that changed between two snapshots and that the bind does not account for.
 
-    ``contents`` is :func:`read_shared` of ``before``.
+    ``contents`` is :func:`read_shared` of ``before``; ``orchestrator`` is the user's own
+    ``orchestrator_default`` as it was before the bind.
     """
     version_dir = Path(versions.require(new_manifest["version"]))
     claude_sources = {rel.as_posix(): Path(source) for rel, source in providers.claude_artifacts(version_dir)}
@@ -375,7 +442,7 @@ def unexplained(root, before, after, old_manifest, new_manifest, contents):
         if path in shared:
             if expected is None:
                 try:
-                    expected = _replay(root, contents, old_manifest, new_manifest)
+                    expected = _replay(root, contents, old_manifest, new_manifest, orchestrator)
                 except Exception as exc:  # noqa: BLE001 - the baseline stays; the warning says why
                     raise _ReplayError("the bind could not be replayed ({})".format(type(exc).__name__))
             if not _shared_ok(root, path, before.get(path), value, expected):
@@ -443,7 +510,7 @@ def _same_checkout(recorded, root):
 
 
 def _pending(root):
-    """``[(record path, run id, baseline)]`` of the unfinished runs recorded for this checkout."""
+    """``[(record path, run id, baseline, workflow)]`` of the unfinished runs recorded for this checkout."""
     found = []
     for path in _record_files(root):
         try:
@@ -452,7 +519,7 @@ def _pending(root):
         except Exception:  # noqa: BLE001 - a record that cannot be read is left exactly as it is
             continue
         if baseline is not None and _same_checkout(data.get("checkout"), root):
-            found.append((path, data.get("run_id"), baseline))
+            found.append((path, data.get("run_id"), baseline, data.get("workflow")))
     return found
 
 
@@ -477,7 +544,7 @@ def _hold(root, project_id):
     held = []
     try:
         for name in dict.fromkeys(workflow.run_lock_name(p) for p in _checkouts(root, project_id)):
-            one = lock.store_lock(name, timeout=0)
+            one = lock.store_lock(name, timeout=0, break_dead=True)
             one.acquire()
             held.append(one)
     except BaseException:
@@ -487,10 +554,13 @@ def _hold(root, project_id):
     return held
 
 
-def _warn(emitter, reason):
+def _warn(emitter, reason, runs):
     if emitter is not None:
-        emitter.warn("an unfinished workflow run here keeps its earlier protected-files baseline, "
-                     "so resuming it may be refused: " + reason)
+        named = ", ".join("{} (run {})".format(name, run_id) for _path, run_id, _baseline, name in runs)
+        one = len(runs) == 1
+        emitter.warn("unfinished workflow run{} {} {} earlier protected-files baseline, so resuming may be "
+                     "refused: {}".format("" if one else "s", named or "here", "keeps its" if one else "keep their",
+                                          reason))
 
 
 def _listed(found):
@@ -500,7 +570,9 @@ def _listed(found):
 class Refresh:
     """One bind of a checkout that has unfinished runs: what they recorded and what was there."""
 
-    def __init__(self, root, project_id, emitter, pending, held):
+    def __init__(self, root, project_id, emitter, pending, held, asked=None):
+        self.asked = asked
+        self.orchestrator = prefs.chosen(project_id, "orchestrator_default")
         self.root = root
         self.project_id = project_id
         self.emitter = emitter
@@ -509,7 +581,7 @@ class Refresh:
         self.contents = read_shared(root, self.before)
         self.manifest = bind_module.read_manifest(project_id)
         self.clean = [r for r in pending if not workflow.changed_protected(r[2], self.before)]
-        self.drifted = len(pending) - len(self.clean)
+        self.drifted = [r for r in pending if r not in self.clean]
 
     def commit(self):
         """Called once the bind has succeeded."""
@@ -518,18 +590,35 @@ class Refresh:
             if not workflow.changed_protected(self.before, after):
                 return
             if self.drifted:
-                _warn(self.emitter, "files already differed from it before this bind")
+                _warn(self.emitter, "files already differed from it before this bind", self.drifted)
             if not self.clean:
                 return
-            found = unexplained(self.root, self.before, after, self.manifest,
-                                bind_module.read_manifest(self.project_id), self.contents)
-            if found:
-                _warn(self.emitter, "changes this bind does not account for: " + _listed(found))
+            manifest = bind_module.read_manifest(self.project_id)
+            added = self._detected(manifest)
+            if added:
+                _warn(self.emitter, "this bind added {} because of folders it found in the project, not "
+                                    "because it was asked to".format(", ".join(added)), self.clean)
                 return
-            for path, run_id, baseline in self.clean:
+            found = unexplained(self.root, self.before, after, self.manifest, manifest, self.contents,
+                                self.orchestrator)
+            if found:
+                _warn(self.emitter, "changes this bind does not account for: " + _listed(found)
+                      + _settings_note(self.root, self.contents, manifest["version"]), self.clean)
+                return
+            for path, run_id, baseline, _name in self.clean:
                 _replace_baseline(path, run_id, baseline, after)
         except Exception as exc:  # noqa: BLE001 - see the module docstring
-            _warn(self.emitter, "it could not be updated ({})".format(_why(exc)))
+            _warn(self.emitter, "it could not be updated ({})".format(_why(exc)), self.clean)
+
+    def _detected(self, manifest):
+        """The providers this bind added on its own: an unattended step can make the folders
+        ``providers.detect`` goes by."""
+        if self.asked:
+            return []
+        known = set(self.manifest.get("providers") or ())
+        if self.manifest.get("mode") == "vendored":
+            known.add("claude")
+        return sorted(set(manifest.get("providers") or ()) - known)
 
     def close(self):
         for one in self.held:
@@ -537,19 +626,22 @@ class Refresh:
         self.held = []
 
 
-def begin(root, emitter=None):
+def begin(root, emitter=None, asked=None):
     """Before a bind's first write: a :class:`Refresh`, or ``None`` when there is nothing to move.
 
     ``None`` as well inside the run's own process, which holds the run lock and keeps the record
-    in memory, and while any checkout of the project has a run going.
+    in memory, and while any checkout of the project has a run going. ``asked`` is the providers
+    the caller named.
     """
     held = []
+    pending = []
     try:
         identity = project.load(root)
         if identity is None:
             return None
         project_id = identity["project_id"]
-        if not _pending(root):
+        pending = _pending(root)
+        if not pending:
             return None
         holder = lock.store_lock(workflow.run_lock_name(root)).holder()
         if holder is not None and holder.get("pid") == os.getpid():
@@ -557,14 +649,14 @@ def begin(root, emitter=None):
         try:
             held = _hold(root, project_id)
         except ConflictError:
-            _warn(emitter, "the project's run lock is taken")
+            _warn(emitter, "the project's run lock is taken", pending)
             return None
         # Read again now that no run can write: what was read before the locks may be stale.
-        return Refresh(root, project_id, emitter, _pending(root), held)
+        return Refresh(root, project_id, emitter, _pending(root), held, asked)
     except Exception as exc:  # noqa: BLE001 - see the module docstring
         for one in held:
             one.release()
-        _warn(emitter, "it could not be checked ({})".format(type(exc).__name__))
+        _warn(emitter, "it could not be checked ({})".format(type(exc).__name__), pending)
         return None
 
 
@@ -586,6 +678,7 @@ def around_own_bind(root, data, emit):
         project_id = project.load(root)["project_id"]
         manifest = bind_module.read_manifest(project_id)
         contents = read_shared(root, before)
+        orchestrator = prefs.chosen(project_id, "orchestrator_default")
     except Exception:  # noqa: BLE001 - see the module docstring
         return nothing
 
@@ -594,11 +687,13 @@ def around_own_bind(root, data, emit):
             after = workflow.snapshot_protected(root)
             if not workflow.changed_protected(before, after):
                 return
-            found = unexplained(root, before, after, manifest, bind_module.read_manifest(project_id), contents)
+            bound = bind_module.read_manifest(project_id)
+            found = unexplained(root, before, after, manifest, bound, contents, orchestrator)
             if not found:
                 data["protected_baseline"] = after
                 return
-            message = "changes the bind does not account for: " + _listed(found)
+            message = ("changes the bind does not account for: " + _listed(found)
+                       + _settings_note(root, contents, bound["version"]))
         except Exception as exc:  # noqa: BLE001 - see the module docstring
             message = "it could not be updated ({})".format(_why(exc))
         emit({"event": "activity", "level": "warn",

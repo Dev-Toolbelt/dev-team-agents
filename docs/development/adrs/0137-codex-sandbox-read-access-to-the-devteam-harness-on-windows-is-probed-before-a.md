@@ -62,8 +62,11 @@ Forces:
    runs (`keep`) and ends them on every way out. A grant helper that the tool started in the background is
    then not ended by devteam mid-grant. A failed or stopped check ends its probes at once (`_close_probes`).
 
-4. **Two different outcomes, each with its fix.** "The tool's sandbox is not set up" (the no-op failed) and
-   "the tool's sandbox cannot read the devteam harness" (the read stage did not pass) are separate messages.
+4. **Three different outcomes, each with its fix.** "The tool's sandbox is not set up" (the no-op failed),
+   "the tool's sandbox cannot read the devteam harness" (the read stage did not pass) and "this project's link
+   to the devteam harness does not lead to it" (a link with no harness file behind it, found before any read;
+   `_harness_broken` in `headless.py`) are separate messages. The third one's fix is `devteam sync` in the
+   project folder, or, for a pre-run check, starting the run without the check.
    The read message names the folder it could not read. Its first fix is `devteam store access --repair`
    (decision 6). For a step, the alternative is `devteam bind --mode copy`, which keeps a copy of the harness
    inside the project, where the sandbox can read it. For a pre-run check, the alternative is to start the

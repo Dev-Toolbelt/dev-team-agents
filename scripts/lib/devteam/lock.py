@@ -58,7 +58,9 @@ def _windows_pid_alive(pid):
 class Lock:
     """Context manager holding ``<name>.lock`` under the data store."""
 
-    def __init__(self, path, timeout=DEFAULT_TIMEOUT, stale_after=DEFAULT_STALE_AFTER):
+    def __init__(self, path, timeout=DEFAULT_TIMEOUT, stale_after=DEFAULT_STALE_AFTER, break_dead=False):
+        #: Also free, at any age, a lock whose recorded owner is a dead process of this host.
+        self.break_dead = break_dead
         self.path = Path(path)
         self.timeout = timeout
         self.stale_after = stale_after
@@ -110,6 +112,13 @@ class Lock:
                 return json.load(handle).get(name)
         except (OSError, ValueError):
             return None
+
+    def _owner_is_dead(self):
+        """True only for a recorded process of this host that is gone. Another host's lock and one
+        with no readable record are never dead: neither can be asked about."""
+        pid = self._owner_field("pid")
+        return (self._owner_field("host") == socket.gethostname() and type(pid) is int
+                and 0 < pid <= 2 ** 31 - 1 and not self._holder_is_alive())
 
     def holder_age(self):
         """Read-only: seconds since a live, real holder recorded itself, else ``None``.
@@ -170,7 +179,7 @@ class Lock:
 
     def _break_if_stale(self):
         age = self._owner_age()
-        if age is None or age < self.stale_after:
+        if age is None or (age < self.stale_after and not (self.break_dead and self._owner_is_dead())):
             return False
         if self._holder_is_alive():
             return False
@@ -282,8 +291,8 @@ class Lock:
         return False
 
 
-def store_lock(name, timeout=DEFAULT_TIMEOUT):
+def store_lock(name, timeout=DEFAULT_TIMEOUT, break_dead=False):
     """Named lock under the data store's ``locks/`` directory."""
     from . import paths
 
-    return Lock(paths.locks_dir() / "{}.lock".format(name), timeout=timeout)
+    return Lock(paths.locks_dir() / "{}.lock".format(name), timeout=timeout, break_dead=break_dead)

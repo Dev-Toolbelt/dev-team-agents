@@ -2,10 +2,10 @@
 
 **Date:** 2026-11-28  
 **Status:** Accepted  
-**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record), [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) (`workflow clarify` in § 1, validated pre-run questions in the § 2 stream, a read-only launch entry in § 6), [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (`setup.docs_layout` in § 4, the `inside` placeholder, a commit for every step that writes documents)  
+**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record), [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) (`workflow clarify` in § 1, validated pre-run questions in the § 2 stream, a read-only launch entry in § 6), [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (`setup.docs_layout` in § 4, the `inside` placeholder, a commit for every step that writes documents), [ADR-0137](0137-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md) (the read stage of the § 6 sandbox check; the § 3 baseline after a bind)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/provider_binary.py`, `scripts/lib/devteam/detect.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/run_baseline.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/provider_binary.py`, `scripts/lib/devteam/detect.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
 
 ## Context
 
@@ -224,8 +224,10 @@ run moves that run's protected-files baseline with it, so a resume is not refuse
 alone (`scripts/lib/devteam/run_baseline.py`, called by `bind.py` before the first write and after the bind).
 The stored baseline is replaced only when all three hold: the project matched it before the bind's first
 write; every protected path that differs afterwards is one the bind's own manifest accounts for; and the
-run locks of every checkout of the project are held. The run's own bind (`around_own_bind`) follows the
-same rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
+run locks of every checkout of the project are held. A run lock whose recorded owner is a dead process of
+this host is taken at any age, so a run killed moments earlier does not block the refresh; a lock of another
+host, or one with no readable owner, waits out the usual stale age. The run's own bind (`around_own_bind`)
+follows the same rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
 `SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`) hold content the user owns, so they
 cannot be compared with the core. The bind's own writers are replayed over their earlier content in a
 temporary folder, and the result must equal what is on disk; when it cannot be replayed, the change is not
@@ -241,6 +243,24 @@ Still refused, the stored baseline left as it was: drift
 from the stored baseline before the bind, a path the bind does not account for, a lock held by another
 process, a baseline without the current snapshot version, and any error. The refresh never decides whether
 the bind succeeds; an error is a warning. A refused resume is the state before this amendment.
+
+**What the replay trusts.** A step can write project files that no protected path covers, so none of them
+decides what the replay accepts:
+
+- **Plugins.** A plugin counts as enabled when the protected files, as they matched the baseline before the
+  bind, already hold its MCP server or instruction block; a global choice comes from the store. The
+  project's `plugin-settings/*.json` does not decide it. A plugin turned on or off during the run makes the
+  refresh be refused, and the warning names it. The baseline is the capture, taken before the step's
+  session, so the record gains no field and a record written by an earlier release is judged the same way.
+- **`orchestrator_default`.** Read from the user's global and project preference layers in the store before
+  the bind runs, so a `user-data/preferences.json` that this bind imports is not accepted. The import itself
+  is unchanged: the value still reaches the store.
+- **Providers.** A bind with no `--provider` detects providers from folders in the project. One it adds that
+  way is not accepted.
+
+The cost is a refused resume where the protected files never showed the setting: a plugin enabled in its
+settings file before the run but never synced, or a release that gives a plugin its first MCP server or
+instruction block.
 
 The record keeps the checkout the run started in (`checkout`, internal), and while that folder exists only
 a bind of it moves the baseline, because linked worktrees share the record. When the folder is gone (the

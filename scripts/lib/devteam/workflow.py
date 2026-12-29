@@ -1502,7 +1502,7 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
         if workspace and not (resume and tool):
             raise UsageError("{} is the run folder of a run with no project".format(root),
                              hint="Reopen it with `devteam workflow run <tool> --path <run folder> --resume`.")
-    held = lock.store_lock(run_lock_name(root), timeout=0)
+    held = lock.store_lock(run_lock_name(root), timeout=0, break_dead=True)
     try:
         try:
             held.acquire()
@@ -2031,7 +2031,7 @@ def answer(root, step_id, choice, notes=None):
     if notes is not None and (not isinstance(notes, str) or len(notes) > MAX_ANSWER_NOTES
                               or not _plain(notes, allow="\n\t")):
         raise UsageError("the notes must be plain text of at most {} characters".format(MAX_ANSWER_NOTES))
-    held = lock.store_lock(run_lock_name(root), timeout=0)
+    held = lock.store_lock(run_lock_name(root), timeout=0, break_dead=True)
     try:
         held.acquire()
     except ConflictError as exc:

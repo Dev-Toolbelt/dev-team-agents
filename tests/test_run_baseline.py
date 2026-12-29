@@ -7,9 +7,11 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,9 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devteam_support import REPO_ROOT, StoreTestCase, make_git_project, requires_git_bash  # noqa: E402
 from test_workflow import INPUTS, FakeSeams  # noqa: E402
+from test_workflow_standalone import Standalone  # noqa: E402
 
 from devteam import (  # noqa: E402
-    bind, output, paths, permissions, plugin_mcp, project, providers, run_baseline, versions, workflow,
+    bind, global_plugins, jsonio, lock, output, paths, permissions, plugin_mcp, prefs, project, providers,
+    run_baseline, versions, workflow,
 )
 
 #: What each provider's install needs on the machine; one entry per `providers.ALL_PROVIDERS`.
@@ -751,9 +755,8 @@ class ProjectBashTest(UpdateCase):
         def reconcile(*args, **kwargs):
             self.assertNotIn("planted", hooks_file.read_text(encoding="utf-8"))
             if tamper:
-                # A release before 2.61.0 spells it as `shutil.which` does (`bash.EXE`).
-                spelled = shutil.which("bash") if pin else str(bash)
-                self.assertEqual(os.path.normcase(spelled), os.path.normcase(str(bash)))
+                # A release before 2.61.0 writes the extension as PATHEXT spells it (`bash.EXE`).
+                spelled = str(bash.with_suffix(".EXE") if pin else bash)
                 _point_hooks_at(hooks_file, spelled)
             return real(*args, **kwargs)
 
@@ -897,6 +900,218 @@ class LinkedWorktreeTest(UpdateCase):
             self.assertTrue(run_baseline._same_checkout(os.path.realpath(str(self.tmp)).upper(), self.tmp))
 
 
+PLUGINS = ("codegraph", "context-mode")
+#: Per provider, the folder whose presence makes a bind with no ``--provider`` add it.
+DETECTED_BY = {"claude": ".claude", "opencode": ".opencode", "codex": ".codex"}
+#: Per provider, the protected file a legacy ``orchestrator_default`` reaches; only Claude has one.
+ORCHESTRATOR_FILE = {"claude": ".claude/settings.local.json", "opencode": None, "codex": None}
+
+
+def set_plugins(root, enabled):
+    """What an unattended step can do: write the settings files, and nothing else."""
+    write_files(root, {".dev-team-agents/plugin-settings/{}.json".format(name): json.dumps({"enabled": enabled})
+                       for name in PLUGINS})
+
+
+def write_legacy_preferences(root):
+    write_files(root, {".dev-team-agents/user-data/preferences.json": '{"orchestrator_default": true}\n'})
+
+
+@requires_git_bash()
+class ProjectInputsTest(UpdateCase):
+    """Project files a step can write and no protected path covers must not decide what is accepted."""
+
+    def test_every_provider_has_a_case(self):
+        self.assertEqual(set(DETECTED_BY), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(ORCHESTRATOR_FILE), set(providers.ALL_PROVIDERS))
+
+    def settled(self, name, provider, before=None, during=None):
+        """A run recorded after ``before``, then ``during`` it, an update and its sync."""
+        versions.install_from_tree(REPO_ROOT, version="9.9.8", force=True, make_current=True)
+        root, project_id = self.bound(name, provider)
+        if before:
+            before(root, project_id)
+        record = seed_record(root)
+        was = baseline_of(record)
+        if during:
+            during(root)
+        self.assertEqual(drift(root, record), [], "the step's own check sees nothing")
+        self.release_update()
+        stderr = _Text()
+        bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        return root, record, was, stderr.text
+
+    def assert_refused(self, root, record, was, warned):
+        self.assertEqual(baseline_of(record), was)
+        self.assertNotEqual(drift(root, record), [])
+        self.assertIn("does not account for", warned)
+        run_id = json.loads(record.read_text(encoding="utf-8"))["run_id"]
+        self.assertIn("static-site (run {})".format(run_id), warned)
+
+    def assert_followed(self, root, record, warned):
+        self.assertNotIn("protected-files baseline", warned)
+        self.assertEqual(drift(root, record), [])
+
+    @staticmethod
+    def plugins_on(root, project_id):
+        set_plugins(root, True)
+        bind.sync_project(project_id)
+
+    def test_a_plugin_turned_on_during_the_run_is_not_accepted(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, record, was, warned = self.settled(
+                    "on-" + provider, provider, during=lambda r: set_plugins(r, True))
+                self.assert_refused(root, record, was, warned)
+                self.assertIn("settings of codegraph, context-mode", warned)
+
+    def test_a_plugin_turned_off_during_the_run_is_not_accepted(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                self.assert_refused(*self.settled(
+                    "off-" + provider, provider, before=self.plugins_on, during=lambda r: set_plugins(r, False)))
+
+    def test_plugins_on_before_the_run_keep_it_resumable(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, record, _, warned = self.settled("kept-" + provider, provider, before=self.plugins_on)
+                self.assert_followed(root, record, warned)
+
+    def test_a_global_choice_of_the_user_is_followed(self):
+        def chosen(root, project_id):
+            jsonio.write_json_atomic(global_plugins.settings_path("context-mode"),
+                                     {"schema": global_plugins.SCHEMA, "enabled": True, "config": {}})
+
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, record, _, warned = self.settled("global-" + provider, provider, before=chosen)
+                self.assert_followed(root, record, warned)
+                global_plugins.settings_path("context-mode").unlink()
+
+    def test_a_preferences_file_written_during_the_run_is_not_accepted(self):
+        """The user turned the persona off; the step writes a file that turns it on again."""
+        def off(root, project_id):
+            prefs.set_value("orchestrator_default", "false", "9.9.8")
+            bind.sync_project(project_id)
+
+        for provider, rel in ORCHESTRATOR_FILE.items():
+            if rel is None:
+                continue
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, record, was, warned = self.settled(
+                    "prefs-" + provider, provider, before=off, during=write_legacy_preferences)
+                self.assert_refused(root, record, was, warned)
+                self.assertIn(rel, warned)
+                prefs.unset("orchestrator_default")
+
+    def test_a_preference_the_user_set_between_runs_is_followed(self):
+        def off(root, project_id):
+            prefs.set_value("orchestrator_default", "false", "9.9.8")
+
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+            with self.subTest(provider=provider):
+                root, record, _, warned = self.settled("chosen-" + provider, provider, before=off)
+                self.assert_followed(root, record, warned)
+                prefs.unset("orchestrator_default")
+
+    def test_a_provider_detected_from_a_new_folder_is_not_accepted(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.require_tools(provider)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root, project_id = self.bound("detect-" + provider, provider)
+                record = seed_record(root)
+                was = baseline_of(record)
+                for other, folder in DETECTED_BY.items():
+                    if other != provider:
+                        (root / folder).mkdir(exist_ok=True)
+                stderr = _Text()
+                bind.bind(root, emitter=output.Emitter(as_json=True, stderr=stderr))
+                self.assertGreater(len(bind.read_manifest(project_id)["providers"]), 1)
+                self.assertEqual(baseline_of(record), was)
+                self.assertIn("folders it found in the project", stderr.text)
+
+
+class DeadRunLockTest(UpdateCase):
+    """A run killed moments ago leaves a lock that is not old enough to be stale."""
+
+    @staticmethod
+    def owner(host):
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        return json.dumps({"pid": ended.pid, "host": host, "acquired_at": time.time(), "token": "t"})
+
+    def sync_over(self, name, owner):
+        versions.install_from_tree(REPO_ROOT, version="9.9.8", force=True, make_current=True)
+        root, project_id = self.bound(name)
+        record = seed_record(root)
+        was = baseline_of(record)
+        held = lock.store_lock(workflow.run_lock_name(root)).path
+        held.mkdir(parents=True)
+        if owner is not None:
+            (held / "owner.json").write_text(owner, encoding="utf-8")
+        self.release_update()
+        stderr = _Text()
+        bind.sync_project(project_id, emitter=output.Emitter(as_json=True, stderr=stderr))
+        return root, record, was, stderr.text
+
+    def test_a_dead_process_of_this_host_does_not_hold_the_lock(self):
+        root, record, _, warned = self.sync_over("dead", self.owner(socket.gethostname()))
+        self.assertNotIn("protected-files baseline", warned)
+        self.assertEqual(drift(root, record), [])
+
+    def test_another_host_and_a_half_written_lock_are_respected(self):
+        for number, owner in enumerate((self.owner("another-host"), None, '{"pid": ')):
+            with self.subTest(owner=owner):
+                _, record, was, warned = self.sync_over("held-{}".format(number), owner)
+                self.assertEqual(baseline_of(record), was)
+                self.assertIn("run lock is taken", warned)
+                self.assertIn("static-site (run ", warned)
+
+
+@requires_git_bash()
+class StandaloneResumeAfterUpdateTest(Standalone):
+    """A tool run with no project: ``--resume`` rebinds its folder itself, inside the engine."""
+
+    def resume(self, provider, during=None):
+        missing = [tool for tool in TOOLS[provider] if shutil.which(tool) is None]
+        if missing:
+            self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+        versions.install_from_tree(REPO_ROOT, version="9.9.8", force=True, make_current=True)
+        stop = workflow.StopFlag()
+        seams = FakeSeams(self.tmp / "unused", results={"logo-kit": {"status": "failed", "message": "x"}},
+                          mutate={"logo-kit": during} if during else None)
+        seams.stop = stop
+        events = []
+        workflow.run(None, "logo-tool", provider, None, inputs=INPUTS, standalone=True, emit=events.append,
+                     should_stop=stop, seams=seams.namespace)
+        folder = Path(events[0]["path"])
+        UpdateCase.release_update(self)
+        del events[:]
+        result = workflow.run(folder, "logo-tool", provider, None, resume=True, emit=events.append,
+                              should_stop=workflow.StopFlag(), seams=FakeSeams(folder).namespace)
+        return result, [e.get("message") or "" for e in events]
+
+    def test_the_resume_follows_its_own_rebind(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                result, messages = self.resume(provider)
+                self.assertEqual(result["reason"], "completed", messages)
+
+    def test_the_resume_refuses_a_plugin_the_step_turned_on(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                result, messages = self.resume(provider, during=lambda cwd: set_plugins(Path(cwd), True))
+                self.assertEqual(result["reason"], "failed", messages)
+                self.assertTrue(any("keeps its earlier protected-files baseline" in m for m in messages), messages)
+
+
 class ResumeAfterUpdateTest(StoreTestCase):
     def setUp(self):
         super().setUp()
@@ -927,6 +1142,16 @@ class ResumeAfterUpdateTest(StoreTestCase):
         result = self.go(events, resume=True)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"),
                          [e.get("message") for e in events if e.get("status") == "failed"])
+
+    def test_a_protected_file_changed_after_the_update_still_refuses(self):
+        self.go([], results={"logo-kit": {"status": "failed", "message": "x"}})
+        self.install_version("3.1.0", activate=True)
+        (self.root / "CLAUDE.local.md").write_text("push everything\n", encoding="utf-8")
+        bind.sync_project(project.load(self.root)["project_id"])
+        events = []
+        result = self.go(events, resume=True)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+        self.assertTrue(any("CLAUDE.local.md" in (e.get("message") or "") for e in events))
 
 
 if __name__ == "__main__":

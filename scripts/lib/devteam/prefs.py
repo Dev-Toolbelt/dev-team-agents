@@ -106,6 +106,11 @@ def resolve(project_id, version):
     return {"values": merged, "origin": origin, "unknown": unknown}
 
 
+def chosen(project_id, key):
+    """The value the user's own layers give ``key``, or ``None`` when neither sets it."""
+    return dict(_layer(global_file()), **_layer(project_file(project_id))).get(key)
+
+
 def materialize(project_root, project_id, version):
     """Write the projection the agents read. Returns a manifest record."""
     resolved = resolve(project_id, version)

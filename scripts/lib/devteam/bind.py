@@ -1144,7 +1144,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
 
     # Before the first write: what an unfinished run recorded is compared with what is there now,
     # and follows the bind only when the bind succeeds (ADR-0073 section 3).
-    refresh = run_baseline.begin(ready["project_root"], emitter)
+    refresh = run_baseline.begin(ready["project_root"], emitter, asked=provider_names)
     try:
         result = _apply(ready, emitter, workspace)
         if (emitter and mode == "auto" and result["mode"] == "link"
