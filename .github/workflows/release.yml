@@ -29,13 +29,16 @@ name: Release
 #   - submit anything to microsoft/winget-pkgs: the winget manifests (CLI, and the app
 #     when its Windows build is signed) are rendered, gated and `winget validate`d into
 #     workflow artifacts; the PR is opened by hand
-#   - publish the app's cask: it is rendered as an artifact only when the macOS dmg
-#     passed stapler and spctl in the job
+#   - publish the app's cask: it is rendered as an artifact only for a Mac build that
+#     mac-release.sh reported notarised (stapler and spctl ran on that Mac)
 #
 # `v*.*.*` tags release the framework and the Windows CLI installers (ADR-0028).
 # `app-v*.*.*` tags release the desktop app (ADR-0011, ADR-0027): a universal dmg and NSIS
-# installers, signed and notarised only when the credentials listed in packaging/README.md
-# exist, otherwise an unsigned prerelease beta. Every framework job skips on an app tag.
+# installers. The dmg is built, signed and notarised on the maintainer's Mac
+# (helpers/mac-release.sh), which uploads it to a draft release BEFORE the tag is pushed; this
+# workflow checks and publishes it. No job here uses a macOS runner or an Apple secret. The
+# Windows installers are signed only when the credentials in packaging/README.md exist.
+# Every framework job skips on an app tag.
 #
 # The rewritten formula is never committed to THIS repository: main keeps
 # packaging/homebrew/devteam.rb as a template (vX.Y.Z / REPLACE_WITH_SHA256_OF_RELEASE_TARBALL,
@@ -585,16 +588,12 @@ jobs:
           echo "Published devteam ${TAG} to ${TAP_REPO}."
 
   # ═══ The desktop app (ADR-0011, ADR-0027) — `app-vX.Y.Z` tags ═══════════════════
-  # One job chain, three outcomes depending on which secrets exist (packaging/README.md
-  # lists them). Nothing is ever CLAIMED signed because a secret was present: the artifact
-  # is inspected, and only an inspected result sets the outputs the cask and winget jobs
-  # read.
-  #   no secrets       -> unsigned build, published as a PRERELEASE beta (ADR-0027). No cask,
-  #                       no winget.
-  #   mac secrets      -> signed + notarised dmg, verified with stapler and spctl; the cask is
-  #                       rendered with the real version and digest.
+  # The Mac files come from the draft release helpers/mac-release.sh filled; the Windows
+  # installers are built here. Nothing is CLAIMED signed because a secret was present.
+  #   Mac              -> signed + notarised on the maintainer's Mac and checked against
+  #                       mac-build.json; the cask is rendered with the real version and digest.
   #   windows secrets  -> Authenticode-signed installers, verified; the winget manifests are
-  #                       rendered and validated.
+  #                       rendered and validated. Without them: a PRERELEASE beta (ADR-0027).
   # Rendering is not publishing: the cask goes to the tap, and the manifests to
   # microsoft/winget-pkgs, by hand.
   app-prepare:
@@ -608,7 +607,6 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
-      mac_sign: ${{ steps.creds.outputs.mac_sign }}
       win_sign: ${{ steps.creds.outputs.win_sign }}
     steps:
       - name: Validate tag matches app-vX.Y.Z
@@ -638,7 +636,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0: pinned, a later step in this job holds the signing secrets
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0: pinned, a later step in this job reads the signing secrets
         with:
           node-version-file: app/.nvmrc
 
@@ -652,14 +650,6 @@ jobs:
       - name: Detect which signing credentials exist
         id: creds
         env:
-          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           WIN_ESIGNER_USERNAME: ${{ secrets.WIN_ESIGNER_USERNAME }}
           WIN_ESIGNER_PASSWORD: ${{ secrets.WIN_ESIGNER_PASSWORD }}
           WIN_ESIGNER_CREDENTIAL_ID: ${{ secrets.WIN_ESIGNER_CREDENTIAL_ID }}
@@ -667,15 +657,6 @@ jobs:
           WIN_SIGNER_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
         run: |
           set -euo pipefail
-          mac_sign=false
-          if [ -n "${MAC_CSC_LINK:-}" ] && [ -n "${MAC_CSC_KEY_PASSWORD:-}" ]; then
-            if { [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; } \
-              || { [ -n "${APPLE_API_KEY_P8:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; }; then
-              mac_sign=true
-            else
-              echo "::warning::MAC_CSC_LINK is set but no notarisation credentials are (APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID, or APPLE_API_KEY_P8 + APPLE_API_KEY_ID + APPLE_API_ISSUER). A signed-but-unnotarised dmg still triggers Gatekeeper, so the macOS build stays unsigned."
-            fi
-          fi
           # ADR-0055: all four eSigner secrets, or none. A partial set is a configuration mistake
           # (a mistyped secret), so it stops the release instead of shipping it unsigned.
           win_sign=false
@@ -692,18 +673,21 @@ jobs:
             echo "::error::Only $win_count of the 4 WIN_ESIGNER_* secrets are set. Set all four, or remove them for an unsigned build."
             exit 1
           fi
-          echo "mac_sign=$mac_sign" >> "$GITHUB_OUTPUT"
           echo "win_sign=$win_sign" >> "$GITHUB_OUTPUT"
-          echo "macOS signing+notarisation credentials present: $mac_sign"
           echo "Windows signing credentials present: $win_sign"
 
-  app-build-mac:
-    name: Build the universal dmg (signed + notarised when credentials exist)
+  # The dmg, zip and update metadata, built by helpers/mac-release.sh and uploaded to the draft
+  # release of this tag. A draft is visible only to a token with push access, hence
+  # contents: write. actions/checkout and the download step receive that token
+  # (persist-credentials: false only keeps checkout from saving it), and neither step writes.
+  # The files are untrusted data until mac_release.py has checked them.
+  app-collect-mac:
+    name: Collect and check the locally built macOS files
     needs: app-prepare
-    runs-on: macos-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
     outputs:
       notarised: ${{ steps.verify.outputs.notarised }}
     steps:
@@ -712,90 +696,40 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0: pinned, this job holds the signing credentials
-        with:
-          node-version-file: app/.nvmrc
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Export signing credentials to the build, only when all are present
-        if: needs.app-prepare.outputs.mac_sign == 'true'
+      - name: Download the Mac files from the draft release
         env:
-          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.app-prepare.outputs.tag }}
+          VERSION: ${{ needs.app-prepare.outputs.version }}
         run: |
           set -euo pipefail
-          {
-            echo "CSC_LINK=$MAC_CSC_LINK"
-            echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
-          if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
-            {
-              echo "APPLE_ID=$APPLE_ID"
-              echo "APPLE_APP_SPECIFIC_PASSWORD=$APPLE_APP_SPECIFIC_PASSWORD"
-              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
-            } >> "$GITHUB_ENV"
-          else
-            KEY_FILE="$RUNNER_TEMP/AuthKey.p8"
-            printf '%s' "$APPLE_API_KEY_P8" > "$KEY_FILE"
-            chmod 600 "$KEY_FILE"
-            {
-              echo "APPLE_API_KEY=$KEY_FILE"
-              echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
-              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
-            } >> "$GITHUB_ENV"
+          releases="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\")")"
+          state="$(printf '%s\n' "$releases" | python3 -I .github/scripts/release/mac_release.py release-state --tag "$TAG")"
+          if [ "$state" != "draft" ]; then
+            echo "::error::No draft release for $TAG. Run helpers/mac-release.sh ${VERSION}, then re-run the failed jobs."
+            exit 1
           fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir mac \
+            --pattern "dev-team-agents-${VERSION}.dmg" --pattern "dev-team-agents-${VERSION}-mac.zip" \
+            --pattern latest-mac.yml --pattern mac-build.json
 
-      # The repository keeps CODE_SIGNED = false. A build that holds credentials flips it in
-      # THIS working copy so the app's own banner matches the artifact — and the verify step
-      # below fails the job if the artifact turns out not to be notarised.
-      - name: Stamp CODE_SIGNED for a credentialed build (working copy only)
-        if: needs.app-prepare.outputs.mac_sign == 'true'
-        run: node .github/scripts/release/stamp-code-signed.cjs app/src/main/build-info.ts
-
-      - name: Inject the Ed25519 CLI update trust key for a signed build
-        if: needs.app-prepare.outputs.mac_sign == 'true'
-        env:
-          CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
-          WIN_SIGNER_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
-        run: node .github/scripts/release/stamp-cli-update-key.cjs app/src/main/updateTrustKey.ts
-
-      - name: Install dependencies
-        working-directory: app
-        run: npm ci
-
-      - name: Build
-        working-directory: app
-        run: npm run dist:mac
-
-      - name: Verify the dmg a user would download (stapler + spctl)
+      - name: Check the commit, the digests and the update metadata
         id: verify
+        env:
+          VERSION: ${{ needs.app-prepare.outputs.version }}
         run: |
           set -euo pipefail
-          DMG="app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}.dmg"
-          [ -f "$DMG" ] || { echo "::error::$DMG was not produced."; exit 1; }
-          if [ "${{ needs.app-prepare.outputs.mac_sign }}" = "true" ]; then
-            bash .github/scripts/release/verify-mac-notarised.sh "$DMG"
-            echo "notarised=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No signing credentials: the dmg is unsigned, which is the ADR-0027 beta."
-            echo "notarised=false" >> "$GITHUB_OUTPUT"
-          fi
+          python3 -I .github/scripts/release/mac_release.py verify --dir mac --version "$VERSION" --commit "$GITHUB_SHA"
+          echo "notarised=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: app-mac
           path: |
-            app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}.dmg
-            app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}-mac.zip
-            app/release/latest-mac.yml
+            mac/dev-team-agents-${{ needs.app-prepare.outputs.version }}.dmg
+            mac/dev-team-agents-${{ needs.app-prepare.outputs.version }}-mac.zip
+            mac/latest-mac.yml
           if-no-files-found: error
 
   app-build-win:
@@ -824,6 +758,12 @@ jobs:
           node-version-file: app/.nvmrc
           cache: npm
           cache-dependency-path: app/package-lock.json
+
+      # The Mac build stamps the committed key and this one stamps the secret, so they must agree.
+      - name: Check the committed update trust key against the secret
+        env:
+          CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
+        run: node .github/scripts/release/check-cli-update-key.cjs packaging/cli-update-public-key.pem
 
       - name: Stamp CODE_SIGNED for a credentialed build (working copy only)
         if: needs.app-prepare.outputs.win_sign == 'true'
@@ -915,15 +855,21 @@ jobs:
 
   app-publish:
     name: Write SHA256SUMS.txt and publish the app release
-    needs: [app-prepare, app-build-mac, app-build-win]
+    needs: [app-prepare, app-collect-mac, app-build-win]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     outputs:
-      mac_notarised: ${{ needs.app-build-mac.outputs.notarised }}
+      mac_notarised: ${{ needs.app-collect-mac.outputs.notarised }}
       win_signed: ${{ needs.app-build-win.outputs.signed }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts/release
+          persist-credentials: false
+
       - name: Download the built installers
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -945,11 +891,11 @@ jobs:
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
-          # This job has no checkout, so gh cannot infer the repository from git.
+          # gh runs in the artifact folder, so name the repository rather than infer it.
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.app-prepare.outputs.tag }}
           VERSION: ${{ needs.app-prepare.outputs.version }}
-          MAC_NOTARISED: ${{ needs.app-build-mac.outputs.notarised }}
+          MAC_NOTARISED: ${{ needs.app-collect-mac.outputs.notarised }}
           WIN_SIGNED: ${{ needs.app-build-win.outputs.signed }}
         run: |
           set -euo pipefail
@@ -969,12 +915,9 @@ jobs:
             FLAGS="--prerelease"
             NOTES="BETA — NOT FULLY SIGNED. macOS notarised: ${MAC_NOTARISED}. Windows signed: ${WIN_SIGNED}. Where a platform is unsigned the OS will warn; verify the download against SHA256SUMS.txt first and follow app/README.md, section Direct-download beta (ADR-0027). The app needs the devteam CLI (ADR-0011)."
           fi
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            # shellcheck disable=SC2086
-            gh release create "$TAG" --draft --verify-tag --title "Dev Team Agents ${VERSION}" --notes "$NOTES" $FLAGS
-          fi
           # Manual beta installers are always attached. Updater metadata is appended only
-          # after this workflow has independently accepted the matching platform signature.
+          # for a platform whose signature was accepted: Windows by this workflow, macOS on the
+          # maintainer's Mac (CI checks only its digests and commit).
           assets=(
             "dev-team-agents-${VERSION}.dmg"
             "dev-team-agents-Setup-${VERSION}.exe"
@@ -1000,7 +943,38 @@ jobs:
               assets+=("$blockmap")
             done
           fi
+          releases() {
+            gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\")"
+          }
+          mac_release() { python3 -I "$GITHUB_WORKSPACE/.github/scripts/release/mac_release.py" "$@"; }
+          # mac-build.json first: "${names[@]:2}" below is the list without it.
+          names=(--name mac-build.json)
+          for f in "${assets[@]}"; do names+=(--name "$f"); done
+          # Refuses a published release, a second draft and any asset that is not expected.
+          current="$(releases)"
+          printf '%s\n' "$current" | mac_release check-assets --tag "$TAG" "${names[@]}"
+          if [ -z "$current" ]; then
+            # shellcheck disable=SC2086
+            gh release create "$TAG" --draft --verify-tag --title "Dev Team Agents ${VERSION}" --notes "$NOTES" $FLAGS
+          else
+            # mac-release.sh created the draft with placeholder text.
+            PRERELEASE=false
+            [ -z "$FLAGS" ] || PRERELEASE=true
+            gh release edit "$TAG" --title "Dev Team Agents ${VERSION}" --notes "$NOTES" --prerelease="$PRERELEASE"
+          fi
           gh release upload "$TAG" "${assets[@]}" --clobber
+          # mac-build.json is not a release file. A re-run of this job does not need it: it takes
+          # the Mac files from the workflow artifact, not from the draft.
+          current="$(releases)"
+          case "$current" in
+            *'"name":"mac-build.json"'*) gh release delete-asset "$TAG" mac-build.json --yes ;;
+          esac
+          # The draft must now hold the verified files and nothing else.
+          for attempt in 1 2 3 4 5; do
+            if releases | mac_release check-assets --tag "$TAG" --dir . "${names[@]:2}"; then break; fi
+            [ "$attempt" -lt 5 ] || exit 1
+            sleep $((attempt * 5))
+          done
           # A draft just created can answer "release not found" by tag for a few seconds;
           # a failed lookup must not be read as "already published". Retry, then fail loudly.
           last_error=""
@@ -1010,7 +984,8 @@ jobs:
               rc=0
               out=$(tag_is_validated_commit 2>&1) || rc=$?
               if [ "$rc" -eq 2 ]; then echo "$out"; exit 1; fi
-              if [ "$rc" -eq 0 ] && out=$(gh release edit "$TAG" --draft=false 2>&1); then exit 0; fi
+              # An app release is never "Latest": install.sh and devteam update read releases/latest.
+              if [ "$rc" -eq 0 ] && out=$(gh release edit "$TAG" --latest=false --draft=false 2>&1); then exit 0; fi
             fi
             last_error="$out"
             [ "$attempt" -lt 6 ] && sleep $((attempt * 5))
@@ -1018,7 +993,7 @@ jobs:
           echo "::error::Release $TAG could not be read or published after the upload; it may still be a draft. Last gh error: ${last_error}"
           exit 1
 
-  # Only for a dmg that stapler and spctl accepted in app-build-mac.
+  # Only for a Mac build reported notarised (mac-release.sh ran stapler and spctl on it).
   app-cask:
     name: Render the Homebrew cask at the real version and digest
     needs: [app-prepare, app-publish]
