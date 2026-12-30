@@ -16,6 +16,7 @@ Run through every item before declaring a task complete:
 - [ ] LCP checked in the lab (Lighthouse or DevTools) against the thresholds in `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md`; field data decides
 - [ ] No duplicate/redundant API calls — checked against `.dev-team-agents/skills/architecture/data-fetching-integrity/SKILL.md` (network panel: no repeated identical requests per action, no re-fetch on every render, no avoidable waterfall)
 - [ ] Lint and type check pass, or are handed over in the `Checks` table (`scoped-test-execution` § Checks Handoff)
+- [ ] Every scenario, criterion or bug has its `Proof:` line, or is reported `not verified` (`.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Proof of Behavior); with no browser to open, a screen goes under **Screens to check**
 - [ ] No debug artifacts
 - [ ] Browser console: no errors; warnings that require disproportionate effort may be skipped but must be noted
 - [ ] No `dangerouslySetInnerHTML` / `v-html` with unsanitized content

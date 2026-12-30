@@ -229,8 +229,8 @@ Before the mandatory review handoff (`code-reviewer` + `qa-specialist`) on a spe
 considered complete, `qa-specialist` verifies:
 
 1. Every `Given/When/Then` in the spec still matches what was actually built — and, when
-   `TESTS_REQUIRED` is not `no`, at least one test carries its `[spec:<feature>#S<n>]` token. A
-   scenario with no token is reported as uncovered, not silently passed.
+   `TESTS_REQUIRED` is not `no`, at least one test carries its `[spec:<feature>#S<n>]` token and passed,
+   in this pass or in a current `Checks` row. A scenario with no such test is reported as uncovered, not silently passed.
 2. Every `Amendment Log` entry carries a reason — no blank or placeholder entries.
 
 In the `gated` layout, the visual comparison of a frontend task follows doc-flow § Design Consumption.

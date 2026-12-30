@@ -26,7 +26,7 @@ Every Task spawn prompt below MUST end with, verbatim: "Close with a plain, conc
 - `frontend-developer` — fix frontend issues (spawn if the bug is in client-side code)
 - `mobile-developer` — diagnose and fix bugs in mobile-specific code (spawn if the bug is in mobile code: ios/, android/, *.swift, *.kt, App.tsx, pubspec.yaml, *.dart)
 
-Skip tests entirely.
+Write no tests. The developer still reproduces the bug before editing and repeats the same steps after the fix (`scoped-test-execution` § Proof of Behavior).
 
 **If `TESTS_REQUIRED=yes` (or the key is absent — default to running tests):** test-first — a failing regression test is written before the fix, per track:
 

@@ -169,7 +169,8 @@ def _run_login(payload, interactive):
     if node is None:
         raise EnvError(
             "Node.js is not installed, and the QA sign-in runs on the project's Playwright",
-            hint="Run /devteam:install, then retry.",
+            hint="Install Node.js, add Playwright to the project as a development dependency, "
+            "run `npx playwright install chromium`, then retry.",
             details={"reason": "playwright-missing"},
         )
     timeout = _INTERACTIVE_TIMEOUT if interactive else _RECIPE_TIMEOUT
@@ -213,7 +214,8 @@ def _raise_for(answer):
     if reason == "playwright-missing":
         raise EnvError(
             message,
-            hint="Run /devteam:install to set up Playwright in this project, then retry.",
+            hint="Add Playwright to the project as a development dependency, "
+            "run `npx playwright install chromium`, then retry.",
             details={"reason": "playwright-missing"},
         )
     raise EnvError(message, details={"reason": "login-failed"})
