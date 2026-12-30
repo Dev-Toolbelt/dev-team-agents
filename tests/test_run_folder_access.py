@@ -235,6 +235,42 @@ class DeniedArtifactTest(ScratchTest):
         self.assertIn("old was not written by this run.", message)
 
 
+class EarlierRunFolderTest(StoreTestCase):
+    """Only a no-project run folder on Windows may be one an earlier version closed for good."""
+
+    ADVICE = "start a new run: resuming cannot repair its folder."
+
+    def message(self, root, windows):
+        def refused(path):
+            raise PermissionError(13, "Access is denied", path)
+
+        step = {"id": "s", "artifacts": [{"doc": "client-briefing"}]}
+        with mock.patch.object(workflow, "_is_windows", lambda: windows), \
+                mock.patch.object(workflow, "_check_readable", refused):
+            message = workflow._artifact_problems(root, step, 0)
+        self.assertIn("access is denied", message)
+        return message
+
+    def bound(self, root):
+        """``root`` as a bind leaves it, as far as ``is_workspace`` asks."""
+        (root / ".dev-team-agents").mkdir(parents=True)
+        (root / ".dev-team-agents" / "project.json").write_text("{}", encoding="utf-8")
+        return root
+
+    def run_folder(self):
+        jsonio.ensure_dir(paths.machine_dir())
+        return self.bound(workflow.create_run_folder("static-site"))
+
+    def test_a_run_folder_on_windows(self):
+        self.assertTrue(self.message(self.run_folder(), True).endswith(self.ADVICE))
+
+    def test_a_bound_project(self):
+        self.assertNotIn(self.ADVICE, self.message(self.bound(self.tmp / "site"), True))
+
+    def test_a_run_folder_on_posix(self):
+        self.assertNotIn(self.ADVICE, self.message(self.run_folder(), False))
+
+
 class HeldFileTest(ScratchTest):
     """A file another program holds is tried again, within one budget for the whole step."""
 

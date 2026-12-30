@@ -2273,6 +2273,9 @@ def _artifact_problems(root, step, started_at):
         return without or old
     unread = ("Could not open {}: access is denied, or another program is using it. The files may be there, "
               "but the step's result could not be checked.".format(", ".join(denied)))
+    # A run folder made by an earlier version keeps an access list that no resume changes.
+    if _is_windows() and is_workspace(root):
+        unread += " If this run was started with an earlier version, start a new run: resuming cannot repair its folder."
     return " ".join(part for part in (unread, without, old) if part)
 
 
