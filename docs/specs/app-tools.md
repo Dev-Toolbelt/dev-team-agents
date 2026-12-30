@@ -132,6 +132,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - Then the app first shows that the tool is checking for questions, with **Cancel** offered; the check reads the client files and asks what the tool would otherwise stop on; when it returns no questions the run starts as in S6 with no pause; when it returns questions they are shown as in S23
 - And the check writes nothing in a project, under either destination; it takes no project run lock, creates no run folder and is not listed as a run in `app-run-center`
 - And a run that is started can still stop and wait for the user as it does today, on an Open Decisions block or an approval; the app does not answer that from the intake (S24–S27 cover the check only)
+- And a check that fails offers **Download log** (S26)
 
 **Scenario S23: Numbered questions**
 - Given the check returned questions
@@ -157,8 +158,8 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S26: Provider failure or sign-in**
 - Given the AI tool that runs the check fails, is not signed in, or returns questions the app cannot read
 - When the check stops
-- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists) and **Check again**; the same holds for every kind of failure, an unreadable result included, and **Run without checking** (S30) stays offered beside Start
-- And Start stays disabled until the problem is cleared (**Check again** that succeeds) or **Run without checking** is pressed
+- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists) and **Check again**; the same holds for every kind of failure, an unreadable result included, and **Download log** is offered beside it (ADR-0120 § 10)
+- And Start stays disabled until the problem is cleared (**Check again** that succeeds); the intake offers no way to start the run without its check
 
 **Scenario S27: Cancel during a check**
 - Given a check is running
@@ -178,10 +179,8 @@ The three activities exist today only as steps of the Static site workflow. This
 - And Start runs the check again with those answers as the starting point
 - And the prefilled questions are not a result of any check, so they are not discarded by S28 while no check has run on them: when the user removes a missing file and adds it again, they stay
 
-**Scenario S30: Run without checking**
-- Given a tool with a pre-run check
-- When the intake is shown, at any time before the run starts, whether or not questions, a problem or a cleared check are shown
-- Then **Run without checking** is always shown; it is enabled whenever the run could start, and disabled only while the intake itself is not ready (a check of S4 that fails, a required client file not added, or an earlier run's missing file not yet removed) or a run is starting; pressing it starts the run as it does today, with no answers, and the run record marks the check as skipped
+**Scenario S30: Run without checking (removed)**
+- Removed 2026-12-30 at the user's request: the app offers no way to start a run without its check. A check that keeps failing blocks the tool in the app; **Run anyway** at the cap (S25) is the only way past it
 - And a tool whose CLI does not offer the check (an older CLI) shows no check and starts as today
 
 **Scenario S31: Design system questions**
@@ -201,6 +200,20 @@ The three activities exist today only as steps of the Static site workflow. This
 - And then it asks about the decisions the guide would otherwise leave open: AI-crawler policy, target search engines, the production domain when the briefing has none, and the Facebook app id when the client wants Facebook Insights
 - And both groups appear on the same screen, numbered in that order, and their answers reach the run
 
+**Scenario S34: Start only on a ready destination**
+- Given a tool's intake with a destination, a check that cleared or none, and any control that starts the run (**Start**, **Check again** when it clears the check, **Run anyway** at the cap, the automatic start after a clear check, **Resume**)
+- When the user starts the run
+- Then the app asks the tool's preflight right before the start, and before a resume without its inputs; a check that fails refuses the start before any child process is spawned, and the intake shows the check's message and its fix
+- And the unbound-folder and no-git messages are shown in the interface language (S13)
+- And a run with no project (S14) runs the same preflight in the main process before it starts
+
+**Scenario S35: A folder without git**
+- Given a run with no project, or a pre-run check in its throwaway folder, and no `.git` in that folder or in any parent
+- When it runs
+- Then the run does not fail for that reason: its git steps are skipped, the session is told so (ADR-0073 § 7), and no repository is created
+- And a bound project outside a git work tree is refused by the preflight with `reason: no-git` and the fix `git init`; this is by design, because a project's commits need git
+- And where a `.git` is present but git cannot read the repository, the engine warns once per step, when the client inputs folder exists, that ignore protection could not be verified, and the step goes on
+
 ### Out of Scope
 - Other steps of the Static site workflow as tools (social share image, content map, layouts, prototype)
 - Committing or pushing what a tool writes, in either destination
@@ -213,6 +226,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - **Blocks**: none
 
 ### Amendment Log
+- 2026-12-30 | technical-writer | S22: a failed check offers **Download log**; S26: no skip control, **Download log** instead; S30 marked removed (ID kept, older-CLI line kept); S34 readiness gate and S35 folder without git added; S1–S33 otherwise unchanged | user decision: **Run without checking** removed (ADR-0120 § 10 amendment)
 - 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
 - 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
 - 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design

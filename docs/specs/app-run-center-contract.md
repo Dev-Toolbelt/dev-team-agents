@@ -158,6 +158,12 @@ changes ADR-0073 / `app-tools-contract` rows
   "image"|"html"|"text"|"pdf"|"other", "exists": bool}]}], "count": int}`; `count` is the number of
   items, missing ones included. A project with no record gives `{"groups": [], "count": 0}`.
 
+#### Log fields and the log file (amended 2026-12-30: ADR-0073 § 2, § 3; ADR-0086 § 4; ADR-0094 § 6)
+- Kept `activity`, `substep` and `finding` events carry `at` (epoch seconds). The `activity` line of a failed shell command carries `exit_code`: the number only, never the command's output.
+- The run record gains `environment`: `{devteam_cli, devteam_core, os, provider_version}`, written at every start and resume. It holds no path or user setting.
+- `saveRunLog(projectPath, workflow?, runId?)` and `saveCheckLog(checkId)` (IPC): main reads `workflow status --path <dir>` (with `--run` for a run) and writes only its own text, to the path a save dialog returned. The renderer sends ids only.
+- Per run, main keeps up to 5,000 lines and 1,000,000 characters while the app is open; afterwards only what the CLI recorded (300 events per step) is in the file.
+
 #### Main process ↔ renderer (`app/src/shared/api.ts`, preload, `workflowIpc.ts`)
 
 All new calls validate their arguments in main as the existing workflow calls do; the renderer never
@@ -304,3 +310,4 @@ The CLI's `--json` error envelope and exit codes in `CLAUDE-md/cli.md` § The `-
 - 2026-12-05 | software-architect | history paths: the full list of calls that accept one and the guard on each; whole-folder actions (`revealToolFolder`, `saveToolResults`) still need `workspace: true` | security re-review N1
 - 2026-12-05 | software-architect | scoped-review amendments: `--run` reasons `invalid_run_id` (exit 2) and `unreadable_run` (exit 1); `inputs_dir` on `status --run` and its app-side rejection; label validator covers `Cf`/`Co`/`Cs`; `origin` kept on resume; a run waiting at app quit stays `needs-input`; `outputs --path` defaults to the current directory; `invalid_kind` unreachable; `WorkflowRequest.label` optional; `workflowResume` takes `workflow`; queue `position` counts queued entries only (`0` for not-started); the approval-release path through `workflowStop`; the four Biblioteca file calls and their trust check; standalone runs never offer **Retomar** | scoped review of the implementation
 - 2026-12-05 | software-architect | added the Histórico status mapping: a `needs-input` run not live in the app shows as **Aguardando você** (amber) with **Retomar** when resumable | user decision D7
+- 2026-12-30 | technical-writer | `environment`, `at`, `exit_code`, `saveRunLog` and `saveCheckLog` documented | What changed in branch fix/tool-runs-without-git

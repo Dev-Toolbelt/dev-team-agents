@@ -151,10 +151,14 @@ reader can tell the two apart; the message stays the sentence devteam wrote.
     writes the answers file in the app's own data directory with owner-only permissions and deletes
     it once the CLI's first line arrives. New strings go through the catalog (ADR-0090).
 
+**Amended 2026-12-30.** (User decision.) The app no longer offers **Run without checking**: a failed check offers **Check again**, and **Run anyway** stays at the cap. `outcome: skipped` stays for CLI runs, older records and a CLI without the feature.
+
 11. **Classification.** `devteam workflow clarify` is classified MUTATING in `compat.py`. It binds a
     throwaway workspace and writes, then removes, the declared store shapes (ADR-0014, ADR-0118). A
     client the compatibility gate marks incompatible must not trigger those writes, so the app
     degrades to **Run without checking**, which still needs a mutating run.
+
+**Amended 2026-12-30.** A client the gate marks incompatible gets a refused check, with the advice to update.
 
 ## Consequences
 
@@ -175,6 +179,8 @@ reader can tell the two apart; the message stays the sentence devteam wrote.
   documents answer may still be asked.
 - Checking the `seo-guide` step against the raw briefing may ask what the briefing step would have
   settled.
+
+- A check that keeps failing blocks the tool in the app; `devteam workflow run` without `--answers-file` still runs it.
 
 ### Neutral
 - opencode can neither check nor run a tool, for the reason it already could not run one.

@@ -61,6 +61,8 @@ constraints:
      created and written; a Windows path-length margin), the inputs, `options`, `provider`,
      `provider-auth` and `core`; `folder`, `idle`, `provider-bound` and `git` do not apply.
    - `--repo`, `--visibility` and `--mode` are refused for a tool in both.
+**Amended 2026-12-30.** Main asks the tool's preflight right before every start, and before a tool resume without its `input:` checks; a failing check refuses the start before any child is spawned. A busy project still queues when the request asks for it (ADR-0094).
+
 3. **A run folder is prepared by a registry-free bind.** `bind.prepare_workspace(root, provider)` runs
    the bind code for the chosen provider (Claude artifacts, the opencode or Codex installer, runtime
    links, hooks, plugin MCP and instructions), so provider parity comes from the code that already

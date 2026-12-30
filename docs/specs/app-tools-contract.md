@@ -102,6 +102,7 @@ end-of-run actions differ.
 - Adds the optional placeholder `{answers}` to the argument expansion. It expands to `answers=<path>` when the file exists, or to nothing when there are no answers.
 - Record field `clarification`: `{rounds, outcome, items: [{id, question, recommended, answer, source}]}`, where `rounds` is the file's `round`, `outcome` is one of `clear` (a check cleared), `cap-reached` (the user chose **Run anyway**), or `skipped` (no check: **Run without checking**, or no `--answers-file`). Each item's `answer` is the user's text or `null`. `source` is `answered` (the user's text), `recommendation` (left empty, or open at the cap, with a recommendation; the item takes that recommendation), or `none` (left empty, or open at the cap, with no recommendation; the command uses its unattended default or stops as today). Cap-reached items keep `answer: null`. `recommended` is the question's recommendation string, or `null` when it has none (additive).
 - History index (`run-history.jsonl`, ADR-0094 § 2): `clarified_questions: N`, a count only, with no text.
+- `outcome: skipped` is still written by a CLI run, by older records and by a CLI without the feature; the app writes no `skipped` outcome (ADR-0120 § 9, § 10).
 - The engine passes `answers=` only when the run has answers. Otherwise it clears the `pre-run-answers` folder, so a stale `answers.md` never reaches a run without answers. `--resume` keeps the folder.
 - Absent `--answers-file`, `workflow run` behaves as before.
 
@@ -109,6 +110,7 @@ end-of-run actions differ.
 - The array gains `"clarify"` when this CLI offers `workflow clarify`, `--answers-file` and the `clarification` record field.
 - Each step of a tool with a pre-run check carries `clarify: true` in `workflow list --kind tool` (additive). The app runs the check only for a tool with such a step and `clarify` in `features`.
 - Fallback for an app that finds no `clarify` in `features`: no check, and Start runs the tool as today. The app never calls `workflow clarify` against a CLI without the feature.
+- A client the compatibility gate marks incompatible gets a refused check, with the advice to update; the app never calls `workflow clarify` against it (ADR-0120 § 11).
 
 **`devteam workflow run <tool> (--path <dir> | --standalone) --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11, S14, S19, S20
 - Same event stream as ADR-0073 § 2. The `run` line of a tool run gains `kind: "tool"`, `destination: "project" | "standalone"` and `path` (the absolute real path of the folder the run writes in) — additive.
@@ -155,6 +157,13 @@ end-of-run actions differ.
 - `FlowView` gains `{kind: 'tool-intake', workflow}`; a tool run opens the existing `{kind: 'run', path}` view, which passes `snapshot.workflow` down to artifact calls. At the end of a standalone run (`snapshot.destination === 'standalone'`) it lists `end.written` with **Download .zip** and **Reveal**; a project tool run keeps the "written, not committed" list.
 - Strings: catalog keys `onboarding.tools.*` in `app/src/shared/i18n/onboarding.ts`, `en` and `ptBR`.
 
+### Download log, preflight and launch line (amended 2026-12-30)
+- `saveRunLog(projectPath, workflow?, runId?)` and `saveCheckLog(checkId)` (IPC, `workflowIpc.ts`): main composes one text file from the events and stderr it holds and from `workflow status`; the renderer sends ids only. The file is written only at the path a save dialog of main returned.
+- `logId`: the handle of a check's log, sent with a failed check and with a start that died before it named a run. `saveCheckLog` takes it. Check logs are kept in main until the app closes.
+- Optional `reason` on a failed preflight check: `unbound` (the folder is not bound), `provider-unbound` (the provider is not bound in the project), `no-git` (a bound project outside a git work tree). The CLI sets it on those checks; an absent value is a generic failure. A run with no project never gets `no-git`.
+- Preflight before start: main asks the preflight right before every start, and before a tool resume without its `input:` checks; a failing check refuses the start before any child is spawned (ADR-0092 § 2).
+- Launch line: a step's launch line lists the project-relative paths the engine checks the step at (at most 40, plain paths only); those paths win over a script's answer (ADR-0073 § 7).
+
 ### Schema
 - New machine-local record directory `tool-runs/` (one JSON file per tool, schema 1 = `workflow-run.json`). Added to `paths.MACHINE_LOCAL_RECORDS` and mirrored in `CLAUDE-md/cli.md`, `CLAUDE-md/user-data.md`, the `paths.py` docstring and the `CLAUDE.md` Machine-Local Records list.
 - New machine subtree `data/machines/<machine-id>/tool-outputs/<tool>/<run>/` (`paths.tool_outputs_dir()`), listed in the `CLAUDE-md/cli.md` machine subtree section and `CLAUDE-md/user-data.md`; not a `MACHINE_LOCAL_RECORDS` entry (see Run folder).
@@ -181,3 +190,4 @@ CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-m
 - 2026-12-05 | frontend-developer | `saveToolResults(projectPath, workflow)` always saves a zip; the app has no save-to-folder and never calls `export --written --to-dir` (kept for CLI users); results screen offers **Download .zip** and **Reveal** | user request to drop Save to folder from the app (S15, S17)
 - 2026-12-17 | software-architect | added: `workflow clarify` (stream `clarify-start` / `activity` / `clarify-end`), the answers file (schema 1), `workflow run --answers-file` with the `{answers}` placeholder, the `clarification` record field with `source` per item, the `clarified_questions` index count, the `clarify` feature and the fallback without it; empty answers take their recommendation or none; record items gain `recommended`, `workflow list` steps gain `clarify: true`, the `scratch` preflight check, newlines allowed in answers (CRLF normalized to LF), `answer: null` only at round 3 with `cap-reached` and a `cap-reached` result reporting `round: 3`; all additive | ADR-0120 (decisions 7, 9, 10); approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
 - 2026-12-28 | software-architect | `clarify-end` gains the optional `answer`; a workspace resume after a core update moves the protected-files baseline with the run's own bind | ADR-0120 and ADR-0073 § 3 (amendments of 2026-12-28)
+- 2026-12-30 | technical-writer | `saveRunLog`, `saveCheckLog` and `logId` documented; `outcome: skipped` kept for CLI runs; incompatible client refused; check `reason` and the checked paths on the launch line added | What changed in branch fix/tool-runs-without-git

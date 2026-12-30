@@ -67,7 +67,7 @@ left (bounded), then run as today with the answers handed to the real run.
 |---|---|---|
 | D1 | One field per numbered question, labelled with its number and text, with a **Usar a recomendação** (en **Use the recommendation**) button when the question has one. No numbered-textarea parser | User |
 | D2 | Ships now for `design-system`, `logo-kit` and `seo-guide`; not `static-site` | User |
-| D3 | The check always runs when the user presses Run; **Executar sem verificar** (en **Run without checking**) is always offered | User |
+| D3 | The check always runs when the user presses Run; **Executar sem verificar** (en **Run without checking**) is always offered. **Superseded 2026-12-30** by the ADR-0120 § 10 amendment: the app no longer offers it | User |
 | D4 | At most 3 rounds (the first check plus two re-checks). At the cap, **Executar assim mesmo** (en **Run anyway**) runs with each open item's recommendation, recorded as `outcome: cap-reached` with `answer: null` for that item, so the run is never stuck; **Cancelar** stays offered | User; cap value is class A, `pre-flight sweep` |
 | D5 | `devteam workflow clarify` gets an ask rule on every provider, in the canonical form `workflow run` already requires | User |
 | P1 | Step 4 may run **one** short real session per headless provider (Claude, Codex) to measure time and tokens and to confirm that a write and a shell redirection are refused in read-only mode. A failed sign-in or provider error parks that step (recorded as unverified) instead of failing the run. opencode stays unsupported with its reason | Class A, `pre-flight sweep` |

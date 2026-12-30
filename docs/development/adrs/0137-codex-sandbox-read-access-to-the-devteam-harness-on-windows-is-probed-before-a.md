@@ -120,6 +120,8 @@ Forces:
 
 7. **A third stage reads a file from inside the working folder.** It runs only on Codex on Windows, as `folder_read` in the `sandbox_check` of `headless-run.json`, and only when the session's folder is a pre-run check's folder (`tool-clarify`) or the folder of a run with no project (`tool-outputs`). It runs after the earlier stages have passed or were skipped. The program is Windows PowerShell started in that folder. It exits 0 only when the folder is not a drive root and the file reads, else 3. A plain absolute read does not show the failure, because the fallback to `C:\` is what fails. Bounds: `wait_seconds` 90 and `retry_seconds` 5, as the core stage; `should_stop` is polled. Cache: a pass is kept per launcher, rule, core file and working folder for this process, a failure never. On failure the message names the folder and the reason, then `devteam store access --repair`, then starting the run again for a check or resuming for a step. The outcome carries `repair: store-access`. A working path holding `[` or `]` fails at once with its own message and no `repair` field, because Windows PowerShell reads those as a pattern; `--repair` refuses the tool folders there, and the read-only check does not report it.
 
+**Amended 2026-12-30.** No message offers starting the run without the check; a broken link in a check names the installation to verify, then checking again.
+
 ### Amendment 2026-12-29: cause on the affected machine, and the working folders
 
 - **Cause established on the affected machine.** Its `%LOCALAPPDATA%\dev-team-agents` and `%APPDATA%\dev-team-agents` folders have inheritance off. Only SYSTEM, Administrators and the user keep access, so the group's grant on `AppData` never reaches them. Nearly every program folder in its AppData is the same (Google, Docker, Code, npm and others), so devteam did not cause it. Who turned inheritance off is not known.
@@ -189,7 +191,7 @@ there.
 - The repair writes an access entry on a folder of the user's profile, which devteam did nowhere else.
 - Limits: a hard link created between the walk and the grant is not caught. The `core` grant holds no handles and runs no hard-link walk.
 - A pre-run check or a tool run with no project can still fail when the sandbox cannot read the ancestors of its
-  folder (decision 6). If the repair does not report success, run the tool in a project without the check.
+  folder (decision 6). If the repair does not report success, verify the installation and check again. **Amended 2026-12-30.** No message offers starting the run without the check.
 - The affected machine's cause is established (dated 2026-12-29, Consequences below): its `dev-team-agents` folders in `%LOCALAPPDATA%` and `%APPDATA%` have inheritance off. The repair and copy mode still remedy the effect; they do not change the inheritance.
 - Copy mode has costs. Every `sync` moves the existing copies to quarantine without comparing their content,
   and nothing empties the quarantine: measured on a Codex-only

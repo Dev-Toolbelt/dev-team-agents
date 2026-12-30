@@ -10,15 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Download log.** A run's log, a check's log, or the log of a start that died before it named a run saves as one text file. It is offered from the run's Activity header, the Histórico row menu, a failed check, and such a start. Main builds the file: secret-shaped text is redacted, the home folder reads `~`, other user names read `<user>`, and dropped lines are stated. The file can still hold client data. Main keeps up to 5,000 lines and 1,000,000 characters per run while the app is open.
 - **`devteam store access` restores the Codex sandbox's read access to devteam's folders on Windows.** Without a flag it only reports, and exits 1 when access is missing. `--repair` gives the local group `CodexSandboxUsers` read and execute on the store's `core` folder and on the two working folders a pre-run check and a tool run with no project use (`tool-clarify`, `tool-outputs`), plus read-attributes on the folders above them. It creates those two folders and this machine's folder when they are missing. It reports success only after the sandbox reads a file in `core` and one from inside a working folder. It grants nothing else in the data store, takes no path, removes no entry and is refused in an unattended run. Nothing runs it for you. The JSON result adds `tool_folders` (`state`, `paths`, `changed`, `problems`, `problem_count`); the top-level `changed` and `problems` cover `core` only (ADR-0137).
 - **Repair access button in the desktop app.** It shows on the tool screen's pre-run check section and in the "run failed" alert when Codex's sandbox cannot read the harness. It asks for confirmation, lists the folders it cannot fix, then runs `devteam store access --repair`. It never runs on its own, has a 15-minute limit, and reports the outcome as a toast if you have left the screen.
 - **Extra sandbox probe on Windows.** Before a Codex pre-run check or a run with no project, devteam also reads a file from inside the working folder. On a healthy machine this adds about 3.6 seconds to the first probe pair (measured on the maintainer's machine). The working-folder repair was tested on throwaway folders, not yet confirmed on the affected machine.
 
 ### Changed
+- **Redaction covers more secret shapes.** The CLI redacts more forms of credentials in task text and activity lines, camelCase names such as `accessToken` or `dbPassword` included, and the app does the same in the Download log. This is best effort: it cannot find every secret, so do not rely on it for a secret you know.
+- **A tool starts only on a ready destination.** Start, Check again, Run anyway, the automatic start after a clear check, and Resume each run the preflight first; a failing check refuses the start before anything is spawned. A run with no project does the same.
+- **A failed check offers Check again, and Run without checking is removed.** This is a user decision. Run anyway stays at the round cap. The "Ran without checking" label stays for older and CLI runs.
+- **A run that never started offers no Resume** and does not say that work was done.
+- **The unbound-folder and no-git messages are localized.**
+- **The run contract says a folder outside git is normal.** Only when no `.git` is in the folder or above it, the session skips the git steps (branch, diff, git-ignore check, commit) and does not run `git init`. A bound project still needs git.
 - **A failed pre-run check shows the tool's own words.** When a check ends without a result, the form shows what the tool said under "What the tool said", redacted and cut to 1000 characters. The message above it still says why the check stopped.
 - **The account check no longer applies to `devteam autopilot delegate` (with `--revoke`) and `children` (ADR-0135).** A parent run already passed it at `start`. `autopilot surfaces` and a forked child's own `start` are still checked, so once the check is enforced, an account that lapses overnight starts no new run. This release only warns.
 
 ### Fixed
+- **A tool run or pre-run check with no project no longer fails because its folder is not a git repository.** With no `.git` in the folder or above it, the engine skips the git steps. A bound project still needs git and is refused with `reason: no-git`. Where a `.git` is present but git fails, a warning says ignore protection could not be verified, once per step; the step goes on.
+- **`doc-path.sh` follows the project's docs layout when no Python runs.** It answered the `development` paths, which failed the logo kit of a `site` project. `scripts/lib/docs_root.awk` now reads the same `project.json` and layout map, and refuses an input above 65,536 bytes. When it cannot tell, the keys and the three flags (`--layout`, `--readonly`, `--writable`) print nothing and exit 3; `new-adr.sh` stops with a message.
+- **`.devteam-tmp` removal retries on Windows for up to 3.5 seconds.** The warning names the first path left and why.
 - **The app resumes a project workflow by its name.** Resume from the run list or the run detail works for a project workflow such as `static-site`, as it already did for a tool. An unknown name is still refused.
 - **A run that a newer run replaced cannot be resumed.** The app refuses to resume it.
 - **Harness read check on Windows.** Before a Codex session, devteam checks that the sandbox can read the bound devteam core. When it cannot, the workflow step stops before the model session, names the folder, and says to run `devteam store access --repair`, then to start the run again or resume; a step in a project can also use `devteam bind --mode copy`. A pre-run check stops and names the same command and its folder; it does not offer starting the run without the check. Failures the repair can address carry `"repair": "store-access"`. Copy mode applies only to runs in a bound project. Before, the session started, and the failure appeared later with no reason (ADR-0137).
@@ -31,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The app's Resume refuses a run that has already finished** instead of starting a new one.
 - **`devteam bind` works again on a project already in copy mode.** A second bind, in copy or link mode, was refused as a v2 vendored install and pointed to `devteam migrate`. Old `agents/`, `commands/` and `CLAUDE-md/` folders beside a copy bind are still refused.
 - **`devteam autopilot start --command <name>` is read as `autopilot start`.** The option overwrote the parsed command name, so the account message said `devteam  is blocked` and a client that declared older store schemas was refused. The flag is unchanged.
+
+### JSON contract
+
+**Contract version: `1` → `1` (unchanged).** Additive only:
+
+- Kept `activity`, `substep` and `finding` events carry `at` (epoch seconds).
+- The `activity` line of a failed shell command carries `exit_code`. Only the number is taken from the tool's output.
+- The run record gains `environment` (`devteam_cli`, `devteam_core`, `os`, `provider_version`), written at every start and resume. It holds no path or user setting.
+- A failed preflight check carries an optional `reason`: `unbound`, `provider-unbound` or `no-git`.
 
 ## [2.62.0] - 2026-12-29
 

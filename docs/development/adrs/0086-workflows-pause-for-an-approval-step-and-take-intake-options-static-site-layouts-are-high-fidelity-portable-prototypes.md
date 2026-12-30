@@ -156,6 +156,8 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   The static-site social share image is now shown as its folder (`og-image`), a gallery like the logo kit's;
   the PNG stays a required, hidden artifact (`og-image-png`).
 
+**Amended 2026-12-30.** A kept event also carries `at`, and a failed shell command's `activity` carries `exit_code` (ADR-0073 § 2).
+
 ## Consequences
 
 ### Positive

@@ -75,7 +75,7 @@ Projects already bound must keep their files where they are (No-Destruction Rule
 ### Neutral
 - Existing projects are unchanged. No migration to `site` exists: `docs-migrate.py` moves mapped documents, not
   the files beside them.
-- A standalone tool follows its project's layout. A run folder has no `project.json`, so it uses `development`.
+- A standalone tool follows its project's layout. Its run folder holds a `project.json` (ADR-0092 § 3), and the layout is read from that file, not assumed to be `development`.
 - The `--json` shape and the artifact keys do not change.
 
 ## Alternatives Considered
