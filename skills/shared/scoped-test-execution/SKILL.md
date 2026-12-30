@@ -111,6 +111,7 @@ Before reporting a change as working, show that it works. A project with `TESTS_
 - Use a local or test environment and test data, never production. Reuse a run that already covers the item; do not run it twice for the report.
 
 A proof line is the implementer's claim. `qa-specialist` runs its own check.
+
 ---
 
 ## Coverage Runs

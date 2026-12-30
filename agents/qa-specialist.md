@@ -183,7 +183,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 | [MINOR] | ✅ PASS WITH NOTES — ship, file a follow-up ticket |
 ```
 
-**Scenarios** has one row for every scenario or acceptance criterion in scope, checked in this pass by running the feature or a test that asserts it (a retroactive spec keeps the verdicts of `spec-gate` § Retroactive Spec). The implementer's `Proof:` line says where to look and is never the result. A `not verified` row goes to the Findings Table as a `QUESTION`, and the verdict is then at best PASS WITH NOTES.
+**Scenarios** has one row for every scenario or acceptance criterion in scope, checked in this pass by running the feature or a test that asserts it (a retroactive spec keeps the verdicts of `spec-gate` § Retroactive Spec). The implementer's `Proof:` line says where to look and is never the result. A failed scenario's Result is `diverges` and is a finding (a release QA pass uses `release-qa`'s verdict words instead). A `not verified` row goes to the Findings Table as a `QUESTION`, and the verdict is then at best PASS WITH NOTES.
 
 After the report, when UI changed, list the screens you drove under **Screens checked** and any you could not under **Screens to check** — the orchestrator's Visual Check Gate reads them. The last line is the `<!-- review-result: findings=N -->` marker from `.dev-team-agents/skills/shared/review-result/SKILL.md`.
 

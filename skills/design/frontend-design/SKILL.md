@@ -3,39 +3,50 @@ name: frontend-design
 description: Distinctive, production-grade frontend interfaces.
 ---
 
-This skill guides creation of distinctive, production-grade frontend interfaces that avoid generic "AI slop" aesthetics. Implement real working code with exceptional attention to aesthetic details and creative choices.
+# Frontend Design
 
-The user provides frontend requirements: a component, page, application, or interface to build. They may include context about the purpose, audience, or technical constraints.
+Adapted from Anthropic's `frontend-design` skill (Apache-2.0, see `LICENSE`); changed by this project.
 
-## Design Thinking
+## What Decides the Look
 
-Before coding, understand the context and commit to a BOLD aesthetic direction:
-- **Purpose**: What problem does this interface solve? Who uses it?
-- **Tone**: Pick an extreme: brutally minimal, maximalist chaos, retro-futuristic, organic/natural, luxury/refined, playful/toy-like, editorial/magazine, brutalist/raw, art deco/geometric, soft/pastel, industrial/utilitarian, etc. There are so many flavors to choose from. Use these for inspiration but design one that is true to the aesthetic direction.
-- **Constraints**: Technical requirements (framework, performance, accessibility).
-- **Differentiation**: What makes this UNFORGETTABLE? What's the one thing someone will remember?
+A higher source is followed as written; taste fills only what it leaves open.
 
-**CRITICAL**: Choose a clear conceptual direction and execute it with precision. Bold maximalism and refined minimalism both work - the key is intentionality, not intensity.
+1. The user's words, and a visual reference the task says to match.
+2. The project's design system, brand guide, approved layout direction and platform guidelines (iOS, Android).
+3. The existing UI of the product.
+4. The client's subject, content and audience.
+5. General taste: this skill and any third-party design skill. When they disagree, this skill wins.
 
-Then implement working code (HTML/CSS/JS, React, Vue, etc.) that is:
-- Production-grade and functional
-- Visually striking and memorable
-- Cohesive with a clear aesthetic point-of-view
-- Meticulously refined in every detail
+## When to Invent
 
-## Frontend Aesthetics Guidelines
+Invent a direction only for a new surface that sources 1 to 3 leave open. Otherwise match what is there: no new font, color, radius, shadow or motion style. Report a gap instead of filling it.
 
-Focus on:
-- **Typography**: Choose fonts that are beautiful, unique, and interesting. Avoid generic fonts like Arial and Inter; opt instead for distinctive choices that elevate the frontend's aesthetics; unexpected, characterful font choices. Pair a distinctive display font with a refined body font.
-- **Color & Theme**: Commit to a cohesive aesthetic. Use CSS variables for consistency. Dominant colors with sharp accents outperform timid, evenly-distributed palettes.
-- **Motion**: Use animations for effects and micro-interactions. Prioritize CSS-only solutions for HTML. Use Motion library for React when available. Focus on high-impact moments: one well-orchestrated page load with staggered reveals (animation-delay) creates more delight than scattered micro-interactions. Use scroll-triggering and hover states that surprise.
-- **Spatial Composition**: Unexpected layouts. Asymmetry. Overlap. Diagonal flow. Grid-breaking elements. Generous negative space OR controlled density.
-- **Backgrounds & Visual Details**: Create atmosphere and depth rather than defaulting to solid colors. Add contextual effects and textures that match the overall aesthetic. Apply creative forms like gradient meshes, noise textures, geometric patterns, layered transparencies, dramatic shadows, decorative borders, custom cursors, and grain overlays.
+On screens people work in (dashboards, admin, settings, forms, tools), familiarity comes first: standard controls and layouts, one family or the system font when it serves, identity carried by tokens and detail.
 
-NEVER use generic AI-generated aesthetics like overused font families (Inter, Roboto, Arial, system fonts), cliched color schemes (particularly purple gradients on white backgrounds), predictable layouts and component patterns, and cookie-cutter design that lacks context-specific character.
+## Finding the Identity
 
-Interpret creatively and make unexpected choices that feel genuinely designed for the context. No design should be the same. Vary between light and dark themes, different fonts, different aesthetics. NEVER converge on common choices (Space Grotesk, for example) across generations.
+Before code, write one line each: the subject, the audience, the page's one job, and the real material (photos, figures, names, the words the client uses).
 
-**IMPORTANT**: Match implementation complexity to the aesthetic vision. Maximalist designs need elaborate code with extensive animations and effects. Minimalist or refined designs need restraint, precision, and careful attention to spacing, typography, and subtle details. Elegance comes from executing the vision well.
+Then state the direction: palette, type, layout and the one thing a visitor should remember. Each choice names the client fact it comes from.
 
-Remember: Claude is capable of extraordinary creative work. Don't hold back, show what can truly be created when thinking outside the box and committing fully to a distinctive vision.
+**Competitor test:** when the direction or a headline would work unchanged for a competitor, rework it. When the input is too thin to pass, say what is missing; never invent a fact.
+
+## Default Habits
+
+These usually mean nothing was decided. Keep one only when sources 1 to 4 call for it:
+
+- warm cream with a serif and a clay accent; near-black with one neon accent; purple-to-blue gradient; hairline newspaper columns
+- a centred hero over three equal icon cards; a big number with a small label; a small label above every heading; one word of a headline in another color
+- the same entrance on every section; a typeface picked by habit (Inter, Roboto, Space Grotesk)
+
+Swapping a habit for its opposite decides nothing either. A list of banned looks is not a direction.
+
+## Craft on a New Surface
+
+Commit to one clear direction, bold or quiet. Pair a characterful display face with a readable body face. Let one color lead and accents be sharp, all as CSS variables. Compose with intent: asymmetry, scale, space or density when the content asks. Add depth or texture when the direction calls for it. Prefer one well-made moment of motion to many small ones. Match the code's effort to the direction.
+
+Never traded for looks: contrast, visible focus, reduced motion, touch targets, performance budget, real copy.
+
+## Before Done
+
+For a new or restyled surface: look at it rendered at phone and desktop widths when the runtime can, otherwise report `not rendered`. Run the competitor test on the page and fix what fails.
