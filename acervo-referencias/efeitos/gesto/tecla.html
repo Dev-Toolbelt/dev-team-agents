@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tecla que afunda</title>
+<script type="application/json" id="ficha">
+{
+  "id": "tecla",
+  "nome": "Tecla que afunda",
+  "familia": "gesto",
+  "segmentos": ["segurança eletrônica", "lojas de eletrônicos", "automação residencial"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "Um botão com espessura afunda ao apertar e volta com o pulo de uma mola.",
+  "objetivo": ["confirmar o aperto", "dar peso físico a um comando"],
+  "quando_usar": "Em poucas ações importantes, como armar, ligar ou confirmar.",
+  "quando_evitar": "Em barras de ferramentas cheias ou links de texto.",
+  "parametros": {
+    "fundo": "quanto a tecla desce, 6 a 14px",
+    "rigidez": "força da mola, 400 a 1100",
+    "atrito": "freio da mola, 14 a 34; menor pula mais"
+  },
+  "acessibilidade": "Botões nativos com aria-pressed; Enter e Espaço afundam a tecla e o resultado é anunciado.",
+  "custo": "baixo",
+  "custo_motivo": "Um laço curto por aperto, que para quando a mola assenta.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.tecla,.tecla *,.tecla-central,.tecla-central *{box-sizing:border-box}
+.tecla{--fundo:10px;position:relative;display:block;width:100%;margin:0;padding:0 0 var(--fundo);border:0;background:none;color:#1e2529;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tecla[hidden]{display:none}
+.tecla::before{content:"";position:absolute;inset:var(--fundo) 0 0;border-radius:9px;background:var(--lado,#8f9a9c);box-shadow:0 3px 0 2px #15191b}
+.tecla-topo{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:112px;padding:14px 10px;border-radius:9px;background:var(--topo,#e4e8e6);box-shadow:inset 0 2px 0 #ffffffb0,inset 0 -2px 0 #0000001c;transform:translateY(var(--desce,0px))}
+.tecla svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.tecla i{width:34px;height:6px;border-radius:3px;background:#69757a}
+.tecla[aria-pressed=true] i{background:#d2380f;box-shadow:0 0 0 2px #fff}
+.tecla:focus-visible{outline:3px solid #ffd257;outline-offset:5px;border-radius:9px}
+.tecla-central{max-width:560px;margin:0 auto;padding:22px clamp(16px,4vw,28px) 34px;border-radius:20px;background:#343d41;color:#fff;box-shadow:inset 0 0 0 2px #4d585d,0 14px 24px -14px #1118}
+.tecla-central h2{margin:0;font-size:1.05rem}
+.tecla-visor{margin:14px 0 24px;padding:15px 16px;border-radius:5px;background:#c7d8b4;color:#1f2c19;box-shadow:inset 0 3px 7px #1f2c1966}
+.tecla-visor p{margin:0;min-height:3em;font:600 1.05rem/1.5 "Cascadia Mono",Consolas,monospace}
+.tecla-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+@media (max-width:420px){.tecla-grade{gap:12px}.tecla-topo{min-height:98px;padding-inline:4px;font-size:.92rem}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Tecla que afunda</h1><p>Um botão com espessura afunda ao apertar e volta com o pulo de uma mola.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="tecla-central">
+  <h2>Central de alarme, demonstração</h2>
+  <div class="tecla-visor"><p role="status">Alarme desligado. Casa em uso normal.</p></div>
+  <div class="tecla-grade">
+    <button class="tecla" type="button" hidden aria-pressed="false" data-texto="Alarme ligado. Portas e janelas vigiadas." style="--topo:#f0a58f;--lado:#a8492d" data-teste>
+      <span class="tecla-topo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M9 18h22v17H9zM13 18v-5a7 7 0 0 1 14 0v5M20 25v4"/></svg>Armar<i></i></span></button>
+    <button class="tecla" type="button" hidden aria-pressed="false" data-texto="Modo noite. Só as portas estão vigiadas.">
+      <span class="tecla-topo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M32 24A14 14 0 1 1 17 7a11 11 0 0 0 15 17z"/></svg>Noite<i></i></span></button>
+    <button class="tecla" type="button" hidden aria-pressed="false" data-texto="Luzes da entrada acesas por 10 minutos.">
+      <span class="tecla-topo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M14 28a11 11 0 1 1 12 0v3H14zM16 36h8"/></svg>Luzes<i></i></span></button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function afundar(botao, { fundo = 10, rigidez = 720, atrito = 19 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  let y = 0, velocidade = 0, presa = false, soltarNoFundo = false, id = 0, anterior = 0;
+  const mover = (agora) => {
+    let resta = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    /* Passos curtos deixam a mola estável em qualquer taxa de quadros. */
+    for (; resta > 0; resta -= 0.004) {
+      const dt = Math.min(resta, 0.004), alvo = presa ? fundo : 0;
+      velocidade += ((alvo - y) * rigidez - velocidade * atrito) * dt;
+      y += velocidade * dt;
+      if (y >= fundo) {
+        y = fundo;
+        velocidade = 0;
+        if (soltarNoFundo) presa = soltarNoFundo = false;
+      }
+    }
+    /* A mola pode chegar tão devagar que nunca encosta no fundo. */
+    if (soltarNoFundo && fundo - y < 0.05) { y = fundo; velocidade = 0; presa = soltarNoFundo = false; }
+    const parada = Math.abs(velocidade) < 2 && Math.abs((presa ? fundo : 0) - y) < 0.05;
+    if (parada) { y = presa ? fundo : 0; velocidade = 0; }
+    botao.style.setProperty('--desce', `${y.toFixed(2)}px`);
+    id = parada ? 0 : requestAnimationFrame(mover);
+  };
+  const acordar = () => { if (!id) { anterior = performance.now(); id = requestAnimationFrame(mover); } };
+  const apertar = () => { presa = true; soltarNoFundo = false; acordar(); };
+  const soltar = () => {
+    if (!presa) return;
+    /* Um toque rápido ainda chega ao fundo antes de voltar. */
+    if (y < fundo) soltarNoFundo = true; else presa = false;
+    acordar();
+  };
+  const ehTecla = (e) => e.key === ' ' || e.key === 'Enter';
+  const ouvintes = {
+    pointerdown: (e) => { if (e.button === 0) apertar(); },
+    pointerup: soltar, pointerleave: soltar, pointercancel: soltar, blur: soltar,
+    keydown: (e) => { if (ehTecla(e) && !e.repeat) apertar(); },
+    keyup: (e) => { if (ehTecla(e)) soltar(); },
+  };
+  botao.style.setProperty('--fundo', `${fundo}px`);
+  for (const [tipo, f] of Object.entries(ouvintes)) botao.addEventListener(tipo, f);
+  return () => {
+    for (const [tipo, f] of Object.entries(ouvintes)) botao.removeEventListener(tipo, f);
+    cancelAnimationFrame(id);
+    botao.style.removeProperty('--fundo');
+    botao.style.removeProperty('--desce');
+  };
+}
+</script>
+<script id="uso">
+{
+  const teclas = [...document.querySelectorAll('.tecla')];
+  const visor = document.querySelector('.tecla-visor p');
+  const textoInicial = visor.textContent;
+  const paradas = teclas.map((tecla) => afundar(tecla));
+  const escolher = (e) => {
+    const ligar = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    teclas.forEach((t) => t.setAttribute('aria-pressed', ligar && t === e.currentTarget));
+    visor.textContent = ligar ? e.currentTarget.dataset.texto : textoInicial;
+  };
+  teclas.forEach((t) => { t.hidden = false; t.addEventListener('click', escolher); });
+  window.parar = () => {
+    paradas.forEach((parar) => parar());
+    teclas.forEach((t) => { t.hidden = true; t.setAttribute('aria-pressed', false); t.removeEventListener('click', escolher); });
+    visor.textContent = textoInicial;
+  };
+}
+</script>
+</body>
+</html>

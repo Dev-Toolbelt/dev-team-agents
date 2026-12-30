@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serpentinas</title>
+<script type="application/json" id="ficha">
+{
+  "id": "serpentinas",
+  "nome": "Serpentinas",
+  "familia": "espera",
+  "segmentos": ["festas", "buffets"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "Ao confirmar, fitas em espiral se desenrolam do alto do convite e somem em poucos segundos.",
+  "objetivo": ["comemorar uma conclusão", "marcar a presença confirmada"],
+  "quando_usar": "Uma vez, depois de uma ação que a pessoa quis muito concluir.",
+  "quando_evitar": "Em erros, cobranças, saúde ou ações repetidas o dia todo.",
+  "parametros": {
+    "quantas": "número de fitas, 14 a 36; padrão 24",
+    "duracao": "tempo total em ms, 2500 a 3800; padrão 3500",
+    "CORES": "pares de cor: frente e avesso da fita"
+  },
+  "acessibilidade": "A confirmação está em texto, em role=status; o canvas é decorativo e não recebe toque. Com movimento reduzido, só a mensagem aparece.",
+  "custo": "médio",
+  "custo_motivo": "Canvas com até 36 fitas, redesenhado por menos de 4 segundos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.serpentinas{box-sizing:border-box;position:relative;overflow:hidden;padding:clamp(24px,6vw,54px) clamp(18px,5vw,54px) 0;background:#ffe3d3;color:#3c1f3d;text-align:center;border:2px dashed #c2497a;outline:10px solid #ffe3d3}
+.serpentinas *{box-sizing:border-box}
+.serpentinas h2{margin:0;font:700 clamp(1.8rem,6.5vw,3rem)/1.12 Georgia,"Times New Roman",serif}
+.serpentinas p{margin:10px 0 0;font-size:1.1rem;line-height:1.5}
+.serpentinas-botao{margin-top:22px;min-height:50px;padding:10px 26px;border:0;background:#a02a5c;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.serpentinas-botao:hover{background:#7f1d47}
+.serpentinas-botao:focus-visible{outline:3px solid #3c1f3d;outline-offset:3px}
+.serpentinas-botao[hidden]{display:none}
+.serpentinas .serpentinas-aviso{min-height:3em;font-weight:700}
+.serpentinas-mesa{display:block;width:min(100%,460px);height:auto;margin:6px auto 0}
+.serpentinas-tela[hidden]{display:none}
+.serpentinas-tela{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Serpentinas</h1><p>Ao confirmar, fitas em espiral se desenrolam do alto do convite e somem em poucos segundos.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="serpentinas" aria-labelledby="serpentinas-titulo">
+  <h2 id="serpentinas-titulo">Os 7 anos da Lia</h2>
+  <p>Sábado, às 16h, no salão do quintal.<br>Dúvidas: (00) 0000-0000</p>
+  <button class="serpentinas-botao" type="button" hidden>Confirmar presença</button>
+  <p class="serpentinas-aviso" role="status"></p>
+  <svg class="serpentinas-mesa" viewBox="0 0 460 170" aria-hidden="true">
+    <path fill="#c2497a" d="M20 128h420l14 42H6z"/><path fill="#fff4ea" d="M20 128h420l4 12q-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36 0-18 14-36-1z"/>
+    <path fill="#7a3f2a" d="M160 84h140v44H160z"/><path fill="#fff4ea" d="M160 84h140v12q-12 16-23 0-12 16-24 0-12 16-23 0-12 16-24 0-12 16-23 0-12 14-23 0z"/><path fill="#9a5638" d="M186 50h88v34h-88z"/><path fill="#f5a7bd" d="M186 50h88v10q-11 14-22 0-11 14-22 0-11 14-22 0-11 14-22 0z"/>
+    <path stroke="#1f7f86" stroke-width="6" d="M206 50V30M222 50V30M238 50V30M254 50V30"/><path fill="#f0a21c" d="M206 28q-7-8 0-17 7 9 0 17zM222 28q-7-8 0-17 7 9 0 17zM238 28q-7-8 0-17 7 9 0 17zM254 28q-7-8 0-17 7 9 0 17z"/>
+    <path fill="#1f7f86" d="M62 92h34l-6 36H68zM364 92h34l-6 36h-22z"/><path stroke="#c2497a" stroke-width="4" d="M82 92l10-26M384 92l10-26"/>
+    <path fill="#f0a21c" d="M112 128q0-18 16-18t16 18zM318 128q0-18 16-18t16 18z"/>
+  </svg>
+  <canvas class="serpentinas-tela" aria-hidden="true" hidden></canvas>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function soltarSerpentinas(area, { quantas = 24, duracao = 3500, mensagem = 'Presença confirmada. Até sábado!' } = {}) {
+  const CORES = [['#d6336c', '#8f1741'], ['#1f8f96', '#125257'], ['#f0a21c', '#a96a00'], ['#6b4bb0', '#432b7a'], ['#e2562b', '#97310f']];
+  const botao = area.querySelector('.serpentinas-botao');
+  const aviso = area.querySelector('.serpentinas-aviso');
+  const tela = area.querySelector('.serpentinas-tela');
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sorte = (a, b) => a + Math.random() * (b - a);
+  const rotulo = botao.textContent;
+  let ctx, largura = 0, altura = 0, id = 0, inicio = 0, fitas = [];
+
+  const criarFita = (i, total) => {
+    const atraso = sorte(0, 750);
+    return {
+      x: (i + sorte(0.15, 0.85)) / total, atraso, queda: sorte(1900, duracao - 100 - atraso), comprimento: sorte(110, 230),
+      raio: sorte(6, 12), passo: sorte(17, 25), fase: sorte(0, 6.28), giro: sorte(4, 8), balanco: sorte(8, 26), cores: CORES[i % CORES.length],
+    };
+  };
+  const desenharFita = (f, t) => {
+    const p = (t - f.atraso) / f.queda;
+    if (p <= 0 || p >= 1) return;
+    const cabeca = (altura + f.comprimento + 30) * (0.35 * p + 0.65 * p * p) - 10;
+    const pontos = Math.ceil(f.comprimento / 1.8), avesso = new Path2D(), frente = new Path2D();
+    let antes;
+    for (let i = 0; i <= pontos; i++) {
+      const s = i * 1.8, angulo = (s / f.passo) * 6.283 + f.fase + p * f.giro * 6.283, abertura = f.raio * Math.min(1, 0.25 + s / 60);
+      const y = cabeca - s;
+      const ponto = [f.x * largura + Math.sin(y / 70 + f.fase) * f.balanco + Math.sin(angulo) * abertura, y + Math.cos(angulo) * abertura * 0.45];
+      if (antes) {
+        const lado = Math.cos(angulo) > 0 ? frente : avesso;
+        lado.moveTo(...antes);
+        lado.lineTo(...ponto);
+      }
+      antes = ponto;
+    }
+    ctx.strokeStyle = f.cores[1];
+    ctx.stroke(avesso);
+    ctx.strokeStyle = f.cores[0];
+    ctx.stroke(frente);
+  };
+  const quadro = (agora) => {
+    const t = agora - inicio;
+    ctx.clearRect(0, 0, largura, altura);
+    if (t >= duracao) { id = 0; fitas = []; return; }
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    fitas.forEach((f) => desenharFita(f, t));
+    id = requestAnimationFrame(quadro);
+  };
+  const comemorar = () => {
+    aviso.textContent = mensagem;
+    if (reduzido) return;
+    botao.textContent = 'Soltar mais serpentinas';
+    cancelAnimationFrame(id);
+    const total = Math.min(quantas, Math.ceil(largura / 18));
+    fitas = Array.from({ length: total }, (_, i) => criarFita(i, total));
+    inicio = performance.now();
+    id = requestAnimationFrame(quadro);
+  };
+  tela.hidden = false;
+  const pararTela = prepararTela(tela, (contexto, w, h) => { ctx = contexto; largura = w; altura = h; });
+  botao.hidden = false;
+  botao.addEventListener('click', comemorar);
+  return () => {
+    cancelAnimationFrame(id);
+    pararTela();
+    tela.hidden = true;
+    botao.removeEventListener('click', comemorar);
+    botao.textContent = rotulo;
+    botao.hidden = true;
+  };
+}
+</script>
+<script id="uso">
+window.parar = soltarSerpentinas(document.querySelector('.serpentinas'));
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luz da tarde</title>
+<script type="application/json" id="ficha">
+{
+  "id": "luz-da-tarde",
+  "nome": "Luz da tarde",
+  "familia": "ambiente",
+  "segmentos": ["arquitetura", "cafés", "interiores"],
+  "tecnologia": "CSS",
+  "gatilho": "contínuo",
+  "resumo": "O sol da janela atravessa as folhas e passeia devagar pela parede atrás do texto.",
+  "objetivo": ["criar clima acolhedor", "valorizar a luz de um ambiente"],
+  "quando_usar": "Na abertura de páginas de cafés, projetos de interiores ou pousadas, com pouco texto.",
+  "quando_evitar": "Atrás de textos longos, tabelas ou formulários: a luz disputa a atenção.",
+  "parametros": {
+    "--parede": "cor da parede e das sombras; precisa ser lisa",
+    "--sol": "cor da luz",
+    "--passeio": "tempo de um passeio da luz, 30 a 60s; padrão 38s"
+  },
+  "acessibilidade": "Cena decorativa escondida do leitor de tela; caixa de seleção nativa pausa tudo e o movimento reduzido mostra a luz parada.",
+  "custo": "médio",
+  "custo_motivo": "Camadas grandes desfocadas, mas movidas só com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.luz,.luz *{box-sizing:border-box}
+.luz{--parede:#dbb98f;--sol:#fff0c9;--passeio:38s;position:relative;isolation:isolate;overflow:hidden;min-height:500px;padding:clamp(24px,6vw,56px);background:var(--parede);color:#38210f;font:17px/1.55 "Iowan Old Style","Book Antiqua",Palatino,Georgia,serif;content-visibility:auto;contain-intrinsic-size:auto 500px}
+.luz-cena{position:absolute;inset:0;z-index:-1}
+.luz-cena div{position:absolute;will-change:transform}
+.luz-cena svg{display:block;width:100%;height:auto;overflow:visible}
+.luz-janela{left:26%;top:-6%;width:max(560px,70%);animation:luz-passeio var(--passeio) ease-in-out infinite alternate}
+.luz-janela>svg{filter:blur(7px)}
+.luz-ramo{animation:luz-balanco 7s ease-in-out infinite alternate}
+.luz-ramo svg{filter:blur(4px)}
+.luz-ramo:nth-of-type(1){left:-6%;top:6%;width:62%;transform-origin:0 30%}
+.luz-ramo:nth-of-type(2){right:-4%;top:-4%;width:54%;transform-origin:100% 0;animation-duration:9s;animation-delay:-3s}
+.luz-ramo:nth-of-type(3){left:26%;top:46%;width:66%;transform-origin:100% 100%;animation-duration:11s;animation-delay:-6s}
+.luz-cena .luz-mesa{right:4%;bottom:0;width:min(270px,58%)}
+.luz h2{max-width:11ch;margin:0;font-size:clamp(2.1rem,7vw,3.7rem);font-weight:400;line-height:1.04}
+.luz h2+p{max-width:31ch;margin:18px 0 0}
+.luz>p a{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;background:#38210f;color:#fff0d6;text-decoration:none}
+.luz a:focus-visible,.luz-pausa:has(:focus-visible){outline:3px solid #14506b;outline-offset:3px}
+.luz-pausa{display:none}
+@media (prefers-reduced-motion:no-preference){.luz-pausa{display:inline-flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}}
+.luz-pausa input{width:19px;height:19px;margin:0;accent-color:#38210f}
+.luz:has(.luz-pausa :checked) .luz-cena *{animation-play-state:paused}
+@keyframes luz-passeio{from{transform:translate(-5%,-2%) skewX(-13deg)}to{transform:translate(9%,6%) skewX(-21deg)}}
+@keyframes luz-balanco{0%{transform:rotate(-2.4deg)}45%{transform:rotate(1.6deg)}70%{transform:rotate(.2deg)}100%{transform:rotate(3deg)}}
+@media (prefers-reduced-motion:reduce){.luz-cena *{animation:none!important}.luz-janela{transform:skewX(-16deg)}}
+@media (max-width:640px){.luz{min-height:600px}.luz-janela{left:-14%;top:20%}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Luz da tarde</h1><p>O sol da janela atravessa as folhas e passeia devagar pela parede atrás do texto.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="luz" aria-labelledby="luz-titulo" data-teste>
+  <div class="luz-cena" aria-hidden="true">
+    <div class="luz-janela">
+      <svg viewBox="0 0 600 460"><path fill="var(--sol)" d="M60 20h148v124H60zM224 20h148v124H224zM388 20h148v124H388zM60 160h148v124H60zM224 160h148v124H224zM388 160h148v124H388zM60 300h148v124H60zM224 300h148v124H224zM388 300h148v124H388z"/></svg>
+      <div class="luz-ramo"><svg viewBox="0 0 300 180"><defs><path id="luz-folha" d="M0 0q20-24 58-16Q42 14 0 0z"/></defs><path fill="none" stroke="var(--parede)" stroke-width="5" d="M0 60q120-10 280 70"/><g fill="var(--parede)"><use href="#luz-folha" transform="translate(40 58) rotate(-34)"/><use href="#luz-folha" transform="translate(66 60) rotate(48)"/><use href="#luz-folha" transform="translate(104 64) rotate(-28)"/><use href="#luz-folha" transform="translate(128 72) rotate(62)"/><use href="#luz-folha" transform="translate(168 82) rotate(-18)"/><use href="#luz-folha" transform="translate(190 92) rotate(74)"/><use href="#luz-folha" transform="translate(226 106) rotate(-8)"/><use href="#luz-folha" transform="translate(268 126) rotate(32)"/></g></svg></div>
+      <div class="luz-ramo"><svg viewBox="0 0 300 180"><path fill="none" stroke="var(--parede)" stroke-width="5" d="M300 0q-90 70-250 100"/><g fill="var(--parede)"><use href="#luz-folha" transform="translate(262 28) rotate(110) scale(1.2)"/><use href="#luz-folha" transform="translate(232 46) rotate(196) scale(1.15)"/><use href="#luz-folha" transform="translate(196 62) rotate(118) scale(1.2)"/><use href="#luz-folha" transform="translate(160 76) rotate(204) scale(1.1)"/><use href="#luz-folha" transform="translate(118 88) rotate(126) scale(1.1)"/><use href="#luz-folha" transform="translate(58 98) rotate(176)"/></g></svg></div>
+      <div class="luz-ramo"><svg viewBox="0 0 300 180"><path fill="none" stroke="var(--parede)" stroke-width="5" d="M300 170Q200 60 40 40"/><g fill="var(--parede)"><use href="#luz-folha" transform="translate(262 132) rotate(-120) scale(1.3)"/><use href="#luz-folha" transform="translate(228 104) rotate(150) scale(1.2)"/><use href="#luz-folha" transform="translate(190 82) rotate(-112) scale(1.2)"/><use href="#luz-folha" transform="translate(150 64) rotate(160) scale(1.2)"/><use href="#luz-folha" transform="translate(108 52) rotate(-130) scale(1.1)"/><use href="#luz-folha" transform="translate(50 42) rotate(186)"/></g></svg></div>
+    </div>
+    <div class="luz-mesa"><svg viewBox="0 0 270 210"><path fill="#6b3f22" d="M20 74h230v13H20zM128 87h14v123h-14z"/><path fill="#4e2b15" d="M20 83h230v5H20z"/><path fill="#f7efe2" d="M92 32h58q0 38-29 38T92 32z"/><path fill="none" stroke="#f7efe2" stroke-width="6" d="M148 39q17-3 13 11-4 11-18 9"/><path fill="#e8dac4" d="M80 68h82l-8 6H88z"/><path fill="#8c4a2f" d="M180 58h46v16h-46z"/><path fill="#33564f" d="M184 46h44v12h-44z"/></svg></div>
+  </div>
+  <h2 id="luz-titulo">A melhor mesa é a da janela</h2>
+  <p>Café passado na hora, bolo de milho e uma luz que muda a cada xícara.</p>
+  <p><a href="#luz-titulo">Reservar para hoje</a></p>
+  <label class="luz-pausa"><input type="checkbox"> Pausar movimento</label>
+</section>
+<!-- /efeito:html -->
+</main>
+</body>
+</html>

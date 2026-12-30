@@ -1,0 +1,1816 @@
+{
+  "versao": 2,
+  "total": 60,
+  "familias": {
+    "chegada": "Apresentar algo pela primeira vez",
+    "gesto": "Responder ao ponteiro, ao toque ou ao teclado",
+    "percurso": "Contar uma história com a rolagem",
+    "prova": "Mostrar números, comparações e resultados",
+    "palavra": "Dar destaque a um texto",
+    "espera": "Informar espera, andamento e conclusão",
+    "arrumacao": "Organizar, escolher e abrir conteúdo",
+    "ambiente": "Criar clima atrás do conteúdo"
+  },
+  "efeitos": [
+    {
+      "id": "carimbo",
+      "nome": "Carimbo",
+      "familia": "chegada",
+      "segmentos": [
+        "contabilidade",
+        "advocacia"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, toque",
+      "resumo": "O selo chega de cima, torto, bate no documento e o papel acusa o impacto.",
+      "objetivo": [
+        "confirmar que algo foi concluído",
+        "dar peso a uma aprovação"
+      ],
+      "quando_usar": "Depois de um envio aceito, de uma conferência pronta ou para ilustrar um serviço.",
+      "quando_evitar": "Em erros, pendências ou várias vezes na mesma tela.",
+      "parametros": {
+        "queda": "tempo até a batida, 240 a 420ms",
+        "--inclinacao": "ângulo final do selo, -4 a -14deg",
+        "--cor-tinta": "cor da tinta"
+      },
+      "acessibilidade": "O selo tem texto alternativo e o documento continua legível atrás dele.",
+      "custo": "baixo",
+      "custo_motivo": "Duas animações curtas de transform; o filtro da tinta é calculado uma vez.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular.",
+      "arquivo": "chegada/carimbo.html",
+      "prompt": "Aplique o efeito \"Carimbo\" (acervo-referencias/efeitos/chegada/carimbo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: queda (tempo até a batida, 240 a 420ms); --inclinacao (ângulo final do selo, -4 a -14deg); --cor-tinta (cor da tinta). Pronto quando: o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular."
+    },
+    {
+      "id": "escada",
+      "nome": "Escada de entrada",
+      "familia": "chegada",
+      "segmentos": [
+        "imobiliárias",
+        "hotéis e pousadas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Os itens chegam em degraus, cada um mais à direita e abaixo, e depois se alinham.",
+      "objetivo": [
+        "mostrar que os itens formam um grupo",
+        "levar o olho do primeiro ao último"
+      ],
+      "quando_usar": "Em listas curtas, de três a seis itens, como imóveis em destaque.",
+      "quando_evitar": "Em resultados de busca longos ou em listas que mudam a cada filtro.",
+      "parametros": {
+        "--degrau": "avanço para a direita por item, 16 a 44px",
+        "--queda": "avanço para baixo por item, 8 a 20px",
+        "--intervalo": "atraso entre itens, 60 a 140ms"
+      },
+      "acessibilidade": "A ordem do HTML não muda e os links podem receber foco durante a entrada.",
+      "custo": "baixo",
+      "custo_motivo": "Uma animação por item, só com transform e opacity.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral.",
+      "arquivo": "chegada/escada.html",
+      "prompt": "Aplique o efeito \"Escada de entrada\" (acervo-referencias/efeitos/chegada/escada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --degrau (avanço para a direita por item, 16 a 44px); --queda (avanço para baixo por item, 8 a 20px); --intervalo (atraso entre itens, 60 a 140ms). Pronto quando: os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral."
+    },
+    {
+      "id": "folha-dobrada",
+      "nome": "Folha que desdobra",
+      "familia": "chegada",
+      "segmentos": [
+        "advocacia",
+        "contabilidade"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "O documento abre em três dobras seguidas, com sombra em cada vinco.",
+      "objetivo": [
+        "apresentar um documento",
+        "dar ordem de leitura às partes"
+      ],
+      "quando_usar": "Para um resumo de contrato, uma carta ou uma proposta curta.",
+      "quando_evitar": "Em textos longos ou quando a pessoa volta à página várias vezes ao dia.",
+      "parametros": {
+        "duracao": "tempo de cada dobra, 450 a 800ms",
+        "perspective": "profundidade da cena, 1100 a 2000px"
+      },
+      "acessibilidade": "O texto é um só, na ordem certa; o verso e as sombras são decorativos.",
+      "custo": "médio",
+      "custo_motivo": "Camadas 3D aninhadas durante cerca de dois segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana.",
+      "arquivo": "chegada/folha-dobrada.html",
+      "prompt": "Aplique o efeito \"Folha que desdobra\" (acervo-referencias/efeitos/chegada/folha-dobrada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo de cada dobra, 450 a 800ms); perspective (profundidade da cena, 1100 a 2000px). Pronto quando: as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana."
+    },
+    {
+      "id": "gaveta",
+      "nome": "Gaveta",
+      "familia": "chegada",
+      "segmentos": [
+        "móveis planejados",
+        "arquitetura e interiores"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, toque",
+      "resumo": "Um painel sai de dentro do móvel com o conteúdo, e o puxador vem junto.",
+      "objetivo": [
+        "apresentar detalhes de um produto",
+        "ligar a informação ao móvel"
+      ],
+      "quando_usar": "Para mostrar acabamento, medidas ou ferragens de um móvel.",
+      "quando_evitar": "Para esconder preço ou contato: isso deve ficar sempre à vista.",
+      "parametros": {
+        "--correr": "tempo para abrir, 700 a 1200ms",
+        "--frente": "altura da frente da gaveta, 72 a 110px",
+        "--madeira": "cor do móvel"
+      },
+      "acessibilidade": "O botão informa aberto ou fechado com aria-expanded, e o conteúdo fechado sai da ordem de foco.",
+      "custo": "baixo",
+      "custo_motivo": "Um só bloco se move, com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir.",
+      "arquivo": "chegada/gaveta.html",
+      "prompt": "Aplique o efeito \"Gaveta\" (acervo-referencias/efeitos/chegada/gaveta.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --correr (tempo para abrir, 700 a 1200ms); --frente (altura da frente da gaveta, 72 a 110px); --madeira (cor do móvel). Pronto quando: a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir."
+    },
+    {
+      "id": "neblina",
+      "nome": "Neblina que baixa",
+      "familia": "chegada",
+      "segmentos": [
+        "hotéis e pousadas",
+        "clínicas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Um véu de neblina desce e descobre o texto de cima para baixo.",
+      "objetivo": [
+        "criar clima de calma",
+        "guiar a leitura do título ao botão"
+      ],
+      "quando_usar": "Na abertura de um hotel de serra, spa ou clínica, com pouco texto.",
+      "quando_evitar": "Em telas de uso diário ou quando a pessoa procura um telefone com pressa.",
+      "parametros": {
+        "--descida": "tempo da camada principal, 1.6 a 3s",
+        "--nevoa": "cor da neblina; use um tom claro do fundo"
+      },
+      "acessibilidade": "O véu é decorativo, não bloqueia cliques e só existe com JavaScript; o texto já está na página.",
+      "custo": "baixo",
+      "custo_motivo": "Duas camadas prontas que se movem só com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito.",
+      "arquivo": "chegada/neblina.html",
+      "prompt": "Aplique o efeito \"Neblina que baixa\" (acervo-referencias/efeitos/chegada/neblina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --descida (tempo da camada principal, 1.6 a 3s); --nevoa (cor da neblina; use um tom claro do fundo). Pronto quando: o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito."
+    },
+    {
+      "id": "persiana",
+      "nome": "Persiana",
+      "familia": "chegada",
+      "segmentos": [
+        "arquitetura e interiores",
+        "imobiliárias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Lâminas giram e deixam ver o ambiente, como quem abre a janela da sala.",
+      "objetivo": [
+        "apresentar um ambiente",
+        "criar expectativa curta"
+      ],
+      "quando_usar": "Na foto principal de um projeto ou imóvel, uma vez por página.",
+      "quando_evitar": "Em fotos pequenas ou em sequência: as lâminas viram ruído.",
+      "parametros": {
+        "laminas": "5 a 9; padrão 7",
+        "--giro": "tempo de cada lâmina, 500 a 900ms",
+        "--intervalo": "atraso entre lâminas, 40 a 90ms"
+      },
+      "acessibilidade": "As lâminas são decorativas e só existem com JavaScript; a imagem mantém o texto alternativo.",
+      "custo": "baixo",
+      "custo_motivo": "Poucas lâminas, só com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho.",
+      "arquivo": "chegada/persiana.html",
+      "prompt": "Aplique o efeito \"Persiana\" (acervo-referencias/efeitos/chegada/persiana.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: laminas (5 a 9; padrão 7); --giro (tempo de cada lâmina, 500 a 900ms); --intervalo (atraso entre lâminas, 40 a 90ms). Pronto quando: as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho."
+    },
+    {
+      "id": "planta-baixa",
+      "nome": "Planta que se monta",
+      "familia": "chegada",
+      "segmentos": [
+        "arquitetura e interiores",
+        "construtoras",
+        "imobiliárias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "As paredes se traçam, as portas giram e os cômodos ganham nome e área.",
+      "objetivo": [
+        "explicar a divisão de um imóvel",
+        "mostrar cuidado de projeto"
+      ],
+      "quando_usar": "Na página de um projeto ou imóvel, com uma planta simples.",
+      "quando_evitar": "Com plantas técnicas cheias de cotas: ofereça o arquivo completo.",
+      "parametros": {
+        "--traco": "tempo de cada parede, 500 a 900ms",
+        "--ordem": "posição de cada peça na sequência, em cada elemento",
+        "--parede": "cor das paredes"
+      },
+      "acessibilidade": "A planta tem descrição e a lista ao lado repete cômodos e áreas em texto.",
+      "custo": "baixo",
+      "custo_motivo": "Poucos traços em SVG, uma única vez.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total.",
+      "arquivo": "chegada/planta-baixa.html",
+      "prompt": "Aplique o efeito \"Planta que se monta\" (acervo-referencias/efeitos/chegada/planta-baixa.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --traco (tempo de cada parede, 500 a 900ms); --ordem (posição de cada peça na sequência, em cada elemento); --parede (cor das paredes). Pronto quando: a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total."
+    },
+    {
+      "id": "folhas-sob",
+      "nome": "Folhas sob o cartão",
+      "familia": "gesto",
+      "segmentos": [
+        "escolas e cursos",
+        "papelarias"
+      ],
+      "tecnologia": "CSS",
+      "gatilho": "ponteiro, toque",
+      "resumo": "Ao passar ou focar, folhas de caderno se abrem em leque atrás do cartão.",
+      "objetivo": [
+        "mostrar que o cartão é clicável",
+        "sugerir que há mais conteúdo dentro"
+      ],
+      "quando_usar": "Em turmas, cursos ou materiais, com espaço livre em volta do cartão.",
+      "quando_evitar": "Em grades apertadas, onde as folhas cobririam o vizinho.",
+      "parametros": {
+        "--leque": "abertura de cada folha, 3 a 8deg",
+        "--subida": "quanto as folhas sobem, 10 a 26px"
+      },
+      "acessibilidade": "O cartão é um link comum; as folhas são decorativas e também abrem com o foco do teclado.",
+      "custo": "baixo",
+      "custo_motivo": "Três folhas por cartão, só com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado.",
+      "arquivo": "gesto/folhas-sob.html",
+      "prompt": "Aplique o efeito \"Folhas sob o cartão\" (acervo-referencias/efeitos/gesto/folhas-sob.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --leque (abertura de cada folha, 3 a 8deg); --subida (quanto as folhas sobem, 10 a 26px). Pronto quando: as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado."
+    },
+    {
+      "id": "maquete",
+      "nome": "Maquete em camadas",
+      "familia": "gesto",
+      "segmentos": [
+        "construtoras",
+        "imobiliárias",
+        "arquitetura e interiores"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "ponteiro, toque",
+      "resumo": "O prédio é montado em quatro planos que giram de leve com o ponteiro.",
+      "objetivo": [
+        "dar profundidade a uma ilustração",
+        "apresentar um lançamento"
+      ],
+      "quando_usar": "Na abertura da página de um empreendimento, com desenho em camadas.",
+      "quando_evitar": "Com uma foto única: sem planos separados o giro só entorta a imagem.",
+      "parametros": {
+        "giro": "ângulo máximo para os lados, 5 a 12 graus",
+        "--z": "profundidade de cada plano, -30 a 13cqw",
+        "--calma": "tempo para acompanhar o ponteiro, 300 a 700ms"
+      },
+      "acessibilidade": "Três botões mostram as vistas sem usar o ponteiro; a cena tem uma descrição única.",
+      "custo": "médio",
+      "custo_motivo": "Quatro camadas grandes giram juntas, só com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai.",
+      "arquivo": "gesto/maquete.html",
+      "prompt": "Aplique o efeito \"Maquete em camadas\" (acervo-referencias/efeitos/gesto/maquete.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: giro (ângulo máximo para os lados, 5 a 12 graus); --z (profundidade de cada plano, -30 a 13cqw); --calma (tempo para acompanhar o ponteiro, 300 a 700ms). Pronto quando: nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai."
+    },
+    {
+      "id": "pegadas",
+      "nome": "Pegadas no toque",
+      "familia": "gesto",
+      "segmentos": [
+        "veterinárias",
+        "pet shops"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "Ao clicar, patinhas saem do ponto tocado e caminham até a borda do botão.",
+      "objetivo": [
+        "confirmar o clique",
+        "dar um toque de humor à marca"
+      ],
+      "quando_usar": "No botão de agendar ou de enviar de um negócio ligado a animais.",
+      "quando_evitar": "Em avisos de emergência ou em botões usados muitas vezes seguidas.",
+      "parametros": {
+        "passo": "distância entre patinhas, 18 a 34px",
+        "ritmo": "atraso entre patinhas, 60 a 120ms",
+        "--pata": "cor das patinhas"
+      },
+      "acessibilidade": "As patinhas são decorativas; com o teclado a trilha sai do começo do botão.",
+      "custo": "baixo",
+      "custo_motivo": "Até doze desenhos pequenos, removidos em menos de dois segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois.",
+      "arquivo": "gesto/pegadas.html",
+      "prompt": "Aplique o efeito \"Pegadas no toque\" (acervo-referencias/efeitos/gesto/pegadas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: passo (distância entre patinhas, 18 a 34px); ritmo (atraso entre patinhas, 60 a 120ms); --pata (cor das patinhas). Pronto quando: a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois."
+    },
+    {
+      "id": "raio-x",
+      "nome": "Raio X sob o cursor",
+      "familia": "gesto",
+      "segmentos": [
+        "clínicas",
+        "ortopedia",
+        "oficinas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "ponteiro, arrastar, toque",
+      "resumo": "Uma lente redonda passa sobre o desenho e revela o que há por dentro.",
+      "objetivo": [
+        "explicar o que não se vê por fora",
+        "convidar a explorar"
+      ],
+      "quando_usar": "Para mostrar partes internas do corpo, de um motor ou de uma parede.",
+      "quando_evitar": "Quando a pessoa precisa comparar as duas imagens inteiras lado a lado.",
+      "parametros": {
+        "--raio": "raio da lente, 11 a 20cqw",
+        "salto": "distância por seta do teclado, 2 a 6%",
+        "partes": "nome e centro de cada parte, em % do desenho"
+      },
+      "acessibilidade": "A lente recebe foco, anda com as setas e diz o nome da parte; um botão mostra tudo.",
+      "custo": "baixo",
+      "custo_motivo": "Um recorte circular em um desenho leve.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem.",
+      "arquivo": "gesto/raio-x.html",
+      "prompt": "Aplique o efeito \"Raio X sob o cursor\" (acervo-referencias/efeitos/gesto/raio-x.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --raio (raio da lente, 11 a 20cqw); salto (distância por seta do teclado, 2 a 6%); partes (nome e centro de cada parte, em % do desenho). Pronto quando: o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem."
+    },
+    {
+      "id": "regua",
+      "nome": "Régua sob o link",
+      "familia": "gesto",
+      "segmentos": [
+        "arquitetura e interiores",
+        "engenharia",
+        "marcenarias"
+      ],
+      "tecnologia": "CSS",
+      "gatilho": "ponteiro, toque",
+      "resumo": "Uma régua com marcas de medida se estende sob o link, na direção da leitura.",
+      "objetivo": [
+        "dar resposta ao passar pelo link",
+        "levar o tema do projeto para um detalhe"
+      ],
+      "quando_usar": "Em listas de projetos e links de texto de tamanho médio ou grande.",
+      "quando_evitar": "Em textos miúdos ou menus muito apertados, sem altura para as marcas.",
+      "parametros": {
+        "--entre": "distância entre as marcas pequenas, 5 a 10px",
+        "--tempo": "tempo para estender, 350 a 700ms",
+        "--grafite": "cor da régua"
+      },
+      "acessibilidade": "O link tem sublinhado o tempo todo e a régua também aparece com o foco do teclado.",
+      "custo": "baixo",
+      "custo_motivo": "Só o fundo de um link por vez é redesenhado.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam.",
+      "arquivo": "gesto/regua.html",
+      "prompt": "Aplique o efeito \"Régua sob o link\" (acervo-referencias/efeitos/gesto/regua.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --entre (distância entre as marcas pequenas, 5 a 10px); --tempo (tempo para estender, 350 a 700ms); --grafite (cor da régua). Pronto quando: em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam."
+    },
+    {
+      "id": "tecla",
+      "nome": "Tecla que afunda",
+      "familia": "gesto",
+      "segmentos": [
+        "segurança eletrônica",
+        "lojas de eletrônicos",
+        "automação residencial"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "Um botão com espessura afunda ao apertar e volta com o pulo de uma mola.",
+      "objetivo": [
+        "confirmar o aperto",
+        "dar peso físico a um comando"
+      ],
+      "quando_usar": "Em poucas ações importantes, como armar, ligar ou confirmar.",
+      "quando_evitar": "Em barras de ferramentas cheias ou links de texto.",
+      "parametros": {
+        "fundo": "quanto a tecla desce, 6 a 14px",
+        "rigidez": "força da mola, 400 a 1100",
+        "atrito": "freio da mola, 14 a 34; menor pula mais"
+      },
+      "acessibilidade": "Botões nativos com aria-pressed; Enter e Espaço afundam a tecla e o resultado é anunciado.",
+      "custo": "baixo",
+      "custo_motivo": "Um laço curto por aperto, que para quando a mola assenta.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda.",
+      "arquivo": "gesto/tecla.html",
+      "prompt": "Aplique o efeito \"Tecla que afunda\" (acervo-referencias/efeitos/gesto/tecla.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: fundo (quanto a tecla desce, 6 a 14px); rigidez (força da mola, 400 a 1100); atrito (freio da mola, 14 a 34; menor pula mais). Pronto quando: um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda."
+    },
+    {
+      "id": "verniz",
+      "nome": "Verniz",
+      "familia": "gesto",
+      "segmentos": [
+        "oficinas de pintura",
+        "estética automotiva",
+        "revendas de veículos"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "ponteiro, toque",
+      "resumo": "Um reflexo corre pela pintura e segue o ponteiro, como a luz da oficina na lataria.",
+      "objetivo": [
+        "mostrar brilho e acabamento",
+        "dar resposta ao gesto"
+      ],
+      "quando_usar": "Em uma peça de destaque ou no botão principal da página.",
+      "quando_evitar": "Em todos os botões ou sobre fotos que já têm reflexos.",
+      "parametros": {
+        "rapidez": "quanto o reflexo acompanha o ponteiro, 5 a 14",
+        "repouso": "posição do reflexo parado, 0 a 1",
+        "--largura": "largura do desenho, usada para mover a luz"
+      },
+      "acessibilidade": "O reflexo é decorativo; toque e foco do teclado fazem uma passada completa.",
+      "custo": "baixo",
+      "custo_motivo": "Um laço curto que para assim que a luz chega ao lugar.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado.",
+      "arquivo": "gesto/verniz.html",
+      "prompt": "Aplique o efeito \"Verniz\" (acervo-referencias/efeitos/gesto/verniz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: rapidez (quanto o reflexo acompanha o ponteiro, 5 a 14); repouso (posição do reflexo parado, 0 a 1); --largura (largura do desenho, usada para mover a luz). Pronto quando: a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado."
+    },
+    {
+      "id": "corredor",
+      "nome": "Corredor de ambientes",
+      "familia": "percurso",
+      "segmentos": [
+        "móveis planejados",
+        "arquitetura e interiores"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "A rolagem leva o visitante de um ambiente a outro, passando pelos batentes das portas.",
+      "objetivo": [
+        "mostrar vários ambientes em sequência",
+        "dar sensação de visita guiada"
+      ],
+      "quando_usar": "Para três a cinco ambientes com imagem forte e texto curto.",
+      "quando_evitar": "Quando o visitante precisa comparar os ambientes lado a lado.",
+      "parametros": {
+        "--passo": "rolagem gasta em cada ambiente, 60 a 110vh",
+        "--batente": "largura do batente, 28 a 60px",
+        "--fundo": "quanto a cena desliza ao fundo, 0 a 8%"
+      },
+      "acessibilidade": "Os links seguem a ordem dos ambientes e, ao receber foco pelo teclado, trazem o ambiente para a tela. Com movimento reduzido ou sem JavaScript, os ambientes viram uma grade.",
+      "custo": "baixo",
+      "custo_motivo": "Um transform na faixa e um em cada cena, só durante a rolagem.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 16 ou mais novo)",
+      "aceite": "o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance.",
+      "arquivo": "percurso/corredor.html",
+      "prompt": "Aplique o efeito \"Corredor de ambientes\" (acervo-referencias/efeitos/percurso/corredor.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (rolagem gasta em cada ambiente, 60 a 110vh); --batente (largura do batente, 28 a 60px); --fundo (quanto a cena desliza ao fundo, 0 a 8%). Pronto quando: o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance."
+    },
+    {
+      "id": "dia-inteiro",
+      "nome": "Do amanhecer à noite",
+      "familia": "percurso",
+      "segmentos": [
+        "energia solar",
+        "automação residencial"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "O sol cruza o céu sobre uma casa com painéis, e o mostrador conta quanta energia sai de cada hora.",
+      "objetivo": [
+        "explicar a geração solar ao longo do dia",
+        "criar um momento marcante na página"
+      ],
+      "quando_usar": "Na página principal de energia solar, antes de falar de preço.",
+      "quando_evitar": "Quando já existe outra seção longa presa à rolagem na mesma página.",
+      "parametros": {
+        "--percurso": "altura total da rolagem, 300 a 450vh",
+        "pico": "potência ao meio-dia em kW; padrão 5",
+        "CEU": "cores do céu por hora"
+      },
+      "acessibilidade": "A cena tem descrição e um parágrafo resume a curva do dia. Com movimento reduzido ou sem JavaScript, a cena fica parada ao meio-dia.",
+      "custo": "médio",
+      "custo_motivo": "Um SVG de tela inteira com cores recalculadas durante a rolagem.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+      "aceite": "o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol.",
+      "arquivo": "percurso/dia-inteiro.html",
+      "prompt": "Aplique o efeito \"Do amanhecer à noite\" (acervo-referencias/efeitos/percurso/dia-inteiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 450vh); pico (potência ao meio-dia em kW; padrão 5); CEU (cores do céu por hora). Pronto quando: o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol."
+    },
+    {
+      "id": "elevador",
+      "nome": "Elevador",
+      "familia": "percurso",
+      "segmentos": [
+        "condomínios",
+        "imobiliárias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "Uma cabine desce pelo painel lateral enquanto a página rola, e os botões levam a cada andar.",
+      "objetivo": [
+        "orientar em uma página longa",
+        "apresentar os espaços de um prédio"
+      ],
+      "quando_usar": "Em páginas com três a sete seções que correspondam a andares ou níveis.",
+      "quando_evitar": "Em páginas curtas ou quando o menu principal já fica fixo na lateral.",
+      "parametros": {
+        "--passo": "distância entre botões, 48 a 64px",
+        "viagem": "parte da seção em que a cabine se move, 0.2 a 0.6; padrão 0.4",
+        "chegada": "altura da tela em que o andar conta como atual, 0.3 a 0.6; padrão 0.45"
+      },
+      "acessibilidade": "Os botões são links em uma navegação com nome, funcionam sem JavaScript e o andar atual recebe aria-current. A cabine é decorativa.",
+      "custo": "baixo",
+      "custo_motivo": "Três transforms atualizados só durante a rolagem.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+      "aceite": "a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página.",
+      "arquivo": "percurso/elevador.html",
+      "prompt": "Aplique o efeito \"Elevador\" (acervo-referencias/efeitos/percurso/elevador.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (distância entre botões, 48 a 64px); viagem (parte da seção em que a cabine se move, 0.2 a 0.6; padrão 0.4); chegada (altura da tela em que o andar conta como atual, 0.3 a 0.6; padrão 0.45). Pronto quando: a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página."
+    },
+    {
+      "id": "fichario",
+      "nome": "Fichário",
+      "familia": "percurso",
+      "segmentos": [
+        "advocacia",
+        "contabilidade"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "Pastas sobem e cobrem as anteriores, mas as abas ficam à vista e levam de volta a cada assunto.",
+      "objetivo": [
+        "explicar etapas em ordem",
+        "deixar fácil voltar a um assunto"
+      ],
+      "quando_usar": "Para três a cinco assuntos curtos, com títulos de uma palavra ou duas.",
+      "quando_evitar": "Em textos longos: cada pasta precisa caber na altura da tela.",
+      "parametros": {
+        "--aba": "altura de cada aba, 44 a 56px",
+        "--total": "quantidade de pastas, 3 a 5",
+        "inclinacao": "graus da pasta enquanto sobe, 0 a 1; padrão 0.7"
+      },
+      "acessibilidade": "As abas são links dentro dos títulos e funcionam sem JavaScript. A aba aberta recebe aria-current e o foco nunca fica escondido sob outra pasta.",
+      "custo": "baixo",
+      "custo_motivo": "O empilhamento usa position sticky; o JavaScript só inclina a pasta que sobe.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+      "aceite": "no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta.",
+      "arquivo": "percurso/fichario.html",
+      "prompt": "Aplique o efeito \"Fichário\" (acervo-referencias/efeitos/percurso/fichario.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --aba (altura de cada aba, 44 a 56px); --total (quantidade de pastas, 3 a 5); inclinacao (graus da pasta enquanto sobe, 0 a 1; padrão 0.7). Pronto quando: no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta."
+    },
+    {
+      "id": "marca-texto",
+      "nome": "Marca-texto",
+      "familia": "percurso",
+      "segmentos": [
+        "advocacia",
+        "consultorias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "Os trechos que importam ganham risco de marca-texto na ordem em que a leitura passa por eles.",
+      "objetivo": [
+        "ajudar a ler um texto denso",
+        "destacar o que o cliente precisa saber"
+      ],
+      "quando_usar": "Em explicações de contrato, política ou proposta, com até dois trechos por parágrafo.",
+      "quando_evitar": "Em textos curtos ou com muitos destaques: marcar tudo é não marcar nada.",
+      "parametros": {
+        "leitura": "altura da linha de leitura na tela, 0.5 a 0.75; padrão 0.62",
+        "trecho": "distância de rolagem para completar um risco, 0.1 a 0.3 da tela; padrão 0.18",
+        "--tinta-marcador": "cor do marcador, sempre clara"
+      },
+      "acessibilidade": "Os destaques usam o elemento mark e o texto é legível antes, durante e depois do risco. A caneta é decorativa.",
+      "custo": "baixo",
+      "custo_motivo": "Poucos trechos, com tamanho de fundo ajustado na rolagem.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página.",
+      "arquivo": "percurso/marca-texto.html",
+      "prompt": "Aplique o efeito \"Marca-texto\" (acervo-referencias/efeitos/percurso/marca-texto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: leitura (altura da linha de leitura na tela, 0.5 a 0.75; padrão 0.62); trecho (distância de rolagem para completar um risco, 0.1 a 0.3 da tela; padrão 0.18); --tinta-marcador (cor do marcador, sempre clara). Pronto quando: o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página."
+    },
+    {
+      "id": "obra",
+      "nome": "Obra em andamento",
+      "familia": "percurso",
+      "segmentos": [
+        "construtoras",
+        "engenharia"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "A rolagem ergue um prédio inteiro, da fundação ao telhado, com a etapa atual marcada ao lado.",
+      "objetivo": [
+        "explicar as etapas de uma obra",
+        "prender a atenção com uma construção"
+      ],
+      "quando_usar": "Na página que conta como a empresa trabalha, uma vez só.",
+      "quando_evitar": "Quando o visitante precisa chegar rápido ao preço ou ao contato.",
+      "parametros": {
+        "--percurso": "altura total da rolagem, 300 a 500vh",
+        "andares": "3 a 6; padrão 5"
+      },
+      "acessibilidade": "O desenho é decorativo; as etapas estão em uma lista com aria-current. Com movimento reduzido o prédio já aparece pronto, sem rolagem longa.",
+      "custo": "médio",
+      "custo_motivo": "Canvas redesenhado só quando a rolagem muda.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena.",
+      "arquivo": "percurso/obra.html",
+      "prompt": "Aplique o efeito \"Obra em andamento\" (acervo-referencias/efeitos/percurso/obra.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 500vh); andares (3 a 6; padrão 5). Pronto quando: rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena."
+    },
+    {
+      "id": "prumo",
+      "nome": "Fio de prumo",
+      "familia": "percurso",
+      "segmentos": [
+        "engenharia",
+        "construtoras"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "rolagem",
+      "resumo": "Um peso desce pela linha do tempo, balança com a rolagem e acende cada etapa por onde passa.",
+      "objetivo": [
+        "contar uma história em ordem",
+        "mostrar o quanto já foi lido"
+      ],
+      "quando_usar": "Em linhas do tempo e processos com quatro a oito etapas.",
+      "quando_evitar": "Quando as etapas não têm ordem ou cabem todas em uma tela.",
+      "parametros": {
+        "altura": "posição do peso na tela, 0.4 a 0.65; padrão 0.55",
+        "balanco": "força do balanço, 0 a 1.5; padrão 1",
+        "--acesa": "cor da etapa já alcançada"
+      },
+      "acessibilidade": "O fio é decorativo e as etapas formam uma lista ordenada, legível o tempo todo. Com movimento reduzido todas as etapas já aparecem marcadas.",
+      "custo": "baixo",
+      "custo_motivo": "Um SVG pequeno; o laço para sozinho quando o peso se aquieta.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa.",
+      "arquivo": "percurso/prumo.html",
+      "prompt": "Aplique o efeito \"Fio de prumo\" (acervo-referencias/efeitos/percurso/prumo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: altura (posição do peso na tela, 0.4 a 0.65; padrão 0.55); balanco (força do balanço, 0 a 1.5; padrão 1); --acesa (cor da etapa já alcançada). Pronto quando: o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa."
+    },
+    {
+      "id": "antes-depois",
+      "nome": "Antes e depois com alça",
+      "familia": "prova",
+      "segmentos": [
+        "reformas",
+        "odontologia",
+        "estética automotiva"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, arrastar",
+      "resumo": "Uma alça divide a cena entre antes e depois. Ela responde a arrasto, toque e setas do teclado.",
+      "objetivo": [
+        "provar o resultado de um serviço",
+        "convidar a interagir"
+      ],
+      "quando_usar": "Com duas imagens no mesmo enquadramento e com a mesma luz.",
+      "quando_evitar": "Quando as fotos têm ângulos diferentes: a comparação perde o sentido.",
+      "parametros": {
+        "--corte": "posição inicial da divisão, 0 a 1; padrão 0.5",
+        "amplitude": "tamanho do vai e volta na entrada, 0 a 20 pontos; padrão 12",
+        "duracao": "tempo do vai e volta, 1200 a 2400ms; padrão 1800"
+      },
+      "acessibilidade": "O controle é um input range nativo com nome e valor falado. As duas cenas têm descrição. Sem JavaScript, a divisão fica no meio.",
+      "custo": "baixo",
+      "custo_motivo": "Um clip-path e a posição da alça, só enquanto há movimento.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle.",
+      "arquivo": "prova/antes-depois.html",
+      "prompt": "Aplique o efeito \"Antes e depois com alça\" (acervo-referencias/efeitos/prova/antes-depois.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --corte (posição inicial da divisão, 0 a 1; padrão 0.5); amplitude (tamanho do vai e volta na entrada, 0 a 20 pontos; padrão 12); duracao (tempo do vai e volta, 1200 a 2400ms; padrão 1800). Pronto quando: a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle."
+    },
+    {
+      "id": "blocos",
+      "nome": "Colunas de blocos",
+      "familia": "prova",
+      "segmentos": [
+        "contabilidade",
+        "consultorias",
+        "escolas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Uma tabela simples vira um gráfico em que os blocos caem e assentam até formar cada coluna.",
+      "objetivo": [
+        "mostrar crescimento por período",
+        "dar vida a uma tabela pequena"
+      ],
+      "quando_usar": "Com quatro a oito valores que façam sentido em unidades, como milhares de reais.",
+      "quando_evitar": "Com muitos períodos ou valores muito distantes entre si.",
+      "parametros": {
+        "data-bloco": "quanto vale cada bloco, na unidade da tabela",
+        "data-unidade": "nome da unidade, como mil reais",
+        "--altura-bloco": "altura de um bloco inteiro, 16 a 30px",
+        "--ritmo": "atraso entre blocos da mesma coluna, 40 a 90ms"
+      },
+      "acessibilidade": "A tabela continua no HTML para leitores de tela; o gráfico é uma cópia decorativa com os valores visíveis. Sem JavaScript, a tabela aparece normalmente.",
+      "custo": "baixo",
+      "custo_motivo": "Cerca de quarenta blocos com uma animação curta de transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa.",
+      "arquivo": "prova/blocos.html",
+      "prompt": "Aplique o efeito \"Colunas de blocos\" (acervo-referencias/efeitos/prova/blocos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-bloco (quanto vale cada bloco, na unidade da tabela); data-unidade (nome da unidade, como mil reais); --altura-bloco (altura de um bloco inteiro, 16 a 30px); --ritmo (atraso entre blocos da mesma coluna, 40 a 90ms). Pronto quando: a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa."
+    },
+    {
+      "id": "conta-de-luz",
+      "nome": "Conta de luz que encolhe",
+      "familia": "prova",
+      "segmentos": [
+        "energia solar"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "controle, arrastar",
+      "resumo": "A pessoa escolhe quantos painéis quer e vê a conta em papel encolher, mês a mês.",
+      "objetivo": [
+        "estimar economia",
+        "levar ao pedido de orçamento"
+      ],
+      "quando_usar": "Antes do formulário de orçamento, com consumo e tarifa reais da região.",
+      "quando_evitar": "Se as premissas não puderem ficar visíveis: a estimativa pareceria promessa.",
+      "parametros": {
+        "CONSUMO": "consumo de cada mês em kWh",
+        "GERACAO": "kWh por painel em cada mês",
+        "tarifa": "preço do kWh em reais; padrão 0.95",
+        "minimo": "consumo mínimo cobrado em kWh; padrão 50"
+      },
+      "acessibilidade": "O controle é um input range com valor falado e o resultado sai em um output. Os doze meses também estão em uma tabela para leitores de tela.",
+      "custo": "baixo",
+      "custo_motivo": "Doze barras com transform, sem laço.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima.",
+      "arquivo": "prova/conta-de-luz.html",
+      "prompt": "Aplique o efeito \"Conta de luz que encolhe\" (acervo-referencias/efeitos/prova/conta-de-luz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: CONSUMO (consumo de cada mês em kWh); GERACAO (kWh por painel em cada mês); tarifa (preço do kWh em reais; padrão 0.95); minimo (consumo mínimo cobrado em kWh; padrão 50). Pronto quando: com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima."
+    },
+    {
+      "id": "curva",
+      "nome": "Curva de evolução",
+      "familia": "prova",
+      "segmentos": [
+        "nutrição",
+        "clínicas",
+        "academias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, controle",
+      "resumo": "Um marcador percorre a linha de evolução e conta o que mudou em cada semana.",
+      "objetivo": [
+        "mostrar progresso ao longo do tempo",
+        "explicar cada ponto de um gráfico"
+      ],
+      "quando_usar": "Com quatro a oito medições que tenham uma história para contar.",
+      "quando_evitar": "Para prometer resultado de saúde: use dados reais e autorizados.",
+      "parametros": {
+        "data-valor": "valor de cada ponto",
+        "data-nota": "frase mostrada quando o marcador para no ponto",
+        "teto": "maior valor do eixo; padrão 5",
+        "duracao": "tempo por trecho, 250 a 600ms; padrão 420"
+      },
+      "acessibilidade": "Os valores ficam em uma lista sempre visível sob a curva. Botões e setas movem o marcador e a leitura sai em uma região de status.",
+      "custo": "baixo",
+      "custo_motivo": "Um traço em SVG e um marcador, com laço só durante o movimento.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o marcador nunca sai do traço e a frase corresponde ao ponto em que ele parou.",
+      "arquivo": "prova/curva.html",
+      "prompt": "Aplique o efeito \"Curva de evolução\" (acervo-referencias/efeitos/prova/curva.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (valor de cada ponto); data-nota (frase mostrada quando o marcador para no ponto); teto (maior valor do eixo; padrão 5); duracao (tempo por trecho, 250 a 600ms; padrão 420). Pronto quando: o marcador nunca sai do traço e a frase corresponde ao ponto em que ele parou."
+    },
+    {
+      "id": "estrelas",
+      "nome": "Estrelas que se completam",
+      "familia": "prova",
+      "segmentos": [
+        "serviços locais",
+        "restaurantes",
+        "clínicas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "A nota média pinta as estrelas até a fração exata, e a quantidade de cada nota aparece ao lado.",
+      "objetivo": [
+        "gerar confiança",
+        "mostrar avaliações com transparência"
+      ],
+      "quando_usar": "Com avaliações reais, dizendo de onde vieram e quantas são.",
+      "quando_evitar": "Com poucas avaliações: três notas não formam uma média confiável.",
+      "parametros": {
+        "data-notas": "quantidade de avaliações de 5 a 1 estrela, separadas por vírgula",
+        "--pintura": "tempo da pintura, 900 a 1800ms; padrão 1.3s"
+      },
+      "acessibilidade": "A média e as quantidades são texto. As estrelas e barras são decorativas e já aparecem completas sem JavaScript.",
+      "custo": "baixo",
+      "custo_motivo": "Um clip-path e cinco barras com transform, uma vez só.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total.",
+      "arquivo": "prova/estrelas.html",
+      "prompt": "Aplique o efeito \"Estrelas que se completam\" (acervo-referencias/efeitos/prova/estrelas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-notas (quantidade de avaliações de 5 a 1 estrela, separadas por vírgula); --pintura (tempo da pintura, 900 a 1800ms; padrão 1.3s). Pronto quando: a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total."
+    },
+    {
+      "id": "palhetas",
+      "nome": "Placar de palhetas",
+      "familia": "prova",
+      "segmentos": [
+        "eventos",
+        "esportes",
+        "turismo"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, controle",
+      "resumo": "Os dígitos viram como as placas de uma estação antiga, passando pelos números do caminho.",
+      "objetivo": [
+        "valorizar um total",
+        "mostrar números por dia ou categoria"
+      ],
+      "quando_usar": "Para um número principal que muda por escolha da pessoa ou por atualização rara.",
+      "quando_evitar": "Para números que mudam a cada segundo ou para vários totais ao mesmo tempo.",
+      "parametros": {
+        "virada": "tempo de cada placa, 110 a 220ms; padrão 150",
+        "data-valor": "número de cada botão",
+        "casas": "quantidade de dígitos, 3 a 6; padrão 4"
+      },
+      "acessibilidade": "O placar é decorativo; o total é anunciado uma vez em uma região de status. Os botões informam qual está ativo. Com movimento reduzido o número troca na hora.",
+      "custo": "baixo",
+      "custo_motivo": "Quatro dígitos com rotação curta, sem laço contínuo.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada.",
+      "arquivo": "prova/palhetas.html",
+      "prompt": "Aplique o efeito \"Placar de palhetas\" (acervo-referencias/efeitos/prova/palhetas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: virada (tempo de cada placa, 110 a 220ms; padrão 150); data-valor (número de cada botão); casas (quantidade de dígitos, 3 a 6; padrão 4). Pronto quando: cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada."
+    },
+    {
+      "id": "termostato",
+      "nome": "Termostato",
+      "familia": "prova",
+      "segmentos": [
+        "climatização",
+        "automação residencial",
+        "academias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, controle",
+      "resumo": "O ponteiro gira até a temperatura e mostra em que faixa ela está: frio, agradável ou quente.",
+      "objetivo": [
+        "situar um valor em uma faixa",
+        "explicar um ajuste recomendado"
+      ],
+      "quando_usar": "Para um valor único com limites conhecidos, como temperatura, umidade ou pressão.",
+      "quando_evitar": "Para comparar vários valores: use barras.",
+      "parametros": {
+        "FAIXAS": "limite e nome de cada faixa, em ordem; os arcos seguem os limites, mas low e high do meter e os nomes no desenho são ajustados à mão",
+        "min": "menor valor do meter; padrão 16. Troque também o texto no desenho",
+        "max": "maior valor do meter; padrão 30. Troque também o texto no desenho"
+      },
+      "acessibilidade": "O valor vive em um elemento meter com nome, e a faixa é anunciada em uma região de status. O mostrador é decorativo e cada faixa tem nome além da cor.",
+      "custo": "baixo",
+      "custo_motivo": "Uma rotação em SVG por mudança de valor.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o ponteiro para exatamente no valor escrito e os botões param nos limites da escala.",
+      "arquivo": "prova/termostato.html",
+      "prompt": "Aplique o efeito \"Termostato\" (acervo-referencias/efeitos/prova/termostato.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: FAIXAS (limite e nome de cada faixa, em ordem; os arcos seguem os limites, mas low e high do meter e os nomes no desenho são ajustados à mão); min (menor valor do meter; padrão 16. Troque também o texto no desenho); max (maior valor do meter; padrão 30. Troque também o texto no desenho). Pronto quando: o ponteiro para exatamente no valor escrito e os botões param nos limites da escala."
+    },
+    {
+      "id": "trena",
+      "nome": "Trena",
+      "familia": "prova",
+      "segmentos": [
+        "reformas",
+        "construtoras",
+        "pisos e revestimentos"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "A fita métrica sai da caixa até a medida certa, e o número cresce junto com ela.",
+      "objetivo": [
+        "dar peso a um número",
+        "comparar quantidades na mesma unidade"
+      ],
+      "quando_usar": "Com duas a quatro quantidades na mesma unidade, como metros quadrados.",
+      "quando_evitar": "Com porcentagens ou unidades diferentes: o comprimento da fita enganaria.",
+      "parametros": {
+        "data-valor": "quantidade medida, inteiro positivo",
+        "data-maximo": "valor que ocupa a largura inteira",
+        "duracao": "tempo da fita, 900 a 2000ms; padrão 1500"
+      },
+      "acessibilidade": "O número final está no texto desde o início e é lido uma vez. A fita é decorativa e já aparece esticada com movimento reduzido.",
+      "custo": "baixo",
+      "custo_motivo": "Um transform por fita, durante menos de dois segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala.",
+      "arquivo": "prova/trena.html",
+      "prompt": "Aplique o efeito \"Trena\" (acervo-referencias/efeitos/prova/trena.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (quantidade medida, inteiro positivo); data-maximo (valor que ocupa a largura inteira); duracao (tempo da fita, 900 a 2000ms; padrão 1500). Pronto quando: a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala."
+    },
+    {
+      "id": "ditado",
+      "nome": "Ditado",
+      "familia": "palavra",
+      "segmentos": [
+        "psicologia",
+        "consultórios"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "A frase surge no ritmo de quem fala, com barrinhas de voz que se aquietam no fim.",
+      "objetivo": [
+        "dar voz a uma frase de acolhimento",
+        "marcar um tom calmo"
+      ],
+      "quando_usar": "Numa única frase curta de apresentação, de até 25 palavras.",
+      "quando_evitar": "Em textos longos ou informações urgentes: ninguém quer esperar para ler.",
+      "parametros": {
+        "porLetra": "tempo de fala por letra, 20 a 34ms; padrão 26",
+        "--ditado-cor": "cor das barras e da poltrona"
+      },
+      "acessibilidade": "O leitor de tela recebe a frase inteira desde o início; as barras são decorativas. Com movimento reduzido, a frase já aparece pronta.",
+      "custo": "baixo",
+      "custo_motivo": "Só transform e opacity, por menos de 5 segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a frase termina inteira e parada, sem mudar as quebras de linha.",
+      "arquivo": "palavra/ditado.html",
+      "prompt": "Aplique o efeito \"Ditado\" (acervo-referencias/efeitos/palavra/ditado.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: porLetra (tempo de fala por letra, 20 a 34ms; padrão 26); --ditado-cor (cor das barras e da poltrona). Pronto quando: a frase termina inteira e parada, sem mudar as quebras de linha."
+    },
+    {
+      "id": "letreiro",
+      "nome": "Letreiro de convênios",
+      "familia": "palavra",
+      "segmentos": [
+        "clínicas",
+        "laboratórios"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "contínuo, ponteiro",
+      "resumo": "Os convênios atendidos passam numa faixa sem emenda, que para quando alguém quer ler.",
+      "objetivo": [
+        "mostrar muitos nomes em pouco espaço",
+        "dar ritmo leve à página"
+      ],
+      "quando_usar": "Com seis nomes ou mais, em uma única faixa por página.",
+      "quando_evitar": "Quando a pessoa precisa procurar um nome específico: use uma lista com busca.",
+      "parametros": {
+        "velocidade": "pixels por segundo, 25 a 70; padrão 45",
+        "--letreiro-vao": "espaço entre os nomes"
+      },
+      "acessibilidade": "A lista é lida uma vez; as cópias ficam fora da leitura e do teclado. Há botão de pausa, e a faixa para com o ponteiro ou o foco. Com movimento reduzido vira lista comum.",
+      "custo": "baixo",
+      "custo_motivo": "Uma única faixa movida com transform, parada fora da tela.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "não há buraco nem salto na volta, e todo nome recebe foco sempre visível.",
+      "arquivo": "palavra/letreiro.html",
+      "prompt": "Aplique o efeito \"Letreiro de convênios\" (acervo-referencias/efeitos/palavra/letreiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: velocidade (pixels por segundo, 25 a 70; padrão 45); --letreiro-vao (espaço entre os nomes). Pronto quando: não há buraco nem salto na volta, e todo nome recebe foco sempre visível."
+    },
+    {
+      "id": "linhas",
+      "nome": "Linha por linha",
+      "familia": "palavra",
+      "segmentos": [
+        "escritórios",
+        "consultorias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Um fio se estende e cada linha do título desce de baixo dele, na ordem da leitura.",
+      "objetivo": [
+        "conduzir a leitura de um título longo",
+        "dar tom editorial"
+      ],
+      "quando_usar": "Em títulos de duas a cinco linhas, um por seção.",
+      "quando_evitar": "Em títulos de uma linha ou com links dentro: o efeito trabalha só com texto simples.",
+      "parametros": {
+        "--passo": "intervalo entre linhas, 90 a 180ms",
+        "--descida": "tempo de cada linha, 600 a 1000ms",
+        "--fio": "cor do fio"
+      },
+      "acessibilidade": "O título é lido inteiro uma vez, sem as quebras. Com movimento reduzido, linhas e fios já aparecem prontos.",
+      "custo": "baixo",
+      "custo_motivo": "Uma medição por largura; depois, só transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar.",
+      "arquivo": "palavra/linhas.html",
+      "prompt": "Aplique o efeito \"Linha por linha\" (acervo-referencias/efeitos/palavra/linhas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (intervalo entre linhas, 90 a 180ms); --descida (tempo de cada linha, 600 a 1000ms); --fio (cor do fio). Pronto quando: as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar."
+    },
+    {
+      "id": "placa-que-vira",
+      "nome": "Placa que vira",
+      "familia": "palavra",
+      "segmentos": [
+        "comércio",
+        "padarias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "A plaquinha pendurada no toldo gira e mostra o que a loja tem, um item por vez.",
+      "objetivo": [
+        "mostrar variedade em uma frase",
+        "dar vida à fachada"
+      ],
+      "quando_usar": "Com três ou quatro palavras curtas, no topo da página.",
+      "quando_evitar": "Quando cada opção é decisiva para a compra: mostre todas numa lista.",
+      "parametros": {
+        "data-opcoes": "palavras separadas por barra vertical, 2 a 4",
+        "espera": "tempo parado em cada palavra, 400 a 750ms; padrão 500"
+      },
+      "acessibilidade": "O leitor de tela recebe a frase com todas as opções. Sem JavaScript ou com movimento reduzido, a placa mostra a lista completa.",
+      "custo": "baixo",
+      "custo_motivo": "Um elemento girando com transform, por menos de 5 segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "cada opção aparece uma vez, a placa para na última e nada em volta muda de lugar.",
+      "arquivo": "palavra/placa-que-vira.html",
+      "prompt": "Aplique o efeito \"Placa que vira\" (acervo-referencias/efeitos/palavra/placa-que-vira.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-opcoes (palavras separadas por barra vertical, 2 a 4); espera (tempo parado em cada palavra, 400 a 750ms; padrão 500). Pronto quando: cada opção aparece uma vez, a placa para na última e nada em volta muda de lugar."
+    },
+    {
+      "id": "rasura",
+      "nome": "Rasura que corrige",
+      "familia": "palavra",
+      "segmentos": [
+        "escolas",
+        "reforço escolar"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "O lápis risca a palavra errada e escreve a certa logo acima, como numa correção de caderno.",
+      "objetivo": [
+        "mostrar cuidado com o aprendizado",
+        "ensinar pela correção"
+      ],
+      "quando_usar": "Com até quatro correções numa frase curta e grande.",
+      "quando_evitar": "Para mostrar mudança de preço ou de contrato: ali a rasura parece descuido.",
+      "parametros": {
+        "intervalo": "tempo entre uma correção e a próxima, 700 a 1200ms; padrão 950",
+        "--rasura-cor": "cor do lápis de correção"
+      },
+      "acessibilidade": "Usa del e ins, com a ligação 'corrigido para' em texto oculto. Com movimento reduzido, as correções já aparecem feitas.",
+      "custo": "baixo",
+      "custo_motivo": "Poucos traços em SVG e recortes curtos, uma vez.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "cada risco cobre só a palavra errada e a correção não encosta na linha de cima.",
+      "arquivo": "palavra/rasura.html",
+      "prompt": "Aplique o efeito \"Rasura que corrige\" (acervo-referencias/efeitos/palavra/rasura.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (tempo entre uma correção e a próxima, 700 a 1200ms; padrão 950); --rasura-cor (cor do lápis de correção). Pronto quando: cada risco cobre só a palavra errada e a correção não encosta na linha de cima."
+    },
+    {
+      "id": "tipos-moveis",
+      "nome": "Tipos móveis",
+      "familia": "palavra",
+      "segmentos": [
+        "gráficas",
+        "papelarias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada",
+      "resumo": "Cada letra é um bloco de madeira que sobe ou desce até alinhar na régua do tipógrafo.",
+      "objetivo": [
+        "mostrar ofício e precisão",
+        "dar peso a um título curto"
+      ],
+      "quando_usar": "Em um título de duas ou três linhas curtas, com até 11 letras cada.",
+      "quando_evitar": "Em frases longas ou textos que mudam: os blocos ficam pequenos demais.",
+      "parametros": {
+        "--salto": "distância de cada bloco até a régua, em em",
+        "--tempo": "duração do ajuste, 600 a 1100ms",
+        "--ordem": "atraso de cada bloco"
+      },
+      "acessibilidade": "O título é lido inteiro uma vez; os blocos são decorativos. Com movimento reduzido, já nasce alinhado.",
+      "custo": "baixo",
+      "custo_motivo": "Cerca de 25 blocos, só com transform, uma vez.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "todas as letras terminam na mesma linha e o título não muda de altura.",
+      "arquivo": "palavra/tipos-moveis.html",
+      "prompt": "Aplique o efeito \"Tipos móveis\" (acervo-referencias/efeitos/palavra/tipos-moveis.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --salto (distância de cada bloco até a régua, em em); --tempo (duração do ajuste, 600 a 1100ms); --ordem (atraso de cada bloco). Pronto quando: todas as letras terminam na mesma linha e o título não muda de altura."
+    },
+    {
+      "id": "azulejos",
+      "nome": "Azulejos",
+      "familia": "espera",
+      "segmentos": [
+        "reformas",
+        "construção"
+      ],
+      "tecnologia": "CSS",
+      "gatilho": "contínuo",
+      "resumo": "Nove azulejos giram, trocam de cor e se assentam em ordem enquanto o cálculo não chega.",
+      "objetivo": [
+        "mostrar que algo está em andamento",
+        "manter o tom da marca na espera"
+      ],
+      "quando_usar": "Em esperas de 2 a 10 segundos, no lugar onde o resultado vai aparecer.",
+      "quando_evitar": "Em esperas longas ou com etapas conhecidas: mostre o progresso real.",
+      "parametros": {
+        "--azulejos-lado": "tamanho de cada peça, 32 a 64px",
+        "--azulejos-ciclo": "tempo de uma volta completa, 4 a 7s",
+        "--n": "ordem de assentamento de cada peça, 0 a 8"
+      },
+      "acessibilidade": "Os azulejos são decorativos; o texto fica em role=status. Para o leitor anunciar, insira o texto quando a espera começar. Com movimento reduzido, o painel fica montado e parado.",
+      "custo": "baixo",
+      "custo_motivo": "Nove elementos, só com transform e opacity. Remova do HTML quando a espera acabar.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas.",
+      "arquivo": "espera/azulejos.html",
+      "prompt": "Aplique o efeito \"Azulejos\" (acervo-referencias/efeitos/espera/azulejos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --azulejos-lado (tamanho de cada peça, 32 a 64px); --azulejos-ciclo (tempo de uma volta completa, 4 a 7s); --n (ordem de assentamento de cada peça, 0 a 8). Pronto quando: o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas."
+    },
+    {
+      "id": "confirma",
+      "nome": "Botão que confirma",
+      "familia": "espera",
+      "segmentos": [
+        "formulários",
+        "serviços"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "O próprio botão conta o que aconteceu: enviando, enviado com um visto desenhado, ou tente de novo.",
+      "objetivo": [
+        "dar certeza de que o envio funcionou",
+        "evitar envio repetido"
+      ],
+      "quando_usar": "No botão principal de formulários de contato, orçamento e agendamento.",
+      "quando_evitar": "Quando a próxima tela já confirma o pedido: duas confirmações confundem.",
+      "parametros": {
+        "enviar": "função que recebe FormData e devolve uma promessa; rejeitar mostra o erro",
+        "minimo": "tempo mínimo em 'enviando', 500 a 900ms; padrão 700",
+        "--confirma-cor": "cor do botão"
+      },
+      "acessibilidade": "O resultado é anunciado em role=status e o foco fica no botão. Com movimento reduzido, rótulo e ícone trocam na hora.",
+      "custo": "baixo",
+      "custo_motivo": "Um botão; a largura anima por 260ms a cada mudança.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio.",
+      "arquivo": "espera/confirma.html",
+      "prompt": "Aplique o efeito \"Botão que confirma\" (acervo-referencias/efeitos/espera/confirma.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: enviar (função que recebe FormData e devolve uma promessa; rejeitar mostra o erro); minimo (tempo mínimo em 'enviando', 500 a 900ms; padrão 700); --confirma-cor (cor do botão). Pronto quando: clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio."
+    },
+    {
+      "id": "folhinha",
+      "nome": "Folhinha do evento",
+      "familia": "espera",
+      "segmentos": [
+        "eventos",
+        "festas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "contínuo",
+      "resumo": "A contagem até a festa vive num calendário de parede, e cada folha vencida se destaca e cai.",
+      "objetivo": [
+        "criar expectativa para uma data",
+        "lembrar o prazo de inscrição"
+      ],
+      "quando_usar": "Para uma data real e única, na página do evento.",
+      "quando_evitar": "Para pressionar a compra com prazo falso ou que recomeça.",
+      "parametros": {
+        "datetime": "data e hora do evento no elemento time, com fuso",
+        "aoChegar": "frase mostrada quando a hora chega",
+        "--folhinha-cor": "cor do topo das folhas"
+      },
+      "acessibilidade": "O leitor de tela encontra a data e um resumo em dias e horas, sem anúncio a cada segundo. Há botão de pausa. Com movimento reduzido, os números trocam sem animação.",
+      "custo": "baixo",
+      "custo_motivo": "Um quadro leve por vez, só com a contagem visível; uma folha cai por segundo.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a contagem continua certa depois de trocar de aba e termina com a frase de chegada.",
+      "arquivo": "espera/folhinha.html",
+      "prompt": "Aplique o efeito \"Folhinha do evento\" (acervo-referencias/efeitos/espera/folhinha.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: datetime (data e hora do evento no elemento time, com fuso); aoChegar (frase mostrada quando a hora chega); --folhinha-cor (cor do topo das folhas). Pronto quando: a contagem continua certa depois de trocar de aba e termina com a frase de chegada."
+    },
+    {
+      "id": "molde",
+      "nome": "Molde do conteúdo",
+      "familia": "espera",
+      "segmentos": [
+        "qualquer segmento",
+        "restaurantes"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, toque",
+      "resumo": "O molde cinza tem a forma exata do conteúdo e se transforma nele quando os dados chegam.",
+      "objetivo": [
+        "evitar saltos de layout",
+        "dar sensação de resposta rápida"
+      ],
+      "quando_usar": "Em listas e cartões que buscam dados e têm formato previsível.",
+      "quando_evitar": "Quando a resposta chega em menos de 300ms: o molde só piscaria.",
+      "parametros": {
+        "data-campo": "marca cada texto que vira molde",
+        "--molde-cor": "cor do molde",
+        "--revela": "tempo da passagem do molde ao texto, 350 a 700ms"
+      },
+      "acessibilidade": "A lista usa aria-busy durante a busca e o resultado é anunciado em role=status. O botão mantém o foco. Com movimento reduzido, a troca é instantânea.",
+      "custo": "baixo",
+      "custo_motivo": "Só opacity e tamanho de fundo em textos curtos, por menos de um segundo.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só.",
+      "arquivo": "espera/molde.html",
+      "prompt": "Aplique o efeito \"Molde do conteúdo\" (acervo-referencias/efeitos/espera/molde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-campo (marca cada texto que vira molde); --molde-cor (cor do molde); --revela (tempo da passagem do molde ao texto, 350 a 700ms). Pronto quando: a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só."
+    },
+    {
+      "id": "oficina",
+      "nome": "Acompanhar o serviço",
+      "familia": "espera",
+      "segmentos": [
+        "oficinas",
+        "assistência técnica"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "O carro anda pela oficina e para na estação em que o serviço está agora.",
+      "objetivo": [
+        "responder 'como está meu carro?' sem telefonema",
+        "deixar o próximo passo claro"
+      ],
+      "quando_usar": "Em serviços com três a cinco etapas conhecidas.",
+      "quando_evitar": "Quando as etapas mudam de ordem ou voltam com frequência: use um histórico com datas.",
+      "parametros": {
+        "aria-current": "marca no HTML a etapa inicial",
+        "data-detalhe": "frase de cada etapa",
+        "--viagem": "tempo entre estações, 700 a 1400ms"
+      },
+      "acessibilidade": "As etapas são uma lista ordenada com aria-current, e cada mudança é anunciada em texto. Com movimento reduzido, o carro troca de lugar sem andar.",
+      "custo": "baixo",
+      "custo_motivo": "Um desenho e duas rodas movidos com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos.",
+      "arquivo": "espera/oficina.html",
+      "prompt": "Aplique o efeito \"Acompanhar o serviço\" (acervo-referencias/efeitos/espera/oficina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: aria-current (marca no HTML a etapa inicial); data-detalhe (frase de cada etapa); --viagem (tempo entre estações, 700 a 1400ms). Pronto quando: o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos."
+    },
+    {
+      "id": "plantao",
+      "nome": "Luz de plantão",
+      "familia": "espera",
+      "segmentos": [
+        "clínicas",
+        "chaveiros"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, controle",
+      "resumo": "A luz da placa acende quando a casa está aberta e o texto diz até que horas.",
+      "objetivo": [
+        "evitar visita ou ligação fora de hora",
+        "mostrar disponibilidade agora"
+      ],
+      "quando_usar": "Perto do telefone ou do mapa, com os horários reais no próprio HTML.",
+      "quando_evitar": "Se há muitas exceções: feriados não entram no cálculo e precisam de aviso à parte.",
+      "parametros": {
+        "data-dias": "dias da faixa, de 0 (domingo) a 6 (sábado)",
+        "data-faixas": "horários no formato 08:00-12:00, separados por espaço; podem passar da meia-noite",
+        "fuso": "fuso do estabelecimento; padrão America/Sao_Paulo"
+      },
+      "acessibilidade": "O estado está em texto, não só na cor, e muda em role=status quando abre, fecha ou vira o dia; as ondas só aparecem quando abre ou fecha. A lista de horários continua visível.",
+      "custo": "baixo",
+      "custo_motivo": "Três ondas curtas e uma conferência por minuto.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana.",
+      "arquivo": "espera/plantao.html",
+      "prompt": "Aplique o efeito \"Luz de plantão\" (acervo-referencias/efeitos/espera/plantao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-dias (dias da faixa, de 0 (domingo) a 6 (sábado)); data-faixas (horários no formato 08:00-12:00, separados por espaço; podem passar da meia-noite); fuso (fuso do estabelecimento; padrão America/Sao_Paulo). Pronto quando: o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana."
+    },
+    {
+      "id": "serpentinas",
+      "nome": "Serpentinas",
+      "familia": "espera",
+      "segmentos": [
+        "festas",
+        "buffets"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "Ao confirmar, fitas em espiral se desenrolam do alto do convite e somem em poucos segundos.",
+      "objetivo": [
+        "comemorar uma conclusão",
+        "marcar a presença confirmada"
+      ],
+      "quando_usar": "Uma vez, depois de uma ação que a pessoa quis muito concluir.",
+      "quando_evitar": "Em erros, cobranças, saúde ou ações repetidas o dia todo.",
+      "parametros": {
+        "quantas": "número de fitas, 14 a 36; padrão 24",
+        "duracao": "tempo total em ms, 2500 a 3800; padrão 3500",
+        "CORES": "pares de cor: frente e avesso da fita"
+      },
+      "acessibilidade": "A confirmação está em texto, em role=status; o canvas é decorativo e não recebe toque. Com movimento reduzido, só a mensagem aparece.",
+      "custo": "médio",
+      "custo_motivo": "Canvas com até 36 fitas, redesenhado por menos de 4 segundos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas.",
+      "arquivo": "espera/serpentinas.html",
+      "prompt": "Aplique o efeito \"Serpentinas\" (acervo-referencias/efeitos/espera/serpentinas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: quantas (número de fitas, 14 a 36; padrão 24); duracao (tempo total em ms, 2500 a 3800; padrão 3500); CORES (pares de cor: frente e avesso da fita). Pronto quando: o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas."
+    },
+    {
+      "id": "acabamento",
+      "nome": "Trocar o acabamento",
+      "familia": "arrumacao",
+      "segmentos": [
+        "marcenaria",
+        "móveis planejados"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "controle",
+      "resumo": "A amostra escolhida se espalha pelo móvel a partir do lado em que ela está.",
+      "objetivo": [
+        "experimentar acabamentos no mesmo móvel",
+        "ajudar a decidir sem trocar de página"
+      ],
+      "quando_usar": "Com 3 a 6 acabamentos e um desenho ou foto recortada do móvel.",
+      "quando_evitar": "Quando a diferença entre os tons é sutil demais para a tela: envie amostras reais.",
+      "parametros": {
+        "duracao": "tempo do espalhamento em ms, 500 a 900; padrão 700",
+        "--madeira": "cor de cada acabamento",
+        "--veio": "cor das fibras; transparente na laca"
+      },
+      "acessibilidade": "Botões de opção nativos com o nome do acabamento escrito; a escolha é anunciada em texto.",
+      "custo": "baixo",
+      "custo_motivo": "Uma cópia temporária do desenho, recortada com clip-path.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida.",
+      "arquivo": "arrumacao/acabamento.html",
+      "prompt": "Aplique o efeito \"Trocar o acabamento\" (acervo-referencias/efeitos/arrumacao/acabamento.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do espalhamento em ms, 500 a 900; padrão 700); --madeira (cor de cada acabamento); --veio (cor das fibras; transparente na laca). Pronto quando: escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida."
+    },
+    {
+      "id": "agenda",
+      "nome": "Agenda que se preenche",
+      "familia": "arrumacao",
+      "segmentos": [
+        "consultórios",
+        "clínicas",
+        "salões"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "entrada, toque",
+      "resumo": "Os horários ocupados são riscados um a um e o escolhido se enche de tinta.",
+      "objetivo": [
+        "mostrar de relance o que está livre",
+        "confirmar a escolha do horário"
+      ],
+      "quando_usar": "Para uma semana de horários com até 8 linhas por dia.",
+      "quando_evitar": "Em agendas de mês inteiro ou com muitos profissionais: prefira escolher o dia antes.",
+      "parametros": {
+        "ritmo": "intervalo entre riscos em ms, 25 a 70; padrão 45",
+        "--tinta": "cor da caneta e da reserva"
+      },
+      "acessibilidade": "Tabela com cabeçalhos e botões de opção nativos; cada horário tem dia e hora no nome e a escolha é anunciada.",
+      "custo": "baixo",
+      "custo_motivo": "Riscos e tinta usam clip-path e transform em áreas pequenas.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "os riscos seguem a ordem da semana e acabam em menos de 2 segundos; só um horário fica reservado.",
+      "arquivo": "arrumacao/agenda.html",
+      "prompt": "Aplique o efeito \"Agenda que se preenche\" (acervo-referencias/efeitos/arrumacao/agenda.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (intervalo entre riscos em ms, 25 a 70; padrão 45); --tinta (cor da caneta e da reserva). Pronto quando: os riscos seguem a ordem da semana e acabam em menos de 2 segundos; só um horário fica reservado."
+    },
+    {
+      "id": "amostras",
+      "nome": "Mesa de amostras",
+      "familia": "arrumacao",
+      "segmentos": [
+        "revestimentos",
+        "tecidos",
+        "tintas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "arrastar, toque",
+      "resumo": "Uma fila de materiais que se empurra com a mão e desliza com impulso, como peças sobre a mesa.",
+      "objetivo": [
+        "convidar a percorrer muitos materiais",
+        "dar sensação de peça física"
+      ],
+      "quando_usar": "Para 6 a 15 amostras em que a textura importa mais que o texto.",
+      "quando_evitar": "Quando é preciso comparar todas ao mesmo tempo: use uma grade.",
+      "parametros": {
+        "atrito": "fração da velocidade mantida a cada 16 ms, 0.9 a 0.97; padrão 0.95",
+        "folga": "pixels até o clique virar arraste, 4 a 10; padrão 6"
+      },
+      "acessibilidade": "Links nativos, rolagem comum no toque e no teclado e botões para avançar; arrastar é só um atalho do mouse.",
+      "custo": "baixo",
+      "custo_motivo": "Só muda a posição da rolagem, sem redesenhar as peças.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "arrastar nunca abre o link, o clique simples sempre abre e os botões param nas pontas.",
+      "arquivo": "arrumacao/amostras.html",
+      "prompt": "Aplique o efeito \"Mesa de amostras\" (acervo-referencias/efeitos/arrumacao/amostras.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: atrito (fração da velocidade mantida a cada 16 ms, 0.9 a 0.97; padrão 0.95); folga (pixels até o clique virar arraste, 4 a 10; padrão 6). Pronto quando: arrastar nunca abre o link, o clique simples sempre abre e os botões param nas pontas."
+    },
+    {
+      "id": "ficha-em-etapas",
+      "nome": "Ficha em etapas",
+      "familia": "arrumacao",
+      "segmentos": [
+        "clínicas",
+        "consultórios",
+        "orçamentos"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque, controle",
+      "resumo": "O formulário vira três folhas que passam para a frente ou para trás conforme a pessoa avança.",
+      "objetivo": [
+        "tornar um cadastro longo mais leve",
+        "mostrar em que ponto a pessoa está"
+      ],
+      "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros.",
+      "quando_evitar": "Com menos de 5 campos: uma folha só é mais rápida.",
+      "parametros": {
+        "duracao": "tempo da passagem em ms, 280 a 500; padrão 380",
+        "aoEnviar": "função que recebe os dados no fim"
+      },
+      "acessibilidade": "Sem JavaScript é um formulário comum. O foco vai ao título de cada etapa e os erros ficam ligados ao campo.",
+      "custo": "baixo",
+      "custo_motivo": "Duas folhas animadas com transform por passagem.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo.",
+      "arquivo": "arrumacao/ficha-em-etapas.html",
+      "prompt": "Aplique o efeito \"Ficha em etapas\" (acervo-referencias/efeitos/arrumacao/ficha-em-etapas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da passagem em ms, 280 a 500; padrão 380); aoEnviar (função que recebe os dados no fim). Pronto quando: não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo."
+    },
+    {
+      "id": "fila",
+      "nome": "Fila que se arruma",
+      "familia": "arrumacao",
+      "segmentos": [
+        "imobiliárias",
+        "comparadores"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "controle",
+      "resumo": "Ao mudar a ordem, cada imóvel desliza da posição antiga para a nova.",
+      "objetivo": [
+        "mostrar o que mudou na lista",
+        "ajudar a comparar por preço, área ou distância"
+      ],
+      "quando_usar": "Em listas de 4 a 20 itens que a pessoa reordena na mesma tela.",
+      "quando_evitar": "Em listas longas ou paginadas: os itens cruzam a tela e ninguém acompanha.",
+      "parametros": {
+        "duracao": "tempo do deslize em ms, 350 a 700; padrão 520",
+        "atraso": "diferença entre itens em ms, 0 a 40; padrão 22"
+      },
+      "acessibilidade": "Botões de opção nativos; a nova ordem é a do HTML e é anunciada em texto.",
+      "custo": "baixo",
+      "custo_motivo": "Uma medição por troca e só transform na animação.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "trocar a ordem no meio do movimento parte de onde cada item está, sem saltos.",
+      "arquivo": "arrumacao/fila.html",
+      "prompt": "Aplique o efeito \"Fila que se arruma\" (acervo-referencias/efeitos/arrumacao/fila.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 350 a 700; padrão 520); atraso (diferença entre itens em ms, 0 a 40; padrão 22). Pronto quando: trocar a ordem no meio do movimento parte de onde cada item está, sem saltos."
+    },
+    {
+      "id": "pasta-de-duvidas",
+      "nome": "Pasta de dúvidas",
+      "familia": "arrumacao",
+      "segmentos": [
+        "qualquer segmento"
+      ],
+      "tecnologia": "CSS",
+      "gatilho": "toque",
+      "resumo": "Perguntas guardadas como fichas numa pasta: tocar em uma puxa a ficha e mostra a resposta.",
+      "objetivo": [
+        "responder dúvidas sem ocupar a página toda",
+        "deixar a lista de perguntas fácil de percorrer"
+      ],
+      "quando_usar": "Em listas de 4 a 8 perguntas frequentes, com respostas de até dois parágrafos.",
+      "quando_evitar": "Quando todos precisam ler tudo, como em regras de contrato: deixe o texto aberto.",
+      "parametros": {
+        "--subida": "quanto a ficha sobe ao abrir, 6 a 14px; padrão 10px",
+        "--tempo": "duração da abertura, 250 a 500ms; padrão 380ms",
+        "--aba": "posição da aba de cada ficha, 0 a 60%"
+      },
+      "acessibilidade": "Usa details e summary nativos: teclado, leitor de tela e busca na página funcionam sem código.",
+      "custo": "baixo",
+      "custo_motivo": "Só CSS; a altura anima apenas na ficha tocada.",
+      "compatibilidade": "Navegadores atuais; onde a altura automática não anima, a resposta aparece de uma vez.",
+      "aceite": "cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima.",
+      "arquivo": "arrumacao/pasta-de-duvidas.html",
+      "prompt": "Aplique o efeito \"Pasta de dúvidas\" (acervo-referencias/efeitos/arrumacao/pasta-de-duvidas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --subida (quanto a ficha sobe ao abrir, 6 a 14px; padrão 10px); --tempo (duração da abertura, 250 a 500ms; padrão 380ms); --aba (posição da aba de cada ficha, 0 a 60%). Pronto quando: cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima."
+    },
+    {
+      "id": "planos",
+      "nome": "Planos que se ajustam",
+      "familia": "arrumacao",
+      "segmentos": [
+        "academias",
+        "assinaturas"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "controle",
+      "resumo": "Trocar entre mensal e anual gira só os números que mudam e mostra quanto se economiza.",
+      "objetivo": [
+        "comparar formas de pagamento",
+        "deixar a economia evidente"
+      ],
+      "quando_usar": "Em 2 a 4 planos com o mesmo serviço e dois modos de cobrança.",
+      "quando_evitar": "Quando os planos anual e mensal têm serviços diferentes: mostre os dois.",
+      "parametros": {
+        "duracao": "tempo do giro em ms, 250 a 500; padrão 360",
+        "data-mensal": "preço por mês no plano mensal",
+        "data-anual": "preço por mês no plano anual"
+      },
+      "acessibilidade": "Botões de opção nativos; o preço é lido inteiro e uma frase anuncia a troca.",
+      "custo": "baixo",
+      "custo_motivo": "Poucos algarismos animados com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços.",
+      "arquivo": "arrumacao/planos.html",
+      "prompt": "Aplique o efeito \"Planos que se ajustam\" (acervo-referencias/efeitos/arrumacao/planos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do giro em ms, 250 a 500; padrão 360); data-mensal (preço por mês no plano mensal); data-anual (preço por mês no plano anual). Pronto quando: trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços."
+    },
+    {
+      "id": "portas",
+      "nome": "Portas de correr",
+      "familia": "arrumacao",
+      "segmentos": [
+        "móveis planejados",
+        "interiores"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "Escolher um ambiente corre as outras portas no trilho e deixa só ele à mostra.",
+      "objetivo": [
+        "comparar 3 a 5 ambientes no mesmo espaço",
+        "lembrar o produto pelo movimento"
+      ],
+      "quando_usar": "Para apresentar linhas ou ambientes com uma imagem e um texto curto cada.",
+      "quando_evitar": "Com mais de 5 painéis ou textos longos: as faixas ficam estreitas e o painel, alto demais.",
+      "parametros": {
+        "--faixa": "largura visível da porta fechada, 48 a 76px; padrão 64px",
+        "--tempo": "duração do deslize, 450 a 800ms; padrão 620ms"
+      },
+      "acessibilidade": "Cada porta tem um botão que informa se está aberta; o conteúdo coberto sai do teclado e do leitor de tela.",
+      "custo": "baixo",
+      "custo_motivo": "As portas só mudam de transform; a caixa não muda de tamanho.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca.",
+      "arquivo": "arrumacao/portas.html",
+      "prompt": "Aplique o efeito \"Portas de correr\" (acervo-referencias/efeitos/arrumacao/portas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --faixa (largura visível da porta fechada, 48 a 76px; padrão 64px); --tempo (duração do deslize, 450 a 800ms; padrão 620ms). Pronto quando: sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca."
+    },
+    {
+      "id": "quarto",
+      "nome": "Quarto ampliado",
+      "familia": "arrumacao",
+      "segmentos": [
+        "hotéis",
+        "pousadas",
+        "imobiliárias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "O cartão do quarto cresce até virar a ficha completa e volta ao mesmo lugar ao fechar.",
+      "objetivo": [
+        "mostrar detalhes sem sair da lista",
+        "manter a noção de qual quarto foi aberto"
+      ],
+      "quando_usar": "Em listas curtas de quartos, imóveis ou produtos com foto grande.",
+      "quando_evitar": "Quando o detalhe precisa de endereço próprio para ser compartilhado: use uma página.",
+      "parametros": {
+        "duracao": "tempo da ampliação em ms, 300 a 550; padrão 420"
+      },
+      "acessibilidade": "Usa dialog nativo com título: o foco entra na janela, Esc fecha e o foco volta ao botão do cartão.",
+      "custo": "baixo",
+      "custo_motivo": "Anima transform e clip-path de um elemento por vez.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão.",
+      "arquivo": "arrumacao/quarto.html",
+      "prompt": "Aplique o efeito \"Quarto ampliado\" (acervo-referencias/efeitos/arrumacao/quarto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da ampliação em ms, 300 a 550; padrão 420). Pronto quando: abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão."
+    },
+    {
+      "id": "vitrine",
+      "nome": "Vitrine que se recompõe",
+      "familia": "arrumacao",
+      "segmentos": [
+        "lojas",
+        "papelarias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "controle",
+      "resumo": "O filtro encolhe o que sai e leva o que fica para o novo lugar da vitrine.",
+      "objetivo": [
+        "filtrar produtos sem perder a noção do conjunto",
+        "mostrar quantos itens há em cada grupo"
+      ],
+      "quando_usar": "Em vitrines de 6 a 24 produtos com poucos grupos bem distintos.",
+      "quando_evitar": "Quando o filtro recarrega dados do servidor com demora: o movimento chega atrasado.",
+      "parametros": {
+        "duracao": "tempo do deslize em ms, 300 a 600; padrão 420",
+        "encolher": "tamanho final de quem sai, 0.5 a 0.9; padrão 0.7"
+      },
+      "acessibilidade": "Botões de opção e caixa de seleção nativos; o total é anunciado e o que saiu não recebe foco.",
+      "custo": "baixo",
+      "custo_motivo": "Anima transform e opacity; a altura da vitrine muda uma vez por filtro.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída.",
+      "arquivo": "arrumacao/vitrine.html",
+      "prompt": "Aplique o efeito \"Vitrine que se recompõe\" (acervo-referencias/efeitos/arrumacao/vitrine.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 300 a 600; padrão 420); encolher (tamanho final de quem sai, 0.5 a 0.9; padrão 0.7). Pronto quando: filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída."
+    },
+    {
+      "id": "corrente-de-ar",
+      "nome": "Corrente de ar",
+      "familia": "ambiente",
+      "segmentos": [
+        "climatização",
+        "energia"
+      ],
+      "tecnologia": "JavaScript",
+      "gatilho": "contínuo, ponteiro",
+      "resumo": "Filetes de ar saem do aparelho, contornam a luminária e desviam do ponteiro.",
+      "objetivo": [
+        "tornar visível o que o aparelho faz",
+        "explicar a importância da posição de instalação"
+      ],
+      "quando_usar": "Na abertura de sites de climatização, com uma frase curta embaixo.",
+      "quando_evitar": "Para prometer alcance ou economia: o desenho não é uma simulação técnica.",
+      "parametros": {
+        "filetes": "quantidade de linhas de ar, 14 a 36; padrão 26",
+        "raio": "tamanho do desvio em volta do ponteiro em px, 40 a 90; padrão 62"
+      },
+      "acessibilidade": "Cena decorativa escondida do leitor de tela. Há botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "baixo",
+      "custo_motivo": "Cerca de 26 linhas curtas por quadro.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho.",
+      "arquivo": "ambiente/corrente-de-ar.html",
+      "prompt": "Aplique o efeito \"Corrente de ar\" (acervo-referencias/efeitos/ambiente/corrente-de-ar.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: filetes (quantidade de linhas de ar, 14 a 36; padrão 26); raio (tamanho do desvio em volta do ponteiro em px, 40 a 90; padrão 62). Pronto quando: nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho."
+    },
+    {
+      "id": "curvas-de-nivel",
+      "nome": "Curvas de nível",
+      "familia": "ambiente",
+      "segmentos": [
+        "topografia",
+        "arquitetura",
+        "engenharia"
+      ],
+      "tecnologia": "JavaScript",
+      "gatilho": "contínuo",
+      "resumo": "As linhas de altitude de um terreno mudam devagar, com as cotas escritas sobre elas.",
+      "objetivo": [
+        "mostrar domínio técnico do terreno",
+        "dar textura de mapa à página"
+      ],
+      "quando_usar": "Na abertura de sites de topografia, arquitetura ou turismo de montanha.",
+      "quando_evitar": "Junto de um mapa verdadeiro: a pessoa pode confundir o desenho com dado real.",
+      "parametros": {
+        "intervalo": "diferença de altitude entre linhas em metros, 5 a 20; padrão 10",
+        "malha": "lado de cada célula em px, 6 a 14; padrão 9"
+      },
+      "acessibilidade": "Terreno fictício e decorativo, escondido do leitor de tela. Há botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "médio",
+      "custo_motivo": "Refaz as linhas 20 vezes por segundo; a malha limita o cálculo.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras.",
+      "arquivo": "ambiente/curvas-de-nivel.html",
+      "prompt": "Aplique o efeito \"Curvas de nível\" (acervo-referencias/efeitos/ambiente/curvas-de-nivel.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (diferença de altitude entre linhas em metros, 5 a 20; padrão 10); malha (lado de cada célula em px, 6 a 14; padrão 9). Pronto quando: as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras."
+    },
+    {
+      "id": "luz-da-tarde",
+      "nome": "Luz da tarde",
+      "familia": "ambiente",
+      "segmentos": [
+        "arquitetura",
+        "cafés",
+        "interiores"
+      ],
+      "tecnologia": "CSS",
+      "gatilho": "contínuo",
+      "resumo": "O sol da janela atravessa as folhas e passeia devagar pela parede atrás do texto.",
+      "objetivo": [
+        "criar clima acolhedor",
+        "valorizar a luz de um ambiente"
+      ],
+      "quando_usar": "Na abertura de páginas de cafés, projetos de interiores ou pousadas, com pouco texto.",
+      "quando_evitar": "Atrás de textos longos, tabelas ou formulários: a luz disputa a atenção.",
+      "parametros": {
+        "--parede": "cor da parede e das sombras; precisa ser lisa",
+        "--sol": "cor da luz",
+        "--passeio": "tempo de um passeio da luz, 30 a 60s; padrão 38s"
+      },
+      "acessibilidade": "Cena decorativa escondida do leitor de tela; caixa de seleção nativa pausa tudo e o movimento reduzido mostra a luz parada.",
+      "custo": "médio",
+      "custo_motivo": "Camadas grandes desfocadas, mas movidas só com transform.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas.",
+      "arquivo": "ambiente/luz-da-tarde.html",
+      "prompt": "Aplique o efeito \"Luz da tarde\" (acervo-referencias/efeitos/ambiente/luz-da-tarde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --parede (cor da parede e das sombras; precisa ser lisa); --sol (cor da luz); --passeio (tempo de um passeio da luz, 30 a 60s; padrão 38s). Pronto quando: o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas."
+    },
+    {
+      "id": "marmore",
+      "nome": "Veios de mármore",
+      "familia": "ambiente",
+      "segmentos": [
+        "revestimentos",
+        "arquitetura",
+        "joalherias"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "contínuo",
+      "resumo": "Uma pedra verde com veios claros que se deformam tão devagar que mal se percebe.",
+      "objetivo": [
+        "passar nobreza de material",
+        "dar fundo único a uma chamada"
+      ],
+      "quando_usar": "Atrás de uma placa sólida com título e botão, uma vez por página.",
+      "quando_evitar": "Em listas ou miniaturas: cada tela gráfica tem custo e os navegadores limitam a quantidade.",
+      "parametros": {
+        "ritmo": "velocidade da deformação, 0.5 a 2; padrão 1",
+        "--pedra": "cor de fundo quando o WebGL falta"
+      },
+      "acessibilidade": "Fundo decorativo escondido do leitor de tela; o texto fica em placa opaca. Há botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "alto",
+      "custo_motivo": "Cálculo por pixel na placa de vídeo, limitado a 30 quadros por segundo e 1,25x de nitidez.",
+      "compatibilidade": "Navegadores atuais; sem WebGL, ou se ele cair, fica um mármore parado em CSS.",
+      "aceite": "desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar.",
+      "arquivo": "ambiente/marmore.html",
+      "prompt": "Aplique o efeito \"Veios de mármore\" (acervo-referencias/efeitos/ambiente/marmore.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (velocidade da deformação, 0.5 a 2; padrão 1); --pedra (cor de fundo quando o WebGL falta). Pronto quando: desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar."
+    },
+    {
+      "id": "respiracao",
+      "nome": "Respiração guiada",
+      "familia": "ambiente",
+      "segmentos": [
+        "psicologia",
+        "bem-estar",
+        "ioga"
+      ],
+      "tecnologia": "CSS + JavaScript",
+      "gatilho": "toque",
+      "resumo": "Uma flor de papel abre, espera e fecha para acompanhar três respirações calmas.",
+      "objetivo": [
+        "oferecer um minuto de pausa",
+        "mostrar o cuidado da clínica antes do contato"
+      ],
+      "quando_usar": "Em páginas de psicologia ou bem-estar, como convite que a pessoa decide aceitar.",
+      "quando_evitar": "Como tratamento ou promessa de resultado: é só um exercício simples.",
+      "parametros": {
+        "ciclos": "quantas respirações, 2 a 5; padrão 3",
+        "fases": "palavra, segundos e tamanho da flor em cada fase"
+      },
+      "acessibilidade": "Só começa por escolha da pessoa e pode parar a qualquer momento; as palavras são anunciadas. Com movimento reduzido ficam o texto e a contagem.",
+      "custo": "baixo",
+      "custo_motivo": "Uma transição de transform por fase e um temporizador por segundo.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo.",
+      "arquivo": "ambiente/respiracao.html",
+      "prompt": "Aplique o efeito \"Respiração guiada\" (acervo-referencias/efeitos/ambiente/respiracao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ciclos (quantas respirações, 2 a 5; padrão 3); fases (palavra, segundos e tamanho da flor em cada fase). Pronto quando: três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo."
+    },
+    {
+      "id": "sensores",
+      "nome": "Rede de sensores",
+      "familia": "ambiente",
+      "segmentos": [
+        "segurança eletrônica",
+        "automação"
+      ],
+      "tecnologia": "JavaScript",
+      "gatilho": "contínuo, ponteiro",
+      "resumo": "Numa planta da casa, sinais correm pelos cabos até a central e os sensores próximos acendem.",
+      "objetivo": [
+        "explicar a proteção por zonas",
+        "mostrar que tudo conversa com a central"
+      ],
+      "quando_usar": "Ao lado do texto que apresenta o sistema de alarme ou automação.",
+      "quando_evitar": "Como mapa real de um cliente: é uma ilustração e não deve expor plantas verdadeiras.",
+      "parametros": {
+        "alcance": "distância em px para acender um sensor, 60 a 140; padrão 95",
+        "velocidade": "ritmo dos sinais em px por segundo, 40 a 120; padrão 70"
+      },
+      "acessibilidade": "Planta decorativa; o texto ao lado diz o mesmo. Há botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "baixo",
+      "custo_motivo": "Poucas linhas e nove sinais por quadro.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro.",
+      "arquivo": "ambiente/sensores.html",
+      "prompt": "Aplique o efeito \"Rede de sensores\" (acervo-referencias/efeitos/ambiente/sensores.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: alcance (distância em px para acender um sensor, 60 a 140; padrão 95); velocidade (ritmo dos sinais em px por segundo, 40 a 120; padrão 70). Pronto quando: os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro."
+    },
+    {
+      "id": "trigal",
+      "nome": "Trigal",
+      "familia": "ambiente",
+      "segmentos": [
+        "agro",
+        "padarias",
+        "alimentos"
+      ],
+      "tecnologia": "JavaScript",
+      "gatilho": "contínuo, ponteiro",
+      "resumo": "Hastes de trigo ondulam com o vento e abrem caminho para o ponteiro.",
+      "objetivo": [
+        "ligar o produto à origem no campo",
+        "dar vida à abertura da página"
+      ],
+      "quando_usar": "No topo da página, com título curto sobre o céu e o trigo embaixo.",
+      "quando_evitar": "Em páginas com outros fundos animados ou texto por cima das espigas.",
+      "parametros": {
+        "densidade": "hastes por 100px de largura em cada fileira, 6 a 14; padrão 10",
+        "vento": "força do vento, 0.4 a 1.6; padrão 1"
+      },
+      "acessibilidade": "Desenho decorativo escondido do leitor de tela, com botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "médio",
+      "custo_motivo": "Cerca de 270 hastes por quadro; as espigas são carimbos prontos.",
+      "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+      "aceite": "a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer.",
+      "arquivo": "ambiente/trigal.html",
+      "prompt": "Aplique o efeito \"Trigal\" (acervo-referencias/efeitos/ambiente/trigal.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: densidade (hastes por 100px de largura em cada fileira, 6 a 14; padrão 10); vento (força do vento, 0.4 a 1.6; padrão 1). Pronto quando: a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer."
+    },
+    {
+      "id": "vidro",
+      "nome": "Gotas no vidro",
+      "familia": "ambiente",
+      "segmentos": [
+        "climatização",
+        "carros",
+        "vidraçarias"
+      ],
+      "tecnologia": "JavaScript",
+      "gatilho": "contínuo",
+      "resumo": "Gotas crescem, se juntam e escorrem, abrindo caminhos limpos no vidro embaçado.",
+      "objetivo": [
+        "criar o conforto de quem está do lado de dentro",
+        "mostrar o problema que o serviço resolve"
+      ],
+      "quando_usar": "Na abertura de páginas de ar-condicionado, desembaçador, vidros ou carros.",
+      "quando_evitar": "Com textos direto sobre o vidro ou em páginas já pesadas.",
+      "parametros": {
+        "limite": "máximo de gotas, 60 a 180; padrão 130",
+        "chuva": "gotas novas por segundo, 4 a 20; padrão 11"
+      },
+      "acessibilidade": "Cena decorativa escondida do leitor de tela; o texto fica em placa opaca. Há botão de pausa e quadro parado no movimento reduzido.",
+      "custo": "alto",
+      "custo_motivo": "Junta três desenhos do tamanho da cena por quadro, com até 130 gotas.",
+      "compatibilidade": "Navegadores atuais; o desfoque não usa filtros, então funciona igual no Safari.",
+      "aceite": "gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim.",
+      "arquivo": "ambiente/vidro.html",
+      "prompt": "Aplique o efeito \"Gotas no vidro\" (acervo-referencias/efeitos/ambiente/vidro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: limite (máximo de gotas, 60 a 180; padrão 130); chuva (gotas novas por segundo, 4 a 20; padrão 11). Pronto quando: gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim."
+    }
+  ]
+}

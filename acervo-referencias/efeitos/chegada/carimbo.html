@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carimbo</title>
+<script type="application/json" id="ficha">
+{
+  "id": "carimbo",
+  "nome": "Carimbo",
+  "familia": "chegada",
+  "segmentos": ["contabilidade", "advocacia"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, toque",
+  "resumo": "O selo chega de cima, torto, bate no documento e o papel acusa o impacto.",
+  "objetivo": ["confirmar que algo foi concluído", "dar peso a uma aprovação"],
+  "quando_usar": "Depois de um envio aceito, de uma conferência pronta ou para ilustrar um serviço.",
+  "quando_evitar": "Em erros, pendências ou várias vezes na mesma tela.",
+  "parametros": {
+    "queda": "tempo até a batida, 240 a 420ms",
+    "--inclinacao": "ângulo final do selo, -4 a -14deg",
+    "--cor-tinta": "cor da tinta"
+  },
+  "acessibilidade": "O selo tem texto alternativo e o documento continua legível atrás dele.",
+  "custo": "baixo",
+  "custo_motivo": "Duas animações curtas de transform; o filtro da tinta é calculado uma vez.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.carimbo,.carimbo *{box-sizing:border-box}
+.carimbo{max-width:560px;margin:0 auto;text-align:center}
+.carimbo-papel{position:relative;padding:clamp(22px,5vw,40px);padding-bottom:150px;background:#fffdf6;color:#26302f;text-align:left;box-shadow:0 1px 0 #d6d0bd,5px 5px 0 -1px #f4efdf,5px 5px 0 0 #d6d0bd,0 16px 26px -14px #4a432f88}
+.carimbo-papel h2{margin:0;font:700 1.35rem/1.25 Georgia,serif}
+.carimbo-papel p{margin:4px 0 18px;color:#5a6462}
+.carimbo-papel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.carimbo-papel :is(th,td){padding:8px 0;border-bottom:1px solid #d9e2dc;font-weight:400;text-align:left}
+.carimbo-papel td{text-align:right}
+.carimbo-papel tfoot :is(th,td){border:0;border-top:2px solid #26302f;font-weight:700}
+.carimbo-selo{position:absolute;right:6%;bottom:18px;width:min(250px,66%);height:auto;overflow:visible;transform:rotate(var(--inclinacao,-9deg));color:var(--cor-tinta,#1d4f9c)}
+.carimbo-bater{margin-top:28px;padding:11px 20px;border:2px solid #1d4f9c;background:#fff;color:#1d4f9c;font:inherit;font-weight:600;cursor:pointer}
+.carimbo-bater:hover{background:#1d4f9c;color:#fff}
+.carimbo-selo[data-espera]{opacity:0}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Carimbo</h1><p>O selo chega de cima, torto, bate no documento e o papel acusa o impacto.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="carimbo">
+  <article class="carimbo-papel">
+    <h2>Balancete de março</h2>
+    <p>Papelaria Modelo, dados de exemplo</p>
+    <table>
+      <tbody>
+        <tr><th scope="row">Vendas</th><td>R$ 48.200,00</td></tr>
+        <tr><th scope="row">Compras</th><td>- R$ 21.350,00</td></tr>
+        <tr><th scope="row">Despesas</th><td>- R$ 14.100,00</td></tr>
+        <tr><th scope="row">Impostos</th><td>- R$ 4.820,00</td></tr>
+      </tbody>
+      <tfoot><tr><th scope="row">Resultado</th><td>R$ 7.930,00</td></tr></tfoot>
+    </table>
+    <svg class="carimbo-selo" viewBox="0 0 260 110" role="img" aria-label="Carimbo: aprovado">
+      <filter id="carimbo-borrao" x="-5%" y="-10%" width="110%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency=".055" numOctaves="2" seed="4" result="onda"/>
+        <feDisplacementMap in="SourceGraphic" in2="onda" scale="4" xChannelSelector="R" yChannelSelector="G" result="torto"/>
+        <feTurbulence type="fractalNoise" baseFrequency=".32" numOctaves="2" seed="9"/>
+        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -9 0 0 0 6.7" result="falhas"/>
+        <feComposite in="torto" in2="falhas" operator="in"/>
+      </filter>
+      <g filter="url(#carimbo-borrao)" fill="none" stroke="currentColor">
+        <rect x="6" y="6" width="248" height="98" rx="10" stroke-width="7"/>
+        <rect x="16" y="16" width="228" height="78" rx="5" stroke-width="2"/>
+        <g fill="currentColor" stroke="none" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700">
+          <text x="130" y="61" font-size="35" textLength="204" lengthAdjust="spacingAndGlyphs">APROVADO</text>
+          <text x="130" y="83" font-size="15" textLength="184">Contas conferidas</text>
+        </g>
+      </g>
+    </svg>
+  </article>
+  <button class="carimbo-bater" type="button" hidden data-teste>Carimbar de novo</button>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function carimbar(area, { queda = 320 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const papel = area.querySelector('.carimbo-papel');
+  const selo = area.querySelector('.carimbo-selo');
+  const botao = area.querySelector('.carimbo-bater');
+  let animacoes = [];
+  const cancelar = () => { animacoes.forEach((a) => a.cancel()); animacoes = []; };
+  const bater = () => {
+    cancelar();
+    const fim = getComputedStyle(selo).transform;
+    const descida = selo.animate([
+      { opacity: 0, transform: 'translate(-32%,-190px) rotate(-31deg) scale(1.65)' },
+      { opacity: 1, offset: 0.35 },
+      { opacity: 1, transform: `${fim} scale(.95)` },
+    ], { duration: queda, easing: 'cubic-bezier(.6,0,.9,.5)' });
+    animacoes.push(descida);
+    descida.onfinish = () => animacoes.push(
+      selo.animate([{ transform: `${fim} scale(.95)` }, { transform: `${fim} scale(1.02)` }, { transform: fim }], { duration: 260, easing: 'ease-out' }),
+      papel.animate([
+        { transform: 'none' },
+        { transform: 'translateY(9px) rotate(.9deg) scale(.992)', offset: 0.18 },
+        { transform: 'translateY(-3px) rotate(-.35deg)', offset: 0.5 },
+        { transform: 'translateY(1px) rotate(.1deg)', offset: 0.76 },
+        { transform: 'none' },
+      ], { duration: 520, easing: 'ease-out' }),
+    );
+  };
+  botao.hidden = false;
+  botao.addEventListener('click', bater);
+  const parar = observarEntrada([selo], bater);
+  return () => {
+    parar();
+    cancelar();
+    botao.hidden = true;
+    botao.removeEventListener('click', bater);
+  };
+}
+</script>
+<script id="uso">
+window.parar = carimbar(document.querySelector('.carimbo'));
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pasta de dúvidas</title>
+<script type="application/json" id="ficha">
+{
+  "id": "pasta-de-duvidas",
+  "nome": "Pasta de dúvidas",
+  "familia": "arrumacao",
+  "segmentos": ["qualquer segmento"],
+  "tecnologia": "CSS",
+  "gatilho": "toque",
+  "resumo": "Perguntas guardadas como fichas numa pasta: tocar em uma puxa a ficha e mostra a resposta.",
+  "objetivo": ["responder dúvidas sem ocupar a página toda", "deixar a lista de perguntas fácil de percorrer"],
+  "quando_usar": "Em listas de 4 a 8 perguntas frequentes, com respostas de até dois parágrafos.",
+  "quando_evitar": "Quando todos precisam ler tudo, como em regras de contrato: deixe o texto aberto.",
+  "parametros": {
+    "--subida": "quanto a ficha sobe ao abrir, 6 a 14px; padrão 10px",
+    "--tempo": "duração da abertura, 250 a 500ms; padrão 380ms",
+    "--aba": "posição da aba de cada ficha, 0 a 60%"
+  },
+  "acessibilidade": "Usa details e summary nativos: teclado, leitor de tela e busca na página funcionam sem código.",
+  "custo": "baixo",
+  "custo_motivo": "Só CSS; a altura anima apenas na ficha tocada.",
+  "compatibilidade": "Navegadores atuais; onde a altura automática não anima, a resposta aparece de uma vez.",
+  "aceite": "cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.pasta,.pasta *{box-sizing:border-box}
+.pasta{--subida:10px;--tempo:380ms;position:relative;max-width:680px;margin:34px auto 0;padding:54px 18px 0;background:#b98a4e;border-radius:0 8px 6px 6px;color:#2b2318;font:16px/1.55 "Trebuchet MS","Segoe UI",sans-serif}
+.pasta::before{content:"";position:absolute;left:0;bottom:calc(100% - 1px);width:min(250px,64%);height:34px;background:#b98a4e;clip-path:polygon(0 0,86% 0,100% 100%,0 100%);border-radius:8px 0 0 0}
+.pasta h2{position:absolute;left:18px;top:-27px;margin:0;font-size:1.05rem;line-height:1.3}
+.pasta details{position:relative;margin-top:-36px;padding-top:22px;filter:drop-shadow(0 -1px 2px rgb(60 35 5/.28))}
+.pasta details::before{content:"";position:absolute;top:0;left:var(--aba,0%);width:128px;height:23px;background:var(--cor,#fdf6e3);clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 100%,0 100%)}
+.pasta summary{position:relative;display:flex;justify-content:space-between;gap:16px;align-items:center;min-height:56px;padding:12px 18px;background:var(--cor,#fdf6e3);border-bottom:2px solid #b4412c;font-weight:700;cursor:pointer;list-style:none}
+.pasta summary::-webkit-details-marker{display:none}
+.pasta summary small{position:absolute;top:-19px;left:calc(var(--aba,0%) + 12px);width:104px;text-align:center;font-size:.74rem;line-height:1.3;font-weight:400;color:#54452f}
+.pasta summary::after{content:"";flex:none;width:12px;height:12px;margin:0 4px;border:solid #b4412c;border-width:0 3px 3px 0;transform:translateY(-3px) rotate(45deg)}
+.pasta details[open] summary::after{transform:translateY(3px) rotate(225deg)}
+.pasta summary:focus-visible{outline:3px solid #14405c;outline-offset:-5px}
+.pasta-resposta{padding:15px 18px 52px;background:repeating-linear-gradient(transparent 0 27px,#cfdce3 27px 28px) 0 11px var(--cor,#fdf6e3);line-height:28px}
+.pasta-resposta p{margin:0;max-width:60ch}
+.pasta details:not([open]){padding-bottom:40px}
+.pasta details:not([open])::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:var(--cor,#fdf6e3)}
+.pasta-bolso{position:relative;margin:-14px -18px 0;padding:16px 18px 18px;background:#cf9f60;border-top:1px solid #e6bf87;border-radius:26px 26px 6px 6px;box-shadow:0 -3px 6px rgb(60 35 5/.3)}
+.pasta-bolso p{margin:0}
+.pasta-bolso a{color:#2b2318;font-weight:700}
+@media (prefers-reduced-motion:no-preference){
+  .pasta{interpolate-size:allow-keywords}
+  .pasta details{transition:transform var(--tempo) cubic-bezier(.3,1.4,.5,1)}
+  .pasta details[open]{transform:translateY(calc(var(--subida)*-1))}
+  .pasta summary::after{transition:transform var(--tempo)}
+  .pasta details::details-content{height:0;overflow:clip;transition:height var(--tempo) cubic-bezier(.3,0,.2,1),content-visibility var(--tempo) allow-discrete}
+  .pasta details[open]::details-content{height:auto}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Pasta de dúvidas</h1><p>Perguntas guardadas como fichas numa pasta: tocar em uma puxa a ficha e mostra a resposta.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="pasta" aria-labelledby="pasta-titulo">
+  <h2 id="pasta-titulo">Dúvidas do ateliê</h2>
+  <details style="--aba:0%;--cor:#fdf6e3"><summary data-teste><small>Primeira aula</small>Preciso saber modelar para começar?</summary>
+    <div class="pasta-resposta"><p>Não. A primeira aula é para quem nunca tocou em argila: você sai com uma tigela pronta para secar.</p></div></details>
+  <details style="--aba:24%;--cor:#e9f0df"><summary><small>Material</small>O que está incluído na mensalidade?</summary>
+    <div class="pasta-resposta"><p>Argila, esmaltes, ferramentas e duas queimas por mês. Traga só um avental e uma toalha.</p></div></details>
+  <details style="--aba:44%;--cor:#fbe6d6"><summary><small>Faltas</small>Posso repor uma aula perdida?</summary>
+    <div class="pasta-resposta"><p>Sim, em até 30 dias. Avise até a véspera e escolha outra turma com vaga.</p></div></details>
+  <details style="--aba:8%;--cor:#e2ecef"><summary><small>Entrega</small>Quando levo minhas peças para casa?</summary>
+    <div class="pasta-resposta"><p>Em cerca de três semanas. É o tempo de secar, fazer a primeira queima, esmaltar e queimar de novo.</p></div></details>
+  <div class="pasta-bolso"><p>Não achou a sua? <a href="#pasta-titulo">Pergunte ao ateliê</a></p></div>
+</section>
+<!-- /efeito:html -->
+</main>
+</body>
+</html>

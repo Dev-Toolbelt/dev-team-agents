@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elevador</title>
+<script type="application/json" id="ficha">
+{
+  "id": "elevador",
+  "nome": "Elevador",
+  "familia": "percurso",
+  "segmentos": ["condomínios", "imobiliárias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "Uma cabine desce pelo painel lateral enquanto a página rola, e os botões levam a cada andar.",
+  "objetivo": ["orientar em uma página longa", "apresentar os espaços de um prédio"],
+  "quando_usar": "Em páginas com três a sete seções que correspondam a andares ou níveis.",
+  "quando_evitar": "Em páginas curtas ou quando o menu principal já fica fixo na lateral.",
+  "parametros": {
+    "--passo": "distância entre botões, 48 a 64px",
+    "viagem": "parte da seção em que a cabine se move, 0.2 a 0.6; padrão 0.4",
+    "chegada": "altura da tela em que o andar conta como atual, 0.3 a 0.6; padrão 0.45"
+  },
+  "acessibilidade": "Os botões são links em uma navegação com nome, funcionam sem JavaScript e o andar atual recebe aria-current. A cabine é decorativa.",
+  "custo": "baixo",
+  "custo_motivo": "Três transforms atualizados só durante a rolagem.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+  "aceite": "a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.elevador,.elevador *{box-sizing:border-box}
+.elevador{--passo:58px;display:grid;grid-template-columns:112px minmax(0,1fr);gap:clamp(14px,5vw,56px);color:#26292c;font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+.elevador-painel{position:sticky;top:20px;align-self:start;padding:10px;background:linear-gradient(100deg,#d9dbd9,#f1f2f0 40%,#c9cccb);border:1px solid #8f9594;border-radius:5px;box-shadow:inset 0 0 0 3px #ffffff66,0 6px 14px -8px #0007}
+.elevador-visor{margin:0 0 10px;padding:5px 0 7px;background:#1b1512;color:#ffb347;font:700 1.55rem/1.1 Consolas,"Courier New",monospace;text-align:center;border-radius:3px}
+.elevador-visor[hidden]{display:none}
+.elevador-poco{position:relative;display:grid;grid-template-columns:34px 1fr;gap:0 10px}
+.elevador-poco ol{grid-column:2;margin:0;padding:0;list-style:none}
+.elevador-poco li{height:var(--passo);display:grid;place-items:center}
+.elevador-poco a{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fbfbf9;border:3px solid #7e8584;color:#26292c;font-weight:700;text-decoration:none;box-shadow:0 2px 3px #0004}
+.elevador-poco a:hover{border-color:#26292c}
+.elevador-poco a:active{transform:translateY(1px);box-shadow:none}
+.elevador-poco a[aria-current]{border-color:#c96a00;background:#ffe9c4}
+.elevador-poco a:focus-visible{outline:3px solid #26292c;outline-offset:2px}
+.elevador-trilho{position:relative;grid-row:1;background:repeating-linear-gradient(#0000 0 calc(var(--passo) - 2px),#8e8478 0 var(--passo)),linear-gradient(90deg,#3a3530,#5a534c 50%,#3a3530);border-radius:2px;overflow:hidden}
+.elevador-cabine{position:absolute;left:3px;right:3px;top:5px;height:calc(var(--passo) - 12px);background:linear-gradient(#ffe9b8,#f0c774);overflow:hidden;transform:translateY(calc(var(--andar,0)*var(--passo)))}
+.elevador-cabine::before,.elevador-cabine::after{content:"";position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(90deg,#9aa3a3,#dfe3e2);border:1px solid #5d6665;transform:translateX(calc(var(--lado)*var(--abertas,0)*82%))}
+.elevador-cabine::before{left:0;--lado:-1}
+.elevador-cabine::after{right:0;--lado:1}
+.elevador-cabo{position:absolute;left:50%;top:0;width:2px;height:100%;margin-left:-1px;background:#c9c2b8;transform-origin:0 0;transform:translateY(calc(-100% + var(--andar,0)*var(--passo) + 6px))}
+.elevador-andar{min-height:76vh;padding:6px 0 40px;scroll-margin-top:20px}
+.elevador-andar+.elevador-andar{border-top:7px solid #8e8478;padding-top:26px}
+.elevador-andar:focus{outline:none}
+.elevador-andar h2{margin:0 0 6px;font:400 clamp(1.55rem,6vw,2.3rem)/1.15 Georgia,"Times New Roman",serif}
+.elevador-andar p{margin:0 0 16px;max-width:50ch}
+.elevador-andar svg{display:block;width:100%;height:auto;aspect-ratio:600/300}
+@media (max-width:560px){.elevador{grid-template-columns:74px minmax(0,1fr)}.elevador-painel{padding:6px}.elevador-poco{grid-template-columns:14px 1fr;gap:0 4px}.elevador-cabine{left:1px;right:1px}.elevador-visor{font-size:1.25rem}.elevador-andar{padding-bottom:64px}.elevador-andar svg{aspect-ratio:600/380}}
+@media (max-height:420px){.elevador{--passo:46px}.elevador-visor{display:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Elevador</h1><p>Uma cabine desce pelo painel lateral enquanto a página rola, e os botões levam a cada andar.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="elevador">
+  <nav class="elevador-painel" aria-label="Andares">
+    <p class="elevador-visor" aria-hidden="true" hidden></p>
+    <div class="elevador-poco">
+      <div class="elevador-trilho" aria-hidden="true"><i class="elevador-cabo"></i><i class="elevador-cabine"></i></div>
+      <ol>
+        <li><a href="#andar-cobertura" data-visor="C" aria-label="Cobertura">C</a></li>
+        <li><a href="#andar-tipo" data-visor="5" aria-label="5º andar, apartamentos">5</a></li>
+        <li><a href="#andar-lazer" data-visor="1" aria-label="1º andar, lazer">1</a></li>
+        <li><a href="#andar-terreo" data-visor="T" aria-label="Térreo">T</a></li>
+        <li><a href="#andar-garagem" data-visor="G" aria-label="Garagem">G</a></li>
+      </ol>
+    </div>
+  </nav>
+  <div class="elevador-andares">
+    <section class="elevador-andar" id="andar-cobertura" tabindex="-1">
+      <h2>Cobertura</h2><p>Horta coletiva, varal ao sol e a melhor vista do bairro. Aberta das 7h às 21h.</p>
+      <svg viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#a9d0dc" d="M0 0h600v300H0z"/><circle cx="470" cy="80" r="34" fill="#f8d47a"/><path fill="#7fa9b5" d="M0 190h60v-40h50v60h60v-80h46v70h70v-40h60v50h70v-70h50v50h60v-30h74v130H0z"/><path fill="#c8b79c" d="M0 230h600v70H0z"/><path fill="#8c5a34" d="M60 200h150v36H60zM250 200h150v36H250z"/><path fill="#4b7c46" d="M70 200q6-34 14 0 8-42 18 0 8-30 16 0 10-40 20 0 8-34 18 0 10-40 20 0 8-28 16 0zM262 200q8-44 18 0 10-34 18 0 8-40 20 0 8-30 16 0 10-44 20 0 8-30 18 0z"/><path fill="none" stroke="#26292c" stroke-width="3" d="M440 240V130M570 240V130M440 136q65 16 130 0"/><path fill="#fff" d="M456 140h34v52h-34z"/><path fill="#c96a00" d="M500 143h22v36h-22z"/><path fill="#2f5f73" d="M530 142h28v46h-28z"/></svg>
+    </section>
+    <section class="elevador-andar" id="andar-tipo" tabindex="-1">
+      <h2>5º andar</h2><p>Quatro apartamentos por andar, todos com varanda e ventilação dos dois lados.</p>
+      <svg viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#e7d8c0" d="M0 0h600v300H0z"/><path fill="#b98f63" d="M0 240h600v60H0z"/><path fill="#5d3f2a" d="M70 70h100v170H70zM430 70h100v170H430z"/><path fill="#7b5539" d="M82 82h76v66H82zM82 160h76v68H82zM442 82h76v66h-76zM442 160h76v68h-76z"/><circle cx="160" cy="156" r="5" fill="#f0c774"/><circle cx="440" cy="156" r="5" fill="#f0c774"/><path fill="#fff" d="M98 44h44v18H98zM458 44h44v18h-44z"/><path fill="#a9d0dc" d="M240 60h120v120H240z"/><path fill="none" stroke="#fff" stroke-width="8" d="M240 60h120v120H240zM300 60v120"/><path fill="#b9573a" d="M275 214h50l-7 40h-36z"/><path fill="#4b7c46" d="M300 214q-46-20-40-56 34 8 40 40 6-40 42-48 4 46-42 64z"/><path fill="#8a7a62" d="M66 244h108v10H66zM426 244h108v10H426z"/></svg>
+    </section>
+    <section class="elevador-andar" id="andar-lazer" tabindex="-1">
+      <h2>1º andar</h2><p>Piscina de 20 metros, sala de jogos e uma cozinha para receber amigos.</p>
+      <svg viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#d6e6df" d="M0 0h600v300H0z"/><path fill="#d8c3a0" d="M0 170h600v130H0z"/><path fill="#3c93a8" d="M130 200h360l70 80H60z"/><path fill="none" stroke="#9fd4dc" stroke-width="4" d="M180 222q20-8 40 0t40 0 40 0M280 256q20-8 40 0t40 0 40 0"/><path fill="none" stroke="#fff" stroke-width="6" d="M130 200h360l70 80H60z"/><path fill="#c96a00" d="M60 96h150l-75-46z"/><path fill="#fff" d="M110 96h50l-25-46z"/><path stroke="#26292c" stroke-width="5" d="M135 60v130"/><path fill="none" stroke="#7b5539" stroke-width="8" d="M90 186h70l26-34"/><path fill="#4b7c46" d="M470 170q-30-70 0-120 32 50 0 120zM510 170q-20-50 6-90 22 42-6 90zM540 170q-14-70 20-110 16 60-20 110z"/></svg>
+    </section>
+    <section class="elevador-andar" id="andar-terreo" tabindex="-1">
+      <h2>Térreo</h2><p>Portaria 24 horas, sala de encomendas com armários e bicicletário para 60 bicicletas.</p>
+      <svg viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#efe9dd" d="M0 0h600v300H0z"/><path fill="#a9a297" d="M0 240h600v60H0z"/><path fill="#a9d0dc" d="M40 50h180v190H40z"/><path fill="none" stroke="#26292c" stroke-width="7" d="M40 50h180v190H40zM130 50v190"/><path fill="#8c5a34" d="M270 160h190v80H270z"/><path fill="#6b4224" d="M260 150h210v14H260z"/><path fill="#26292c" d="M380 112h54v34h-54zM402 146h10v6h-10z"/><circle cx="318" cy="112" r="16" fill="#8a5a3c"/><path fill="#2f5f73" d="M290 150q0-22 28-22t28 22z"/><path fill="#c96a00" d="M500 60h70v180h-70z"/><path fill="#ffe9c4" d="M508 68h54v36h-54zM508 112h25v36h-25zM537 112h25v36h-25zM508 156h54v36h-54zM508 200h54v32h-54z"/><path fill="#ffe08a" d="M300 40h120l-14 22h-92z"/></svg>
+    </section>
+    <section class="elevador-andar" id="andar-garagem" tabindex="-1">
+      <h2>Garagem</h2><p>Uma vaga por apartamento e quatro tomadas para carros elétricos, com medição individual.</p>
+      <svg viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#bfc3c1" d="M0 0h600v300H0z"/><path fill="#6d7372" d="M0 210h600v90H0z"/><path fill="#929896" d="M50 0h50v230H50zM500 0h50v230h-50z"/><path fill="#f2b53a" d="M50 150h50v18H50zM50 186h50v18H50zM500 150h50v18h-50zM500 186h50v18h-50z"/><path fill="#26292c" d="M50 168h50v18H50zM500 168h50v18h-50z"/><path stroke="#fff" stroke-width="6" d="M130 300l40-80M470 300l-40-80"/><path fill="#b9573a" d="M190 190q4-14 22-16l28-32q8-8 22-8h78q14 0 22 8l28 32q18 2 20 16v36H190z"/><path fill="#cfe5ea" d="M232 172l20-24q4-6 14-6h30v30zM304 142h34q10 0 14 6l18 24h-66z"/><circle cx="238" cy="228" r="20" fill="#26292c"/><circle cx="362" cy="228" r="20" fill="#26292c"/><circle cx="238" cy="228" r="8" fill="#c9cccb"/><circle cx="362" cy="228" r="8" fill="#c9cccb"/><path fill="#fff" d="M440 90h34v70h-34z"/><path fill="#4b7c46" d="M460 98l-14 26h10l-4 24 16-30h-10z"/><path fill="none" stroke="#26292c" stroke-width="5" d="M457 160q0 40-46 36"/></svg>
+    </section>
+  </div>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+function ligarElevador(raiz, { viagem = 0.4, chegada = 0.45 } = {}) {
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const visor = raiz.querySelector('.elevador-visor');
+  const poco = raiz.querySelector('.elevador-poco');
+  const botoes = [...poco.querySelectorAll('a')];
+  const andares = botoes.map((botao) => raiz.querySelector(botao.hash));
+  visor.hidden = false;
+  const parar = progressoDaRolagem(raiz, () => {
+    const resta = document.documentElement.scrollHeight - innerHeight - scrollY;
+    const linha = innerHeight * chegada + Math.max(0, innerHeight * (1 - chegada) - resta);
+    const caixas = andares.map((andar) => andar.getBoundingClientRect());
+    const i = Math.max(0, caixas.findLastIndex((caixa) => caixa.top <= linha));
+    /* A cabine espera no andar e só viaja no trecho final da seção. */
+    const lido = Math.min(1, Math.max(0, (linha - caixas[i].top) / caixas[i].height));
+    const t = i === andares.length - 1 ? 0 : Math.max(0, (lido - 1 + viagem) / viagem);
+    const andar = calmo ? i : i + t * t * (3 - 2 * t);
+    const proximo = Math.round(andar);
+    poco.style.setProperty('--andar', andar.toFixed(3));
+    poco.style.setProperty('--abertas', Math.max(0, 1 - Math.abs(andar - proximo) * 7).toFixed(2));
+    visor.textContent = botoes[proximo].dataset.visor + (andar > i && !calmo ? '↓' : '');
+    botoes.forEach((botao, k) => { if (k === proximo) botao.setAttribute('aria-current', 'location'); else botao.removeAttribute('aria-current'); });
+  });
+  const aoClicar = (e) => {
+    const i = botoes.indexOf(e.target.closest('a'));
+    if (i < 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    history.replaceState(null, '', botoes[i].hash);
+    andares[i].focus({ preventScroll: true });
+    andares[i].scrollIntoView({ behavior: calmo ? 'instant' : 'smooth' });
+  };
+  poco.addEventListener('click', aoClicar);
+  return () => {
+    parar();
+    poco.removeEventListener('click', aoClicar);
+    poco.removeAttribute('style');
+    visor.hidden = true;
+    visor.textContent = '';
+    botoes.forEach((botao) => botao.removeAttribute('aria-current'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = ligarElevador(document.querySelector('.elevador'));
+</script>
+</body>
+</html>

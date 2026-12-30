@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rede de sensores</title>
+<script type="application/json" id="ficha">
+{
+  "id": "sensores",
+  "nome": "Rede de sensores",
+  "familia": "ambiente",
+  "segmentos": ["segurança eletrônica", "automação"],
+  "tecnologia": "JavaScript",
+  "gatilho": "contínuo, ponteiro",
+  "resumo": "Numa planta da casa, sinais correm pelos cabos até a central e os sensores próximos acendem.",
+  "objetivo": ["explicar a proteção por zonas", "mostrar que tudo conversa com a central"],
+  "quando_usar": "Ao lado do texto que apresenta o sistema de alarme ou automação.",
+  "quando_evitar": "Como mapa real de um cliente: é uma ilustração e não deve expor plantas verdadeiras.",
+  "parametros": {
+    "alcance": "distância em px para acender um sensor, 60 a 140; padrão 95",
+    "velocidade": "ritmo dos sinais em px por segundo, 40 a 120; padrão 70"
+  },
+  "acessibilidade": "Planta decorativa; o texto ao lado diz o mesmo. Há botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "baixo",
+  "custo_motivo": "Poucas linhas e nove sinais por quadro.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.sensores,.sensores *{box-sizing:border-box}
+.sensores [hidden]{display:none!important}
+.sensores{position:relative;isolation:isolate;min-height:470px;padding:clamp(22px,4vw,42px);background:#d5e0e8;color:#12283c;font:16px/1.5 Bahnschrift,"DIN Alternate","Roboto Condensed","Segoe UI",sans-serif}
+.sensores canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.sensores-texto{width:33%}
+.sensores h2{margin:0;font-size:clamp(1.6rem,3.6vw,2.3rem);font-weight:600;line-height:1.1}
+.sensores p{margin:14px 0 0}
+.sensores ul{margin:16px 0 0;padding:0;list-style:none}
+.sensores li{padding:8px 0;border-top:1px solid #8199ab}
+.sensores button{min-height:44px;margin-top:14px;padding:0 16px;border:1.5px solid #12283c;background:none;color:inherit;font:inherit;cursor:pointer}
+.sensores button:focus-visible{outline:3px solid #b8430f;outline-offset:3px}
+@media (max-width:680px){.sensores{padding-bottom:calc(66vw + 34px)}.sensores-texto{width:auto}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Rede de sensores</h1><p>Numa planta da casa, sinais correm pelos cabos até a central e os sensores próximos acendem.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="sensores" aria-labelledby="sensores-titulo">
+  <canvas aria-hidden="true"></canvas>
+  <div class="sensores-texto">
+    <h2 id="sensores-titulo">Cada porta tem quem cuide dela</h2>
+    <p>Nove sensores, uma central e aviso no celular em segundos.</p>
+    <ul><li>Portas e janelas</li><li>Presença nos cômodos</li><li>Fumaça na cozinha</li></ul>
+    <button type="button" hidden>Pausar movimento</button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function ligarSensores(raiz, { alcance = 95, velocidade = 70 } = {}) {
+  const botao = raiz.querySelector('button');
+  const texto = raiz.querySelector('.sensores-texto');
+  /* Planta em unidades de 0 a 100 por 0 a 66. A central fica em 50,34. */
+  const paredes = [[4, 4, 96, 4], [96, 4, 96, 62], [96, 62, 58, 62], [48, 62, 4, 62], [4, 62, 4, 4], [38, 4, 38, 18], [38, 26, 38, 40], [4, 30, 26, 30], [34, 30, 38, 30], [66, 4, 66, 12], [66, 20, 66, 30], [66, 30, 82, 30], [90, 30, 96, 30], [38, 40, 38, 48], [38, 56, 38, 62], [68, 62, 68, 52], [68, 44, 68, 38], [68, 38, 96, 38]];
+  const comodos = [['Quarto', 20, 18], ['Sala', 59, 14], ['Cozinha', 81, 18], ['Escritório', 20, 48], ['Garagem', 83, 52]];
+  const sensores = [
+    [[10, 8], [10, 24], [50, 24], [50, 34]], [[4, 20], [14, 20], [14, 24], [50, 24], [50, 34]], [[52, 6], [52, 24], [50, 24], [50, 34]],
+    [[90, 8], [90, 25], [72, 25], [72, 34], [50, 34]], [[72, 8], [72, 34], [50, 34]], [[53, 61], [53, 46], [50, 46], [50, 34]],
+    [[8, 57], [8, 44], [50, 44], [50, 34]], [[32, 57], [32, 44], [50, 44], [50, 34]], [[91, 58], [91, 42], [62, 42], [62, 34], [50, 34]],
+  ].map((rota, i) => ({ rota, brilho: 0, fase: (i * 0.37) % 1 }));
+  let ctx, w = 0, h = 0, k = 1, ox = 0, oy = 0, hora = 0;
+  const mao = { x: -999, y: -999 };
+  const px = ([x, y]) => [ox + x * k, oy + y * k];
+
+  const encaixar = () => {
+    /* A planta ocupa o espaço que o texto deixa: ao lado ou embaixo. */
+    const estreita = texto.offsetWidth > w * 0.6;
+    const x0 = estreita ? 12 : texto.offsetLeft + texto.offsetWidth + 24;
+    const y0 = estreita ? texto.offsetTop + texto.offsetHeight + 12 : 20;
+    k = Math.min((w - x0 - 12) / 100, (h - y0 - 12) / 66);
+    ox = x0 + (w - x0 - 12 - k * 100) / 2;
+    oy = y0 + (h - y0 - 12 - k * 66) / 2;
+    for (const s of sensores) {
+      s.pontos = s.rota.map(px);
+      s.trechos = s.pontos.slice(1).map((p, i) => Math.hypot(p[0] - s.pontos[i][0], p[1] - s.pontos[i][1]));
+      s.total = s.trechos.reduce((a, b) => a + b, 0);
+    }
+  };
+  const noCaminho = (s, d) => {
+    let i = 0;
+    while (i < s.trechos.length - 1 && d > s.trechos[i]) d -= s.trechos[i++];
+    const f = Math.min(1, Math.max(0, d / s.trechos[i])), [a, b] = [s.pontos[i], s.pontos[i + 1]];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  const linha = (pontos) => { ctx.beginPath(); pontos.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke(); };
+  const bola = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+
+  const desenhar = () => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#e8eff3';
+    ctx.fillRect(...px([4, 4]), 92 * k, 58 * k);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = '#7f9bb0';
+    ctx.lineWidth = 1.5;
+    sensores.forEach((s) => linha(s.pontos));
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = '#12283c';
+    ctx.lineWidth = Math.max(3, k * 0.85);
+    paredes.forEach(([a, b, c, d]) => linha([px([a, b]), px([c, d])]));
+    ctx.fillStyle = '#3f5b70';
+    ctx.font = `${Math.max(10, k * 2.3)}px Bahnschrift, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    comodos.forEach(([nome, x, y]) => ctx.fillText(nome, ...px([x, y])));
+
+    let chegada = 0;
+    for (const s of sensores) {
+      const d = ((hora * velocidade) / s.total + s.fase) % 1.35 * s.total;
+      if (d < s.total) {
+        ctx.fillStyle = '#c4490f';
+        for (let i = 0; i < 6; i++) if (d - i * 4 > 0) { ctx.globalAlpha = 1 - i / 6; bola(...noCaminho(s, d - i * 4), 3.6 - i * 0.4); }
+        ctx.globalAlpha = 1;
+      } else chegada = Math.max(chegada, 1 - (d - s.total) / 24);
+      const [x, y] = s.pontos[0];
+      if (s.brilho > 0.01) {
+        ctx.fillStyle = `rgb(226 120 30/${0.28 * s.brilho})`;
+        bola(x, y, 10 + 18 * s.brilho);
+      }
+      ctx.fillStyle = '#e8eff3';
+      ctx.strokeStyle = s.brilho > 0.5 ? '#c4490f' : '#12283c';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = s.brilho > 0.5 ? '#c4490f' : '#55738a';
+      bola(x, y, 3);
+    }
+    const [cx, cy] = px([50, 34]), lado = Math.max(22, k * 5.5);
+    ctx.fillStyle = '#12283c';
+    ctx.fillRect(cx - lado / 2 - chegada * 2, cy - lado / 2 - chegada * 2, lado + chegada * 4, lado + chegada * 4);
+    ctx.fillStyle = '#d5e0e8';
+    ctx.fillRect(cx - lado * 0.3, cy - lado * 0.28, lado * 0.6, lado * 0.28);
+    ctx.fillStyle = chegada > 0.1 ? '#ff9a4a' : '#7f9bb0';
+    bola(cx, cy + lado * 0.24, lado * 0.1);
+  };
+  const passo = (dt) => {
+    hora += dt;
+    for (const s of sensores) {
+      const perto = Math.hypot(s.pontos[0][0] - mao.x, s.pontos[0][1] - mao.y) < alcance ? 1 : 0;
+      s.brilho += (perto - s.brilho) * Math.min(1, dt * 7);
+    }
+    desenhar();
+  };
+
+  const seguir = (e) => { const r = raiz.getBoundingClientRect(); mao.x = e.clientX - r.x; mao.y = e.clientY - r.y; };
+  const largar = () => { mao.x = mao.y = -999; };
+  raiz.addEventListener('pointermove', seguir);
+  raiz.addEventListener('pointerdown', seguir);
+  raiz.addEventListener('pointerleave', largar);
+  botao.hidden = botao.disabled = false;
+  botao.style.visibility = '';
+  botao.textContent = 'Pausar movimento';
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduzido) botao.hidden = true; /* Antes de medir o texto. */
+  const pararTela = prepararTela(raiz.querySelector('canvas'), (c, largura, altura) => {
+    ctx = c; w = largura; h = altura;
+    encaixar();
+    desenhar();
+  });
+  const pararCiclo = criarCiclo(raiz, passo, botao);
+  return () => {
+    pararCiclo();
+    pararTela();
+    raiz.removeEventListener('pointermove', seguir);
+    raiz.removeEventListener('pointerdown', seguir);
+    raiz.removeEventListener('pointerleave', largar);
+    botao.style.visibility = 'hidden'; /* Mantém o lugar: a planta desenhada não se desencontra do texto. */
+    botao.disabled = true;
+  };
+}
+</script>
+<script id="uso">
+window.parar = ligarSensores(document.querySelector('.sensores'));
+</script>
+</body>
+</html>

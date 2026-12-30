@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ficha em etapas</title>
+<script type="application/json" id="ficha">
+{
+  "id": "ficha-em-etapas",
+  "nome": "Ficha em etapas",
+  "familia": "arrumacao",
+  "segmentos": ["clínicas", "consultórios", "orçamentos"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque, controle",
+  "resumo": "O formulário vira três folhas que passam para a frente ou para trás conforme a pessoa avança.",
+  "objetivo": ["tornar um cadastro longo mais leve", "mostrar em que ponto a pessoa está"],
+  "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros.",
+  "quando_evitar": "Com menos de 5 campos: uma folha só é mais rápida.",
+  "parametros": {
+    "duracao": "tempo da passagem em ms, 280 a 500; padrão 380",
+    "aoEnviar": "função que recebe os dados no fim"
+  },
+  "acessibilidade": "Sem JavaScript é um formulário comum. O foco vai ao título de cada etapa e os erros ficam ligados ao campo.",
+  "custo": "baixo",
+  "custo_motivo": "Duas folhas animadas com transform por passagem.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.etapas,.etapas *{box-sizing:border-box}
+.etapas [hidden]{display:none!important}
+.etapas{--cor-etapa:var(--marca-etapas,#0f5e73);position:relative;max-width:600px;margin:0 auto;color:#1d2b30;font:16px/1.5 Tahoma,"Segoe UI",sans-serif}
+.etapas-passos{display:flex;gap:6px;margin:0 0 12px;padding:0;list-style:none}
+.etapas-passos li{flex:1;padding-top:8px;border-top:5px solid #aebfc4;font-size:.85rem;color:#4a5d63}
+.etapas-passos li[data-feita]{border-color:var(--cor-etapa)}
+.etapas-passos li[aria-current]{border-color:#d9783a;color:#1d2b30;font-weight:700}
+.etapas-janela{display:grid;overflow:clip;overflow-clip-margin:4px;gap:14px}
+.etapas fieldset{min-width:0;margin:0;padding:22px clamp(18px,5vw,34px) 26px;border:0;background:linear-gradient(90deg,transparent 11px,#e9b8a4 11px 12px,transparent 12px),#fff;border-bottom:1px solid #b9c9cd}
+.etapas[data-ativo] .etapas-janela{gap:0}
+.etapas[data-ativo] fieldset{grid-area:1/1}
+.etapas[data-ativo] fieldset:not([data-atual]){visibility:hidden}
+.etapas legend{float:left;width:100%;margin:0 0 16px;padding:0;font:700 1.35rem/1.25 "Palatino Linotype",Georgia,serif;color:var(--cor-etapa)}
+.etapas legend+*{clear:both}
+.etapas legend:focus{outline:none}
+.etapas legend:focus-visible{outline:2px dashed #d9783a;outline-offset:5px}
+.etapas-campo{margin:0 0 16px}
+.etapas-campo>label:not(.etapas-aceite),.etapas-rotulo{display:block;margin:0 0 5px;font-weight:700;font-size:.95rem}
+.etapas input:not([type=radio],[type=checkbox]),.etapas textarea{display:block;width:100%;min-height:46px;padding:9px 12px;border:1.5px solid #6e858c;border-radius:0;background:#f7fafa;color:inherit;font:inherit}
+.etapas textarea{min-height:92px;resize:vertical}
+.etapas :is(input,textarea,button):focus-visible{outline:3px solid #d9783a;outline-offset:1px}
+.etapas [aria-invalid=true]{border-color:#b3261e!important;background:#fdf3f1!important}
+.etapas-erro{margin:5px 0 0;color:#a3211a;font-size:.92rem}
+.etapas-opcoes{display:flex;flex-wrap:wrap;gap:4px 22px}
+.etapas-opcoes label,.etapas-aceite{display:flex;gap:9px;align-items:center;min-height:44px;cursor:pointer}
+.etapas input[type=radio],.etapas input[type=checkbox]{flex:none;width:20px;height:20px;margin:0;accent-color:var(--cor-etapa)}
+.etapas-botoes{display:flex;gap:12px;margin-top:16px}
+.etapas-botoes button{min-height:48px;padding:0 24px;border:2px solid var(--cor-etapa);background:var(--cor-etapa);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.etapas-botoes [aria-disabled=true]{opacity:.7;cursor:progress}
+.etapas-botoes [data-voltar]{background:none;color:var(--cor-etapa)}
+.etapas-botoes button:last-child{margin-left:auto}
+.etapas-fim{padding:34px clamp(18px,5vw,34px);background:#fff;border-left:6px solid var(--cor-etapa)}
+.etapas-fim p{margin:0}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Ficha em etapas</h1><p>O formulário vira três folhas que passam para a frente ou para trás conforme a pessoa avança.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<form class="etapas" action="#" method="post" aria-label="Pedido de consulta">
+  <div class="etapas-janela">
+    <fieldset>
+      <legend>Quem vai se consultar</legend>
+      <div class="etapas-campo"><label for="etapas-nome">Nome completo</label><input id="etapas-nome" name="nome" autocomplete="name" required pattern=".*\S.*" title="Escreva seu nome"></div>
+      <div class="etapas-campo"><label for="etapas-telefone">Telefone com DDD</label><input id="etapas-telefone" name="telefone" type="tel" autocomplete="tel" required pattern="\s*(\+?55[\s.\-]*)?0?\(?0?\d{2}\)?([\s.\-]*\d){8,9}\s*" title="Confira o número: DDD mais 8 ou 9 dígitos"></div>
+      <div class="etapas-campo"><label for="etapas-email">E-mail (se quiser)</label><input id="etapas-email" name="email" type="email" autocomplete="email"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Quando e com quem</legend>
+      <div class="etapas-campo" role="radiogroup" aria-labelledby="etapas-area"><span class="etapas-rotulo" id="etapas-area">Atendimento</span>
+        <div class="etapas-opcoes"><label><input type="radio" name="area" value="clínica geral" required> Clínica geral</label><label><input type="radio" name="area" value="fisioterapia"> Fisioterapia</label><label><input type="radio" name="area" value="nutrição"> Nutrição</label></div></div>
+      <div class="etapas-campo" role="radiogroup" aria-labelledby="etapas-turno"><span class="etapas-rotulo" id="etapas-turno">Melhor período</span>
+        <div class="etapas-opcoes"><label><input type="radio" name="turno" value="manhã" required> Manhã</label><label><input type="radio" name="turno" value="tarde"> Tarde</label><label><input type="radio" name="turno" value="noite"> Noite</label></div></div>
+    </fieldset>
+    <fieldset>
+      <legend>Conte o motivo</legend>
+      <div class="etapas-campo"><label for="etapas-motivo">Motivo da consulta (se quiser)</label><textarea id="etapas-motivo" name="motivo" rows="3"></textarea></div>
+      <div class="etapas-campo"><label class="etapas-aceite"><input type="checkbox" name="aceite" value="sim" required> Podem me ligar para confirmar</label></div>
+    </fieldset>
+  </div>
+  <div class="etapas-botoes"><button type="button" data-voltar hidden>Voltar</button><button type="submit" data-teste>Pedir consulta</button></div>
+</form>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function dividirEmEtapas(form, { duracao = 380, aoEnviar, mensagem = () => 'Recebemos seus dados.' } = {}) {
+  const folhas = [...form.querySelectorAll('fieldset')];
+  const janela = form.querySelector('.etapas-janela');
+  const botoes = form.querySelector('.etapas-botoes');
+  const voltar = form.querySelector('[data-voltar]');
+  const seguir = form.querySelector('[type=submit]');
+  const textoFinal = seguir.textContent;
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  const passos = document.createElement('ol');
+  passos.className = 'etapas-passos';
+  passos.setAttribute('aria-label', 'Etapas');
+  passos.append(...folhas.map((_, i) => Object.assign(document.createElement('li'), { textContent: `Etapa ${i + 1}` })));
+  const fim = document.createElement('div');
+  fim.className = 'etapas-fim';
+  fim.setAttribute('role', 'status');
+  const falha = document.createElement('p');
+  falha.className = 'etapas-erro';
+  falha.setAttribute('role', 'alert');
+  let atual = 0, animacoes = [], enviando = false, ativo = true;
+
+  const mostrar = (nova) => {
+    const antiga = atual, sentido = Math.sign(nova - antiga);
+    atual = nova;
+    folhas.forEach((f, i) => f.toggleAttribute('data-atual', i === nova));
+    [...passos.children].forEach((li, i) => {
+      li.toggleAttribute('data-feita', i < nova);
+      i === nova ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current');
+    });
+    voltar.hidden = nova === 0;
+    seguir.textContent = nova === folhas.length - 1 ? textoFinal : 'Continuar';
+    animacoes.forEach((a) => a.cancel());
+    animacoes = [];
+    if (!sentido) return;
+    if (!reduzido.matches) {
+      const opcoes = { duration: duracao, easing: 'cubic-bezier(.3,0,.1,1)' };
+      animacoes = [
+        folhas[nova].animate([{ transform: `translateX(${sentido * 102}%)` }, { transform: 'none' }], opcoes),
+        folhas[antiga].animate([{ transform: 'none', visibility: 'visible' }, { transform: `translateX(${sentido * -102}%)`, visibility: 'visible' }], opcoes),
+      ];
+    }
+    const titulo = folhas[nova].querySelector('legend');
+    titulo.focus({ preventScroll: true });
+    if (passos.getBoundingClientRect().top < 0) passos.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+
+  const limparErro = (campo) => {
+    if (!campo.hasAttribute('aria-invalid')) return;
+    form.querySelectorAll(`[name="${campo.name}"]`).forEach((c) => { c.removeAttribute('aria-invalid'); c.removeAttribute('aria-describedby'); });
+    document.getElementById(`etapas-erro-${campo.name}`)?.remove();
+  };
+  const mostrarErro = (campo) => {
+    limparErro(campo);
+    const texto = document.createElement('p');
+    texto.className = 'etapas-erro';
+    texto.id = `etapas-erro-${campo.name}`;
+    texto.textContent = !campo.validity.valueMissing ? campo.title || 'Confira o formato deste campo'
+      : campo.type === 'radio' ? 'Escolha uma opção' : campo.type === 'checkbox' ? 'Marque para podermos confirmar' : 'Preencha este campo';
+    campo.closest('.etapas-campo').append(texto);
+    form.querySelectorAll(`[name="${campo.name}"]`).forEach((c) => { c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', texto.id); });
+  };
+  const validar = () => {
+    /* Num grupo de opções, só o primeiro campo inválido conta. */
+    const vistos = new Set(), errados = [...folhas[atual].querySelectorAll(':invalid')].filter((c) => !vistos.has(c.name) && vistos.add(c.name));
+    errados.forEach(mostrarErro);
+    errados[0]?.focus();
+    return !errados.length;
+  };
+  /* Um único botão de envio: Enter em qualquer campo passa por aqui. */
+  const avancar = async (e) => {
+    e.preventDefault();
+    if (enviando || !validar()) return;
+    if (atual < folhas.length - 1) return mostrar(atual + 1);
+    const dados = Object.fromEntries(new FormData(form));
+    falha.remove();
+    enviando = true;
+    seguir.setAttribute('aria-disabled', 'true');
+    seguir.textContent = 'Enviando…';
+    let deuErro = false;
+    try { await aoEnviar?.(dados); } catch { deuErro = true; }
+    enviando = false;
+    seguir.removeAttribute('aria-disabled');
+    seguir.textContent = textoFinal;
+    if (!ativo) return;
+    if (deuErro) {
+      falha.textContent = 'Não foi possível enviar. Seus dados continuam aqui; tente de novo.';
+      folhas[atual].append(falha);
+      return;
+    }
+    janela.hidden = botoes.hidden = true;
+    passos.replaceWith(fim);
+    const recado = document.createElement('p');
+    recado.textContent = mensagem(dados);
+    fim.append(recado);
+    fim.tabIndex = -1;
+    fim.focus({ preventScroll: true });
+  };
+  const recuar = () => mostrar(atual - 1);
+  const corrigir = ({ target }) => { if (target.validity?.valid) limparErro(target); };
+
+  form.noValidate = true;
+  form.setAttribute('data-ativo', '');
+  form.prepend(passos);
+  folhas.forEach((f) => { f.querySelector('legend').tabIndex = -1; });
+  mostrar(0);
+  form.addEventListener('submit', avancar);
+  form.addEventListener('input', corrigir);
+  voltar.addEventListener('click', recuar);
+  return () => {
+    ativo = false;
+    falha.remove();
+    form.removeEventListener('submit', avancar);
+    if (form.contains(document.activeElement)) document.activeElement.blur();
+    form.removeEventListener('input', corrigir);
+    voltar.removeEventListener('click', recuar);
+    animacoes.forEach((a) => a.cancel());
+    form.querySelectorAll('[aria-invalid]').forEach(limparErro);
+    passos.remove();
+    fim.remove();
+    folhas.forEach((f) => { f.removeAttribute('data-atual'); f.querySelector('legend').removeAttribute('tabindex'); });
+    form.noValidate = janela.hidden = botoes.hidden = false;
+    voltar.hidden = true;
+    seguir.textContent = textoFinal;
+    form.removeAttribute('data-ativo');
+  };
+}
+</script>
+<script id="uso">
+window.parar = dividirEmEtapas(document.querySelector('.etapas'), {
+  /* No site real, passe também aoEnviar: (dados) => fetch(...) e rejeite se a resposta falhar. */
+  mensagem: ({ nome, turno }) => `Pedido anotado, ${nome.trim().split(' ')[0]}. Ligaremos no período da ${turno} para confirmar. Exemplo: nada foi enviado.`,
+});
+</script>
+</body>
+</html>

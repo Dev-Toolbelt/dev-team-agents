@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obra em andamento</title>
+<script type="application/json" id="ficha">
+{
+  "id": "obra",
+  "nome": "Obra em andamento",
+  "familia": "percurso",
+  "segmentos": ["construtoras", "engenharia"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "A rolagem ergue um prédio inteiro, da fundação ao telhado, com a etapa atual marcada ao lado.",
+  "objetivo": ["explicar as etapas de uma obra", "prender a atenção com uma construção"],
+  "quando_usar": "Na página que conta como a empresa trabalha, uma vez só.",
+  "quando_evitar": "Quando o visitante precisa chegar rápido ao preço ou ao contato.",
+  "parametros": {
+    "--percurso": "altura total da rolagem, 300 a 500vh",
+    "andares": "3 a 6; padrão 5"
+  },
+  "acessibilidade": "O desenho é decorativo; as etapas estão em uma lista com aria-current. Com movimento reduzido o prédio já aparece pronto, sem rolagem longa.",
+  "custo": "médio",
+  "custo_motivo": "Canvas redesenhado só quando a rolagem muda.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.obra,.obra *{box-sizing:border-box}
+.obra{--percurso:420vh;color:#22303a;font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+.obra-quadro{display:grid;border:2px solid #22303a;background:#f4f1ea}
+.obra-tela{display:block;width:100%;height:clamp(260px,46vh,420px)}
+.obra-tela[hidden]{display:none}
+.obra-etapas{margin:0;padding:10px 0;list-style:none;counter-reset:etapa;align-self:center}
+.obra-etapas li{counter-increment:etapa;display:grid;grid-template-columns:34px 1fr;padding:7px 14px;border-left:6px solid #0000}
+.obra-etapas li::before{content:counter(etapa);grid-row:span 2;font-weight:700;font-size:1.15rem;line-height:1.3;color:#a3420f}
+.obra-etapas strong{line-height:1.5}
+.obra-etapas span{font-size:.92rem;color:#465661}
+.obra-etapas li[aria-current]{border-color:#e0701c;background:#fff}
+.obra[data-ativo]{height:var(--percurso)}
+.obra[data-ativo] .obra-quadro{position:sticky;top:12px;height:calc(100vh - 24px);max-height:680px;grid-template-rows:minmax(0,1fr) auto}
+.obra[data-ativo] .obra-tela{height:100%;min-height:0}
+@media (max-width:719px){.obra-etapas li{padding-block:4px}.obra-etapas span{font-size:.86rem}}
+@media (min-width:720px){.obra-quadro,.obra[data-ativo] .obra-quadro{grid-template:minmax(0,1fr)/minmax(0,1fr) 270px}.obra-tela{height:560px}.obra-etapas{align-self:stretch;display:grid;align-content:space-evenly;border-left:2px solid #22303a}}
+@media (max-height:480px){.obra-etapas span{display:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Obra em andamento</h1><p>A rolagem ergue um prédio inteiro, da fundação ao telhado, com a etapa atual marcada ao lado.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="obra">
+  <div class="obra-quadro">
+    <canvas class="obra-tela" aria-hidden="true" hidden></canvas>
+    <ol class="obra-etapas">
+      <li><strong>Fundação</strong><span>Estacas e vigas no nível do solo.</span></li>
+      <li><strong>Lajes</strong><span>Pilares e um piso por vez.</span></li>
+      <li><strong>Paredes</strong><span>Blocos assentados de baixo para cima.</span></li>
+      <li><strong>Janelas</strong><span>Pintura, vidros e sacadas.</span></li>
+      <li><strong>Telhado</strong><span>Cobertura, caixa d'água e jardim.</span></li>
+    </ol>
+  </div>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+const ETAPAS = [0, 0.16, 0.46, 0.64, 0.82];
+
+/* Desenha a obra no ponto p (0 a 1) em um mundo de 600 x 520, com o chão em y = 420. */
+function desenharObra(ctx, w, h, p, andares) {
+  const trecho = (a, b) => { const t = Math.min(1, Math.max(0, (p - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const caixa = (cor, x, y, l, a) => { ctx.fillStyle = cor; ctx.fillRect(x, y, l, a); };
+  const escala = Math.min(w / 600, h / 520), chao = 420, esq = 150, larg = 270, pe = 260 / andares, topo = chao - 260;
+  const sobraX = (w / escala - 600) / 2, ini = -sobraX, tudo = 600 + 2 * sobraX;
+  let carga = null;
+  const icar = (t, x, y) => { if (t > 0 && t < 1) carga = [x, y]; };
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2 - 300 * escala, h - 520 * escala);
+  ctx.scale(escala, escala);
+
+  const alto = h / escala;
+  caixa('#cfe3e6', ini, 520 - alto, tudo, alto);
+  caixa('#f6e3b9', ini, 330, tudo, 90);
+  [[-240, 120], [-170, 170], [-60, 95], [10, 150], [80, 110], [440, 140], [520, 190], [590, 120], [670, 160], [760, 100]].forEach(([x, a]) => caixa('#b5cdd1', x, chao - a, 62, a));
+  caixa('#a9764f', ini, chao, tudo, 100);
+  caixa('#94623e', ini, chao + 44, tudo, 56);
+  caixa('#7d8f57', ini, chao - 4, tudo, 8);
+
+  /* Fundação */
+  const vala = trecho(0, 0.05), estaca = trecho(0.03, 0.11), viga = trecho(0.1, 0.16);
+  caixa('#6b452b', esq - 14, chao - 4, larg + 28, 30 * vala);
+  for (let i = 0; i < 5; i++) caixa('#c9c5bb', esq + 6 + i * 61, chao + 4, 14, 82 * estaca);
+  caixa('#d9d5cb', esq - 8, chao + 2, (larg + 16) * viga, 16);
+
+  /* Pilares e lajes */
+  for (let f = 0; f < andares; f++) {
+    const passo = 0.3 / andares, a = 0.16 + f * passo, base = chao - f * pe;
+    const pilar = trecho(a, a + passo * 0.5), laje = trecho(a + passo * 0.4, a + passo);
+    for (let i = 0; i < 4; i++) caixa('#b9b4a8', esq + 8 + i * 81.5, base - (pe - 8) * pilar, 10, (pe - 8) * pilar);
+    if (!laje) continue;
+    const y = base - pe - (1 - laje) * 110, x = esq + (1 - laje) * 70;
+    caixa('#dcd8ce', x - 4, y, larg + 8, 9);
+    caixa('#a9a498', x - 4, y + 7, larg + 8, 2);
+    icar(laje, x + larg / 2, y);
+  }
+
+  /* Paredes: fiadas de blocos */
+  for (let f = 0; f < andares; f++) {
+    const passo = 0.18 / andares, parede = trecho(0.46 + f * passo, 0.46 + (f + 1) * passo);
+    const base = chao - f * pe, a = pe - 9, fiadas = 6, feitas = parede * fiadas;
+    for (let k = 0; k < Math.ceil(feitas); k++) {
+      const y = base - ((k + 1) * a) / fiadas, l = larg * Math.min(1, feitas - k);
+      caixa('#c8703f', esq, y, l, a / fiadas);
+      ctx.fillStyle = '#e0a37c';
+      ctx.fillRect(esq, y, l, 1);
+      for (let x = k % 2 ? 9 : 18; x < l; x += 18) ctx.fillRect(esq + x, y, 1, a / fiadas);
+    }
+  }
+
+  /* Pintura e janelas */
+  const tinta = trecho(0.64, 0.72), corVidro = '#2f6f83';
+  if (tinta) {
+    const a = 260 * tinta;
+    caixa('#f3ecdd', esq, chao - a, larg, a);
+    caixa('#e0701c', esq + 101, chao - a, 68, a);
+    for (let f = 1; f < andares; f++) if (f * pe < a) caixa('#cfc6b3', esq, chao - f * pe, larg, 3);
+  }
+  for (let f = 0; f < andares; f++) for (let i = 0; i < 4; i++) {
+    const t = trecho(0.68 + (f * 4 + i) * (0.1 / (andares * 4)), 0.72 + (f * 4 + i) * (0.1 / (andares * 4)));
+    if (!t || (!f && (i === 1 || i === 2))) continue;
+    const l = 40 * t, a = (pe - 24) * t, cx = [esq + 50, esq + 118, esq + 152, esq + 220][i], cy = chao - f * pe - pe / 2;
+    const lx = i === 1 || i === 2 ? l * 0.62 : l;
+    caixa('#fff', cx - lx / 2 - 2, cy - a / 2 - 2, lx + 4, a + 4);
+    caixa(corVidro, cx - lx / 2, cy - a / 2, lx, a);
+    ctx.fillStyle = '#8fc1c9';
+    ctx.beginPath(); ctx.moveTo(cx - lx / 2, cy - a / 2); ctx.lineTo(cx + lx * 0.1, cy - a / 2); ctx.lineTo(cx - lx / 2, cy + a * 0.3); ctx.fill();
+    if (f && (i === 0 || i === 3)) {
+      caixa('#22303a', cx - l * 0.75, cy + a / 2 - 11 * t, l * 1.5, 2);
+      for (let g = 0; g <= 6; g++) caixa('#22303a', cx - l * 0.75 + (g * (l * 1.5 - 1.5)) / 6, cy + a / 2 - 11 * t, 1.5, 13 * t);
+      caixa('#cfc6b3', cx - l * 0.8, cy + a / 2 + 2 * t, l * 1.6, 4 * t);
+    }
+  }
+  const porta = trecho(0.78, 0.82);
+  if (porta) {
+    caixa('#22303a', esq + 114, chao - 40 * porta, 42, 40 * porta);
+    caixa('#8fc1c9', esq + 118, chao - 36 * porta, 16, 36 * porta);
+    caixa('#8fc1c9', esq + 136, chao - 36 * porta, 16, 36 * porta);
+  }
+
+  /* Telhado */
+  const cobertura = trecho(0.82, 0.88), tanque = trecho(0.88, 0.93), fim = trecho(0.93, 1);
+  if (cobertura) {
+    const y = topo - 14 - (1 - cobertura) * 70;
+    caixa('#22303a', esq - 12, y, larg + 24, 8);
+    caixa('#f3ecdd', esq - 4, y + 8, larg + 8, 8);
+    icar(cobertura, esq + larg / 2, y);
+  }
+  if (tanque) {
+    const y = topo - 50 - (1 - tanque) * 50;
+    caixa('#e0701c', esq + 101, y, 68, 36);
+    caixa('#22303a', esq + 97, y - 5, 76, 6);
+    icar(tanque, esq + 135, y - 5);
+  }
+  if (fim) {
+    [[70, 1], [112, 0.75], [452, 0.8], [505, 1.05]].forEach(([x, t]) => {
+      const a = 74 * t * fim;
+      caixa('#6b452b', x - 3, chao - a * 0.5, 6, a * 0.5);
+      ctx.fillStyle = '#4f7f4a';
+      ctx.beginPath(); ctx.ellipse(x, chao - a * 0.75, a * 0.32, a * 0.42, 0, 0, 7); ctx.fill();
+    });
+    caixa('#e0701c', esq + 104, chao - 52, 62 * fim, 6);
+    caixa('#d9d5cb', esq + 100, chao - 2, 70, 6);
+  }
+
+  /* Guindaste */
+  const entra = trecho(0.08, 0.15), sai = trecho(0.93, 0.99);
+  if (entra && sai < 1) {
+    ctx.save();
+    ctx.translate(sai * 80, (1 - entra) * 400);
+    ctx.globalAlpha = 1 - sai;
+    ctx.beginPath(); ctx.rect(ini - 200, -400, tudo + 400, 400 + chao - 4 - (1 - entra) * 400); ctx.clip();
+    ctx.strokeStyle = '#d9a21b'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(474, chao); ctx.lineTo(474, 58); ctx.moveTo(492, chao); ctx.lineTo(492, 58);
+    for (let y = chao; y > 66; y -= 18) { ctx.moveTo(474, y); ctx.lineTo(492, y - 18); }
+    ctx.moveTo(120, 58); ctx.lineTo(560, 58); ctx.moveTo(140, 46); ctx.lineTo(483, 46); ctx.lineTo(483, 24); ctx.lineTo(300, 46); ctx.moveTo(483, 24); ctx.lineTo(556, 56);
+    for (let x = 130; x < 474; x += 18) { ctx.moveTo(x, 58); ctx.lineTo(x + 9, 46); ctx.lineTo(x + 18, 58); }
+    ctx.stroke();
+    caixa('#22303a', 530, 58, 30, 22); caixa('#22303a', 470, 60, 26, 18);
+    const [cx, cy] = carga || [esq + larg / 2 + 40, 96];
+    ctx.strokeStyle = '#22303a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, 60); ctx.lineTo(cx, cy - 14);
+    if (carga) { ctx.lineTo(cx - 60, cy); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx + 60, cy); }
+    ctx.stroke();
+    caixa('#22303a', cx - 7, 57, 14, 6); caixa('#d9a21b', cx - 4, cy - 18, 8, 7);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function erguerObra(raiz, { andares = 5 } = {}) {
+  const tela = raiz.querySelector('canvas'), itens = [...raiz.querySelectorAll('.obra-etapas li')];
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let ponto = calmo ? 1 : 0, pintar = () => {}, pararRolagem = () => {};
+  tela.hidden = false;
+  if (!calmo) raiz.setAttribute('data-ativo', '');
+  const pararTela = prepararTela(tela, (ctx, w, h) => {
+    pintar = () => desenharObra(ctx, w, h, ponto, andares);
+    pintar();
+  });
+  if (!calmo) pararRolagem = progressoDaRolagem(raiz, (p) => {
+    ponto = p;
+    const atual = ETAPAS.findLastIndex((inicio) => p >= inicio);
+    itens.forEach((item, i) => { if (i === atual) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current'); });
+    pintar();
+  });
+  return () => {
+    pararRolagem();
+    ponto = 1;
+    raiz.removeAttribute('data-ativo');
+    itens.forEach((item) => item.removeAttribute('aria-current'));
+    /* A tela muda de tamanho ao sair do modo ativo: espera um quadro para o desenho final.
+       Se o efeito já foi ligado de novo, a tela é dele: não pinta por cima. */
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!raiz.hasAttribute('data-ativo')) pintar(); pararTela(); }));
+  };
+}
+</script>
+<script id="uso">
+window.parar = erguerObra(document.querySelector('.obra'));
+</script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corrente de ar</title>
+<script type="application/json" id="ficha">
+{
+  "id": "corrente-de-ar",
+  "nome": "Corrente de ar",
+  "familia": "ambiente",
+  "segmentos": ["climatização", "energia"],
+  "tecnologia": "JavaScript",
+  "gatilho": "contínuo, ponteiro",
+  "resumo": "Filetes de ar saem do aparelho, contornam a luminária e desviam do ponteiro.",
+  "objetivo": ["tornar visível o que o aparelho faz", "explicar a importância da posição de instalação"],
+  "quando_usar": "Na abertura de sites de climatização, com uma frase curta embaixo.",
+  "quando_evitar": "Para prometer alcance ou economia: o desenho não é uma simulação técnica.",
+  "parametros": {
+    "filetes": "quantidade de linhas de ar, 14 a 36; padrão 26",
+    "raio": "tamanho do desvio em volta do ponteiro em px, 40 a 90; padrão 62"
+  },
+  "acessibilidade": "Cena decorativa escondida do leitor de tela. Há botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "baixo",
+  "custo_motivo": "Cerca de 26 linhas curtas por quadro.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.corrente,.corrente *{box-sizing:border-box}
+.corrente [hidden]{display:none!important}
+.corrente{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;min-height:570px;padding:clamp(22px,4vw,40px);overflow:hidden;background:linear-gradient(#f1ddc6 0 calc(100% - 46px),#fff8ec calc(100% - 46px) calc(100% - 38px),#b97f5a calc(100% - 38px));color:#3a2418;font:17px/1.5 "Avenir Next",Corbel,"Segoe UI",sans-serif}
+.corrente canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.corrente h2{max-width:14ch;margin:0;font-size:clamp(1.9rem,6vw,3rem);font-weight:600;line-height:1.06;letter-spacing:-.02em}
+.corrente p{max-width:36ch;margin:12px 0 0}
+.corrente button{min-height:44px;margin:16px 0 36px;padding:0 16px;border:0;background:#1d5a72;color:#fff;font:inherit;font-size:.92rem;cursor:pointer}
+.corrente button:focus-visible{outline:3px solid #3a2418;outline-offset:3px}
+@media (max-width:640px){.corrente{min-height:640px}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Corrente de ar</h1><p>Filetes de ar saem do aparelho, contornam a luminária e desviam do ponteiro.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="corrente" aria-labelledby="corrente-titulo" data-teste>
+  <canvas aria-hidden="true"></canvas>
+  <h2 id="corrente-titulo">Ar fresco onde você está</h2>
+  <p>Estudamos a sala antes de instalar, para o vento chegar sem bater em ninguém.</p>
+  <button type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function soltarCorrente(raiz, { filetes = 26, raio = 62 } = {}) {
+  const botao = raiz.querySelector('button');
+  let ctx, w = 0, h = 0, hora = 0, saida = null, luz = null;
+  const mao = { x: 0, y: 0, r: 0, dentro: false };
+
+  /* Escoamento em volta de um círculo: longe dele o vento segue reto; na borda, só escorrega. */
+  const desviar = (x, y, ux, uy, { x: cx, y: cy, r }) => {
+    if (r < 1) return [0, 0];
+    const dx = x - cx, dy = y - cy, d2 = Math.max(dx * dx + dy * dy, r * r), k = (r * r) / (d2 * d2);
+    const dot = 2 * (ux * dx + uy * dy);
+    return [k * (ux * (dx * dx + dy * dy) - dot * dx), k * (uy * (dx * dx + dy * dy) - dot * dy)];
+  };
+  const vento = (x, y, i) => {
+    /* Sai inclinado e vai deitando com a distância. */
+    const longe = Math.min(1, (x - saida.x) / (w * 0.75));
+    const angulo = 0.64 - longe * 0.52 + Math.sin(hora * 0.7 + x * 0.008 + i * 0.12) * 0.07;
+    const ux = Math.cos(angulo), uy = Math.sin(angulo);
+    const a = desviar(x, y, ux, uy, luz), b = desviar(x, y, ux, uy, mao);
+    return [ux + a[0] + b[0], uy + a[1] + b[1]];
+  };
+  const empurrar = (p, c) => {
+    const dx = p[0] - c.x, dy = p[1] - c.y, d = Math.hypot(dx, dy);
+    if (c.r > 1 && d < c.r) { p[0] = c.x + (dx / (d || 1)) * c.r; p[1] = c.y + (dy / (d || 1)) * c.r; }
+  };
+  const desenharAr = () => {
+    const cor = ctx.createLinearGradient(saida.x, 0, w, 0);
+    cor.addColorStop(0, 'rgb(47 134 164/.95)');
+    cor.addColorStop(0.55, 'rgb(74 156 182/.6)');
+    cor.addColorStop(1, 'rgb(74 156 182/0)');
+    ctx.strokeStyle = cor;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < filetes; i++) {
+      const p = [saida.x + ((i + 0.5) / filetes) * saida.largura, saida.y];
+      ctx.beginPath();
+      ctx.moveTo(...p);
+      for (let n = 0; n < 150; n++) {
+        const [vx, vy] = vento(p[0], p[1], i), v = Math.hypot(vx, vy) || 1;
+        p[0] += (vx / v) * 7;
+        p[1] += (vy / v) * 7;
+        empurrar(p, luz);
+        empurrar(p, mao);
+        ctx.lineTo(...p);
+        if (p[0] > w + 10 || p[1] > h - 52) break;
+      }
+      const traco = 46 + ((i * 37) % 5) * 16, vao = 20 + ((i * 23) % 4) * 11;
+      ctx.lineWidth = 1.4 + ((i * 7) % 3) * 0.7;
+      ctx.setLineDash([traco, vao]);
+      ctx.lineDashOffset = -(hora * (95 + ((i * 13) % 5) * 14) + i * 41);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  };
+  const desenharAparelho = () => {
+    const x = saida.x - 18, y = saida.y - 74, l = saida.largura + 36;
+    ctx.fillStyle = 'rgb(120 70 35/.18)';
+    ctx.fillRect(x + 8, y + 10, l, 74);
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + l, y); ctx.lineTo(x + l, y + 58); ctx.quadraticCurveTo(x + l, y + 74, x + l - 18, y + 74);
+    ctx.lineTo(x + 18, y + 74); ctx.quadraticCurveTo(x, y + 74, x, y + 58); ctx.fill();
+    ctx.fillStyle = '#e6dccd';
+    ctx.fillRect(x, y + 48, l, 2);
+    ctx.fillStyle = '#4a3a30';
+    ctx.fillRect(saida.x - 4, y + 63, saida.largura + 8, 7);
+    ctx.fillStyle = '#2f86a4';
+    ctx.fillRect(x + l - 34, y + 18, 16, 4);
+  };
+  const desenharLuminaria = () => {
+    const { x, y, r } = luz, b = r - 9;
+    ctx.strokeStyle = '#3a2418';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y - b); ctx.stroke();
+    ctx.fillStyle = '#e07a3f';
+    ctx.beginPath(); ctx.arc(x, y, b, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b9572a';
+    ctx.lineWidth = 1.5;
+    for (const f of [0.35, 0.75]) { ctx.beginPath(); ctx.ellipse(x, y, b * f, b, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = '#3a2418';
+    ctx.fillRect(x - 9, y - b - 3, 18, 7);
+  };
+  const desenhar = () => {
+    ctx.clearRect(0, 0, w, h);
+    desenharAr();
+    desenharAparelho();
+    desenharLuminaria();
+  };
+  const passo = (dt) => {
+    hora += dt;
+    mao.r += ((mao.dentro ? raio : 0) - mao.r) * Math.min(1, dt * 6);
+    desenhar();
+  };
+
+  const seguir = (e) => {
+    const r = raiz.getBoundingClientRect();
+    Object.assign(mao, { x: e.clientX - r.x, y: e.clientY - r.y, dentro: true });
+    /* Em cima do aparelho não há por onde desviar. */
+    if (mao.y < saida.y + raio + 6 && mao.x < saida.x + saida.largura + raio) mao.dentro = false;
+  };
+  const largar = () => { mao.dentro = false; };
+  raiz.addEventListener('pointermove', seguir);
+  raiz.addEventListener('pointerdown', seguir);
+  raiz.addEventListener('pointerleave', largar);
+  const pararTela = prepararTela(raiz.querySelector('canvas'), (c, largura, altura) => {
+    ctx = c; w = largura; h = altura;
+    saida = { x: Math.max(34, w * 0.07), y: 108, largura: Math.min(250, w * 0.5) };
+    const estreita = w < 500;
+    luz = { x: w * (estreita ? 0.82 : 0.7), y: estreita ? 178 : Math.min(h * 0.36, 210), r: Math.min(56, w * 0.115) };
+    desenhar();
+  });
+  botao.hidden = false;
+  const pararCiclo = criarCiclo(raiz, passo, botao);
+  return () => {
+    pararCiclo();
+    pararTela();
+    raiz.removeEventListener('pointermove', seguir);
+    raiz.removeEventListener('pointerdown', seguir);
+    raiz.removeEventListener('pointerleave', largar);
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+window.parar = soltarCorrente(document.querySelector('.corrente'));
+</script>
+</body>
+</html>

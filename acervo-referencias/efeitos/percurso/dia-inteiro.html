@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Do amanhecer à noite</title>
+<script type="application/json" id="ficha">
+{
+  "id": "dia-inteiro",
+  "nome": "Do amanhecer à noite",
+  "familia": "percurso",
+  "segmentos": ["energia solar", "automação residencial"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "O sol cruza o céu sobre uma casa com painéis, e o mostrador conta quanta energia sai de cada hora.",
+  "objetivo": ["explicar a geração solar ao longo do dia", "criar um momento marcante na página"],
+  "quando_usar": "Na página principal de energia solar, antes de falar de preço.",
+  "quando_evitar": "Quando já existe outra seção longa presa à rolagem na mesma página.",
+  "parametros": {
+    "--percurso": "altura total da rolagem, 300 a 450vh",
+    "pico": "potência ao meio-dia em kW; padrão 5",
+    "CEU": "cores do céu por hora"
+  },
+  "acessibilidade": "A cena tem descrição e um parágrafo resume a curva do dia. Com movimento reduzido ou sem JavaScript, a cena fica parada ao meio-dia.",
+  "custo": "médio",
+  "custo_motivo": "Um SVG de tela inteira com cores recalculadas durante a rolagem.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+  "aceite": "o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.diainteiro,.diainteiro *{box-sizing:border-box}
+.diainteiro{--percurso:400vh;color:#1d2b3a;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.diainteiro[data-ativo]{height:var(--percurso)}
+.diainteiro-quadro{display:flex;flex-direction:column;background:#fff8e8}
+.diainteiro-cena{display:block;width:100%;height:clamp(260px,50vh,440px)}
+.diainteiro[data-ativo] .diainteiro-quadro{position:sticky;top:10px;height:calc(100vh - 20px);max-height:720px}
+.diainteiro[data-ativo] .diainteiro-cena{flex:1;height:auto;min-height:0}
+.diainteiro-painel{display:grid;grid-template-columns:auto 1fr;gap:4px 28px;align-items:end;padding:14px clamp(14px,3vw,28px) 16px}
+.diainteiro-painel dl{display:flex;gap:clamp(18px,4vw,34px);margin:0}
+.diainteiro-painel dl div{display:flex;flex-direction:column}
+.diainteiro-painel dt{white-space:nowrap;font-size:.9rem;color:#4a5866}
+.diainteiro-painel dd{margin:0;font:700 clamp(1.25rem,4.4vw,1.75rem)/1.15 "Bahnschrift","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.diainteiro-horas{display:flex;align-items:flex-end;gap:3px;height:62px;border-bottom:2px solid #1d2b3a}
+.diainteiro-horas i{position:relative;flex:1;height:calc(var(--v)*100%);min-height:2px;background:#d6c9a3}
+.diainteiro-horas i::after{content:"";position:absolute;inset:0;background:#e08a00;transform:scaleY(var(--cheia,1));transform-origin:0 100%}
+.diainteiro-legenda{grid-column:1/-1;margin:4px 0 0;font-size:.9rem;color:#4a5866}
+@media (max-width:640px){.diainteiro-painel{grid-template-columns:1fr;gap:10px}.diainteiro-horas{height:44px}.diainteiro[data-ativo] .diainteiro-quadro{height:auto;max-height:calc(100vh - 20px)}.diainteiro[data-ativo] .diainteiro-cena{flex:0 1 400px}}
+@media (max-height:480px){.diainteiro-horas,.diainteiro-legenda{display:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Do amanhecer à noite</h1><p>O sol cruza o céu sobre uma casa com painéis, e o mostrador conta quanta energia sai de cada hora.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="diainteiro">
+  <div class="diainteiro-quadro">
+    <svg class="diainteiro-cena" viewBox="0 0 900 520" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Casa com painéis solares no telhado, árvores e colinas ao fundo">
+      <defs><linearGradient id="diainteiro-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fa9d6"/><stop offset=".8" stop-color="#d9edf0"/></linearGradient>
+        <clipPath id="diainteiro-terra"><use href="#diainteiro-colina"/><use href="#diainteiro-gramado"/><use href="#diainteiro-copa-1"/><use href="#diainteiro-copa-2"/><use href="#diainteiro-telhado"/><path d="M266 280h368v10H266zM560 150h26v50h-26zM300 280h300v146H300zM612 330h26v40h-26z"/></clipPath></defs>
+      <path fill="url(#diainteiro-ceu)" d="M-900-900h2700v1420H-900z"/>
+      <g data-parte="estrelas" fill="#fff" opacity="0"><circle cx="290" cy="60" r="2"/><circle cx="340" cy="150" r="1.6"/><circle cx="410" cy="36" r="2.2"/><circle cx="470" cy="118" r="1.5"/><circle cx="545" cy="70" r="2"/><circle cx="130" cy="96" r="2"/><circle cx="60" cy="40" r="1.6"/><circle cx="200" cy="160" r="1.6"/><circle cx="700" cy="52" r="1.6"/><circle cx="820" cy="110" r="2"/><circle cx="760" cy="180" r="1.6"/><circle cx="380" cy="-60" r="2"/><circle cx="520" cy="-110" r="2"/><circle cx="450" cy="-180" r="1.8"/></g>
+      <path data-parte="lua" fill="#f4eecd" opacity="0" d="M0-26a26 26 0 1 0 22 40A22 22 0 0 1 0-26z" transform="translate(585 120)"/>
+      <g data-parte="sol" transform="translate(450 70)"><circle r="64" fill="#fff3c4" opacity=".45"/><circle r="38" fill="#ffd24d"/></g>
+      <path id="diainteiro-colina" fill="#8fb58a" d="M-900 360Q-300 250 60 350T560 330t420 10 820 0v300H-900z"/>
+      <path id="diainteiro-gramado" fill="#6f9c63" d="M-900 420q500-60 960-22t820-8 920 0v300H-900z"/>
+      <g fill="#4d7d4c"><path id="diainteiro-copa-1" d="M176 400q-66-10-50-64-10-60 50-60t52 60q16 54-52 64z"/><path id="diainteiro-copa-2" d="M742 408q-50-8-40-50-6-48 40-48t42 48q12 42-42 50z"/></g>
+      <path fill="#6b4a30" d="M171 380h10v44h-10zM737 390h10v36h-10z"/>
+      <path fill="#f3e6cf" d="M300 280h300v146H300z"/><path fill="#e2d0b1" d="M540 280h60v146h-60z"/>
+      <path id="diainteiro-telhado" fill="#a14d33" d="M330 176h250l54 110H266z"/><path fill="#8a3e28" d="M266 280h368v10H266z"/>
+      <path fill="#a14d33" d="M560 150h26v50h-26z"/>
+      <g data-parte="paineis"><path fill="#1f4468" d="M348 190h208l36 78H312z"/><path fill="none" stroke="#9fc3dc" stroke-width="3" d="M348 190h208l36 78H312zM330 229h244M400 190l-18 78M452 190v78M504 190l18 78"/></g>
+      <path data-parte="brilho" fill="#fff" opacity=".22" d="M360 194h62l-40 70h-62z"/>
+      <path fill="#5d7f86" d="M330 312h70v58h-70zM500 312h70v58h-70z"/><path fill="#7a4a2c" d="M424 322h52v104h-52z"/>
+      <path fill="#d8dfe0" d="M612 330h26v40h-26z"/><path fill="none" stroke="#33424f" stroke-width="3" d="M625 330v-44M600 350h12"/>
+      <path fill="#cdbb95" d="M424 426h52l60 94H360z"/>
+      <path data-parte="noite" clip-path="url(#diainteiro-terra)" fill="#0d1838" opacity="0" d="M-900 100h2700v420H-900z"/>
+      <g data-parte="luzes" opacity="0"><path fill="#ffd987" d="M330 312h70v58h-70zM500 312h70v58h-70z"/><path fill="#ffeaba" d="M438 334h24v26h-24z"/><path fill="#ffd987" opacity=".25" d="M330 426l70 0 40 60H290zM500 426h70l40 60H460z"/><circle cx="450" cy="312" r="5" fill="#fff3cf"/></g>
+      <path fill="none" stroke="#f1ece0" stroke-width="5" d="M330 312h70v58h-70zM365 312v58M500 312h70v58h-70zM535 312v58"/>
+    </svg>
+    <div class="diainteiro-painel">
+      <dl>
+        <div><dt>Hora</dt><dd data-mostra="hora">12h00</dd></div>
+        <div><dt>Gerando</dt><dd data-mostra="agora">5,0 kW</dd></div>
+        <div><dt>Total do dia</dt><dd data-mostra="total">17,5 kWh</dd></div>
+      </dl>
+      <div class="diainteiro-horas" aria-hidden="true"></div>
+      <p class="diainteiro-legenda">Exemplo de dia sem nuvens: a geração começa às 6h, chega a 5 kW ao meio-dia e termina às 18h, com cerca de 35 kWh no total.</p>
+    </div>
+  </div>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+/* [hora, alto do céu, horizonte] */
+const CEU = [
+  [5, [24, 34, 74], [92, 84, 128]], [6.3, [94, 124, 178], [250, 190, 138]], [8.5, [106, 176, 216], [226, 240, 238]],
+  [12, [95, 169, 214], [217, 237, 240]], [16, [108, 168, 208], [244, 230, 200]], [17.8, [104, 104, 164], [248, 156, 96]],
+  [19.2, [36, 42, 92], [120, 84, 124]], [21, [13, 20, 50], [38, 52, 98]], [22, [13, 20, 50], [38, 52, 98]],
+];
+
+function percorrerDia(raiz, { pico = 5, inicio = 5, fim = 22 } = {}) {
+  const parte = (nome) => raiz.querySelector(`[data-parte="${nome}"]`);
+  const mostra = (nome) => raiz.querySelector(`[data-mostra="${nome}"]`);
+  const [estrelas, lua, sol, brilho, noite, luzes] = ['estrelas', 'lua', 'sol', 'brilho', 'noite', 'luzes'].map(parte);
+  const [hora, agora, total] = ['hora', 'agora', 'total'].map(mostra);
+  const tons = raiz.querySelectorAll('stop'), grafico = raiz.querySelector('.diainteiro-horas');
+  const numero = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const entre = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+  const potencia = (h) => pico * Math.max(0, Math.sin((Math.PI * (h - 6)) / 12)) ** 1.3;
+  const energia = (ate) => { let soma = 0; for (let h = 6; h < Math.min(ate, 18); h += 0.1) soma += potencia(h + 0.05) * Math.min(0.1, ate - h); return soma; };
+  const barras = Array.from({ length: 12 }, (_, i) => {
+    const barra = document.createElement('i');
+    barra.style.setProperty('--v', (potencia(i + 6.5) / pico).toFixed(3));
+    return barra;
+  });
+  grafico.append(...barras);
+
+  const desenhar = (h) => {
+    const k = Math.min(CEU.length - 2, CEU.findLastIndex(([marco]) => h >= marco));
+    const t = entre(h, CEU[k][0], CEU[k + 1][0]);
+    tons.forEach((tom, i) => tom.setAttribute('stop-color', `rgb(${CEU[k][i + 1].map((c, j) => Math.round(c + (CEU[k + 1][i + 1][j] - c) * t))})`));
+    const arco = (h - 5.6) / 12.8;
+    sol.setAttribute('transform', `translate(${(100 + arco * 700).toFixed(1)} ${(400 - Math.sin(Math.PI * arco) * 330).toFixed(1)})`);
+    const escuro = Math.max(1 - entre(h, 5, 6.8), entre(h, 17.4, 19.6));
+    noite.setAttribute('opacity', (escuro * 0.62).toFixed(2));
+    estrelas.setAttribute('opacity', Math.max(0, escuro * 2 - 1).toFixed(2));
+    lua.setAttribute('opacity', entre(h, 19, 20.5).toFixed(2));
+    lua.setAttribute('transform', `translate(${(680 - entre(h, 18.5, 22) * 100).toFixed(1)} ${(190 - entre(h, 18.5, 22) * 90).toFixed(1)})`);
+    luzes.setAttribute('opacity', entre(h, 18, 18.7).toFixed(2));
+    brilho.setAttribute('opacity', ((potencia(h) / pico) * 0.24).toFixed(2));
+    brilho.setAttribute('transform', `translate(${(arco * 190 - 20).toFixed(1)} 0)`);
+    const minutos = Math.floor((h * 60) / 10 + 0.01) * 10;
+    hora.textContent = `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')}`;
+    agora.textContent = `${numero.format(potencia(minutos / 60))} kW`;
+    total.textContent = `${numero.format(energia(minutos / 60))} kWh`;
+    barras.forEach((barra, i) => barra.style.setProperty('--cheia', entre(h, i + 6, i + 7).toFixed(2)));
+  };
+
+  let parar = () => {};
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) desenhar(12);
+  else {
+    raiz.setAttribute('data-ativo', '');
+    parar = progressoDaRolagem(raiz, (p) => desenhar(inicio + p * (fim - inicio)));
+  }
+  return () => {
+    parar();
+    raiz.removeAttribute('data-ativo');
+    desenhar(12);
+    grafico.replaceChildren();
+  };
+}
+</script>
+<script id="uso">
+window.parar = percorrerDia(document.querySelector('.diainteiro'));
+</script>
+</body>
+</html>

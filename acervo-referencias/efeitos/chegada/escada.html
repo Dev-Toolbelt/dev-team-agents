@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escada de entrada</title>
+<script type="application/json" id="ficha">
+{
+  "id": "escada",
+  "nome": "Escada de entrada",
+  "familia": "chegada",
+  "segmentos": ["imobiliárias", "hotéis e pousadas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Os itens chegam em degraus, cada um mais à direita e abaixo, e depois se alinham.",
+  "objetivo": ["mostrar que os itens formam um grupo", "levar o olho do primeiro ao último"],
+  "quando_usar": "Em listas curtas, de três a seis itens, como imóveis em destaque.",
+  "quando_evitar": "Em resultados de busca longos ou em listas que mudam a cada filtro.",
+  "parametros": {
+    "--degrau": "avanço para a direita por item, 16 a 44px",
+    "--queda": "avanço para baixo por item, 8 a 20px",
+    "--intervalo": "atraso entre itens, 60 a 140ms"
+  },
+  "acessibilidade": "A ordem do HTML não muda e os links podem receber foco durante a entrada.",
+  "custo": "baixo",
+  "custo_motivo": "Uma animação por item, só com transform e opacity.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.escada,.escada *{box-sizing:border-box}
+.escada{margin:0;padding:0;list-style:none;color:#3a231b}
+.escada-item{position:relative;background:#fffaf3;border-top:1px solid #dcc7b4;border-left:6px solid var(--porta,#a8472b)}
+.escada-item:last-child{border-bottom:1px solid #dcc7b4}
+.escada-item a{display:grid;grid-template-columns:104px 1fr auto;align-items:center;gap:4px 22px;padding:14px 22px 14px 16px;color:inherit;text-decoration:none}
+.escada-item a:hover{background:#f9ecdc}
+.escada-item a:focus-visible{outline:3px solid #a8472b;outline-offset:-3px}
+.escada-item svg{display:block;width:104px;height:78px}
+.escada-item h3{margin:0;font:600 1.2rem/1.25 Georgia,serif}
+.escada-item p{margin:3px 0 0;color:#6a4b3d}
+.escada-item strong{font-size:1.1rem;white-space:nowrap}
+.escada[data-espera] .escada-item{opacity:0}
+.escada[data-subindo]{overflow:hidden;overflow:clip}
+.escada[data-subindo] .escada-item{animation:escada-alinhar 1.15s calc(var(--ordem)*var(--intervalo,110ms)) cubic-bezier(.6,0,.2,1) backwards}
+@keyframes escada-alinhar{
+  0%{opacity:0;transform:translate(calc(var(--ordem)*var(--degrau,min(40px,7vw)) + 14px),calc(var(--ordem)*var(--queda,14px) - 14px));animation-timing-function:ease-out}
+  26%,46%{opacity:1;transform:translate(calc(var(--ordem)*var(--degrau,min(40px,7vw))),calc(var(--ordem)*var(--queda,14px)))}
+  100%{opacity:1;transform:none}
+}
+@media (max-width:520px){
+  .escada-item a{grid-template-columns:76px 1fr;padding-right:12px;gap:2px 14px}
+  .escada-item svg{width:76px;height:57px;grid-row:span 2}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Escada de entrada</h1><p>Os itens chegam em degraus, cada um mais à direita e abaixo, e depois se alinham.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<ul class="escada">
+  <li class="escada-item" style="--porta:#a8472b"><a href="#casa-ipe" id="casa-ipe">
+    <svg viewBox="0 0 104 78" aria-hidden="true"><path fill="#f0d9c0" d="M0 0h104v78H0z"/><path fill="#a8472b" d="M12 38 52 12l40 26z"/><path fill="#fff" d="M20 38h64v32H20z"/><path fill="#6b2d1b" d="M44 48h16v22H44z"/><path fill="#8fb7b8" d="M26 46h12v11H26zM66 46h12v11H66z"/><path fill="#7d8f55" d="M0 70h104v8H0z"/></svg>
+    <div><h3>Casa Ipê</h3><p>3 quartos, quintal e 142 m²</p></div><strong>R$ 3.900 por mês</strong></a></li>
+  <li class="escada-item" style="--porta:#c98a2b"><a href="#sobrado-lima" id="sobrado-lima">
+    <svg viewBox="0 0 104 78" aria-hidden="true"><path fill="#dbe6df" d="M0 0h104v78H0z"/><path fill="#e6b254" d="M26 16h52v54H26z"/><path fill="#7a4f12" d="M22 12h60v6H22zM34 50h14v20H34z"/><path fill="#fff" d="M34 25h14v14H34zM56 25h14v14H56zM56 50h14v11H56z"/><path fill="none" stroke="#7a4f12" stroke-width="2" d="M30 40h44M36 34v6m5-6v6m5-6v6"/><path fill="#7d8f55" d="M0 70h104v8H0z"/></svg>
+    <div><h3>Sobrado Lima</h3><p>2 quartos, varanda e 96 m²</p></div><strong>R$ 2.750 por mês</strong></a></li>
+  <li class="escada-item" style="--porta:#2f6f73"><a href="#apto-cais" id="apto-cais">
+    <svg viewBox="0 0 104 78" aria-hidden="true"><path fill="#cfe0e4" d="M0 0h104v78H0z"/><path fill="#2f6f73" d="M34 6h38v64H34z"/><path fill="#1d4b4e" d="M72 20h18v50H72z"/><path fill="#f3e7b8" d="M40 12h10v9H40zM56 12h10v9H56zM40 27h10v9H40zM56 27h10v9H56zM40 42h10v9H40zM56 42h10v9H56zM77 28h8v7h-8zM77 42h8v7h-8z"/><path fill="#fff" d="M48 57h10v13H48z"/><path fill="#8c8478" d="M0 70h104v8H0z"/></svg>
+    <div><h3>Apartamento do Cais</h3><p>1 quarto, portaria e 48 m²</p></div><strong>R$ 1.980 por mês</strong></a></li>
+  <li class="escada-item" style="--porta:#5a3f6b"><a href="#loft-oficina" id="loft-oficina">
+    <svg viewBox="0 0 104 78" aria-hidden="true"><path fill="#eadfe6" d="M0 0h104v78H0z"/><path fill="#8c5a44" d="M12 34 32 20v14l20-14v14l20-14v14l20-14v50H12z"/><path fill="#dfeaec" d="M20 42h26v20H20zM52 42h12v28H52z"/><path fill="none" stroke="#4d2c20" stroke-width="2" d="M20 52h26M33 42v20M72 42h12v12H72z"/><path fill="#8c8478" d="M0 70h104v8H0z"/></svg>
+    <div><h3>Loft da Oficina</h3><p>Vão livre, pé-direito alto e 70&nbsp;m²</p></div><strong>R$ 2.400 por mês</strong></a></li>
+</ul>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function subirEscada(lista) {
+  const itens = [...lista.children];
+  itens.forEach((item, i) => item.style.setProperty('--ordem', i));
+  const terminar = () => lista.removeAttribute('data-subindo');
+  const aoFim = (e) => { if (e.target === itens.at(-1)) terminar(); };
+  lista.addEventListener('animationend', aoFim);
+  const parar = observarEntrada([lista], () => {
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) lista.setAttribute('data-subindo', '');
+  });
+  return () => {
+    parar();
+    terminar();
+    lista.removeEventListener('animationend', aoFim);
+    itens.forEach((item) => item.style.removeProperty('--ordem'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = subirEscada(document.querySelector('.escada'));
+</script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Termostato</title>
+<script type="application/json" id="ficha">
+{
+  "id": "termostato",
+  "nome": "Termostato",
+  "familia": "prova",
+  "segmentos": ["climatização", "automação residencial", "academias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, controle",
+  "resumo": "O ponteiro gira até a temperatura e mostra em que faixa ela está: frio, agradável ou quente.",
+  "objetivo": ["situar um valor em uma faixa", "explicar um ajuste recomendado"],
+  "quando_usar": "Para um valor único com limites conhecidos, como temperatura, umidade ou pressão.",
+  "quando_evitar": "Para comparar vários valores: use barras.",
+  "parametros": {
+    "FAIXAS": "limite e nome de cada faixa, em ordem; os arcos seguem os limites, mas low e high do meter e os nomes no desenho são ajustados à mão",
+    "min": "menor valor do meter; padrão 16. Troque também o texto no desenho",
+    "max": "maior valor do meter; padrão 30. Troque também o texto no desenho"
+  },
+  "acessibilidade": "O valor vive em um elemento meter com nome, e a faixa é anunciada em uma região de status. O mostrador é decorativo e cada faixa tem nome além da cor.",
+  "custo": "baixo",
+  "custo_motivo": "Uma rotação em SVG por mudança de valor.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o ponteiro para exatamente no valor escrito e os botões param nos limites da escala."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.termostato,.termostato *{box-sizing:border-box}
+.termostato{max-width:560px;margin:0 auto;padding:clamp(18px,5vw,36px) clamp(12px,4vw,36px) 28px;background:#c9d3d0;border-top:10px solid #e6ebe8;color:#1e2b2d;font:16px/1.5 "Segoe UI",system-ui,sans-serif;text-align:center}
+.termostato h2{margin:0;font-size:1.15rem;font-weight:600}
+.termostato-mostrador{display:block;width:100%;height:auto;margin:6px 0 0}
+.termostato-mostrador text{font:600 17px "Segoe UI",system-ui,sans-serif;fill:#1e2b2d;text-anchor:middle}
+.termostato-mostrador .termostato-numero{font:300 66px "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.termostato-mostrador .termostato-escala{font-size:14px;font-weight:400}
+.termostato-ponteiro{transform:rotate(var(--angulo,0deg));transform-origin:220px 190px;transition:transform .7s cubic-bezier(.3,1.35,.5,1)}
+.termostato[data-espera] .termostato-ponteiro{transform:rotate(-120deg);transition:none}
+.termostato[data-chegando] .termostato-ponteiro{transition-duration:1.5s}
+.termostato-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.termostato-faixa{margin:0;font-size:1.1rem}
+.termostato-ajuste{display:flex;justify-content:center;gap:18px;margin-top:16px}
+.termostato-ajuste[hidden]{display:none}
+.termostato-ajuste button{width:60px;height:60px;border:1px solid #6f7f80;border-radius:50%;background:linear-gradient(#fff,#e3e8e6);box-shadow:0 3px 0 #8d9a9a;color:#1e2b2d;font:400 1.9rem/1 "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.termostato-ajuste button:hover{background:#fff}
+.termostato-ajuste button:active{box-shadow:0 1px 0 #8d9a9a;transform:translateY(2px)}
+.termostato-ajuste button[aria-disabled=true]{background:#c9d3d0;color:#5b696a;box-shadow:none;cursor:default;transform:none}
+.termostato-ajuste button:focus-visible{outline:3px solid #1e2b2d;outline-offset:4px}
+@media (max-width:480px){.termostato{padding-inline:6px}.termostato-mostrador text{font-size:25px}.termostato-mostrador .termostato-escala{font-size:21px}}
+@media (prefers-reduced-motion:reduce){.termostato-ponteiro{transition:none}.termostato-ajuste button:active{transform:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Termostato</h1><p>O ponteiro gira até a temperatura e mostra em que faixa ela está: frio, agradável ou quente.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="termostato" style="--angulo:0deg">
+  <h2>Temperatura da sala de espera</h2>
+  <svg class="termostato-mostrador" viewBox="0 0 440 330" aria-hidden="true">
+    <circle cx="220" cy="194" r="128" fill="#8d9a9a" opacity=".5"/><circle cx="220" cy="190" r="126" fill="#fbfcfa"/><circle cx="220" cy="190" r="126" fill="none" stroke="#e3e8e6" stroke-width="6"/>
+    <g class="termostato-arcos" fill="none" stroke-width="16">
+      <path stroke="#3a86ab" d="M129.07 242.5A105 105 0 0 1 129.07 137.5"/>
+      <path stroke="#4c9a5b" d="M130.9 134.4A105 105 0 0 1 263.9 94.6"/>
+      <path stroke="#d2622a" d="M267.2 96.2A105 105 0 0 1 310.93 242.5"/>
+    </g>
+    <g class="termostato-riscos" stroke="#1e2b2d" stroke-width="2"></g>
+    <text x="50" y="196">Frio</text><text x="190" y="44">Agradável</text><text x="392" y="170">Quente</text>
+    <text class="termostato-escala" x="110" y="312">16 °C</text><text class="termostato-escala" x="330" y="312">30 °C</text>
+    <g class="termostato-ponteiro"><path fill="#1e2b2d" d="M213 122L220 78l7 44q-7 6-14 0z"/></g>
+    <text class="termostato-numero" x="220" y="212">23°</text>
+  </svg>
+  <meter class="termostato-leitor" min="16" max="30" low="19.5" high="24.5" optimum="22" value="23" aria-label="Temperatura da sala">23 °C</meter>
+  <p class="termostato-faixa" role="status">23 °C: faixa <strong>agradável</strong></p>
+  <div class="termostato-ajuste" role="group" aria-label="Ajustar temperatura" hidden>
+    <button type="button" data-passo="-1" aria-label="Diminuir 1 grau">−</button>
+    <button type="button" data-passo="1" aria-label="Aumentar 1 grau" data-teste>+</button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+const FAIXAS = [[19.5, 'fria'], [24.5, 'agradável'], [Infinity, 'quente']];
+
+function ligarTermostato(raiz) {
+  const meter = raiz.querySelector('meter'), numero = raiz.querySelector('.termostato-numero');
+  const faixa = raiz.querySelector('.termostato-faixa'), ajuste = raiz.querySelector('.termostato-ajuste');
+  const riscos = raiz.querySelector('.termostato-riscos'), ponteiro = raiz.querySelector('.termostato-ponteiro');
+  const { min, max } = meter;
+  const angulo = (valor) => ((valor - min) / (max - min)) * 240 - 120;
+  for (let v = min; v <= max; v++) {
+    const risco = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    risco.setAttribute('d', `M220 ${v % 2 ? 91 : 95}V${87}`);
+    risco.setAttribute('transform', `rotate(${angulo(v).toFixed(2)} 220 190)`);
+    riscos.append(risco);
+  }
+  const ponto = (graus) => { const r = (graus * Math.PI) / 180; return `${(220 + 105 * Math.sin(r)).toFixed(2)} ${(190 - 105 * Math.cos(r)).toFixed(2)}`; };
+  raiz.querySelectorAll('.termostato-arcos path').forEach((arco, i) => {
+    const de = angulo(i ? FAIXAS[i - 1][0] : min) + (i ? 1 : 0), ate = angulo(Math.min(FAIXAS[i][0], max)) - (i < FAIXAS.length - 1 ? 1 : 0);
+    arco.setAttribute('d', `M${ponto(de)}A105 105 0 ${ate - de > 180 ? 1 : 0} 1 ${ponto(ate)}`);
+  });
+  const mostrar = () => {
+    const valor = meter.value, nome = document.createElement('strong');
+    nome.textContent = FAIXAS.find(([limite]) => valor < limite)[1];
+    raiz.style.setProperty('--angulo', `${angulo(valor).toFixed(2)}deg`);
+    meter.textContent = `${valor} °C`;
+    numero.textContent = `${valor}°`;
+    faixa.replaceChildren(`${valor} °C: faixa `, nome);
+    for (const botao of ajuste.children) botao.setAttribute('aria-disabled', valor === (botao.dataset.passo > 0 ? max : min));
+  };
+  const aoAjustar = (e) => {
+    const botao = e.target.closest('button');
+    if (!botao || botao.getAttribute('aria-disabled') === 'true') return;
+    raiz.removeAttribute('data-chegando');
+    meter.value += Number(botao.dataset.passo);
+    mostrar();
+  };
+  const aoChegar = () => raiz.removeAttribute('data-chegando');
+  ajuste.hidden = false;
+  ajuste.addEventListener('click', aoAjustar);
+  ponteiro.addEventListener('transitionend', aoChegar);
+  mostrar();
+  raiz.setAttribute('data-chegando', '');
+  const parar = observarEntrada([raiz]);
+  return () => {
+    parar();
+    ajuste.removeEventListener('click', aoAjustar);
+    ponteiro.removeEventListener('transitionend', aoChegar);
+    raiz.removeAttribute('data-chegando');
+    ajuste.hidden = true;
+    riscos.replaceChildren();
+  };
+}
+</script>
+<script id="uso">
+window.parar = ligarTermostato(document.querySelector('.termostato'));
+</script>
+</body>
+</html>

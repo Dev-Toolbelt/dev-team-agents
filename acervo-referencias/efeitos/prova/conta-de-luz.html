@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conta de luz que encolhe</title>
+<script type="application/json" id="ficha">
+{
+  "id": "conta-de-luz",
+  "nome": "Conta de luz que encolhe",
+  "familia": "prova",
+  "segmentos": ["energia solar"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "controle, arrastar",
+  "resumo": "A pessoa escolhe quantos painéis quer e vê a conta em papel encolher, mês a mês.",
+  "objetivo": ["estimar economia", "levar ao pedido de orçamento"],
+  "quando_usar": "Antes do formulário de orçamento, com consumo e tarifa reais da região.",
+  "quando_evitar": "Se as premissas não puderem ficar visíveis: a estimativa pareceria promessa.",
+  "parametros": {
+    "CONSUMO": "consumo de cada mês em kWh",
+    "GERACAO": "kWh por painel em cada mês",
+    "tarifa": "preço do kWh em reais; padrão 0.95",
+    "minimo": "consumo mínimo cobrado em kWh; padrão 50"
+  },
+  "acessibilidade": "O controle é um input range com valor falado e o resultado sai em um output. Os doze meses também estão em uma tabela para leitores de tela.",
+  "custo": "baixo",
+  "custo_motivo": "Doze barras com transform, sem laço.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.contaluz,.contaluz *{box-sizing:border-box}
+.contaluz{display:grid;gap:26px;color:#22313f;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.contaluz-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.contaluz-controle label{display:block;font-weight:600;font-size:1.1rem}
+.contaluz-controle [hidden]{display:none}
+.contaluz-controle input{width:100%;height:44px;margin:4px 0;accent-color:#c25a00;cursor:pointer}
+.contaluz-controle input:focus-visible{outline:3px solid #22313f;outline-offset:2px}
+.contaluz-telhado{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));align-items:start;gap:4px;padding:10px 6% 12px;background:#a8523a;clip-path:polygon(5% 0,95% 0,100% 100%,0 100%)}
+.contaluz-telhado i{aspect-ratio:3/4;background:#8d4230}
+.contaluz-telhado i::before{content:"";display:block;height:100%;border:2px solid #b9d2e2;background:linear-gradient(#b9d2e2,#b9d2e2) 50%/2px 100% no-repeat,linear-gradient(#b9d2e2,#b9d2e2) 0 50%/100% 2px no-repeat,#1d4566;transform:scale(var(--posto,0));transition:transform .3s cubic-bezier(.3,1.4,.6,1)}
+.contaluz-resumo{display:block;margin-top:16px;font-size:1.05rem}
+.contaluz-resumo strong{display:block;font:700 clamp(1.7rem,8vw,2.35rem)/1.15 Georgia,"Times New Roman",serif;font-variant-numeric:lining-nums;color:#a34700}
+.contaluz-papel{position:relative;align-self:start;padding:20px clamp(16px,4vw,26px) 34px;background:#fdfdf6;filter:drop-shadow(0 6px 8px #22313f33);clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),95% 100%,90% calc(100% - 9px),85% 100%,80% calc(100% - 9px),75% 100%,70% calc(100% - 9px),65% 100%,60% calc(100% - 9px),55% 100%,50% calc(100% - 9px),45% 100%,40% calc(100% - 9px),35% 100%,30% calc(100% - 9px),25% 100%,20% calc(100% - 9px),15% 100%,10% calc(100% - 9px),5% 100%,0 calc(100% - 9px));transform:scale(var(--tamanho,1));transform-origin:50% 0;transition:transform .5s cubic-bezier(.3,1.2,.5,1)}
+.contaluz-papel h2{margin:0 0 2px;padding-bottom:8px;border-bottom:3px solid #22313f;font-size:1.1rem}
+.contaluz-papel dl{margin:0;font-variant-numeric:tabular-nums}
+.contaluz-papel dl div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px dashed #a9b2b8}
+.contaluz-papel dd{margin:0;font-weight:600;text-align:right}
+.contaluz-papel .contaluz-pagar{padding:12px 0;border-bottom:3px solid #22313f;font-size:1.3rem;font-weight:700;align-items:baseline}
+.contaluz-meses{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:18px;text-align:center;font-size:.8rem}
+.contaluz-meses span{display:block}
+.contaluz-barra{position:relative;height:96px;margin-bottom:3px}
+.contaluz-barra::before,.contaluz-barra::after{content:"";position:absolute;inset:0;transform-origin:50% 100%}
+.contaluz-barra::before{background:repeating-linear-gradient(135deg,#d3dade 0 3px,#eef1f0 3px 6px);transform:scaleY(var(--antes))}
+.contaluz-barra::after{background:#c25a00;transform:scaleY(var(--agora));transition:transform .45s cubic-bezier(.3,0,.2,1)}
+.contaluz-legenda{margin:8px 0 0;font-size:.85rem}
+.contaluz-legenda i{display:inline-block;width:12px;height:12px;margin-right:5px;background:#c25a00;vertical-align:-1px}
+.contaluz-legenda i:first-child{background:repeating-linear-gradient(135deg,#b9c3c9 0 3px,#eef1f0 3px 6px)}
+.contaluz-legenda i+i,.contaluz-legenda span+i{margin-left:14px}
+.contaluz-premissas{margin:0;padding-top:12px;border-top:1px solid #a9b2b8;font-size:.92rem;max-width:80ch}
+@media (min-width:760px){.contaluz{grid-template-columns:1fr 1.05fr;gap:30px 48px}.contaluz-premissas{grid-column:1/-1}}
+@media (prefers-reduced-motion:reduce){.contaluz-papel{transition:none;transform:none}.contaluz-barra::after,.contaluz-telhado i::before{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Conta de luz que encolhe</h1><p>A pessoa escolhe quantos painéis quer e vê a conta em papel encolher, mês a mês.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="contaluz">
+  <div>
+    <div class="contaluz-controle">
+      <label for="contaluz-paineis">Quantos painéis no telhado?</label>
+      <input id="contaluz-paineis" type="range" min="0" max="16" value="4" data-teste hidden>
+      <div class="contaluz-telhado" aria-hidden="true" hidden></div>
+    </div>
+    <output class="contaluz-resumo" for="contaluz-paineis">Com 4 painéis, a economia estimada é de <strong>R$ 2.440 por ano</strong></output>
+  </div>
+  <div class="contaluz-papel">
+    <h2>Conta de luz, média do mês</h2>
+    <dl>
+      <div><dt>Consumo da casa</dt><dd data-linha="consumo">354 kWh</dd></div>
+      <div><dt>Gerado pelos painéis</dt><dd data-linha="gerado">214 kWh</dd></div>
+      <div><dt>Conta sem painéis</dt><dd data-linha="sem">R$ 336</dd></div>
+      <div class="contaluz-pagar"><dt>A pagar</dt><dd data-linha="pagar">R$ 133</dd></div>
+    </dl>
+    <div class="contaluz-meses" aria-hidden="true"></div>
+  </div>
+  <p class="contaluz-premissas"><strong>Premissas do exemplo:</strong> casa que gasta de 280 a 430 kWh por mês, painel que gera de 42 a 63 kWh por mês, tarifa de R$ 0,95 por kWh e cobrança mínima de 50 kWh. A conta não inclui iluminação pública, taxa de uso da rede nem créditos guardados de um mês para o outro. É uma estimativa, não uma proposta.</p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+const CONSUMO = [420, 430, 400, 350, 300, 280, 290, 310, 330, 360, 380, 398];
+const GERACAO = [62, 57, 56, 50, 45, 42, 45, 52, 53, 57, 60, 63];
+
+function calcularConta(raiz, { tarifa = 0.95, minimo = 50 } = {}) {
+  const controle = raiz.querySelector('.contaluz-controle'), entrada = controle.querySelector('input');
+  const telhado = raiz.querySelector('.contaluz-telhado'), resumo = raiz.querySelector('.contaluz-resumo');
+  const papel = raiz.querySelector('.contaluz-papel'), meses = raiz.querySelector('.contaluz-meses');
+  const reais = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+  const nomes = CONSUMO.map((_, i) => new Date(2026, i, 1));
+  const curto = new Intl.DateTimeFormat('pt-BR', { month: 'narrow' }), longo = new Intl.DateTimeFormat('pt-BR', { month: 'long' });
+  const criar = (nome, texto = '') => { const el = document.createElement(nome); el.textContent = texto; return el; };
+  const somar = (lista) => lista.reduce((a, b) => a + b, 0);
+  const linha = (nome, texto) => { raiz.querySelector(`[data-linha="${nome}"]`).textContent = texto; };
+  const maior = Math.max(...CONSUMO);
+
+  const placas = Array.from({ length: Number(entrada.max) }, () => criar('i'));
+  telhado.append(...placas);
+  const barras = CONSUMO.map((kwh, i) => {
+    const coluna = criar('div'), barra = criar('span');
+    barra.className = 'contaluz-barra';
+    barra.style.setProperty('--antes', kwh / maior);
+    coluna.append(barra, criar('span', curto.format(nomes[i])));
+    meses.append(coluna);
+    return barra;
+  });
+  const tabela = criar('table'), caixa = criar('div');
+  caixa.className = 'contaluz-leitor';
+  tabela.append(criar('caption', 'Conta de cada mês com os painéis escolhidos'));
+  const celulas = nomes.map((data) => {
+    const fila = tabela.insertRow(), titulo = criar('th', longo.format(data));
+    titulo.scope = 'row';
+    fila.append(titulo);
+    return fila.insertCell();
+  });
+  caixa.append(tabela);
+  papel.append(caixa);
+
+  const recalcular = () => {
+    const n = Number(entrada.value);
+    const contas = CONSUMO.map((kwh, i) => Math.max(minimo, kwh - n * GERACAO[i]) * tarifa);
+    const antes = somar(CONSUMO) * tarifa, agora = somar(contas), quantos = n === 1 ? '1 painel' : `${n} painéis`;
+    entrada.setAttribute('aria-valuetext', quantos);
+    placas.forEach((placa, i) => placa.style.setProperty('--posto', i < n ? 1 : 0));
+    barras.forEach((barra, i) => barra.style.setProperty('--agora', contas[i] / tarifa / maior));
+    celulas.forEach((celula, i) => { celula.textContent = reais.format(contas[i]); });
+    linha('consumo', `${Math.round(somar(CONSUMO) / 12)} kWh`);
+    linha('gerado', `${Math.round((somar(GERACAO) * n) / 12)} kWh`);
+    linha('sem', reais.format(antes / 12));
+    linha('pagar', reais.format(agora / 12));
+    papel.style.setProperty('--tamanho', (0.86 + (0.14 * agora) / antes).toFixed(3));
+    resumo.replaceChildren(n ? `Com ${quantos}, a economia estimada é de ` : 'Sem painéis, a economia é de ', criar('strong', `${reais.format(antes - agora)} por ano`));
+  };
+  const legenda = criar('p');
+  legenda.className = 'contaluz-legenda';
+  legenda.setAttribute('aria-hidden', 'true');
+  legenda.append(criar('i'), criar('span', 'sem painéis'), criar('i'), criar('span', 'com painéis'));
+  meses.after(legenda);
+  entrada.hidden = telhado.hidden = false;
+  entrada.addEventListener('input', recalcular);
+  recalcular();
+  return () => {
+    entrada.removeEventListener('input', recalcular);
+    entrada.removeAttribute('aria-valuetext');
+    entrada.hidden = telhado.hidden = true;
+    telhado.replaceChildren();
+    meses.replaceChildren();
+    legenda.remove();
+    caixa.remove();
+    papel.style.removeProperty('--tamanho');
+  };
+}
+</script>
+<script id="uso">
+window.parar = calcularConta(document.querySelector('.contaluz'));
+</script>
+</body>
+</html>

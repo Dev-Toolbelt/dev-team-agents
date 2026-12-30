@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vitrine que se recompõe</title>
+<script type="application/json" id="ficha">
+{
+  "id": "vitrine",
+  "nome": "Vitrine que se recompõe",
+  "familia": "arrumacao",
+  "segmentos": ["lojas", "papelarias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "controle",
+  "resumo": "O filtro encolhe o que sai e leva o que fica para o novo lugar da vitrine.",
+  "objetivo": ["filtrar produtos sem perder a noção do conjunto", "mostrar quantos itens há em cada grupo"],
+  "quando_usar": "Em vitrines de 6 a 24 produtos com poucos grupos bem distintos.",
+  "quando_evitar": "Quando o filtro recarrega dados do servidor com demora: o movimento chega atrasado.",
+  "parametros": {
+    "duracao": "tempo do deslize em ms, 300 a 600; padrão 420",
+    "encolher": "tamanho final de quem sai, 0.5 a 0.9; padrão 0.7"
+  },
+  "acessibilidade": "Botões de opção e caixa de seleção nativos; o total é anunciado e o que saiu não recebe foco.",
+  "custo": "baixo",
+  "custo_motivo": "Anima transform e opacity; a altura da vitrine muda uma vez por filtro.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.vitrine,.vitrine *{box-sizing:border-box}
+.vitrine [hidden]{display:none!important}
+.vitrine{--tinta-loja:var(--marca-vitrine,#1f2f6b);position:relative;color:#1c2130;font:16px/1.45 Candara,Optima,"Segoe UI",sans-serif}
+.vitrine h2{margin:0 0 14px;font:400 clamp(1.7rem,5vw,2.5rem)/1.1 Constantia,"Palatino Linotype",Palatino,serif;color:var(--tinta-loja)}
+.vitrine-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 18px}
+.vitrine-filtros fieldset{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.vitrine-filtros label{position:relative;display:inline-flex;align-items:center;cursor:pointer}
+.vitrine-filtros input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.vitrine-filtros fieldset span{display:flex;gap:7px;align-items:center;min-height:44px;padding:0 14px;background:#fff;border:1.5px solid var(--tinta-loja);color:var(--tinta-loja);font-weight:600}
+.vitrine-filtros b{font-weight:400;font-size:.88em;font-variant-numeric:tabular-nums}
+.vitrine-filtros :checked+span{background:var(--tinta-loja);color:#fff}
+.vitrine-filtros :focus-visible+span,.vitrine-vazio button:focus-visible{outline:3px solid #d2502b;outline-offset:2px}
+.vitrine-oferta{gap:8px;min-height:44px;padding:0 6px}
+.vitrine-oferta input{width:20px;height:20px;margin:0;accent-color:#b63f1e}
+.vitrine-lista{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px 16px;align-content:start;margin:0;padding:0;list-style:none;overflow-anchor:none}
+.vitrine-lista li{transform-origin:center}
+.vitrine-lista svg{display:block;width:100%;height:auto}
+.vitrine-lista h3{margin:9px 0 0;font-size:1rem;line-height:1.25}
+.vitrine-lista p{margin:1px 0 0;font-variant-numeric:tabular-nums}
+.vitrine-lista s{color:#5d6272;font-size:.9em}
+.vitrine-lista [data-oferta] p strong{color:#a83616}
+.vitrine-vazio{padding:38px 18px;border:2px dashed #8b93b5;text-align:center}
+.vitrine-vazio p{margin:0 0 12px}
+.vitrine-vazio button{min-height:44px;padding:0 18px;border:0;background:var(--tinta-loja);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.vitrine-total{margin:16px 0 0;color:#4a5064}
+@media (max-width:640px){.vitrine-lista{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Vitrine que se recompõe</h1><p>O filtro encolhe o que sai e leva o que fica para o novo lugar da vitrine.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="vitrine" aria-labelledby="vitrine-titulo">
+  <h2 id="vitrine-titulo">Para escrever à mão</h2>
+  <template><div class="vitrine-filtros">
+    <fieldset aria-label="Tipo de produto">
+      <label><input type="radio" name="vitrine-tipo" value="" checked><span>Tudo <b></b></span></label>
+      <label data-teste><input type="radio" name="vitrine-tipo" value="escrita"><span>Escrita <b></b></span></label>
+      <label><input type="radio" name="vitrine-tipo" value="papel"><span>Papel <b></b></span></label>
+      <label><input type="radio" name="vitrine-tipo" value="mesa"><span>Mesa <b></b></span></label>
+    </fieldset>
+    <label class="vitrine-oferta"><input type="checkbox"> Só ofertas</label>
+  </div>
+  <div class="vitrine-vazio" hidden><p>Nenhuma oferta neste grupo agora.</p><button type="button">Ver todos os produtos</button></div></template>
+  <ul class="vitrine-lista">
+    <li data-tipo="papel"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#f1c9b4" d="M0 0h160v160H0z"/><g transform="rotate(-7 80 80)"><path fill="#1f2f6b" d="M44 26h76v108H44z"/><path fill="#f7efe0" d="M116 30h7v100h-7z"/><path fill="#d2502b" d="M52 26h6v108h-6z"/><path fill="#f7efe0" d="M70 48h36v22H70z"/><path stroke="#1f2f6b" stroke-width="2" d="M75 56h26M75 62h18"/></g></svg><h3>Caderno costurado</h3><p><strong>R$ 48</strong></p></li>
+    <li data-tipo="escrita" data-oferta><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#cfdccf" d="M0 0h160v160H0z"/><g transform="rotate(38 80 80)"><path fill="#e3a72f" d="M36 58h72v11H36zM30 76h78v11H30zM40 94h68v11H40z"/><path fill="#f3dcb5" d="m108 58 18 5.500-18 5.500zM108 76l18 5.500-18 5.500zM108 94l18 5.500-18 5.500z"/><path fill="#2a2a2a" d="m120 61.500 6 2-6 2zM120 79.500l6 2-6 2zM120 97.500l6 2-6 2z"/><path fill="#c65a4a" d="M30 58h6v11h-6zM24 76h6v11h-6zM34 94h6v11h-6z"/></g></svg><h3>Lápis de cedro, trio</h3><p><strong>R$ 14</strong> <s>R$ 19</s></p></li>
+    <li data-tipo="mesa"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#e8dfc7" d="M0 0h160v160H0z"/><g transform="rotate(-24 80 80)"><path fill="#b98b2e" d="M18 64h124v30H18z"/><path fill="#d8b35a" d="M18 64h124v5H18z"/><path stroke="#5a4110" stroke-width="2" d="M26 94V80M36 94v-8M46 94v-8M56 94V80M66 94v-8M76 94v-8M86 94V80M96 94v-8M106 94v-8M116 94V80M126 94v-8"/></g></svg><h3>Régua de latão</h3><p><strong>R$ 36</strong></p></li>
+    <li data-tipo="papel" data-oferta><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#b9cbe0" d="M0 0h160v160H0z"/><path fill="#d2502b" d="M44 36h92v62H44z"/><path fill="#b63f1e" d="m44 36 46 34 46-34z"/><path fill="#fbf4e6" d="M24 62h92v62H24z"/><path fill="none" stroke="#c9b995" stroke-width="2" d="m24 62 46 36 46-36"/><circle cx="70" cy="98" r="9" fill="#1f2f6b"/></svg><h3>Envelopes, dez cores</h3><p><strong>R$ 22</strong> <s>R$ 28</s></p></li>
+    <li data-tipo="escrita"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#ecd9a8" d="M0 0h160v160H0z"/><g transform="rotate(-40 80 80)"><path fill="#20423c" d="M20 70h76l10 4v12l-10 4H20q-6-10 0-20z"/><path fill="#c9a042" d="M92 69h5v22h-5zM30 66h34v4H30z"/><path fill="#d9d9d4" d="m106 74 30 6-30 6z"/><path stroke="#555" d="M114 80h18"/></g><path fill="none" stroke="#20423c" stroke-width="2.500" stroke-linecap="round" d="M96 128q8-12 14 0t14 0 14-2"/></svg><h3>Caneta-tinteiro</h3><p><strong>R$ 129</strong></p></li>
+    <li data-tipo="mesa"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#d6c3d2" d="M0 0h160v160H0z"/><path stroke="#c9ced4" stroke-width="9" stroke-linecap="round" d="m82 86 34-60M78 86 44 26"/><circle cx="80" cy="80" r="4" fill="#4b3a48"/><g fill="none" stroke="#7a2f3d" stroke-width="10"><ellipse cx="54" cy="116" rx="17" ry="22" transform="rotate(24 54 116)"/><ellipse cx="106" cy="116" rx="17" ry="22" transform="rotate(-24 106 116)"/></g></svg><h3>Tesoura de papel</h3><p><strong>R$ 57</strong></p></li>
+    <li data-tipo="papel"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#dfe4d2" d="M0 0h160v160H0z"/><path fill="#fff" d="M34 40h92v84H34z"/><path fill="#fffdf4" d="M30 34h92v84H30z"/><path stroke="#9fb3cf" stroke-width="1.500" d="M40 52h72M40 64h72M40 76h72M40 88h50"/><path fill="#5f8a55" d="M96 108q4-22 22-24-2 20-22 24z"/><path stroke="#365c32" stroke-width="2" d="m92 114 18-20"/></svg><h3>Papel de carta</h3><p><strong>R$ 31</strong></p></li>
+    <li data-tipo="escrita"><svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#f0bfa6" d="M0 0h160v160H0z"/><path fill="#d7e6ea" d="M46 72h68v54q0 6-6 6H52q-6 0-6-6z"/><path fill="#1f2f6b" d="M50 92h60v32q0 4-4 4H54q-4 0-4-4z"/><path fill="#2a2a2a" d="M60 46h40v20H60z"/><path fill="#d7e6ea" d="M56 66h48v8H56z"/><path fill="#fbf4e6" d="M60 98h40v18H60z"/><path stroke="#d2502b" stroke-width="2" d="M66 107h28"/></svg><h3>Tinta azul-noite</h3><p><strong>R$ 44</strong></p></li>
+  </ul>
+  <p class="vitrine-total" role="status">8 produtos na vitrine</p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function recomporVitrine(raiz, { duracao = 420, encolher = 0.7 } = {}) {
+  const lista = raiz.querySelector('.vitrine-lista');
+  const itens = [...lista.children];
+  const [filtros, vazio] = raiz.querySelector('template').content.cloneNode(true).children;
+  const tipos = [...filtros.querySelectorAll('input[type=radio]')];
+  const oferta = filtros.querySelector('input[type=checkbox]');
+  const total = raiz.querySelector('.vitrine-total');
+  const textoInicial = total.textContent;
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  const curva = 'cubic-bezier(.2,.7,.2,1)';
+  let animacoes = [];
+
+  const assentar = () => {
+    animacoes.forEach((a) => a.cancel());
+    animacoes = [];
+    itens.forEach((li) => { li.removeAttribute('style'); li.inert = false; });
+  };
+  const serve = (li, tipo) => (!tipo || li.dataset.tipo === tipo) && (!oferta.checked || 'oferta' in li.dataset);
+  const contar = () => tipos.forEach((t) => {
+    t.nextElementSibling.querySelector('b').textContent = itens.filter((li) => serve(li, t.value)).length;
+  });
+
+  const filtrar = () => {
+    const tipo = tipos.find((t) => t.checked).value;
+    /* O retrato de antes já inclui qualquer movimento em curso. */
+    const caixa = lista.getBoundingClientRect();
+    const antes = new Map(itens.filter((li) => !li.hidden).map((li) => [li, { r: li.getBoundingClientRect(), opacity: getComputedStyle(li).opacity }]));
+    assentar();
+    const ficam = itens.filter((li) => serve(li, tipo));
+    itens.forEach((li) => { li.hidden = !ficam.includes(li); });
+    vazio.hidden = ficam.length > 0;
+    contar();
+    total.textContent = ficam.length ? `${ficam.length} ${ficam.length === 1 ? 'produto' : 'produtos'} na vitrine` : 'Nenhum produto encontrado';
+    if (reduzido.matches) return;
+
+    const nova = lista.getBoundingClientRect();
+    const largura = nova.width && ficam.length ? ficam[0].getBoundingClientRect().width : 0;
+    const depois = ficam.map((li) => li.getBoundingClientRect());
+    const animar = (el, quadros, opcoes) => {
+      const a = el.animate(quadros, { duration: duracao, easing: curva, ...opcoes });
+      animacoes.push(a);
+      return a;
+    };
+    ficam.forEach((li, i) => {
+      const a = antes.get(li), d = depois[i];
+      if (!a) return animar(li, [{ transform: `scale(${encolher})`, opacity: 0 }, { transform: 'none', opacity: 1 }]);
+      const dx = a.r.x + a.r.width / 2 - d.x - d.width / 2, dy = a.r.y + a.r.height / 2 - d.y - d.height / 2;
+      animar(li, [{ transform: `translate(${dx}px,${dy}px) scale(${a.r.width / (largura || a.r.width)})`, opacity: a.opacity }, { transform: 'none', opacity: 1 }]);
+    });
+    for (const [li, a] of antes) {
+      if (ficam.includes(li)) continue;
+      li.hidden = false;
+      li.inert = true;
+      Object.assign(li.style, { position: 'absolute', left: `${a.r.x - caixa.x}px`, top: `${a.r.y - caixa.y}px`, width: `${a.r.width}px`, zIndex: -1 });
+      animar(li, [{ opacity: a.opacity }, { transform: `scale(${encolher})`, opacity: 0 }], { duration: duracao * 0.7, fill: 'forwards' })
+        .onfinish = () => { li.hidden = true; li.removeAttribute('style'); li.inert = false; };
+    }
+    if (Math.abs(caixa.height - nova.height) > 1) animar(lista, [{ height: `${caixa.height}px` }, { height: `${nova.height}px` }]);
+  };
+  const limpar = () => { tipos[0].checked = true; oferta.checked = false; filtrar(); tipos[0].focus(); };
+
+  contar();
+  lista.before(filtros);
+  lista.after(vazio);
+  filtros.addEventListener('change', filtrar);
+  vazio.querySelector('button').addEventListener('click', limpar);
+  return () => {
+    filtros.removeEventListener('change', filtrar);
+    vazio.querySelector('button').removeEventListener('click', limpar);
+    assentar();
+    itens.forEach((li) => { li.hidden = false; });
+    filtros.remove();
+    vazio.remove();
+    total.textContent = textoInicial;
+  };
+}
+</script>
+<script id="uso">
+window.parar = recomporVitrine(document.querySelector('.vitrine'));
+</script>
+</body>
+</html>
