@@ -206,6 +206,7 @@ A refusal's `details.reason` decides the next action:
 | Review Next-Step Gate | Not asked: the review runs as under `review_gate_mode=auto` | — |
 | Visual Check Gate | Not asked: the changed screens go under **Screens to check** in the morning report | — |
 | Layout Preview Gate | Not asked: no preview; the screens go under a "not previewed" note in the morning report | — |
+| A QA `not verified` row | Not a decision: do not park for it. List it in the morning report with how to check it, and continue | — |
 
 ---
 
@@ -266,7 +267,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 | The run ends | Order |
 |---|---|
-| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id` or a `parent_run_id`) |
+| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id` or a `parent_run_id`) |
 | By hand (a typed stop) | `end --reason stopped` first (§ Budget and End), then the report, the session parts and question 3 or 4 |
 | Already ended (the Stop hook on budget, hard max or stall; a stop from another session) | The report and the session parts; `end` is skipped. The hook's closing turn asks question 5; another session's end asks question 3 or 4 |
 
@@ -279,6 +280,7 @@ The report renders from the record, not the session, so it can come after `end`.
 | Deferred tracker writes (`action` entries, `Tracker write deferred: …`), for the next `/devteam:sprint` Step 2 batch | Record: under Decisions |
 | Budget used | Record |
 | Test status (last scoped run per step) | Session |
+| **Not verified** | Session: QA's `not verified` rows, each with how to check it |
 | **Screens to check** | Session: sub-agents' lists |
 | **Not previewed** | Session: layout-shaped screens built without a preview (interaction-patterns § Layout Preview Gate) |
 | Next step | The question of § Next-step Questions, asked after the report; never a command |

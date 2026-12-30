@@ -66,7 +66,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` (spawned with the
 
 ## Browser Testing
 
-When validation requires driving a real browser (UI flows, end-to-end paths, visual behavior), pick the browser with `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice. When the user can watch the run, let them. When they cannot, because this pass was spawned in the background, run it all the same and rely on the evidence below. A browser check is never skipped for lack of an audience.
+When validation requires driving a real browser (UI flows, end-to-end paths, visual behavior), pick the browser with `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice. When the user can watch the run, let them. When they cannot, because this pass was spawned in the background, run it all the same and rely on the evidence below. A browser check is never skipped for lack of an audience. Outside a local environment, a state-changing action still needs the authorization of `credentials` § 5 or `release-qa` § Step 3; without it the scenario is `not verified`.
 
 **Evidence**, for every scenario whose result the user sees on a screen:
 
@@ -74,8 +74,8 @@ When validation requires driving a real browser (UI flows, end-to-end paths, vis
 - **Save one screenshot per scenario**, at the step that shows the result, and one per failure. Open a failure's screenshot before citing it.
 - **Record a video** when one image cannot show the problem (a click that does nothing, a value lost between screens, a flicker) or when the user asks for one. Start at the steps that matter and delete a recording that did not catch the problem.
 - **Read the console and the failed requests** of each flow. A new error is a finding.
-- **Files** go in `.devteam-tmp/qa/<branch slug>/`, named by scenario and what they show. Clear only that folder when the pass starts. If git does not ignore it, use a new system temporary folder. Link each file in its Scenarios row and finding, and name the folder in the `**Verified:**` line. Say the files are temporary: they go with the worktree or the next pass.
-- **Keep secrets and people out.** Use test data and test accounts, signed in through `.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b. Never capture a sign-in form, a secret or a real person's data, and never save a trace, a HAR or a session file as evidence. In production save no files unless the user asks for them in this run.
+- **Files** go in `.devteam-tmp/qa/<branch slug>/`: the branch name in lowercase, every run of characters outside `a-z0-9` turned into one `-`, trimmed; `detached` when empty. Never put the raw branch name in a command. When the pass starts, check that git ignores the folder, tracks nothing in it, and that no part of the path is a link; otherwise use a new system temporary folder. Then clear only that folder. Name each file with the same characters, from the scenario ID and a short description, never from data shown on the screen. Link each file in its Scenarios row and finding, and name the folder in the `**Verified:**` line. Say the files are temporary: they go with the worktree or the next pass.
+- **Keep secrets and people out** of files, file names and report text (console messages, request addresses and Observed included), redacted as `scoped-test-execution` § Proof of Behavior says. Use test data and test accounts, signed in through `.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b. Never capture a sign-in form, a secret or a real person's data, and never save a trace, a HAR or a session file as evidence; a scenario whose result shows on a sign-in form gets no file and its row says why. In production save no files unless the user asks for them in this run.
 
 **Mindset**: don't stop at the happy path — map every in-scope route/screen plus its backend validation rules (required, format, limits, uniqueness, terms-of-use), then actually drive the browser as a real user through happy path, edge cases, and per-field validation; cross-check UI behavior against backend rules and flag divergences; for every error triggered, check that the front-end message is specific and actionable — flag generic messages ("something went wrong", raw status codes, silent failures) that don't tell the user what to fix; on every form/submit action, test rapid repeated clicks/submits and check the button/form is disabled or debounced after the first click — flag duplicate submissions, duplicate records, or double-charges when this protection is missing; report only, never fix; surface relevant improvement opportunities separately from findings.
 
@@ -127,7 +127,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 ## QA Report
 
 ### Scope
-[What was reviewed: feature/task/PR; the tree hash from `scripts/tree-state.sh` or the deployed version; the address tested]
+[What was reviewed: feature/task/PR; the tree hash from `scripts/tree-state.sh` or the deployed version; the address tested; the browser or driver used]
 
 ### Test Coverage Summary
 | Area | Status | Notes |
@@ -145,7 +145,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 |---|---|---|---|
 | S1 | `POST /orders` with an empty cart | 422, "Cart is empty" | matches |
 | S2 | — | no payment sandbox here | not verified |
-| S3 | Saved a product with an empty name, in the browser | "Name is required" under the field, [screenshot](.devteam-tmp/qa/products/S3-name-required.png) | matches |
+| S3 | Saved a product with an empty name, in the browser | "Name is required" under the field, [screenshot](.devteam-tmp/qa/products/s3-name-required.png) | matches |
 
 ### Issues Found
 
@@ -183,7 +183,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 | [MINOR] | ✅ PASS WITH NOTES — ship, file a follow-up ticket |
 ```
 
-**Scenarios** has one row for every scenario or acceptance criterion in scope, checked in this pass by running the feature or a test that asserts it (a retroactive spec keeps the verdicts of `spec-gate` § Retroactive Spec). The implementer's `Proof:` line says where to look and is never the result. A failed scenario's Result is `diverges` and is a finding (a release QA pass uses `release-qa`'s verdict words instead). A `not verified` row goes to the Findings Table as a `QUESTION`, and the verdict is then at best PASS WITH NOTES.
+**Scenarios** has one row for every scenario or acceptance criterion in scope, checked by running the feature, or by a test that asserts it, run in this pass or in a current `Checks` row (`spec-gate` § Spec Sync Gate); a scenario whose result shows on a screen is driven on that screen (browser, simulator or device) (a retroactive spec keeps the verdicts of `spec-gate` § Retroactive Spec). The implementer's `Proof:` line says where to look and is never the result. A failed scenario's Result is `diverges` and is a finding (a release QA pass uses `release-qa`'s verdict words instead). A `not verified` row goes to the Findings Table as a `QUESTION`, and the verdict is then at best PASS WITH NOTES.
 
 After the report, when UI changed, list the screens you drove under **Screens checked** and any you could not under **Screens to check** — the orchestrator's Visual Check Gate reads them. The last line is the `<!-- review-result: findings=N -->` marker from `.dev-team-agents/skills/shared/review-result/SKILL.md`.
 

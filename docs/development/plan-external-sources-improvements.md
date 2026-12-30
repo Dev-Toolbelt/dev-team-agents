@@ -1,6 +1,6 @@
 # Plan: Planning, task, evidence, test, review, simplicity, long-run, reply and visual identity rules drawn from nine external sources
 
-**Status:** Implemented on branch `skills/external-source-improvements`, awaiting the scoped review (2026-12-30). The tracked `.opencode/` output was not regenerated: it was already out of date in every agent before this work, so its refresh is a separate change.
+**Status:** Implemented on branch `skills/external-source-improvements`; scoped review done and its findings applied (2026-12-30). The tracked `.opencode/` output was not regenerated: it was already out of date in every agent before this work, so its refresh is a separate change.
 
 ### Context
 The user chose four planning improvements after an evaluation of `mattpocock/skills`, then asked for eight more sources to be folded in: `tlc-spec-driven`, `obra/superpowers`, `dietrichgebert/ponytail`, `backnotprop/pstack`, and these four:

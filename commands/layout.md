@@ -52,7 +52,7 @@ The default is local: the folder stays on the machine and opens from `layouts/in
 
 ## Step 4 — Approval
 
-Ask with `AskUserQuestion` after Step 3 completes: one option per direction (labels from `layout-directions.json`) and **Pending / changes needed**; with four directions, Pending and notes go through the Other option. Record the answer, the user's notes as written and the date in the doc's Approval section. Never record an approval the user did not give, and never write `layout-approval.json`.
+Ask with `AskUserQuestion` after Step 3 completes: one option per direction (labels from `layout-directions.json`) and **Pending / changes needed**; with four directions, Pending and notes go through the Other option. Record the answer, the user's notes as written and the date in the doc's Approval section; an approved direction also follows the skill's § Approval. Never record an approval the user did not give, and never write `layout-approval.json`.
 
 In the static-site workflow the run is unattended and the doc records **Pending**: the approval is the engine's own `approval` step, which reads `layout-directions.json`, and `/devteam:prototype` records the outcome in the doc.
 
@@ -63,7 +63,7 @@ Report the doc path, the version archived (if any), the context docs used and mi
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### ui-ux-designer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` for the doc, `layout-directions.json` and `layouts/` — never `layouts/assets/client/`, which stays ignored and unstaged — then `/devteam:prototype <direction id>` once a direction is approved (`/devteam:relayout` only for an existing site).
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` for the doc, `layout-directions.json`, `layouts/` and the `design-system` doc when it was updated — never `layouts/assets/client/`, which stays ignored and unstaged — then `/devteam:prototype <direction id>` once a direction is approved (`/devteam:relayout` only for an existing site).
 
 ## Unattended run
 

@@ -121,7 +121,7 @@ Verify a `done` child before its step is marked:
 When the child's final message cannot be read, the parent does not fail the sprint. It runs the
 review gate of `/devteam:sprint` Step 5 and the sprint's scoped tests on the child's commits itself,
 then records the results. This applies only to `result: done`. A child ended by its deadline is parked
-like any other result; its commits stay, and its checks run with the user present (§ 10). A failed check parks the sprint. Do not send a message to the child (§ 7).
+like any other result; its commits stay, and its checks run with the user present (§ 10). With two or more tasks, the gate the parent runs includes the whole-sprint review of Step 6 point 1. A failed check parks the sprint. Do not send a message to the child (§ 7).
 
 While the run lives, the parent never commits on a finished child's branch. Only `merge` moves the
 recorded head of a delegated branch.
@@ -187,7 +187,8 @@ In both cases keep waiting for running children, and in the report tell the user
 
 ## 9. Push and draft PR
 
-Only when the label the user chose granted them, and only after the child ended:
+Only when the label the user chose granted them, only after the child ended, and never for a sprint whose
+whole-sprint review left a BLOCKING open (`commands/sprint.md` Step 6 point 1):
 
 - `devteam autopilot push --branch sprint/<scope>-<n> --run <run id>` and
   `devteam autopilot draft-pr --branch sprint/<scope>-<n> --run <run id>`, in the order of the report.
@@ -200,7 +201,7 @@ The parent ends the run with `devteam autopilot report --run <run id>`, verbatim
 `devteam autopilot end --reason <reason> --run <run id>`. The report carries the child rows (`status`
 and `report` show them for a run that delegated). The parent adds, under the report:
 
-- one line per sprint: result, head, parked items, decisions, and the child's review and test results;
+- one line per sprint: result, head, parked items, decisions, and the child's review and test results and `not verified` rows;
 - files changed by two or more independent branches (`git diff --name-only` between them);
 - the exact merge order into the base: predecessors first.
 

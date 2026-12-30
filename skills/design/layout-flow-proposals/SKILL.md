@@ -85,6 +85,8 @@ Optional, and only when it adds something concrete: look at the references the b
 
 The client picks one direction, optionally with notes (a part to borrow from another direction, a change). Interactive runs record the answer in the doc's Approval section; in the static-site workflow the engine's approval step reads `layout-directions.json` and writes `layout-approval.json`, and `/devteam:prototype` records the outcome in the doc. An approved direction is the visual base of every page; `/devteam:relayout` applies only to an existing site.
 
+When the project has a `design-system` doc, the session that records an approved direction (`/devteam:layout` or `/devteam:prototype`) also writes it there as `## Visual Direction`, per `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system`.
+
 ## Fidelity Check
 
 In addition to `site-prototype` § Fidelity Check:

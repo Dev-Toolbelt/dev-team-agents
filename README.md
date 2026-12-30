@@ -344,7 +344,7 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:relayout` | Redesign an existing screen to match visual references — ui-ux-designer + frontend-developer, mandatory reference/target-screen gate, isolated worktree, automatic post-execution review |
 | `/devteam:seo` | SEO quality gate — seo-specialist (technical, on-page, Core Web Vitals, structured data, AI search (AEO/GEO)) |
 | `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, share (Open Graph) text tags, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
-| `/devteam:fix` | Bug fix — the developer reproduces the bug first; relevant developer(s) → test-specialist |
+| `/devteam:fix` | Bug fix — the bug is reproduced first; relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
 | `/devteam:architect` | Architecture decisions and ADRs — software-architect; after you approve the plan it continues on autopilot (`--attended` opts out) |
 | `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged into your base branch, deployed or published, and it pushes only when you chose that before leaving. Its next steps are offered as questions; the typed commands still work |

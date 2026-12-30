@@ -108,6 +108,7 @@ Before reporting a change as working, show that it works. A project with `TESTS_
 - **A bug is reproduced before the fix**, and the same steps are repeated after it. When it cannot be reproduced, say what was tried and which evidence points to the cause.
 - **Report one line per item**, or one line for several that the same check covers: `Proof: <S<n>, criterion or bug> → <check> → <what was observed>`. The economy closing line never cuts these lines.
 - **What could not be run is `not verified`, with the reason and how to check it.** It is never reported as passed.
+- Never write a secret, a token, a session value or a real person's data in a proof line or a report. Name what was checked and replace the value with `[redacted]`. Drop credentials and query values from addresses.
 - Use a local or test environment and test data, never production. Reuse a run that already covers the item; do not run it twice for the report.
 
 A proof line is the implementer's claim. `qa-specialist` runs its own check.

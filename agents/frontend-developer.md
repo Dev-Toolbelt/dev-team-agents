@@ -64,7 +64,7 @@ Before editing any file, resolve the worktree decision with the cascade in `.dev
 Before creating any UI, load all four:
 
 1. `.dev-team-agents/skills/design/design-system-audit/SKILL.md` — reads and documents the project's current visual language
-2. `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; component patterns, layout techniques, visual design guidance
+2. `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; what decides the look and when to invent
 3. `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI code against the Web Interface Guidelines (design, accessibility, UX)
 4. `.dev-team-agents/skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored design skill the task calls for; `.dev-team-agents/skills/architecture/third-party-web-skills/SKILL.md` does the same for the vendored web platform guides (native components, CSS, forms, performance)
 

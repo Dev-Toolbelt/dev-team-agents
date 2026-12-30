@@ -102,8 +102,8 @@ Reading the board: take from it, per color, only its HEX (`#RRGGBB`), its catego
 
 1. Resolve the outputs and the inputs (§ Inputs). Missing image → stop and report.
 2. Read the image, and the kit's color board when there is one (§ Inputs). Read the `client-briefing` doc when it exists.
-3. When `design-system-full` already exists, apply the choice in `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system-full`. Derive the values and write them to `design-system` (and `design-tokens` in `gated`): palette with tints/shades, neutrals, complementary and state colors as CSS tokens; modular type scale in px/rem with line-height and letter-spacing; spacing scale; and `## Visual Direction` in `design-system` from the guide's personality and mood.
-4. Load `references/brand-guide-structure.md` and write `brand-guide` in its exact section order, naming tokens and linking to the values.
+3. When `design-system-full` already exists, apply the choice in `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system-full`. Derive the values and write them to `design-system` (and `design-tokens` in `gated`): palette with tints/shades, neutrals, complementary and state colors as CSS tokens; modular type scale in px/rem with line-height and letter-spacing; and spacing scale.
+4. Load `references/brand-guide-structure.md` and write `brand-guide` in its exact section order, naming tokens and linking to the values. Then write `## Visual Direction` in `design-system` from the guide's personality and mood.
 5. Run the Fidelity Check below; fix every failed item.
 6. Report both paths and every value marked as an approximation, so the user confirms it with the client.
 

@@ -36,7 +36,7 @@ Before editing any file, resolve the worktree decision with the cascade in `.dev
 Always load all four before acting:
 
 - `.dev-team-agents/skills/design/design-system-audit/SKILL.md` — for reading and documenting the current visual state
-- `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; provides component patterns, layout techniques, and visual design guidance. Installed automatically by `scripts/install.sh`. Load at the start of every session.
+- `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; what decides the look and when to invent. Load at the start of every session.
 - `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI against Vercel's Web Interface Guidelines (design, accessibility, UX). Installed automatically by `scripts/install.sh`. Load at the start of every session.
 - `.dev-team-agents/skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored third-party design skill the task calls for
 

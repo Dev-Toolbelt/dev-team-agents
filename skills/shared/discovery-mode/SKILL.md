@@ -10,9 +10,11 @@ disable-model-invocation: true
 
 <HARD-GATE>
 Do NOT produce any backlog, architecture document, implementation plan, or take any implementation action until you have presented the design or scope and the user has explicitly approved it.
+
+The one exception: a change that meets every condition of `.dev-team-agents/skills/shared/plan-mode/SKILL.md` § Plan Size for a small change needs only its compact plan, and that plan is what the user approves.
 </HARD-GATE>
 
-Size the discovery to the request. A change that meets every condition of `.dev-team-agents/skills/shared/plan-mode/SKILL.md` § Plan Size for a small change needs only its compact plan, which the user still approves. Anything else, or any doubt, passes this gate, with a document as short as the subject allows.
+Size the discovery to the request. Anything but that small change, or any doubt, passes this gate, with a document as short as the subject allows.
 
 ---
 

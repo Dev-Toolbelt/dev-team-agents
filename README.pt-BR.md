@@ -348,7 +348,7 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:relayout` | Refazer o layout de uma tela existente para corresponder a referências visuais — ui-ux-designer + frontend-developer, gate obrigatório de referência/tela alvo, worktree isolada, review automática pós-execução |
 | `/devteam:seo` | Quality gate de SEO — seo-specialist (técnico, on-page, Core Web Vitals, dados estruturados, busca por IA (AEO/GEO)) |
 | `/devteam:seo-guide` | Guia de SEO para um site ainda não construído, escrito a partir do briefing do cliente: intenções de busca e hipóteses de palavras-chave, arquitetura do site, orientação por página, tags de compartilhamento (Open Graph) em texto, dados estruturados, respostas de IA (AEO/GEO), medição e itens em aberto (seo-specialist) |
-| `/devteam:fix` | Correção de bug — o desenvolvedor reproduz o bug antes; desenvolvedor(es) relevante(s) → test-specialist |
+| `/devteam:fix` | Correção de bug — o bug é reproduzido antes; desenvolvedor(es) relevante(s) → test-specialist |
 | `/devteam:refactor` | Refatoração — software-architect planeja, desenvolvedor(es) executam |
 | `/devteam:architect` | Decisões de arquitetura e ADRs — software-architect; depois que você aprova o plano, continua em autopilot (`--attended` desativa) |
 | `/devteam:autopilot` | Executa um plano aprovado enquanto você está fora: `start`, `resume`, `review`, `stop`. As perguntas são decididas ou estacionadas em um log que você revisa de manhã; nada é mesclado na sua branch base, implantado nem publicado, e só faz push quando você escolheu isso antes de sair. Os próximos passos são oferecidos como perguntas; os comandos digitados continuam funcionando |
