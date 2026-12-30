@@ -405,7 +405,7 @@ class GlobParityTest(unittest.TestCase):
     def shell_matches(self, pattern, path):
         script = (
             "eval \"$(sed -n '/^glob_to_ere()/,/^}/p' \"$1\")\"; "
-            "printf '%s\\n' \"$3\" | grep -Eq \"$(glob_to_ere \"$2\")\""
+            "printf '%s\\n' \"$3\" | grep -Eq \"$(printf '%s\\n' \"$2\" | glob_to_ere)\""
         )
         return subprocess.run(["bash", "-c", script, "_", str(self.HOOK), pattern, path]).returncode == 0
 

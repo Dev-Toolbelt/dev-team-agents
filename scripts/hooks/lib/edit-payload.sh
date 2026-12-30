@@ -82,11 +82,13 @@ _devteam_edit_payload_candidates() {
 }
 
 devteam_edit_payload_paths() {
-    local input="$1" root="$2" max="${3:-8}" keep_abs="${4:-0}" patch_tool=0 p absolute
+    local input="$1" root="$2" max="${3:-8}" keep_abs="${4:-0}" patch_tool=0 p absolute prefix
     DEVTEAM_EDIT_PATHS=()
     DEVTEAM_EDIT_ABSOLUTE=()
     [[ "${input:0:4096}" =~ $_DEVTEAM_PATCH_TOOL_RE ]] && patch_tool=1
     if [ "$DEVTEAM_EDIT_WINDOWS" = "1" ] && _devteam_edit_win_path_var "$root"; then root="$DT_EDIT_PATH"; fi
+    # Built before the `case`: a quoted `"${root%/}"/*` label does not match when root is `/`.
+    prefix="${root%/}/"
     while IFS= read -r p; do
         [ -n "$p" ] || continue
         [ "${#DEVTEAM_EDIT_PATHS[@]}" -lt "$max" ] || break
@@ -100,7 +102,7 @@ devteam_edit_payload_paths() {
         p="$DT_EDIT_PATH"
         absolute=0
         case "$p" in
-            "${root%/}"/*) p="${p#"${root%/}"/}" absolute=1 ;;
+            "$prefix"*) p="${p#"$prefix"}" absolute=1 ;;
             /*) [ "$keep_abs" = "1" ] || continue; absolute=1 ;;
             [A-Za-z]:/*)
                 if [ "$DEVTEAM_EDIT_WINDOWS" = "1" ]; then
