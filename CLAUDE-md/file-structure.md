@@ -33,6 +33,8 @@ dev-team-agents/
 │   ├── install-claude.md · install-codex.md · install-opencode.md ← per-provider install guides
 │   ├── providers.md     ← provider matrix and tier → model id map
 │   └── reports/         ← audit reports and fingerprint index
+├── acervo-referencias/ ← pt-BR library of website references, animation effects and a demo page (NOT installed to user
+│                      projects; no agent, skill or command reads it)
 ├── helpers/         ← DEV-ONLY authoring tools, never shipped (see "Two helpers directories" below)
 │   ├── agent-lint.sh              ← agent frontmatter (name/description/tier/model) +
 │   │                                model↔tiers.json drift + no run banner + skill

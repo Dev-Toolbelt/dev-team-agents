@@ -36,6 +36,8 @@ This applies to:
 - Template files
 - README.md, CLAUDE.md
 
+**Exception:** the content of `acervo-referencias/` is in Brazilian Portuguese, with titles and authors exactly as the source shows them. Its plan, commits and any agent, skill or command that uses it stay in English.
+
 ### README Sync Rule
 
 `README.pt-BR.md` is the Portuguese translation of `README.md`. **Any change made to `README.md` must also be reflected in `README.pt-BR.md`** in the same commit or PR. These two files must always be kept in sync. If you update one, update the other.

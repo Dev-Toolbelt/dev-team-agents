@@ -44,3 +44,7 @@ infra/.temp/
 !/.claude/skills/repo-release-prep
 # The opencode skills link of the same bind, ignored for the same reason.
 /.opencode/skills/dev-team-agents
+
+# Reference library: third-party thumbnails and raw collected data stay local
+acervo-referencias/**/miniaturas/
+acervo-referencias/_coleta/
