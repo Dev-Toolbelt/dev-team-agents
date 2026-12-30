@@ -10,7 +10,7 @@ dev-team-agents/
 │   ├── shared/      ← foundational rules used by all agents
 │   ├── architecture/
 │   ├── database/
-│   ├── design/
+│   ├── design/      ← includes visual-reference-library/: pt-BR website references and the routing SKILL.md (ADR-0138)
 │   ├── devops/      ← one skill per platform
 │   ├── integrations/ ← platform/integration-specific reference skills
 │   ├── legacy/      ← survival guides for legacy codebases (jquery)
@@ -33,9 +33,8 @@ dev-team-agents/
 │   ├── install-claude.md · install-codex.md · install-opencode.md ← per-provider install guides
 │   ├── providers.md     ← provider matrix and tier → model id map
 │   └── reports/         ← audit reports and fingerprint index
-├── acervo-referencias/ ← pt-BR library of website references, animation effects and a demo page (NOT installed to user
-│                      projects; no agent, skill or command reads it)
 ├── helpers/         ← DEV-ONLY authoring tools, never shipped (see "Two helpers directories" below)
+│   ├── efeitos/                   ← pt-BR effect catalogue (catalogo.json), generator and tests, demo page (ADR-0138); never shipped
 │   ├── agent-lint.sh              ← agent frontmatter (name/description/tier/model) +
 │   │                                model↔tiers.json drift + no run banner + skill
 │   │                                identity (name == dir, unique) + quiz-first +

@@ -36,7 +36,7 @@ This applies to:
 - Template files
 - README.md, CLAUDE.md
 
-**Exception:** the content of `acervo-referencias/` is in Brazilian Portuguese, with titles and authors exactly as the source shows them. Its plan, commits and any agent, skill or command that uses it stay in English.
+**Exception:** the entries, effects, guides and prompts under `skills/design/visual-reference-library/` (including `efeitos/`) and the tools in `helpers/efeitos/` are in Brazilian Portuguese, with titles and authors as the source shows them; the folder's `SKILL.md`, plans, commits and any agent, skill or command that uses them stay in English (ADR-0138).
 
 ### README Sync Rule
 

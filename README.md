@@ -672,6 +672,10 @@ Full details in [PRIVACY.md](PRIVACY.md).
 
 ---
 
+## Visual Reference Library
+
+An 800-reference library of websites for 20 business segments and 60 animation effects, shipped as the `visual-reference-library` skill to every bound project on every provider. The effects are in the skill's `efeitos/` folder; the effect tools and demo page stay in the repository. `ui-ux-designer` and `frontend-developer` use it for public sites that have no visual direction yet, and it ranks below the client's own facts. The notes are in pt-BR. The repository's MIT license covers our own text and effects; it does not cover the third-party works the references link to, which stay with their authors.
+
 ## License
 
 MIT

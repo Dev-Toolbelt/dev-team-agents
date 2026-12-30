@@ -93,6 +93,7 @@ A rule that applies to more than one agent lives in exactly **one** skill. Agent
 |------|---------------|-------------|
 | Task Closure Rule — after finishing a task, patch the docs the work triggers, in parallel with the commit | `skills/shared/docs-sync/SKILL.md` § Task Closure Rule | Load docs-sync and reference the rule; write no closing directive of their own |
 | Foundational Rule context list (12 items) | `skills/shared/project-context/SKILL.md` | Delegate in one line, then add only genuinely role-specific loads |
+| Using the visual reference library (website references by segment, motion ideas) | `skills/design/visual-reference-library/SKILL.md` | Load that skill and cite the segment; never restate its routing or rights rules (ADR-0138) |
 | Project rules override these base standards | `skills/shared/project-context/SKILL.md` | Say nothing — loading the skill is the enforcement |
 | SonarQube detection signals | `skills/devops/sonarqube/SKILL.md` (detection table) | Route to the table; never restate a subset of the signals |
 | Comments policy, including TODO/FIXME handling | `skills/shared/comments-policy/SKILL.md` (Conditional Section Loading table) | Load it; the routing parenthetical belongs to the skill |

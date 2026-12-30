@@ -678,6 +678,10 @@ Detalhes completos em [PRIVACY.md](PRIVACY.md).
 
 ---
 
+## Biblioteca de Referências Visuais
+
+Uma biblioteca de 800 referências de sites para 20 segmentos de negócio e 60 efeitos de animação, entregue como a skill `visual-reference-library` a todo projeto vinculado, em todo provider. Os efeitos ficam na pasta `efeitos/` da skill; as ferramentas de efeito e a página de demonstração ficam no repositório. `ui-ux-designer` e `frontend-developer` a usam em sites públicos que ainda não têm direção visual, e ela vale menos que os fatos do próprio cliente. As notas estão em pt-BR. A licença MIT do repositório cobre nosso texto e nossos efeitos; ela não cobre os trabalhos de terceiros linkados nas referências, que continuam com seus autores.
+
 ## Licença
 
 MIT

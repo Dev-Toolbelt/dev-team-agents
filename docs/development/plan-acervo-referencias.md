@@ -1,5 +1,7 @@
 # Plan: website reference library (acervo-referencias)
 
+> **Moved 2026-12-30.** The library no longer lives at `acervo-referencias/`. Paths below are the original plan; see the Move section for the new locations.
+
 **Status:** Approved 2026-12-29 (attended run). Steps 1-5 done 2026-12-30.
 
 Scope: the 80 reference files and their index. `efeitos/` and `paginas/` in the same folder were made separately; see `acervo-referencias/efeitos/README.md`
@@ -81,3 +83,30 @@ Query modifiers: `website 3D`, `landing page animation`, `luxury website`, `prem
 | 3 | Other 18 segments, same collectors, batches of 6 | ui-ux-designer | 2 |
 | 4 | Full validation; failures return to that site's collector | qa-specialist | 3 |
 | 5 | Index with real counts and shortfalls | ui-ux-designer | 4 |
+
+## Move (2026-12-30)
+
+| Was | Now |
+|-----|-----|
+| `acervo-referencias/<NN-slug>/<site>.md` (80 reference files, 20 segments) | `skills/design/visual-reference-library/<NN-slug>/<site>.md` |
+| `acervo-referencias/efeitos/` (60 effects, `README.md`, `prompts/`) | `skills/design/visual-reference-library/efeitos/` (ships with the skill) |
+| `acervo-referencias/efeitos/_ferramentas/*` (effect tools, generator, tests) and `efeitos/catalogo.json`, `efeitos/prompts/criar-efeito.md` | `helpers/efeitos/` (dev-only, never shipped) |
+| `acervo-referencias/paginas/moveis-planejados/*` (demo page) | `helpers/efeitos/paginas/moveis-planejados/` |
+
+The notes stay in pt-BR (CLAUDE.md § Language exception, ADR-0138). The effect catalogue and demo page stay out of bound projects. Thumbnails are never shipped from git.
+
+## Integration
+
+**Status:** in progress (this PR's branch, `feat/visual-reference-library`). The shipped `SKILL.md`, the agent loads and `tests/test_visual_reference_library.py` are in place.
+
+Approved steps:
+1. ADR-0138: ship the library as a skill in every project; alternatives and consequences recorded. Status: done.
+2. CLAUDE.md § Language exception points at the new path. Status: done.
+3. `CLAUDE-md/file-structure.md` replaces the old entry and lists the skill folder and `helpers/efeitos/`. Status: done.
+4. `CLAUDE-md/authoring-standards.md` gets one Canonical Rule Homes row for the library. Status: done.
+5. CHANGELOG `[Unreleased]` entry for users, and the `/design-reference` entry updated. Status: done.
+6. README and README.pt-BR in sync, with one sentence that the license does not cover linked third-party work. Status: done.
+7. This plan records the move and the integration. Status: done.
+8. `docs/wiki/external-sources/evaluated-repositories.md` rows that named the unmerged motion branch now name where the result lives. Status: done.
+
+Still open: an opencode model run, CI, and the merge to `main`.
