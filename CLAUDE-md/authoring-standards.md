@@ -21,7 +21,7 @@ Companion to [`CLAUDE.md`](../CLAUDE.md) § Authoring Standards. Load this file 
 
 > **Effort is deliberately sparse.** Claude Code supports a per-subagent `effort:` key, but it **overrides the session's level** — applying it everywhere would silently undo a user who lowered effort for cost or latency. Only `repetitive` sets it at the tier level.
 
-**Per-agent effort overrides.** Effort tracks how much a role needs to *reason*, which does not always follow the tier that picks its model. `tiers.json` therefore carries an `agent_effort` map, keyed by agent name then provider, which wins over the tier-level `effort`. Today it puts `low` on five specialists whose work is directed enough that extra exploration does not pay for itself: `backend-test-specialist`, `frontend-test-specialist`, `database-specialist`, `devops-specialist`, `qa-specialist`.
+**Per-agent effort overrides.** Effort tracks how much a role needs to *reason*, which does not always follow the tier that picks its model. `tiers.json` therefore carries an `agent_effort` map, keyed by agent name then provider, which wins over the tier-level `effort`. Today it puts `low` on five specialists whose work is directed enough that extra exploration does not pay for itself: `backend-test-specialist`, `frontend-test-specialist`, `database-specialist`, `devops-specialist`, `qa-specialist`, on claude and codex. opencode fails a turn whose variant the model lacks, so it stays on `default`.
 
 **Codex command limitation.** The project-local Codex path is `.codex/skills/devteam-*/SKILL.md` → `$devteam-*`. Those command skills are orchestration only, not custom-agent TOML layers, so runtime `model` and `model_reasoning_effort` are still enforced by the spawned custom agents in `.codex/agents/*.toml`.
 
