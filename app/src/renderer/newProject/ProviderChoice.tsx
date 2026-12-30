@@ -3,6 +3,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import type { DetectedProvider, DetectReport } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { CommandBox } from '../onboarding/CopyButton.js';
 import { providerChoices } from '../onboarding/model.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
@@ -57,6 +58,7 @@ export function ProviderChoice({
   disabled?: boolean | undefined;
 }) {
   const COPY = useCopy();
+  const scopedId = useScopedId();
   if (detect.phase === 'idle') return <p className="text-sm text-muted-foreground">{COPY.intake.provider.chooseFolderFirst}</p>;
   if (detect.phase === 'detecting') return <p role="status" className="text-sm text-muted-foreground">{COPY.intake.folder.detecting}</p>;
   if (detect.phase === 'failed') {
@@ -97,7 +99,7 @@ export function ProviderChoice({
         className="flex flex-wrap gap-x-6 gap-y-2"
       >
         {choices.map((choice) => {
-          const id = `workflow-provider-${choice.name}`;
+          const id = scopedId(`workflow-provider-${choice.name}`);
           const whyId = `${id}-why`;
           const why = whyText(COPY.intake.provider.why, choice.entry);
           const noteId = `${id}-note`;

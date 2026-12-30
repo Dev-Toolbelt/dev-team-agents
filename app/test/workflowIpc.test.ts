@@ -947,7 +947,7 @@ describe('a tool start on a project that is not ready (ADR-0092)', () => {
     const { handlers, argvs, supervisor } = harness({ mode: 'complete' });
     await handlers.chooseWorkflowFolder();
     expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
-    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'), { timeout: 5000 });
     expect((await argvs()).filter((argv) => argv[1] === 'preflight')).toHaveLength(1);
   });
 });

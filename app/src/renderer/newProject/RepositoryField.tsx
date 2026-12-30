@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
 import { useCopy, type Copy } from './copy.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { repositoryNameProblem, repositoryProblem, splitRepository } from './intakeModel.js';
 
 /** One place a repository can live: the signed-in account, or an organization it belongs to. */
@@ -75,6 +76,7 @@ export function RepositoryField({
   disabled?: boolean;
 }) {
   const COPY = useCopy();
+  const scopedId = useScopedId();
   const GROUPS = groupsOf(COPY);
   const [owner, setOwner] = useState('');
   const [name, setName] = useState('');
@@ -102,22 +104,22 @@ export function RepositoryField({
     const problem = repositoryProblem(typed);
     return (
       <div className="grid min-w-64 flex-1 gap-1">
-        <Label htmlFor="workflow-repository">{COPY.intake.repository.label}</Label>
+        <Label htmlFor={scopedId('workflow-repository')}>{COPY.intake.repository.label}</Label>
         <Input
-          id="workflow-repository"
+          id={scopedId('workflow-repository')}
           value={typed}
           placeholder={COPY.intake.repository.placeholder}
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
           aria-invalid={problem === 'invalid'}
-          aria-describedby="workflow-repository-help"
+          aria-describedby={scopedId('workflow-repository-help')}
           onChange={(event) => {
             setTyped(event.target.value);
             onChange(repositoryProblem(event.target.value) === null ? event.target.value.trim() : '');
           }}
         />
-        <p id="workflow-repository-help" className={problem === 'invalid' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+        <p id={scopedId('workflow-repository-help')} className={problem === 'invalid' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
           {problem === 'invalid' ? COPY.intake.repository.invalid : (note ?? COPY.intake.repository.ownersFailed)}
         </p>
       </div>
@@ -149,7 +151,7 @@ export function RepositoryField({
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label={COPY.intake.repository.owner}
-          aria-describedby="workflow-repository-help"
+          aria-describedby={scopedId('workflow-repository-help')}
           value={owner}
           disabled={disabled || loading}
           onChange={(event) => {
@@ -183,12 +185,12 @@ export function RepositoryField({
           spellCheck={false}
           disabled={disabled}
           aria-invalid={nameProblem === 'invalid'}
-          aria-describedby="workflow-repository-help"
+          aria-describedby={scopedId('workflow-repository-help')}
           onChange={(event) => changeName(event.target.value)}
           className="min-w-48 flex-1"
         />
       </div>
-      <p id="workflow-repository-help" className={nameProblem === 'invalid' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+      <p id={scopedId('workflow-repository-help')} className={nameProblem === 'invalid' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
         {nameProblem === 'invalid' ? COPY.intake.repository.invalidName : (note ?? COPY.intake.repository.hint)}
       </p>
     </fieldset>

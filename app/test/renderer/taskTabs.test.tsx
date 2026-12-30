@@ -126,6 +126,26 @@ describe('a tool tab', () => {
     expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
   });
 
+  it('picks the AI tool of the form whose label was clicked, and repeats no id across the two', async () => {
+    const installed = ['claude', 'codex'].map((name) => ({ name, binary: `/usr/local/bin/${name}`, version: '1.0.0', usable: true }));
+    const report = detectReport({ providers: { installed, in_project: [], suggested: 'claude' } });
+    const { user } = start({ workflowList: twoTools, workflowDetect: vi.fn(() => Promise.resolve(ok(report))) });
+    const shown = () => within(document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!);
+    const settings = async () => user.click(shown().getByRole('button', { name: /More settings/ }));
+    await openTool(user);
+    await settings();
+    await openTool(user, /SEO guide/);
+    await settings();
+    const chosen = () => [...document.querySelectorAll('[role="radio"][aria-checked="true"]')].filter((radio) => radio.getAttribute('value') === 'codex');
+    expect(chosen()).toHaveLength(0);
+
+    await user.click(await shown().findByText('Codex (OpenAI)'));
+    expect(shown().getByRole('radio', { name: /Codex/ })).toBeChecked();
+    expect(chosen()).toHaveLength(1);
+    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+  });
+
   it('closes at once while untouched', async () => {
     const { user } = start();
     await openTool(user);
@@ -368,6 +388,28 @@ describe('run tabs', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByText('mark.png')).toBeInTheDocument();
     expect(stripTabs().filter((name) => /^Logo Kit(?! ·)/.test(name ?? ''))).toHaveLength(1);
+  });
+
+  it('keeps the question on screen when Run again asks to replace a form meanwhile, and leaves the form alone', async () => {
+    const answer = deferred<never>();
+    const { user } = start({ workflowRunAgainInputs: vi.fn(() => answer.promise) });
+    await openTool(user);
+    await user.click(screen.getByRole('button', { name: /Add files/ }));
+    await openRuns(user);
+    await user.click(await screen.findByRole('button', { name: 'More actions for Logo Kit · r1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Run again' }));
+    await closeTab(user, /^Logo Kit(?! ·)/);
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => {
+      answer.resolve({ ok: true, workflow: 'logo-kit', destination: 'standalone', projectId: null, provider: null, options: {}, files: [] } as never);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('button', { name: 'Discard and close' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('mark.png')).toBeInTheDocument();
   });
 
   it('opens from the run panel', async () => {

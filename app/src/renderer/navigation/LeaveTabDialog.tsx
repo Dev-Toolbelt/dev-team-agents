@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { MessageKey } from '../../shared/i18n/index.js';
@@ -74,7 +76,11 @@ export function LeaveTabDialog({
 }) {
   const t = useT();
   // Kept while the dialog closes, so its text does not blank on the way out.
-  const shown = request ?? { kind: 'close' as const, name: '', unsaved: 0, running: 0 };
+  const [last, setLast] = useState<LeaveRequest>({ kind: 'close', name: '', unsaved: 0, running: 0 });
+  useEffect(() => {
+    if (request !== null) setLast(request);
+  }, [request]);
+  const shown = request ?? last;
   // Filling an intake again is asked only when it holds work.
   const unsaved = shown.unsaved > 0 || shown.kind === 'replace';
   const wording = WORDING[shown.kind];

@@ -268,9 +268,13 @@ function Shell({ environment, banners, request, onRequestTaken, onOpenProject, o
     focusAfterGuard.current = () => document.getElementById(stripTabId(target));
   }
 
-  // Run again reached an open intake that holds work.
+  // Run again reached an open intake that holds work. With another question on screen the request is
+  // dropped and the form kept: swapping the dialog would put a different action under the pointer.
   useEffect(() => {
-    if (runs.replaceRequest !== null) ask({ kind: 'replace', tabId: runs.replaceRequest.tabId });
+    const request = runs.replaceRequest;
+    if (request === null) return;
+    if (guard === null) ask({ kind: 'replace', tabId: request.tabId });
+    else if (guard.kind !== 'replace' || guard.tabId !== request.tabId) runs.cancelReplace();
   }, [runs.replaceRequest]);
 
   // A start that resolved, or a queued run that took the tab, can leave the dialog with nothing to ask about.
