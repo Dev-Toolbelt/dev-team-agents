@@ -120,3 +120,25 @@ The design and writing agents should be able to use well-known community skills 
 > is fetched as `@latest`, so what it sends can change between versions. Guides also show remote
 > scripts loaded unpinned from a CDN; the routing skill treats each as a new dependency that needs
 > the user's approval, an exact version and an integrity hash.
+>
+> **Amendment (2026-12-29) — deprecating and removing a vendored skill.**
+> A vendored folder is never edited, so it carries no deprecation notice. The notice lives in the
+> category's routing skill, `skills/third-party/README.md`, both root READMEs and the changelog.
+> Known limit: someone who invokes the skill directly by name does not see it.
+>
+> A vendored skill whose replacement already ships may be removed in a minor, marked BREAKING, one
+> minor after its deprecation. The Neutral consequence above sets the warning period and still
+> holds; it does not name the version bump. `CLAUDE-md/versioning.md` does: removing a skill is a
+> major. This amendment is an exception to that row for this one case. Removing a framework skill or
+> an agent, or a vendored skill with no shipped replacement, is still a major.
+>
+> First case: `review-animations` and `animation-performance`, deprecated in 2.63.0 in favor of
+> `improve-animations` (modes `review` and `performance`), are removed in 2.64.0.
+>
+> `improve-animations` has modes that edit code, and the model can start it from its description
+> alone. The per-role limits in the routing skill are guidance, not a technical block, consistent
+> with the third Negative consequence.
+>
+> In the same change, GSAP and rendered-motion (video and GIF) knowledge was adapted under the
+> 2026-11-04 amendment instead of vendored, into
+> `skills/architecture/frontend-patterns/references/gsap.md` and `rendered-motion.md`.
