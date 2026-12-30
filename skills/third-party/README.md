@@ -21,6 +21,7 @@ The pinned commit, upstream path and content hash of each one are in `sources.js
 
 ## Rules
 
+- **Outside references are not vendored.** Design and frontend references (a video, link, image, repository, PDF or folder) are analysed and rewritten as original text. A new vendored skill needs the user's separate, explicit decision (ADR-0047).
 - **Never edit a vendored folder.** Each one must match the hash recorded in `sources.json`; a local change belongs upstream or in your project's own skills.
 - A skill pinned at `path: "."` (its repository root) vendors everything not in `exclude`. When you bump its pin, add any new non-skill top-level file to `exclude` and review the vendored diff.
 - `impeccable` ships as instructions only: its launcher and the engine binary it downloads are deliberately left out.
