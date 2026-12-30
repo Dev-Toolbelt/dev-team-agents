@@ -28,16 +28,9 @@ Summarize findings (files + stack + commit history + installed version) before a
 
 ---
 
-## Skill Availability Checks
+## Skill Availability
 
-Run when the project has UI or frontend work:
-
-| Skill | Check | If missing |
-|-------|-------|-----------|
-| `frontend-design` | `test -d .claude/skills/frontend-design` | **Claude Code:** `/plugins` → search `frontend-design` → install → re-run installer. Other CLIs: install the skill through that CLI's own mechanism, then re-run the installer |
-| `web-design-guidelines` | `test -d .claude/skills/web-design-guidelines` | `npx skills add https://github.com/vercel-labs/agent-skills --skill web-design-guidelines` → re-run installer |
-
-Both `frontend-developer` and `ui-ux-designer` depend on these skills.
+`frontend-design` and `web-design-guidelines` ship with dev-team-agents: never ask the user to install them.
 
 ---
 

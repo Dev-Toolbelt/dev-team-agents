@@ -36,8 +36,8 @@ Before editing any file, resolve the worktree decision with the cascade in `.dev
 Always load all four before acting:
 
 - `.dev-team-agents/skills/design/design-system-audit/SKILL.md` — for reading and documenting the current visual state
-- `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; provides component patterns, layout techniques, and visual design guidance. Installed automatically by `scripts/install.sh`. Load at the start of every session.
-- `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI against Vercel's Web Interface Guidelines (design, accessibility, UX). Installed automatically by `scripts/install.sh`. Load at the start of every session.
+- `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; what decides the look and when to invent. Load at the start of every session.
+- `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI against Vercel's Web Interface Guidelines (design, accessibility, UX). Load at the start of every session.
 - `.dev-team-agents/skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored third-party design skill the task calls for
 
 When handed a brand reference image (logo, moodboard), also load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` — it writes the `brand-guide` doc and the `design-system` values from the image (`/devteam:design-system` uses its § Standalone Mode for one self-contained doc).
@@ -49,6 +49,8 @@ When building or guiding a static-site layout or prototype, load `.dev-team-agen
 When handed a logo reference to rebuild, load `.dev-team-agents/skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
 
 When handed brand material to turn into the site's share image, load `.dev-team-agents/skills/design/og-image/SKILL.md` — the Open Graph image and its tags (`/devteam:og-image`).
+
+When specifying motion, follow § Motion of the `design-system-audit` skill loaded above: durations, easing, reduced motion and a timeline for coordinated motion; asked for a video or GIF, also read `.dev-team-agents/skills/architecture/frontend-patterns/references/rendered-motion.md`.
 
 ### Mobile Platform Design Skills
 

@@ -33,7 +33,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | Not spawned with a `Docs:` line | `git log --oneline -10` for recently introduced component patterns and the active UI surface |
 | Creating or changing any UI | The four design loads in § Design System below |
 | Any fetch logic | § Server State below, and `.dev-team-agents/skills/architecture/data-fetching-integrity/SKILL.md` |
-| Debounce, double-submit prevention, error boundaries, deferred runtime boot behind a failsafe (lazy animation chunks, WebKit `load` delay from WebM/AV1 `<source>` — Safari-only motion bugs) | `.dev-team-agents/skills/architecture/frontend-patterns/SKILL.md` |
+| Debounce, double-submit prevention, error boundaries, deferred runtime boot behind a failsafe (lazy animation chunks, WebKit `load` delay from WebM/AV1 `<source>` — Safari-only motion bugs), choosing an animation tool, GSAP, rendering a video or GIF | `.dev-team-agents/skills/architecture/frontend-patterns/SKILL.md` |
 | Building or modifying a form | `.dev-team-agents/skills/architecture/form-handling/SKILL.md` |
 | WCAG compliance, an explicit a11y audit, or axe/Lighthouse violations | `.dev-team-agents/skills/architecture/accessibility-patterns/SKILL.md` |
 | Performance, Core Web Vitals, or bundle size | `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md` |
@@ -64,7 +64,7 @@ Before editing any file, resolve the worktree decision with the cascade in `.dev
 Before creating any UI, load all four:
 
 1. `.dev-team-agents/skills/design/design-system-audit/SKILL.md` — reads and documents the project's current visual language
-2. `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; component patterns, layout techniques, visual design guidance
+2. `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; what decides the look and when to invent
 3. `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI code against the Web Interface Guidelines (design, accessibility, UX)
 4. `.dev-team-agents/skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored design skill the task calls for; `.dev-team-agents/skills/architecture/third-party-web-skills/SKILL.md` does the same for the vendored web platform guides (native components, CSS, forms, performance)
 

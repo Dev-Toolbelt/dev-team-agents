@@ -108,7 +108,7 @@ A task is DONE when ALL of the following are true:
 ```markdown
 # Sprint <n> — [Theme]
 
-**Goal**: [What should be achievable at the end of this sprint]
+**Goal**: [What a user or client can see working when this sprint ends]
 **Started**: —  <!-- § Time Tracking: set when the sprint's first task starts -->
 **Finished**: —  <!-- set when the sprint is set Done -->
 **Time spent**: —
@@ -210,8 +210,8 @@ When generating sprint files, use this table to assign agents to tasks. Multiple
 | Database schema / migration / query optimization | `database-specialist` | `backend-developer` |
 | Design system / UX flow / visual spec | `ui-ux-designer` | — |
 | CI/CD / Docker / infra / deploy | `devops-specialist` | — |
-| Backend tests | `backend-test-specialist` | — |
-| Frontend tests | `frontend-test-specialist` | — |
+| Backend tests for code that already exists | `backend-test-specialist` | — |
+| Frontend tests for code that already exists | `frontend-test-specialist` | — |
 | Security audit / vulnerability fix | `security-specialist` | `software-architect` |
 | Architecture decision / refactor | `software-architect` | relevant developer |
 | Documentation / changelog / runbook | `technical-writer` | — |
@@ -320,14 +320,20 @@ Never produce, show or store time estimates — hours, story points, effort size
 
 The sprint is the unit that runs in parallel: each one in its own worktree and infra, its tasks in sequence. Plan sprints so as many as possible can run at the same time:
 
+- **Each sprint ends in something a user or client can observe**, named in its `**Goal**`. When no path through the whole system exists yet, the first sprint builds the thinnest one. Later sprints widen it, side by side where they can. A sprint that delivers only one layer says why in its Goal. This rule wins over a wider frontier. A mechanical change across many files is planned as expand, migrate in batches, contract.
+- **The Goal never hides the technical work.** Migrations, security, error handling, monitoring and required tests that the result depends on appear as tasks or acceptance criteria. Thin means fewer features, never lower quality in the ones delivered.
 - **Dependency means required output.** `**Depends on sprints**:` lists only direct predecessor file stems whose integrated result this sprint needs. Use `none` for an empty set. Remove a predecessor already reachable through another predecessor; the graph keeps only the direct chain.
 - **Conflict is not dependency.** `**Conflicts with**:` lists a sprint that needs no output from this one but cannot safely run beside it because the pair still shares files, schema, migrations or non-isolatable infrastructure. It is symmetric. First repartition tasks to remove the collision; declare a conflict only when that cannot be done without inventing a false dependency.
 - **Compatibility stays derivable.** `**Runs with**:` remains the backward-compatible mirror: list every same-scope sprint that is neither reachable in either direction nor conflicting, symmetrically. It is never the source of a dependency or conflict in a newly generated plan.
 - **Lift task edges.** Every task dependency that crosses a sprint boundary must make the producer sprint reachable through `Depends on sprints`. A cross-sprint wait that the sprint graph cannot reach is an error.
 - **Validate the whole graph.** Before presenting sprints, evaluate `scripts/lib/devteam/backlog.py:sprint_graph` for the scope. Fix every error: missing/self references, asymmetric conflicts or `Runs with`, cross-file task edges with no declared reachability, and dependency cycles. Remove redundant dependency warnings. Legacy files that omit the new headers remain `unknown`; explicit `none` is a declared empty set.
-- **Maximize the ready frontier.** At each dependency layer, keep the largest deterministic set of mutually non-conflicting sprints available. The graph's `selected` nodes are a deterministic proposal. They are structurally ready only: execution still verifies that every predecessor was integrated into the current base branch.
+- **Then maximize the ready frontier.** At each dependency layer, keep the largest deterministic set of mutually non-conflicting sprints available. The graph's `selected` nodes are a deterministic proposal. They are structurally ready only: execution still verifies that every predecessor was integrated into the current base branch.
 
 `/devteam:sprint` preserves legacy safety: files without the new headers still run together only when their `Runs with` lists agree. New files always write all three headers.
+
+## Task Size
+
+A task is work that one agent delivers and one review can accept or reject on its own. It is too big when a reviewer could not check all its acceptance criteria together. Setup, configuration, docs and tests belong to the task that needs them, each with its own acceptance criterion. Small edits of the same kind are one task. Split when the agent changes, when one part must land before the other, or when a reviewer could accept one part and reject the other.
 
 ## Dependency Notation
 

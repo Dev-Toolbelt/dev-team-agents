@@ -43,7 +43,7 @@ if [ -f "$PREFS" ]; then
 fi
 
 WHERE_LABEL="Where it is"
-HEADINGS="Delivered, Verification (table), Risks, Out of scope, 📌 Needs you (numbered), Next step"
+HEADINGS="📌 Needs you (numbered), Delivered, Verification (table), Risks, Out of scope, Next step"
 HERE="${BASH_SOURCE[0]%/*}"
 [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE="."
 NOTIFY_LIB="${HERE}/../lib/notify.sh"
@@ -51,8 +51,8 @@ NOTIFY_LIB="${HERE}/../lib/notify.sh"
 if [ -f "$NOTIFY_LIB" ] && . "$NOTIFY_LIB"; then
     WHERE_LABEL="$(devteam_msg "$LANG_TAG" "$WHERE_LABEL" "Onde está" "Dónde está")"
     HEADINGS="$(devteam_msg "$LANG_TAG" "$HEADINGS" \
-        "Entregue, Verificação (tabela), Riscos, Fora do escopo, 📌 Precisa de você (numerado), Próximo passo" \
-        "Entregado, Verificación (tabla), Riesgos, Fuera de alcance, 📌 Te necesita (numerado), Próximo paso")"
+        "📌 Precisa de você (numerado), Entregue, Verificação (tabela), Riscos, Fora do escopo, Próximo passo" \
+        "📌 Te necesita (numerado), Entregado, Verificación (tabla), Riesgos, Fuera de alcance, Próximo paso")"
 fi
 
 echo "[DEVTEAM:CLOSING] Last message of an activity: open with a heading, \`## ✅\`, \`## ⚠️\` (unverified, missing or blocking) or \`## ❌\`, plus the result. Small change: just 1-3 plain lines below. Larger: Read ${FILE}${WHERE} before writing, then a bold \"${WHERE_LABEL}\" line and \`###\` headings in the user's language: ${HEADINGS}; omit empty. Investigation, no change: conclusion as title, no icon. Not for plans, progress, ordinary answers or review findings."

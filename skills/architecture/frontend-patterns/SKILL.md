@@ -1,6 +1,6 @@
 ---
 name: frontend-patterns
-description: Frontend patterns — debounce, double-submit guard, error boundaries, deferred runtime boot.
+description: Frontend patterns — debounce, double-submit, error boundaries, deferred boot, animation tool.
 disable-model-invocation: true
 ---
 
@@ -73,6 +73,18 @@ A runtime error in one component must not crash the entire UI. Wrap every route/
 - Always show a user-facing fallback — never a blank screen or a raw JS stack trace
 - Register a global `window.addEventListener('unhandledrejection', ...)` to catch uncaught promise rejections and forward them to the project's error tracking service (Sentry, Datadog, etc.)
 - **Never swallow errors silently** — catching without logging or reporting creates invisible bugs
+
+---
+
+## Choosing an animation tool
+
+Take the first that meets the need:
+
+1. What the project already uses for this kind of motion: CSS transitions for a hover, focus or other one-property state change, its animation library for what that library already does
+2. CSS or native browser features
+3. Motion or GSAP, only for a named need CSS cannot meet — a new dependency, so ask the user for approval first
+
+GSAP in use or being considered: read `references/gsap.md`. The deliverable is a video or GIF file: read `references/rendered-motion.md`. `site-prototype` keeps its own rule: CSS first, no external loads.
 
 ---
 

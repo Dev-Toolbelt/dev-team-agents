@@ -183,7 +183,7 @@ class CascadeTest(AuthCase):
             with self.assertRaises(EnvError) as ctx:
                 self.auth()
         self.assertEqual(ctx.exception.details["reason"], "playwright-missing")
-        self.assertIn("/devteam:install", ctx.exception.hint)
+        self.assertIn("npx playwright install chromium", ctx.exception.hint)
 
     def test_no_node_is_playwright_missing(self):
         with mock.patch.object(qa_auth.shutil, "which", return_value=None):

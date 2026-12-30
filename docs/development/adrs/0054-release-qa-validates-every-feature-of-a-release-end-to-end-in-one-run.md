@@ -134,3 +134,9 @@ One table, one row per scenario, grouped by feature: `passed`, `failed`, `blocke
 | One `qa-specialist` per feature | Misses the cross-feature regressions this pass exists for |
 | Running in CI | The pass runs on the releasing person's machine with the agent; CI is out of scope |
 | Typing credentials in the in-app browser | The agent does not enter production passwords; a person would have to be present |
+
+## Browser evidence amendment (2026-12-30)
+
+A `qa-specialist` pass that keeps evidence also uses the project's own browser driver, because the in-app browser cannot save an image to a file. The user loses the live view in the app's pane and gets files to open afterwards. A missing Playwright is a change to the project's dependencies, which the user decides; `/devteam:install` never covered it.
+
+Ideas adapted from Codeminer42/skills `user-qa` and `review-that-runs` (`b12541d`, MIT). No text or code was copied.

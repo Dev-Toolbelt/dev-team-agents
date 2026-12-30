@@ -120,6 +120,18 @@ class TierPriorityTest(unittest.TestCase):
         finally:
             ma.reset_catalogs()
 
+    def test_opencode_asks_only_for_efforts_its_models_offer(self):
+        """opencode 2.x fails a turn whose variant the model lacks (docs/wiki/render)."""
+        with (REPO_ROOT / "scripts" / "lib" / "tiers.json").open(encoding="utf-8") as fh:
+            tiers = json.load(fh)
+        asked = {
+            entry["opencode"]
+            for group in ("effort", "agent_effort")
+            for entry in tiers[group].values()
+            if isinstance(entry, dict) and "opencode" in entry
+        }
+        self.assertLessEqual(asked, {"default", "high"})
+
     def test_tiers_json_is_valid(self):
         with (REPO_ROOT / "scripts" / "lib" / "tiers.json").open(encoding="utf-8") as fh:
             self.assertIn("tiers", json.load(fh))

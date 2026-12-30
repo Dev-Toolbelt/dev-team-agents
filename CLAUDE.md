@@ -106,6 +106,7 @@ Skills that users trigger directly via slash command must be registered here. Ta
 | `skill-creator` | `skills/skill-creator/SKILL.md` | `/skill-creator` or "create/update a skill" |
 | `agent-creator` | `.claude/skills/agent-creator/SKILL.md` — contributor-only, stripped from the package | `/agent-creator` or "create/update an agent" |
 | `repo-release-prep` | `.claude/skills/repo-release-prep/SKILL.md` — contributor-only; named apart from the shipped `release-prep` | `/repo-release-prep` |
+| `design-reference` | `.claude/skills/design-reference/SKILL.md` — contributor-only, stripped from the package | `/design-reference <references>` |
 | `review` | `agents/code-reviewer.md` | `/review`, `/review backend`, `/review frontend`, `/review both` |
 
 **Command-level skills** — loaded by `commands/*.md` files rather than by agents directly:
@@ -215,10 +216,7 @@ Three mechanisms work together to minimize context loss between sessions. All th
 
 ### ADR Trigger Rule
 
-Write an ADR when a decision is:
-- Hard to reverse (database engine, auth strategy, API design)
-- Affects multiple components or agents
-- Has non-obvious reasoning that future agents would question
+Write an ADR when a decision is hard to reverse or settles a real trade-off, and its reasoning is not obvious from the result. The full threshold is `skills/shared/adr/SKILL.md` § When to Write an ADR.
 
 **Create an ADR by running:**
 

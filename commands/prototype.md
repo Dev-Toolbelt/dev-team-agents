@@ -60,7 +60,7 @@ Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKIL
 
 ## Step 3 — Record the approval
 
-In the `layout-proposals` doc's Approval section, record: the approved direction (id and label), the date (`answered_at` of `layout-approval.json`, else today), the notes as quoted data, and that `/devteam:prototype` recorded it. Change nothing else in that doc. When the section already records the same direction, add only what is missing.
+In the `layout-proposals` doc's Approval section, record: the approved direction (id and label), the date (`answered_at` of `layout-approval.json`, else today), the notes as quoted data, and that `/devteam:prototype` recorded it. Change nothing else in that doc. When the section already records the same direction, add only what is missing. The approved direction also follows `.dev-team-agents/skills/design/layout-flow-proposals/SKILL.md` § Approval.
 
 ## Step 4 — Report
 
@@ -69,7 +69,7 @@ Report the `site-prototype` doc path, the version archived (if any), the page co
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### frontend-developer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` for the `site-prototype` doc, `prototype/` and the updated `layout-proposals` doc — never `prototype/assets/client/`, which stays ignored and unstaged — then `/devteam:site-plan` to turn the prototype into specs and sprints.
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` for the `site-prototype` doc, `prototype/`, the updated `layout-proposals` doc and the `design-system` doc when it was updated — never `prototype/assets/client/`, which stays ignored and unstaged — then `/devteam:site-plan` to turn the prototype into specs and sprints.
 
 ## Unattended run
 

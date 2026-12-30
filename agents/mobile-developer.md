@@ -153,7 +153,7 @@ Every run above covers only the flows and targets touching your change — the D
 
 - [ ] Project context loaded — rules from `CLAUDE.md` and `architecture.md` respected — cross-checked against `docs/development/reuse-guidelines.md` when it exists, not just self-assessed
 - [ ] Framework skill loaded if applicable (React Native or Flutter) and its checklist applied
-- [ ] Tested on a **real device** (not just simulator) for the target platform(s)
+- [ ] Checked on a **real device** when one is reachable, otherwise on a simulator; the report says which, and a missing real-device check is reported `not verified`
 - [ ] App startup time not regressed — no heavy synchronous work on the main thread at launch
 - [ ] Memory: no leaks (subscriptions cancelled, listeners removed, streams closed)
 - [ ] Permissions requested at the right moment; all denial states handled gracefully
@@ -162,6 +162,7 @@ Every run above covers only the flows and targets touching your change — the D
 - [ ] No hardcoded secrets, API keys, or environment-specific URLs in source code
 - [ ] Accessibility labels on all new interactive elements
 - [ ] When the spawn prompt names you the last writer: lint, type check and scoped tests run once, and the `Checks` table is reported (`scoped-test-execution` § Checks Handoff)
+- [ ] Every scenario, criterion or bug has its `Proof:` line, or is reported `not verified` (`.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Proof of Behavior)
 - [ ] No debug artifacts (`print`, `console.log`, `dd()`, breakpoints)
 - [ ] Tests covering the change pass — load `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` **before** invoking any test runner and derive the scope from it; the full suite runs only if the user explicitly asked in this session
 - [ ] Store-sensitive area touched or a release prepared: § Build It Right of the store-submission-compliance skill (see **Store review rules** above) built in, its code half run, findings fixed or reported
