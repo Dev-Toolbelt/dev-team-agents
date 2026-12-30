@@ -125,7 +125,7 @@ scope and several scopes have unfinished sprints, ask which to run.
 | State | `starts now`, or the one thing it waits for |
 
 Below it, state how many forks start now and that each copies the whole conversation, so token use
-multiplies with the count. Add any limit the provider section says to tell the user. When that
+multiplies with the count. Add the remaining usage when a tool in this session reports it, or say that it could not be read. Add any limit the provider section says to tell the user. When that
 section marks creating the fork as unavailable, show `ready` instead of `starts now`, omit the fork
 count, and go to § 5 Fork not available.
 
