@@ -1260,5 +1260,43 @@ class TasksBoardAsOfContractTest(StoreTestCase):
         self.assertIsInstance(first["project"]["as_of"], int)
 
 
+class WorkflowStatusLogContractTest(StoreTestCase):
+    """The run log fields the app reads from ``workflow status``: ``environment``, ``at``, ``exit_code``."""
+
+    def test_a_run_keeps_its_environment_and_when_each_line_happened(self):
+        from devteam import workflow
+        from test_workflow import INPUTS, FakeSeams
+
+        self.install_version("3.0.0", activate=True)
+        root = self.tmp / "site"
+
+        def binder(folder):
+            make_git_project(folder, name="site")
+            bind_module.bind(folder, provider_names=["claude"], mode="link")
+
+        seams = FakeSeams(root)
+        seams.binder = binder
+        seams.stop = workflow.StopFlag()
+        headless = seams.namespace.headless
+        real = headless.run_command
+
+        def run_command(provider, command, args, cwd, emit, should_stop, **options):
+            emit({"event": "activity", "level": "info", "message": "Exit code 3: Shell: x", "exit_code": 3})
+            return real(provider, command, args, cwd, emit, should_stop, **options)
+
+        headless.run_command = run_command
+        workflow.run(root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                     emit=lambda event: None, should_stop=seams.stop, seams=seams.namespace)
+        code, out, err = self.run_cli("--json", "workflow", "status", "--path", str(root))
+        self.assertEqual(code, 0, err)
+        run = json.loads(out)["run"]
+        self.assertEqual(set(run["environment"]), {"devteam_cli", "devteam_core", "os", "provider_version"})
+        kept = [event for step in run["steps"] for event in step.get("events") or []]
+        self.assertTrue(kept)
+        for event in kept:
+            self.assertIsInstance(event["at"], int)
+        self.assertIn(3, [event.get("exit_code") for event in kept])
+
+
 if __name__ == "__main__":
     unittest.main()

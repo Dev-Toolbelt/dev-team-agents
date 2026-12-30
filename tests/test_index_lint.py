@@ -272,7 +272,7 @@ class NewAdrTest(_DocsRepo):
         """The resolver new-adr.sh sources beside it — absent, it falls back to docs/."""
         lib = self.repo / ".dev-team-agents" / "scripts" / "lib"
         lib.mkdir()
-        for name in ("docs-root.sh", "docs_root.py", "doc-layouts.json"):
+        for name in ("docs-root.sh", "docs_root.py", "docs_root.awk", "doc-layouts.json"):
             shutil.copy(str(REPO_ROOT / "scripts" / "lib" / name), str(lib / name))
         shutil.copytree(str(REPO_ROOT / "scripts" / "lib" / "devteam"), str(lib / "devteam"),
                         ignore=shutil.ignore_patterns("__pycache__"))

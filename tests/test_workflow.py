@@ -66,6 +66,7 @@ class FakeSeams:
         self.commit_error = None
         self.project_return = None
         self.profiles = {}
+        self.outputs = {}
         self.seen_repositories = []
         self.seen_modes = []
         self.binder = None
@@ -140,8 +141,9 @@ class FakeSeams:
                 return dict(outer.core)
 
             @staticmethod
-            def run_command(provider, command, args, cwd, emit, should_stop, profile=None):
+            def run_command(provider, command, args, cwd, emit, should_stop, profile=None, outputs=None):
                 outer.calls.append((command, args))
+                outer.outputs[command] = outputs
                 outer.profiles[command] = profile
                 emit({"event": "activity", "message": "ran " + command, "level": "info"})
                 if command in outer.mutate:
@@ -483,6 +485,36 @@ class RunTest(StoreTestCase):
         args = dict(c for c in seams.calls if isinstance(c, tuple))["design-system"]
         kit = workflow.doc_relative_path(self.root, "logo-kit")
         self.assertEqual(args, [kit.rstrip("/") + "/logo-principal.svg"])
+
+    def test_a_step_is_told_the_paths_it_is_checked_at(self):
+        seams = FakeSeams(self.root)
+        self.run_workflow(seams)
+        kit = workflow.doc_relative_path(self.root, "logo-kit").rstrip("/")
+        self.assertEqual(seams.outputs["logo-kit"][:2], [kit, kit + "/logo-principal.svg"])
+
+    def test_a_file_that_stays_locked_is_retried_and_then_named(self):
+        scratch = self.root / workflow.SCRATCH_DIR
+        scratch.mkdir(parents=True)
+        busy = PermissionError(13, "in use by another process", str(scratch / "shot.png"))
+        waits, problem = [], []
+        with mock.patch.object(workflow, "_is_windows", return_value=True), \
+                mock.patch.object(workflow.time, "sleep", waits.append), \
+                mock.patch.object(workflow.shutil, "rmtree", side_effect=busy):
+            self.assertEqual(workflow.clear_scratch(self.root, problem), "failed")
+        self.assertEqual(waits, list(workflow.SCRATCH_RETRY_DELAYS))
+        self.assertEqual(problem, [".devteam-tmp/shot.png: in use by another process"])
+        with mock.patch.object(workflow, "_is_windows", return_value=True), \
+                mock.patch.object(workflow.time, "sleep"), \
+                mock.patch.object(workflow.shutil, "rmtree", side_effect=[busy, None]):
+            self.assertEqual(workflow.clear_scratch(self.root), "cleared")
+        # A run told to stop does not sit through the waits, and still says what was left.
+        waits, problem = [], []
+        with mock.patch.object(workflow, "_is_windows", return_value=True), \
+                mock.patch.object(workflow.time, "sleep", waits.append), \
+                mock.patch.object(workflow.shutil, "rmtree", side_effect=busy):
+            self.assertEqual(workflow.clear_scratch(self.root, problem, lambda: True), "failed")
+        self.assertEqual(waits, [])
+        self.assertEqual(problem, [".devteam-tmp/shot.png: in use by another process"])
 
     def test_logo_kit_and_og_image_ask_for_the_max_profile_and_are_committed(self):
         seams = FakeSeams(self.root)
@@ -832,6 +864,26 @@ class ProtectedFilesTest(StoreTestCase):
         result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
                               emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+
+    def test_a_repository_git_cannot_answer_for_is_warned_about_once_a_step(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root)
+
+        def binder(root):
+            self.scaffold(root)
+            (root / "client-inputs").mkdir(exist_ok=True)
+
+        seams.binder = binder
+        seams.ignored = [None]
+        workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                     emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        warned = [e for e in self.events if "could not verify" in (e.get("message") or "")]
+        steps = [c for c in seams.calls if isinstance(c, tuple)]
+        self.assertTrue(warned)
+        self.assertEqual({e["level"] for e in warned}, {"warn"})
+        self.assertEqual(len(warned), len({e["step"] for e in warned}))
+        self.assertTrue(steps)
 
     def test_a_step_editing_the_target_of_a_linked_instruction_file_fails(self):
         def binder(root):
@@ -1402,6 +1454,17 @@ class ResumeAndRecordTest(StoreTestCase):
         base.update(extra)
         return base
 
+    def test_the_log_keeps_when_each_line_happened_and_what_the_run_ran_on(self):
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(self.new_seams(), events))
+        lines = [e for e in events if e["event"] in workflow.KEPT_EVENTS]
+        self.assertTrue(lines and all(isinstance(e["at"], int) for e in lines))
+        run = workflow.status(self.root)["run"]
+        kept = [e for step in run["steps"] for e in step.get("events") or []]
+        self.assertTrue(kept and all(isinstance(e["at"], int) for e in kept))
+        self.assertEqual(sorted(run["environment"]), ["devteam_cli", "devteam_core", "os", "provider_version"])
+        self.assertTrue(run["environment"]["os"])
+
     def test_a_repairable_failure_is_marked_on_the_stream_and_the_record_until_the_step_runs_again(self):
         failed = {"status": "failed", "message": "cannot read", "repair": "store-access"}
         seams = self.new_seams(results={"logo-kit": failed})
@@ -1725,10 +1788,10 @@ class ResumeAndRecordTest(StoreTestCase):
         seams = self.new_seams()
         original = seams.namespace.headless.run_command
 
-        def chatty(provider, command, args, cwd, emit, should_stop, profile=None):
+        def chatty(provider, command, args, cwd, emit, should_stop, **options):
             for n in range(workflow.KEPT_EVENTS_PER_STEP + 25):
                 emit({"event": "activity", "message": "line {}".format(n), "level": "info"})
-            return original(provider, command, args, cwd, emit, should_stop, profile)
+            return original(provider, command, args, cwd, emit, should_stop, **options)
 
         seams.namespace.headless.run_command = chatty
         workflow.run(self.root, "static-site", **self.kwargs(seams, []))
@@ -1747,14 +1810,14 @@ class ResumeAndRecordTest(StoreTestCase):
                 raise OSError("disk hiccup")
             return real_save(record)
 
-        def logging(provider, command, args, cwd, emit, should_stop, profile=None):
+        def logging(provider, command, args, cwd, emit, should_stop, **options):
             # Only the saves an activity line triggers fail; the step's own saves still work.
             failing["on"] = True
             try:
                 emit({"event": "activity", "message": "working", "level": "info"})
             finally:
                 failing["on"] = False
-            return original(provider, command, args, cwd, emit, should_stop, profile)
+            return original(provider, command, args, cwd, emit, should_stop, **options)
 
         seams.namespace.headless.run_command = logging
         with mock.patch.object(workflow, "EVENT_SAVE_INTERVAL", 0), mock.patch.object(workflow.RunRecord, "save", flaky):

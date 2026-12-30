@@ -174,7 +174,7 @@ class DocsRootShellTest(StoreTestCase):
         self.assertEqual(self.run_helper("devteam_regex_escape .claude/docs", self.tmp / "x"), "\\.claude/docs")
         self.assertEqual(self.run_helper("devteam_regex_escape 'a+b(c)'", self.tmp / "x"), "a\\+b\\(c\\)")
 
-    def test_without_the_map_the_fallback_path_stays_under_the_write_root(self):
+    def test_without_the_map_it_cannot_tell(self):
         lib = self.tmp / "lib"
         shutil.copytree(str(HELPER.parent), str(lib), ignore=shutil.ignore_patterns("__pycache__"))
         (lib / "doc-layouts.json").unlink()
@@ -184,7 +184,7 @@ class DocsRootShellTest(StoreTestCase):
             json.dumps({"schema": 1, "project_id": PROJECT_ID, "context_paths": ["handbook"]}), encoding="utf-8")
         result = subprocess.run(["bash", "-c", '. "$1"; devteam_doc_path "$PWD" adr', "_", str(lib / "docs-root.sh")],
                                 cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.assertEqual(result.stdout.decode(), "handbook/development/adrs/\n")
+        self.assertEqual((result.returncode, result.stdout.decode()), (3, ""))
 
     def test_without_project_json_the_shell_helper_answers_docs_without_python(self):
         (self.tmp / "y").mkdir()

@@ -1,8 +1,8 @@
 """The docs layout map, scripts/lib/doc-layouts.json, and project.json `docs_layout` (ADR-0045).
 
 The map is the one answer to where a fact category's document lives per layout; these tests
-keep it well-formed and keep its two mirrors — the layout names in project.py and the
-development column in lib/docs-root.sh — from drifting.
+keep it well-formed, keep the layout names project.py falls back to from drifting, and hold the
+answers of the shell without Python (lib/docs_root.awk) equal to lib/docs_root.py.
 """
 
 import json
@@ -13,8 +13,9 @@ import shutil
 import subprocess
 import unittest
 
-from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+from devteam_support import REPO_ROOT, StoreTestCase, requires_bash, requires_git_bash
 
+import docs_root
 from devteam import project, project_step, shells
 from devteam.errors import EnvError
 
@@ -189,49 +190,138 @@ class LocationOnlyKeysTest(unittest.TestCase):
                 self.assertFalse(entry["readonly"])
 
 
-@requires_bash()
-class ShellFallbackTest(StoreTestCase):
-    def no_python_path(self):
-        """A PATH holding only what docs-root.sh needs besides Python."""
-        bin_dir = self.tmp / "bin"
-        bin_dir.mkdir(exist_ok=True)
-        for tool in ("dirname",):
-            target = bin_dir / tool
-            if not target.exists():
-                os.symlink(shutil.which(tool), str(target))
-        return str(bin_dir)
+class _ShellProjects:
+    """Projects on disk and what the shell helper answers for them."""
 
-    def run_shell(self, script, cwd, path=None):
+    #: Stands in for an interpreter the sandbox cannot run: found on PATH, fails when started.
+    NO_PYTHON = 'python3() { return 126; }; python() { return 126; }; py() { return 126; }; '
+
+    def run_shell(self, script, cwd, python=True):
         env = dict(os.environ)
-        if path is not None:
-            env["PATH"] = path
+        if not python:
+            for name in ("DEVTEAM_PYTHON", "DTA_PYTHON", "DTA_PYTHON_FLAG", "LOCALAPPDATA", "BASH_FUNC_python3%%"):
+                env.pop(name, None)
+            script = self.NO_PYTHON + script
         result = subprocess.run([shells.bash_path(), "-c", '. "$1"; ' + script, "_", str(SHELL_LIB)],
                                 cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return result.returncode, result.stdout.decode()
 
-    def test_the_shell_default_table_mirrors_the_development_column(self):
-        (self.tmp / "bare").mkdir()
-        for key, entry in layout_map()["docs"].items():
-            with self.subTest(key=key):
-                code, out = self.run_shell('devteam_doc_path "$PWD" ' + key, self.tmp / "bare")
-                self.assertEqual(code, 0)
-                expected = "docs/" + entry["development"] if entry["development"] else ""
-                self.assertEqual(out, expected + "\n")
+    def project(self, data=None, text=None, name="app"):
+        root = self.tmp / name
+        (root / ".dev-team-agents").mkdir(parents=True, exist_ok=True)
+        if text is None:
+            text = json.dumps(dict({"schema": 1, "project_id": PROJECT_ID}, **(data or {})), indent=2)
+        (root / ".dev-team-agents" / "project.json").write_bytes(text.encode("utf-8"))
+        return root
 
-    def test_without_python_a_gated_project_gets_the_development_defaults(self):
-        root = self.tmp / "app"
-        (root / ".dev-team-agents").mkdir(parents=True)
-        (root / ".dev-team-agents" / "project.json").write_text(json.dumps(
-            {"schema": 1, "project_id": PROJECT_ID, "context_paths": ["handbook"], "docs_layout": "gated"}))
-        self.assertEqual(self.run_shell('devteam_doc_path "$PWD" adr', root, path=self.no_python_path()),
-                         (0, "docs/development/adrs/\n"))
-        self.assertEqual(self.run_shell('devteam_docs_layout "$PWD"', root, path=self.no_python_path()),
-                         (0, "development\n"))
-        self.assertEqual(self.run_shell('devteam_doc_readonly "$PWD"', root, path=self.no_python_path()), (0, ""))
+    def shell_answers(self, root, setup=""):
+        """Every question the helper answers, in one shell: ``{question: (status, output)}``."""
+        keys = list(layout_map()["docs"])
+        asked = ['devteam_doc_path "$PWD" ' + key for key in keys + ["nope"]]
+        asked += ['%s "$PWD"' % name for name in
+                  ("devteam_docs_root", "devteam_docs_layout", "devteam_doc_readonly", "devteam_doc_writable")]
+        script = "".join('out="$(%s)"; printf \'%%s\\037%%s\\036\' "$?" "$out"; ' % call for call in asked)
+        code, out = self.run_shell(setup + script, root, python=False)
+        self.assertEqual(code, 0)
+        found = [tuple(part.split("\037", 1)) for part in out.split("\036")[:-1]]
+        self.assertEqual(len(found), len(asked))
+        return dict(zip(keys + ["nope", "root", "layout", "readonly", "writable"],
+                        [(int(status), text) for status, text in found]))
+
+    def python_answers(self, root):
+        keys = list(layout_map()["docs"])
+        answers = {key: (0, docs_root.doc_path(str(root), key)) for key in keys}
+        answers.update(nope=(2, ""), root=(0, docs_root.write_root(str(root))), layout=(0, docs_root.layout(str(root))),
+                       readonly=(0, "\n".join(docs_root.readonly_paths(str(root)))),
+                       writable=(0, "\n".join(docs_root.writable_paths(str(root)))))
+        return answers
+
+
+@requires_git_bash()
+class AwkParityTest(_ShellProjects, StoreTestCase):
+    """Runs on Windows too: Git Bash's awk is the one a sandbox there falls back to."""
+
+    def test_without_python_every_layout_and_key_gets_pythons_answer(self):
+        self.check_parity()
+
+    def test_gawk_in_posix_mode_gives_the_same_answers(self):
+        code, out = self.run_shell("awk --version 2>/dev/null | head -n 1", self.tmp)
+        if code != 0 or "GNU Awk" not in out:
+            self.skipTest("the awk here is not gawk")
+        self.check_parity('awk() { command awk --posix "$@"; }; ')
+
+    def check_parity(self, setup=""):
+        (self.tmp / "bare").mkdir()
+        cases = [("bare", self.tmp / "bare")]
+        for layout in layout_map()["layouts"]:
+            cases.append((layout, self.project({"docs_layout": layout}, name=layout)))
+        custom = {"docs_layout": "site", "context_paths": ["./.claude//docs/", "docs"]}
+        cases.append(("custom paths", self.project(custom, name="custom")))
+        cases.append(("minified", self.project(
+            text=json.dumps(dict({"schema": 1, "project_id": PROJECT_ID, "layout": 2}, **custom),
+                            separators=(",", ":")), name="minified")))
+        cases.append(("crlf and escapes", self.project(
+            text='{\r\n"schema": 1,\r\n"project_id": "%s",\r\n"other": {"a": [null, true, 1.5]},\r\n'
+                 '"context_paths": ["my\\/do\\u0063s"],\r\n"docs_layout": "gated"\r\n}\r\n' % PROJECT_ID,
+            name="crlf")))
+        cases.append(("unknown layout", self.project(
+            {"docs_layout": "nope", "context_paths": ["handbook"]}, name="unknown")))
+        for index, unsafe in enumerate(("a b", "docs;rm -rf x", "$(id)", "-x", ".", "docs\nignore", "caf\u00e9",
+                                        "x" * 201)):
+            cases.append(("unsafe %r" % unsafe,
+                          self.project({"docs_layout": "site", "context_paths": [unsafe]}, name="u%d" % index)))
+        for label, root in cases:
+            with self.subTest(case=label):
+                self.assertEqual(self.shell_answers(root, setup), self.python_answers(root))
+        self.assertEqual(self.shell_answers(self.tmp / "site", setup)["logo-kit"], (0, "docs/brand/logo-kit/"))
+        self.assertEqual(self.shell_answers(self.tmp / "custom", setup)["root"], (0, ".claude/docs"))
+
+
+@requires_bash()
+class ShellFallbackTest(_ShellProjects, StoreTestCase):
+    def test_without_python_a_project_json_it_cannot_tell_from_prints_nothing(self):
+        head = '{"schema": 1, "project_id": "%s"' % PROJECT_ID
+        bad = ["", "{", "not json", "[]", head + ",}", head + "} x", "\ufeff" + head + "}",
+               '{"schema": 2, "project_id": "%s"}' % PROJECT_ID, '{"schema": 1, "project_id": "nope"}',
+               head + ', "layout": 3}', head + ', "context_paths": []}', head + ', "context_paths": "docs"}',
+               head + ', "context_paths": ["/etc"]}', head + ', "context_paths": ["docs", "../out"]}',
+               head + ', "context_paths": [7]}', head + ', "context_paths": ["C:\\\\x"]}',
+               # Past the size the awk reads at all: its tokenizer is quadratic.
+               head + ', "other": "%s"}' % ("a" * 70000)]
+        for index, text in enumerate(bad):
+            with self.subTest(text=text):
+                answers = self.shell_answers(self.project(text=text, name="bad%d" % index))
+                answers.pop("nope")
+                self.assertEqual(set(answers.values()), {(3, "")})
+
+    def test_the_shim_says_it_cannot_tell(self):
+        root = self.project(text="{", name="broken")
+        script = self.NO_PYTHON + 'export -f python3 python py; "$BASH" "$SHIM" logo-kit'
+        env = dict(os.environ, SHIM=str(SHIM))
+        for name in ("DEVTEAM_PYTHON", "DTA_PYTHON", "DTA_PYTHON_FLAG", "LOCALAPPDATA"):
+            env.pop(name, None)
+        result = subprocess.run([shells.bash_path(), "-c", script], cwd=str(root), env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual((result.returncode, result.stdout), (3, b""))
+        self.assertIn(b"cannot tell", result.stderr)
+        for flag in ("--layout", "--readonly", "--writable"):
+            with self.subTest(flag=flag):
+                result = subprocess.run([shells.bash_path(), "-c", script.replace("logo-kit", flag)], cwd=str(root),
+                                        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual((result.returncode, result.stdout), (3, b""))
+                self.assertIn(b"cannot tell", result.stderr)
+
+    def test_the_awk_limits_match_project_py(self):
+        text = (SHELL_LIB.parent / "docs_root.awk").read_text(encoding="utf-8")
+        self.assertEqual((project.SCHEMA, project.CURRENT_LAYOUT), (1, 2),
+                         "update the schema and layout patterns in docs_root.awk")
+        self.assertIn('VALUE[p "schema"] !~ /^1$/', text)
+        self.assertIn('VALUE[p "layout"] !~ /^[12]$/', text)
 
     def test_an_unknown_key_returns_2_with_or_without_python(self):
         (self.tmp / "bare").mkdir()
-        self.assertEqual(self.run_shell('devteam_doc_path "$PWD" nope', self.tmp / "bare")[0], 2)
+        for python in (True, False):
+            self.assertEqual(self.run_shell('devteam_doc_path "$PWD" nope', self.tmp / "bare", python)[0], 2)
 
     def test_the_shim_is_executable(self):
         self.assertTrue(os.access(str(SHIM), os.X_OK))
