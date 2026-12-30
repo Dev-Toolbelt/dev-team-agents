@@ -11,7 +11,7 @@ ai: false
 As an agency user of the desktop app, I want to run the logo kit, the SEO guide or the design system on its own, either to get the files and download them or into a project I already have, without creating a new site project, so that a client who needs only one of these gets it in minutes.
 
 ### Context
-The three activities exist today only as steps of the Static site workflow. This spec offers each one alone from a **Tools** button left of **New project**, reusing the workflow screens. A tool runs in one of two destinations: **No project** (the default), where devteam makes a run folder on this machine and the user downloads or saves the results, or **In a project**, where the results land in a project already bound on this machine, in the same places a Static site run would put them. Decision record: ADR-0092. Interface: `docs/specs/app-tools-contract.md`.
+The three activities exist today only as steps of the Static site workflow. This spec offers each one alone from a **Tools** button left of **New project**, reusing the workflow screens. A tool runs in one of two destinations: **No project** (the default), where devteam makes a run folder on this machine and the user downloads or saves the results, or **Dev Team Agents project**, where the results land in a project already bound on this machine, in the same places a Static site run would put them. Decision record: ADR-0092. Interface: `docs/specs/app-tools-contract.md`.
 
 ### Links
 - **PRD rules**: none — no PRD
@@ -34,12 +34,12 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S3: Choosing where the results go**
 - Given the user picked a tool
 - When the tool screen opens
-- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **In a project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **In a project**; choosing **In a project** asks for one of the projects this app has bound (the project selected in the list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
+- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **Dev Team Agents project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **Dev Team Agents project**; choosing **Dev Team Agents project** asks for one of the projects this app has bound, picked from a searchable list of their names alone in alphabetical order (the project selected in the Projects list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
 
 **Scenario S4: Choosing the AI tool**
 - Given a destination is chosen
 - When the user picks the AI tool that runs the activity
-- Then a tool that cannot run unattended or is not signed in is shown as a problem with its fix, and Start stays disabled; **In a project**, a tool not set up in that project is shown the same way
+- Then a tool that cannot run unattended or is not signed in is shown as a problem with its fix, and Start stays disabled; with **Dev Team Agents project**, a tool not set up in that project is shown the same way
 
 **Scenario S5: Client files per tool**
 - Given the tool screen
@@ -52,23 +52,23 @@ The three activities exist today only as steps of the Static site workflow. This
 - Then the run screen shows each step's state, elapsed time and activity as the Static site run does, and the user may stop it or minimize it with **Minimize** (it has no **Back** link); a minimized run keeps running and is followed from the run surfaces of `app-run-center` (S1–S9)
 
 **Scenario S7: Results in a project**
-- Given a tool run **In a project** finished
+- Given a tool run with **Dev Team Agents project** finished
 - When the user opens its step
 - Then the files it produced are shown with the same preview, copy, reveal, open and save actions as the Static site run, they are in the same locations a Static site run would put them in that project, and the run's end lists them as written and not committed
 
 **Scenario S8: The project's site run is untouched**
 - Given a project that holds a Static site run, finished or stopped
-- When a tool runs **In a project** there
+- When a tool runs with **Dev Team Agents project** there
 - Then the Static site run can still be resumed, and its results are still shown, as before the tool ran
 
 **Scenario S9: One run at a time per project, the next one queued**
 - Given a workflow or a tool is running in a project, or waiting there on an approval
-- When the user starts a tool **In a project** on the same project and every other check passes
+- When the user starts a tool with **Dev Team Agents project** on the same project and every other check passes
 - Then the run is not refused: the intake says the project is busy and offers **Add to queue** instead of Start, and the queued run starts on its own when the project is free, as `app-run-center` S16–S26 define; the two runs never run in the project at the same time
 
 **Scenario S10: A second run of the same tool in a project**
 - Given the project already has the output of that tool
-- When the tool runs again **In a project** there
+- When the tool runs again with **Dev Team Agents project** there
 - Then the earlier output is kept as a numbered earlier version and the new one takes its place; nothing is deleted
 
 **Scenario S11: The SEO guide needs a briefing**
@@ -108,7 +108,7 @@ The three activities exist today only as steps of the Static site workflow. This
 
 **Scenario S18: A run with no project is not a project**
 - Given one or more runs with no project, finished or not
-- When the user looks at the Projects list, the **In a project** picker, or the projects devteam lists on this machine
+- When the user looks at the Projects list, the **Dev Team Agents project** picker, or the projects devteam lists on this machine
 - Then none of the run folders appears in any of them, and no project's bind, settings or run history changes
 
 **Scenario S19: Two runs with no project at once**
@@ -219,7 +219,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - Committing or pushing what a tool writes, in either destination
 - Listing earlier tool runs, in a project or with no project, after the app restarts: owned by `app-run-center` (the Execuções screen and its Histórico), not by this spec
 - Deleting a run folder from the app or the CLI
-- Running a tool **In a project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
+- Running a tool with **Dev Team Agents project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
 
 ### Dependencies
 - **Depends on**: none
@@ -238,6 +238,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-17 | software-architect | S22–S33 added: tools ask their questions before the run (pre-run check), per ADR-0120; S23 and S25 state that an empty answer takes its recommendation or none, S28 adds options as a key (ADR-0120 decisions 7, 9, 10) | approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
 - 2026-12-17 | software-architect | S6: the When names the pre-run check of S22 as a step before the run starts, where the tool has one; no other change to S1–S21 | ADR-0120 (contradiction check against S22)
 - 2026-12-17 | frontend-developer | S26 states the shipped behavior: every failure, an unreadable result included, offers **Check again** in the section and **Run without checking**, not a separate **Try again**; S29 says an unchecked prefill survives re-adding a missing file; S30 says **Run without checking** is disabled while the intake itself is not ready, since the run could not start; S23 counts an answer of only spaces or line breaks as empty | scoped review of the pre-run check (spec drift against the code)
+- 2026-12-30 | frontend-developer | the destination **In a project** is now labelled **Dev Team Agents project** (earlier entries keep the old name); S3's project choice is a searchable, alphabetical list of names alone | the user asked for it
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

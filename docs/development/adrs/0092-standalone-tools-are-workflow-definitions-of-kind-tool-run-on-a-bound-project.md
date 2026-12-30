@@ -122,7 +122,7 @@ constraints:
    `New project`, one item per `workflow list --kind tool` entry with an icon the app maps by tool
    name (`Shapes` logo kit, `SearchCheck` SEO guide, `Palette` design system, `Wrench` for an
    unknown tool and the button). A tool intake composes `SectionTitle`, a destination choice
-   (**No project** by default, **In a project** with the project picker), `ProviderChoice`,
+   (**No project** by default, **Dev Team Agents project** with the project picker; the second choice was labelled **In a project** until 2026-12-30, and the rest of this record keeps that name), `ProviderChoice`,
    `InputPicker` and `SectionProblems`; the run screen is `RunScreen` with `StepCard`,
    `ArtifactPanel` and `ArtifactGallery`, reading through `--workflow`, and ends a standalone run
    with **Download .zip**, **Save to folder…** and **Reveal**. A standalone start answers once the

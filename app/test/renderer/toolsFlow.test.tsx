@@ -167,7 +167,7 @@ describe("the intake checks", () => {
     installBridge(bridge);
     render(intake(tool()));
     await user.click(screen.getByRole("button", { name: /More settings/ }));
-    await user.click(screen.getByRole("radio", { name: "In a project" }));
+    await user.click(screen.getByRole("radio", { name: "Dev Team Agents project" }));
     await user.click(screen.getByRole("button", { name: /Choose folder|Choose a folder/ }));
     expect(await screen.findByText("This folder is not a bound project.")).toBeInTheDocument();
     expect(screen.getByText(/Bind it first/)).toBeInTheDocument();

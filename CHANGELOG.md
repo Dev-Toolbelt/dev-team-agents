@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Extra sandbox probe on Windows.** Before a Codex pre-run check or a run with no project, devteam also reads a file from inside the working folder. On a healthy machine this adds about 3.6 seconds to the first probe pair (measured on the maintainer's machine). The working-folder repair was tested on throwaway folders, not yet confirmed on the affected machine.
 
 ### Changed
+- **Picking a project for a tool.** The choice **In a project** is now **Dev Team Agents project**, and its list is searchable, alphabetical and shows names only.
 - **Redaction covers more secret shapes.** The CLI redacts more forms of credentials in task text and activity lines, camelCase names such as `accessToken` or `dbPassword` included, and the app does the same in the Download log. This is best effort: it cannot find every secret, so do not rely on it for a secret you know.
 - **A tool starts only on a ready destination.** Start, Check again, Run anyway, the automatic start after a clear check, and Resume each run the preflight first; a failing check refuses the start before anything is spawned. A run with no project does the same.
 - **A failed check offers Check again, and Run without checking is removed.** This is a user decision. Run anyway stays at the round cap. The "Ran without checking" label stays for older and CLI runs.

@@ -1,5 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, Clock, FolderOpen, ListPlus, Loader2, Play, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronsUpDown, CircleAlert, Clock, FolderOpen, ListPlus, Loader2, Play, SlidersHorizontal, X } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,11 +9,10 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { MAIN_AREA_STICKY_BOTTOM } from '../mainAreaClass.js';
-import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowCheck, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
+import type { ToolClarifyAnswers, ToolClarifyOutcome, BoardProject, WorkflowBusy, WorkflowCheck, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import type { Provider } from '../../shared/providers.js';
 import { localizeToolCheck, type CheckedDestination } from '../../shared/toolChecks.js';
-import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
 import { InputPicker } from '../newProject/InputPicker.js';
 import { ProviderChoice, type DetectState } from '../newProject/ProviderChoice.js';
 import { SectionProblems } from '../newProject/SectionProblems.js';
@@ -38,7 +37,12 @@ import { Problem } from '../Problem.js';
 import { providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { EnsureRuns, useRunDrafts, useRuns, type IntakePrefill } from '../runs/RunsProvider.js';
 import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
-import { useT } from '../i18n/LanguageProvider.js';
+import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
+import { derivedProjectIconColor } from '../../shared/projectIcons.js';
+import { basename, disambiguatedNames } from '../boardModel.js';
+import { ProjectIcon } from '../navigation/ProjectIcon.js';
+import { ProjectPicker, type ProjectEntry } from '../navigation/ProjectPicker.js';
+import { useOptionalProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { PageLayout } from '../PageLayout.js';
 import { toastRefusal } from '../toasts.js';
@@ -121,7 +125,7 @@ function ToolIntake({
   const [detectAttempt, setDetectAttempt] = useState(0);
   const [starting, setStarting] = useState(false);
   const inFlight = useRef(false);
-  // A project being offered: the select waits for the answer, and only the latest request's answer applies.
+  // A project being offered: the picker waits for the answer, and only the latest request's answer applies.
   const [offering, setOffering] = useState(false);
   const offerSeq = useRef(0);
   // Run again from a selected project: until main's answer for it arrives, the missing path is a wait, not a block.
@@ -129,6 +133,13 @@ function ToolIntake({
   const preferred = useRef<Provider | null>(initialProvider ?? null);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
   const projectId = useId();
+  const projectLabelId = useId();
+  const projectValueId = useId();
+  const projectTrigger = useRef<HTMLButtonElement>(null);
+  // Set by a pick from the list: the trigger is off while the offer runs, so the focus it could not take is given back after.
+  const refocusProject = useRef(false);
+  const directory = useOptionalProjectsDirectory();
+  const { resolved: language } = useAppLanguage();
   const destinationId = useId();
   const Icon = toolIcon(definition.name);
 
@@ -284,6 +295,12 @@ function ToolIntake({
       if (mine === offerSeq.current) setOffering(false);
     }
   }
+
+  useEffect(() => {
+    if (offering || !refocusProject.current) return;
+    refocusProject.current = false;
+    if (document.activeElement === document.body) projectTrigger.current?.focus();
+  }, [offering]);
 
   async function chooseFolder() {
     try {
@@ -465,7 +482,24 @@ function ToolIntake({
 
   const projectName =
     draft.path === null ? null : (bound.find((entry) => entry.path === draft.path)?.name ?? (draft.path.split(/[\\/]/).filter(Boolean).at(-1) ?? draft.path));
-  const known = draft.path !== null && bound.some((entry) => entry.path === draft.path);
+  const collator = new Intl.Collator(language, { sensitivity: 'base', numeric: true });
+  // `disambiguatedNames` reads only the id and the root.
+  const distinct = disambiguatedNames(
+    bound.map((entry) => ({ project_id: entry.id, root: entry.path }) as BoardProject),
+    Object.fromEntries(bound.map((entry) => [entry.id, entry.name])),
+  );
+  const projectEntries: readonly ProjectEntry[] = bound
+    .map((entry) => ({
+      id: entry.id,
+      path: entry.path,
+      name: distinct[entry.id] ?? entry.name,
+      shared: distinct[entry.id] !== undefined,
+      icon: directory?.iconOf(entry.id) ?? { color: derivedProjectIconColor(entry.id), image: null },
+    }))
+    .sort((left, right) => collator.compare(left.name, right.name));
+  const picked = projectEntries.find((entry) => entry.path === draft.path);
+  // What the picker shows, so equal names stay told apart in the summary and the busy line too.
+  const shownProject = picked?.name ?? projectName;
   return (
     <PageLayout
       back={{ to: COPY.intake.back, onBack }}
@@ -564,7 +598,7 @@ function ToolIntake({
           <span className="flex flex-wrap items-center gap-1.5 text-xs font-normal">
             <span className="sr-only">: </span>
             <span className="rounded-full border px-2 py-0.5 text-muted-foreground">
-              {draft.destination === 'standalone' ? TOOLS.intake.summary.noProject : (projectName ?? TOOLS.intake.summary.inProject)}
+              {draft.destination === 'standalone' ? TOOLS.intake.summary.noProject : (shownProject ?? TOOLS.intake.summary.inProject)}
             </span>
             {draft.provider !== null || toolMissing ? (
               <span className="sr-only">, </span>
@@ -603,25 +637,39 @@ function ToolIntake({
             </div>
             {draft.destination === 'project' ? (
               <div className="space-y-2">
-                <Label htmlFor={projectId}>{TOOLS.intake.project.label}</Label>
+                <Label id={projectLabelId} htmlFor={projectId}>
+                  {TOOLS.intake.project.label}
+                </Label>
                 <div className="flex flex-wrap items-center gap-3">
-                  <select
-                    id={projectId}
-                    className={NATIVE_SELECT_CLASS}
-                    value={draft.path ?? ''}
-                    disabled={locked || offering}
-                    onChange={(event) => void pickBound(event.target.value)}
-                  >
-                    <option value="" disabled>
-                      {TOOLS.intake.project.choose}
-                    </option>
-                    {bound.map((entry) => (
-                      <option key={entry.id} value={entry.path}>
-                        {entry.name}
-                      </option>
-                    ))}
-                    {draft.path !== null && !known ? <option value={draft.path}>{draft.path}</option> : null}
-                  </select>
+                  <ProjectPicker
+                    entries={projectEntries}
+                    namesOnly
+                    emptyText={TOOLS.intake.project.none}
+                    {...(picked !== undefined ? { currentProjectId: picked.id } : {})}
+                    onPick={(id) => {
+                      const entry = projectEntries.find((each) => each.id === id);
+                      if (entry === undefined) return;
+                      refocusProject.current = true;
+                      void pickBound(entry.path);
+                    }}
+                    trigger={
+                      <Button
+                        ref={projectTrigger}
+                        id={projectId}
+                        type="button"
+                        variant="outline"
+                        aria-labelledby={`${projectLabelId} ${projectValueId}`}
+                        disabled={locked || offering}
+                        className="h-10 w-full max-w-xs min-w-0 justify-start gap-2.5 px-2"
+                      >
+                        {picked !== undefined ? <ProjectIcon icon={picked.icon} name={picked.name} className="size-5.5 text-[9px]" /> : null}
+                        <span id={projectValueId} className={cn('min-w-0 flex-1 truncate text-left', draft.path === null && 'text-muted-foreground')}>
+                          {picked?.name ?? (draft.path === null ? TOOLS.intake.project.choose : basename(draft.path))}
+                        </span>
+                        <ChevronsUpDown className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      </Button>
+                    }
+                  />
                   <Button type="button" variant="outline" size="sm" disabled={locked || offering} onClick={() => void chooseFolder()}>
                     <FolderOpen aria-hidden="true" />
                     {COPY.intake.folder.choose}
@@ -709,7 +757,7 @@ function ToolIntake({
           <AlertTitle>{t('runs.intake.busyTitle')}</AlertTitle>
           <AlertDescription>
             <p className="line-clamp-2">
-              {t('runs.intake.busyBody', { project: projectName ?? '', blocker: blockerName })}
+              {t('runs.intake.busyBody', { project: shownProject ?? '', blocker: blockerName })}
               {waitingInLine > 0 ? ' ' + t('runs.intake.busyPosition', { position: waitingInLine + 1 }) : ''}
             </p>
           </AlertDescription>
