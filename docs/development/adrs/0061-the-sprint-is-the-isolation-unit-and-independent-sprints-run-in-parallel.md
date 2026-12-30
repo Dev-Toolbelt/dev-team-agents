@@ -86,3 +86,9 @@ See the [canonical flow](../../../skills/shared/sprint-orchestration/SKILL.md) a
 > more sprints forks one sprint per fork, and a single sprint runs in the session unless
 > `--orchestrate` asks for a fork. Until forks can run on Autopilot, the request asks once before it
 > forks. The stored `worktree` value keeps the in-session flow.
+
+## Observable result amendment (2026-12-30)
+
+Planning first splits a scope into sprints that each end in something a user or client can observe, and only then maximizes how many run at once. Splitting for parallelism alone allowed sprints that finish one layer and show nothing, so a wrong assumption could surface only when the layers met. The cost is a narrower first step: the sprint that opens the first end-to-end path runs before those that widen it. A layer-only sprint remains allowed when its Goal says why, and technical work stays visible as tasks or acceptance criteria.
+
+Ideas adapted from mattpocock/skills (`558baad`, MIT), tech-leads-club/agent-skills `tlc-spec-driven` (`5f4930b`, CC-BY-4.0, Felipe Rodrigues) and obra/superpowers (`522986d`, MIT, Jesse Vincent). No text was copied.

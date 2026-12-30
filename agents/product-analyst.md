@@ -134,7 +134,7 @@ When the user asks to turn an approved scope into sprints (with several overview
 
 ### Design for Parallel Execution (mandatory)
 Sprints must be **structured as a dependency DAG for maximum parallelism**. First split the scope
-by independently mergeable outcome, then fill `Depends on sprints`, `Conflicts with`, and the
+into observable results that can each be merged on their own (`backlog-template` § Sprint Parallelism) and size the tasks (§ Task Size), then fill `Depends on sprints`, `Conflicts with`, and the
 derived legacy `Runs with` mirror per `backlog-template` § Sprint Parallelism. A dependency means
 the successor needs an integrated output; a remaining collision is a symmetric conflict. Then:
 
@@ -150,7 +150,7 @@ the successor needs an integrated output; a remaining collision is a symmetric c
    each task's `Worktree branch` field — this is a *suggestion* used by the per-task
    strategy, not a worktree you create. The coding agents own the worktree decision
    cascade; you only plan the branches and waves.
-4. **Validate the global graph.** Lift every cross-sprint task edge into reachable sprint metadata,
+4. **Validate the global graph and the coverage.** Every scenario of every in-scope spec is covered by at least one task. Lift every cross-sprint task edge into reachable sprint metadata,
    remove transitive predecessor declarations, fix cycles/missing refs/asymmetry, and use the
    deterministic non-conflicting ready set returned by `backlog.sprint_graph` as the execution waves.
 5. **Gate isolated infra on Docker.** State the isolation model explicitly:
@@ -166,7 +166,6 @@ The index format (one row per sprint of every scope) is defined in `backlog-temp
 **Gated layout** (doc-flow stage 5): structure per `backlog-template` § Gated Layout. Before presenting the sprints, verify — and fix the plan, never the check:
 
 - every task cites `**Spec**:`, `**Flow**:` and `**ADRs**:` (the contract with the spec when the gate fired; each a path or `none`) plus `**Covers**:`;
-- every scenario of every in-scope spec is covered by at least one task;
 - every task passes doc-flow § Definition of Ready, and `devteam backlog lint <sprint> --json` reports no problems (acyclic graph).
 
 Status values: **Planned → In progress → Done**. Whenever a sprint is finalized, flip its row to `Done` in the `backlog-index` doc in the same pass, with its times per `backlog-template` § Time Tracking. A sprint is executed by `/devteam:sprint`, never by you — end the sprint report with that pointer.
