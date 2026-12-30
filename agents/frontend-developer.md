@@ -33,7 +33,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | Not spawned with a `Docs:` line | `git log --oneline -10` for recently introduced component patterns and the active UI surface |
 | Creating or changing any UI | The four design loads in § Design System below |
 | Any fetch logic | § Server State below, and `.dev-team-agents/skills/architecture/data-fetching-integrity/SKILL.md` |
-| Debounce, double-submit prevention, error boundaries, deferred runtime boot behind a failsafe (lazy animation chunks, WebKit `load` delay from WebM/AV1 `<source>` — Safari-only motion bugs) | `.dev-team-agents/skills/architecture/frontend-patterns/SKILL.md` |
+| Debounce, double-submit prevention, error boundaries, deferred runtime boot behind a failsafe (lazy animation chunks, WebKit `load` delay from WebM/AV1 `<source>` — Safari-only motion bugs), choosing an animation tool, GSAP, rendering a video or GIF | `.dev-team-agents/skills/architecture/frontend-patterns/SKILL.md` |
 | Building or modifying a form | `.dev-team-agents/skills/architecture/form-handling/SKILL.md` |
 | WCAG compliance, an explicit a11y audit, or axe/Lighthouse violations | `.dev-team-agents/skills/architecture/accessibility-patterns/SKILL.md` |
 | Performance, Core Web Vitals, or bundle size | `.dev-team-agents/skills/architecture/performance-budgets/SKILL.md` |
