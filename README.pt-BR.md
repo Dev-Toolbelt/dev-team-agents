@@ -348,13 +348,13 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:relayout` | Refazer o layout de uma tela existente para corresponder a referências visuais — ui-ux-designer + frontend-developer, gate obrigatório de referência/tela alvo, worktree isolada, review automática pós-execução |
 | `/devteam:seo` | Quality gate de SEO — seo-specialist (técnico, on-page, Core Web Vitals, dados estruturados, busca por IA (AEO/GEO)) |
 | `/devteam:seo-guide` | Guia de SEO para um site ainda não construído, escrito a partir do briefing do cliente: intenções de busca e hipóteses de palavras-chave, arquitetura do site, orientação por página, tags de compartilhamento (Open Graph) em texto, dados estruturados, respostas de IA (AEO/GEO), medição e itens em aberto (seo-specialist) |
-| `/devteam:fix` | Correção de bug — desenvolvedor(es) relevante(s) → test-specialist |
+| `/devteam:fix` | Correção de bug — o desenvolvedor reproduz o bug antes; desenvolvedor(es) relevante(s) → test-specialist |
 | `/devteam:refactor` | Refatoração — software-architect planeja, desenvolvedor(es) executam |
 | `/devteam:architect` | Decisões de arquitetura e ADRs — software-architect; depois que você aprova o plano, continua em autopilot (`--attended` desativa) |
 | `/devteam:autopilot` | Executa um plano aprovado enquanto você está fora: `start`, `resume`, `review`, `stop`. As perguntas são decididas ou estacionadas em um log que você revisa de manhã; nada é mesclado na sua branch base, implantado nem publicado, e só faz push quando você escolheu isso antes de sair. Os próximos passos são oferecidos como perguntas; os comandos digitados continuam funcionando |
 | `/devteam:audit` | Análise profunda de módulo/área — backend-developer + frontend-developer + security-specialist + devops-specialist; salva relatório em `docs/audit/` |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; em uma PR/MR, rascunha um comentário para o responsável — ou aprova quando nada bloqueia — após sua confirmação. Quando você aplica os achados, revisa as correções por até 3 rodadas e para antes se uma rodada voltar limpa ou parar de progredir |
-| `/devteam:qa` | Garantia de qualidade — qa-specialist |
+| `/devteam:qa` | Garantia de qualidade — qa-specialist; um resultado por cenário, e as telas são verificadas no navegador com capturas de tela, e vídeo quando necessário |
 | `/devteam:release-qa` | QA de ponta a ponta de todas as features de uma release (local, staging ou produção) — qa-specialist |
 | `/devteam:security` | Auditoria de segurança — security-specialist + software-architect |
 | `/devteam:dba` | Trabalho de banco de dados — database-specialist + software-architect |
@@ -438,7 +438,7 @@ Os agentes respondem em linguagem simples: a resposta vem primeiro, com palavras
 | `code-reviewer` | Revisor de entrada — roteia para os revisores de backend/frontend e sintetiza um único veredito |
 | `backend-reviewer` | Revisão estrutural profunda de mudanças no backend |
 | `frontend-reviewer` | Revisão estrutural profunda de mudanças no frontend |
-| `qa-specialist` | Valida comportamento do produto, fluxos de usuário e risco de regressão; numa release iOS ou Android, audita o app contra as regras de revisão da App Store e do Google Play antes do envio |
+| `qa-specialist` | Valida comportamento do produto, fluxos de usuário e risco de regressão; verifica telas no navegador com capturas de tela, e vídeo quando necessário; numa release iOS ou Android, audita o app contra as regras de revisão da App Store e do Google Play antes do envio |
 | `security-specialist` | Auditorias de segurança, análise de vulnerabilidades, questões OWASP |
 | `backend-test-specialist` | Escreve e mantém testes de backend |
 | `frontend-test-specialist` | Escreve e mantém testes de frontend |

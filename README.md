@@ -344,12 +344,12 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:relayout` | Redesign an existing screen to match visual references — ui-ux-designer + frontend-developer, mandatory reference/target-screen gate, isolated worktree, automatic post-execution review |
 | `/devteam:seo` | SEO quality gate — seo-specialist (technical, on-page, Core Web Vitals, structured data, AI search (AEO/GEO)) |
 | `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, share (Open Graph) text tags, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
-| `/devteam:fix` | Bug fix — relevant developer(s) → test-specialist |
+| `/devteam:fix` | Bug fix — the developer reproduces the bug first; relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
 | `/devteam:architect` | Architecture decisions and ADRs — software-architect; after you approve the plan it continues on autopilot (`--attended` opts out) |
 | `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged into your base branch, deployed or published, and it pushes only when you chose that before leaving. Its next steps are offered as questions; the typed commands still work |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; on a PR/MR, drafts a comment for its owner — or approves it when nothing blocks — after you confirm. When you apply the findings, it re-reviews the fixes for up to 3 rounds and stops early when a round comes back clean or stops making progress |
-| `/devteam:qa` | Quality assurance — qa-specialist |
+| `/devteam:qa` | Quality assurance — qa-specialist; one result per scenario, and screens are checked in a browser with screenshots, and video when needed |
 | `/devteam:release-qa` | End-to-end QA of every feature in a release (local, staging or production) — qa-specialist |
 | `/devteam:audit` | Deep module/area analysis — backend-developer + frontend-developer + security-specialist + devops-specialist; saves report to `docs/audit/` |
 | `/devteam:security` | Security audit — security-specialist + software-architect |
@@ -434,7 +434,7 @@ Agents answer in plain language: the answer comes first, with common words and n
 | `code-reviewer` | Entry-point reviewer — routes to the backend/frontend reviewers and synthesizes a single verdict |
 | `backend-reviewer` | Deep structural review of backend changes |
 | `frontend-reviewer` | Deep structural review of frontend changes |
-| `qa-specialist` | Validates product behavior, user flows, and regression risk; for an iOS or Android release, audits the app against App Store and Google Play review rules before submission |
+| `qa-specialist` | Validates product behavior, user flows, and regression risk; checks screens in a browser with screenshots, and video when needed; for an iOS or Android release, audits the app against App Store and Google Play review rules before submission |
 | `security-specialist` | Security audits, vulnerability analysis, OWASP concerns |
 | `backend-test-specialist` | Writes and maintains backend tests |
 | `frontend-test-specialist` | Writes and maintains frontend tests |
