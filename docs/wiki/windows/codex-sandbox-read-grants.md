@@ -1,7 +1,7 @@
 # Codex grants its sandbox users read access to a profile folder in a background helper, so devteam's check must wait for it
 
 **Origin:** Windows static-site and Logo Kit runs under Codex, and the sandbox check of ADR-0137 | 2026-12-28
-**Tags:** codex sandbox, CodexSandboxUsers, Windows read ACL, fc.exe, sandbox_check, Job Object, bind --mode copy, icacls, harness readable, read grant
+**Tags:** codex sandbox, CodexSandboxUsers, Windows read ACL, fc.exe, sandbox_check, Job Object, bind --mode copy, icacls, harness readable, read grant, inheritance off, read-attributes, tool-outputs
 
 > A Codex sandbox on Windows cannot read a devteam core folder until Codex's background helper has granted it, and that grant is not finished when the sandbox command returns. Ending the check's Job Object early can end the helper.
 
