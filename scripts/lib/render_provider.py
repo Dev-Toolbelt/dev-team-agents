@@ -536,7 +536,7 @@ def apply_codex_command_specialization(name, body):
                     > "Apply the review findings?"
                     - **Apply all findings** — apply every finding that holds up (`review-result` § Review Loop)
                     - **Apply selected findings** — ask which findings to apply and apply only those
-                    - **Skip, just show the summary** — do not modify any files; print the full review report
+                    - **Skip** — do not modify any files
                     """
                 ).strip(),
                 dedent(

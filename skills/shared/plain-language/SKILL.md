@@ -26,6 +26,8 @@ Code identifiers, paths, commands, flags, error text, product names and the term
 - One sentence per fact.
 - Do not restate the request, narrate steps the tool calls already show, or close with a recap of what was just said.
 - A report says what changed, what was decided and why, and what the reader must act on. Nothing else.
+- **Details later, never hidden.** After the result and what the reader must do, leave out detail that changes neither, and say in one line where it is: a file, the diff, or "ask for X". In a long list show the five items that matter most, then the total and where the rest is. A list the reader asked for, or must act on item by item, stays complete. So does a sub-agent's report, because its caller cannot ask for more.
+- **Never left for later:** a failure, a risk, a caveat that changes a decision, anything unverified, a pending question. State a cause only when the evidence shows it; otherwise say it is not known yet.
 
 ## Do Not Over-correct
 

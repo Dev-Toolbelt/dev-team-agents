@@ -31,17 +31,18 @@ Section headings, not just the title, follow the user's language. When the per-p
 | 1 | `## ✅`, `## ⚠️` or `## ❌` + result | Always | One line naming the task |
 | 2 | Summary, no heading | Always | 1 or 2 sentences |
 | 3 | **Where it is:** / **Onde está:** | Files or git changed | One line: branch, commits, push |
-| 4 | `### Delivered` / `### Entregue` | 2 or more deliverables | Table from 3 items, else a list. Up to 5 |
-| 5 | `### Verification` / `### Verificação` | 2 or more checks, or anything unverified | Table. What did not run comes last, with `⚠️` |
-| 6 | `### Risks` / `### Riscos` | A real risk exists | Up to 3: problem and recommendation |
-| 7 | `### Out of scope` / `### Fora do escopo` | Something was noticed and not handled | Up to 3, one line each |
-| 8 | `### 📌 Needs you` / `### 📌 Precisa de você` | Only the user can do it | Numbered, starts with a verb, says what it blocks |
+| 4 | `### 📌 Needs you` / `### 📌 Precisa de você` | Only the user can do it | Numbered, starts with a verb, says what it blocks |
+| 5 | `### Delivered` / `### Entregue` | 2 or more deliverables | Table from 3 items, else a list. Up to 5 |
+| 6 | `### Verification` / `### Verificação` | 2 or more checks, or anything unverified | Table. What did not run comes last, with `⚠️` |
+| 7 | `### Risks` / `### Riscos` | A real risk exists | Up to 3: problem and recommendation |
+| 8 | `### Out of scope` / `### Fora do escopo` | Something was noticed and not handled | Up to 3, one line each |
 | 9 | `### Next step` / `### Próximo passo` | There is a continuation | One recommendation, 1 or 2 sentences |
 
 Rules that apply across sections:
 
 - Status is honest. Unverified work never appears as passed. Anything unverified sets `⚠️` in the title.
 - Work the agent can do goes under Next step. Only actions a user alone can take go under Needs you.
+- A limit cuts lines, never facts. When items are left out, the last line says how many and where they are. For Risks and Out of scope, that line names each one.
 
 ## Final Question
 
@@ -80,6 +81,9 @@ Login returns 429 after five failed attempts from one address in a minute.
 
 **Where it is:** branch `feat/login-limit`, 3 commits, pushed.
 
+### 📌 Needs you
+1. Grant staging access, so the load test can run.
+
 ### Delivered
 - Rate limiter middleware
 - Login route wired to the limiter
@@ -95,9 +99,6 @@ Login returns 429 after five failed attempts from one address in a minute.
 |---|---|
 | backend-developer | Done |
 | qa-specialist | Partial: load test not run |
-
-### 📌 Needs you
-1. Grant staging access, so the load test can run.
 
 ### Next step
 Run the load test on staging, then merge.

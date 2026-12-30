@@ -67,7 +67,7 @@ Then use `AskUserQuestion` (single-select) to ask:
 > "Apply the review findings?"
 - **Apply all findings** — apply every finding that holds up (`review-result` § Review Loop)
 - **Apply selected findings** — ask which findings to apply and apply only those
-- **Skip, just show the summary** — do not modify any files; print the full review report
+- **Skip** — do not modify any files
 
 If the user chooses to apply, execute the changes directly (edit files, create commits if files were modified). Apply the changes yourself — never delegate the applying back to agents. Re-reviewing the fixes is the one exception, and it runs only through § Review Loop of the review-result skill named above; report its terminal state.
 
