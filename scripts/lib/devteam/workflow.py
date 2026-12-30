@@ -670,7 +670,7 @@ def _is_windows():
 
 
 def create_run_folder(tool):
-    """A new ``tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with an exclusive ``mkdir`` (owner only).
+    """A new ``tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with :func:`jsonio.mkdir_run_folder`.
 
     The only place a run folder's name is chosen; nothing a client passes reaches it. ``tool`` is a
     definition name (``_NAME``), so it is one path segment.
@@ -682,7 +682,7 @@ def create_run_folder(tool):
     for _ in range(16):
         folder = base / "{}-{}".format(time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
         try:
-            os.mkdir(str(folder), 0o700)
+            jsonio.mkdir_run_folder(folder)
         except FileExistsError:
             continue
         return Path(os.path.realpath(str(folder)))
@@ -947,13 +947,14 @@ def _workspace_check():
         return _check("workspace", False,
                       "{} is longer than {} characters, too long for a kit's deepest file".format(
                           base, WINDOWS_ROOT_MARGIN),
-                      "Set `DEVTEAM_HOME` to a shorter folder")
+                      "Set `DEVTEAM_HOME` to a shorter folder inside your user profile, or one only you can open")
     probe = base
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     if not probe.is_dir() or not os.access(str(probe), os.W_OK):
         return _check("workspace", False, "{} cannot be created or written".format(base),
-                      "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to.".format(probe))
+                      "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to, inside your user "
+                      "profile or one only you can open.".format(probe))
     return _check("workspace", True, "{} can hold the run folders.".format(base))
 
 
@@ -2175,35 +2176,104 @@ def _artifact_path(root, artifact):
     return rel.rstrip("/")
 
 
-def _newest_mtime(path):
-    newest = os.lstat(path).st_mtime
+#: The waits of one step's whole artifact check on a file another program holds: 1.5 seconds on Windows.
+_HELD_FILE_ATTEMPTS = 61
+
+
+def _check_readable(path):
+    """``PermissionError`` when this account may not list the folder, or open the file, at ``path``.
+
+    A ``stat`` alone does not tell: on Windows it can succeed, through the parent's listing, on a
+    file that cannot be opened.
+    """
+    mode = os.stat(path).st_mode
+    if stat.S_ISDIR(mode):
+        os.scandir(path).close()
+    elif stat.S_ISREG(mode):
+        open(path, "rb").close()
+
+
+def _raise_denied(exc):
+    if isinstance(exc, PermissionError):
+        raise exc
+
+
+def _newest_mtime(path, retry):
+    """The newest modification time at or under ``path``; ``PermissionError`` when part of it cannot be read.
+
+    A junction at ``path`` itself is walked, a symlink there is not. Nothing found inside is entered
+    or opened through a symlink or a junction.
+    """
+    info = os.lstat(path)
+    newest = info.st_mtime
     if os.path.isdir(path) and not os.path.islink(path):
-        for folder, dirs, files in os.walk(path, followlinks=False):
+        for folder, dirs, files in os.walk(path, onerror=_raise_denied, followlinks=False):
+            elsewhere = set()
             for name in files + dirs:
+                entry = os.path.join(folder, name)
                 try:
-                    newest = max(newest, os.lstat(os.path.join(folder, name)).st_mtime)
+                    info = os.lstat(entry)
+                except PermissionError:
+                    raise
                 except OSError:
                     continue
+                newest = max(newest, info.st_mtime)
+                if paths.redirects(info):
+                    elsewhere.add(name)
+                elif stat.S_ISREG(info.st_mode):
+                    try:
+                        retry(lambda: _check_readable(entry))
+                    except PermissionError:
+                        raise
+                    except OSError:
+                        continue
+            # ``os.walk`` follows a junction: it is not a symlink to it.
+            dirs[:] = [name for name in dirs if name not in elsewhere]
     return newest
 
 
+def _denied_above(root, full):
+    """Whether the nearest existing folder above the absent ``full``, up to ``root``, refuses to be listed.
+
+    Windows can answer "not found" for a name inside a folder this account may not list.
+    """
+    for parent in full.parents:
+        try:
+            os.scandir(str(parent)).close()
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            if parent == Path(root):
+                break
+    return False
+
+
 def _artifact_problems(root, step, started_at):
-    """A sentence when a declared artifact is missing or was not written since the step started."""
-    missing, stale = [], []
+    """A sentence when a declared artifact cannot be read, is missing or was not written since the step started."""
+    denied, missing, stale = [], [], []
+    retry = jsonio.SharingRetry(_HELD_FILE_ATTEMPTS)
     for artifact in step.get("artifacts") or []:
         rel = _artifact_path(root, artifact)
         if not rel:
             continue
         full = Path(root) / rel
-        if not full.exists():
-            missing.append(rel)
-        elif int(_newest_mtime(str(full))) < int(started_at):
-            stale.append(rel)
-    if missing:
-        return "The step finished without writing {}.".format(", ".join(missing))
-    if stale:
-        return "{} was not written by this run.".format(", ".join(stale))
-    return None
+        # Not ``Path.exists``: by Python version it raises on a denial or reports the file absent.
+        try:
+            retry(lambda: _check_readable(str(full)))
+            if int(_newest_mtime(str(full), retry)) < int(started_at):
+                stale.append(rel)
+        except PermissionError:
+            denied.append(rel)
+        except OSError:
+            (denied if _denied_above(root, full) else missing).append(rel)
+    without = "The step finished without writing {}.".format(", ".join(missing)) if missing else None
+    old = "{} was not written by this run.".format(", ".join(stale)) if stale else None
+    if not denied:
+        return without or old
+    unread = ("Could not open {}: access is denied, or another program is using it. The files may be there, "
+              "but the step's result could not be checked.".format(", ".join(denied)))
+    return " ".join(part for part in (unread, without, old) if part)
 
 
 def _commit_step(seams, ctx, root, step, emit, inputs_rel):
