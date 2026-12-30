@@ -13,6 +13,7 @@ import { extname, join } from 'node:path';
 
 import { shell } from 'electron';
 
+import { settle } from './accessDenied.js';
 import { mainTranslator } from './mainTranslator.js';
 
 import { CHANNELS, type OperationResult, type WorkflowActionAnswer } from '../shared/api.js';
@@ -44,10 +45,10 @@ export function createProjectFolderHandler(deps: ProjectFolderDeps): (projectId:
     try {
       const resolved = await deps.resolveProject(projectId);
       if (!('path' in resolved)) return refused(resolved.ok ? t('dialog.folder.notProject') : resolved.message);
-      const real = await realpath(resolved.path).catch(() => null);
-      if (real === null) return refused(t('dialog.folder.notOnDisk'));
-      const info = await stat(real).catch(() => null);
-      if (info === null || !info.isDirectory()) return refused(t('dialog.folder.notFolder'));
+      const { value: real, denied } = await settle(realpath(resolved.path));
+      if (real === null) return refused(t(denied ? 'dialog.folderDenied' : 'dialog.folder.notOnDisk'));
+      const { value: info, denied: infoDenied } = await settle(stat(real));
+      if (info === null || !info.isDirectory()) return refused(t(infoDenied ? 'dialog.folderDenied' : 'dialog.folder.notFolder'));
       if (deps.platform === 'darwin' && (await isPackage(real))) {
         deps.showItemInFolder(real);
         return { ok: true };

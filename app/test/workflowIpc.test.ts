@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,10 +38,33 @@ vi.mock('../src/cli/launch.js', async (importOriginal) => {
   };
 });
 
+// Stands for a permission the account lacks: `realpath`, `stat` and `lstat` of a listed path fail with that code, on every OS.
+// `passes` lets that many calls on a path through first, to reach a later check of the same path.
+const { refused } = vi.hoisted(() => ({
+  refused: { realpath: new Map<string, string>(), stat: new Map<string, string>(), lstat: new Map<string, string>(), passes: new Map<string, number>() },
+}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof FsModule>();
+  const guard = <A extends unknown[], R>(codes: Map<string, string>, call: (...args: A) => Promise<R>) => (...args: A): Promise<R> => {
+    const path = String(args[0]);
+    const code = codes.get(path);
+    const left = refused.passes.get(path) ?? 0;
+    if (code === undefined) return call(...args);
+    if (left > 0) {
+      refused.passes.set(path, left - 1);
+      return call(...args);
+    }
+    return Promise.reject(Object.assign(new Error(code), { code }));
+  };
+  return { ...original, realpath: guard(refused.realpath, original.realpath), stat: guard(refused.stat, original.stat), lstat: guard(refused.lstat, original.lstat) };
+});
+
+import type * as FsModule from 'node:fs/promises';
 import type * as LaunchModule from '../src/cli/launch.js';
 import type { CliContext } from '../src/cli/operations.js';
 import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
+  artifactFileProblem,
   artifactPathProblem,
   createWorkflowHandlers,
   parseToolRequest,
@@ -89,6 +112,10 @@ beforeEach(async () => {
   if (process.platform !== 'win32') await symlink(join(root, 'outside.md'), join(project, 'docs', 'kit', 'escape.png'));
 });
 afterEach(async () => {
+  refused.realpath.clear();
+  refused.stat.clear();
+  refused.lstat.clear();
+  refused.passes.clear();
   // A fake CLI a test left running writes into `root`; stop and drain every one before the tree goes.
   // anyRunning() turns false when the run's end event is applied, not when the child exits: safe today
   // because the fake CLI writes nothing after its end line.
@@ -1128,6 +1155,135 @@ describe('artifactPathProblem', () => {
       ok: false,
       message: expect.stringContaining('outside'),
     });
+  });
+});
+
+describe('a path the account may not open', () => {
+  it.each(['EPERM', 'EACCES'])('says access was denied, not that it is missing (%s)', async (code) => {
+    const brief = join(project, 'docs', 'brief.md');
+    const denied = { ok: false, message: expect.stringContaining('denied') };
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(brief, code);
+      expect(await artifactPathProblem(project, brief)).toEqual(denied);
+      expect(await artifactPathProblem(project, 'docs/brief.md')).toEqual(denied);
+      expect(await artifactFileProblem(project, brief)).toEqual(denied);
+      codes.clear();
+    }
+    refused.realpath.set(project, code);
+    expect(await artifactPathProblem(project, brief)).toEqual(denied);
+  });
+
+  it('still says a missing document was not found', async () => {
+    const gone = join(project, 'docs', 'gone.md');
+    const notFound = { ok: false, message: expect.stringContaining('could not be found') };
+    expect(await artifactPathProblem(project, gone)).toEqual(notFound);
+    refused.realpath.set(gone, 'ENOENT');
+    expect(await artifactPathProblem(project, gone)).toEqual(notFound);
+  });
+
+  it('says so for a listed output too, and reveals nothing', async () => {
+    const item = { step: 'brief', key: 'brief', title: 'brief', path: 'docs/brief.md', type: 'file', kind: 'markdown', exists: true };
+    const listing = JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [item] }], count: 1 });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const denied = { ok: false, message: expect.stringContaining('denied') };
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(join(project, 'docs', 'brief.md'), 'EPERM');
+      expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toEqual(denied);
+      expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it.skipIf(skip)('says nothing about a refusal behind a link that leads out', async () => {
+    const link = join(project, 'docs', 'link.md');
+    await symlink(join(root, 'outside.md'), link);
+    refused.realpath.set(link, 'EACCES');
+    expect(await artifactPathProblem(project, link)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+  });
+
+  it('judges the very path that was refused when the project is opened through a link', async () => {
+    await mkdir(join(root, 'links'));
+    const linked = join(root, 'links', 'proj');
+    await symlink(project, linked, 'junction');
+    const target = '../site/docs/brief.md';
+    refused.realpath.set(resolve(linked, target), 'EPERM');
+    expect(await artifactPathProblem(linked, target)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+  });
+
+  it('says nothing about a refusal behind a folder link that leads out, or under a parent it cannot read', async () => {
+    const notFound = { ok: false, message: expect.stringContaining('could not be found') };
+    await mkdir(join(root, 'elsewhere'));
+    await symlink(join(root, 'elsewhere'), join(project, 'docs', 'out'), 'junction');
+    const through = join(project, 'docs', 'out', 'x.md');
+    refused.realpath.set(through, 'EACCES');
+    expect(await artifactPathProblem(project, through)).toEqual(notFound);
+    const brief = join(project, 'docs', 'brief.md');
+    refused.realpath.set(brief, 'EACCES');
+    refused.lstat.set(join(project, 'docs'), 'EACCES');
+    expect(await artifactPathProblem(project, brief)).toEqual(notFound);
+  });
+
+  const denied = { ok: false, message: expect.stringContaining('denied') };
+
+  it('says so for a chosen input file', async () => {
+    const brief = join(root, 'chosen.md');
+    await writeFile(brief, 'notes');
+    const { handlers, calls } = harness({ picks: [[brief]] });
+    const answer = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(brief, 'EPERM');
+      expect(await handlers.openWorkflowInput(answer.files[0]?.id, 'system')).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.handedToSystem).toEqual([]);
+  });
+
+  it('says so when a registered output is opened', async () => {
+    const item = { step: 'brief', key: 'logo', title: 'logo', path: 'docs/logo.png', type: 'file', kind: 'image', exists: true };
+    const listing = JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [item] }], count: 1 });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    if (!file.ok) throw new Error('not registered');
+    refused.stat.set(join(project, 'docs', 'logo.png'), 'EPERM');
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toEqual(denied);
+    expect(calls.previewed).toEqual([]);
+  });
+
+  it('says so for a tool run folder', async () => {
+    const runFolder = join(root, 'tool-outputs', 'logo-kit', '20261205-100000-ab12');
+    await mkdir(runFolder, { recursive: true });
+    const { handlers, calls } = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await handlers.toolStart(toolRequest({ destination: 'standalone' }))).toMatchObject({ started: true });
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(runFolder, 'EACCES');
+      expect(await handlers.revealToolFolder(runFolder)).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('says so for an artifact preview, on the document and on its folder', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    refused.realpath.set(join(project, 'docs', 'page.html'), 'EPERM');
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'page')).toEqual(denied);
+    refused.realpath.clear();
+    // The document check resolves the folder first; the refusal is for the resolve that follows it.
+    refused.realpath.set(project, 'EPERM');
+    refused.passes.set(project, 1);
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'page')).toEqual({ ok: false, message: expect.stringContaining('Access to the project folder was denied') });
+    expect(calls.opened).toEqual([]);
+  });
+
+  it('gives a path outside the project the same answer as a missing one', async () => {
+    const outside = join(root, 'outside.md');
+    refused.realpath.set(outside, 'EPERM');
+    for (const target of [outside, '../outside.md']) {
+      expect(await artifactPathProblem(project, target)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+    }
   });
 });
 

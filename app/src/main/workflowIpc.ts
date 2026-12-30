@@ -21,10 +21,11 @@ import { withMutationReservation } from './mutationGate.js';
 import { randomUUID } from 'node:crypto';
 import { lstat, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, type as osType, userInfo } from 'node:os';
-import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 
+import { settle } from './accessDenied.js';
 import { currentMainTranslator } from './mainTranslator.js';
 import type { Translate } from '../shared/i18n/index.js';
 
@@ -447,6 +448,23 @@ export async function artifactFileProblem(
   });
 }
 
+/**
+ * Whether a refusal on `target` may be said aloud: only when it is inside the project by name, with no link on the way, so
+ * the answer tells nothing about what is outside. Anywhere else the caller answers as it does for a missing entry.
+ */
+async function mayReportDenied(project: string, root: string | null, target: string): Promise<boolean> {
+  // The one path that was refused: resolving `target` against the real root could name a different one.
+  const full = resolve(project, target);
+  const base = [resolve(project), ...(root === null ? [] : [root])].find((candidate) => insideFolder(candidate, full));
+  if (base === undefined) return false;
+  for (let part = full; insideFolder(base, part); part = dirname(part)) {
+    const info = await lstat(part).catch(() => null);
+    // A parent that cannot be read may be a link that leads out; only the entry itself may be unreadable.
+    if (info === null ? part !== full : info.isSymbolicLink()) return false;
+  }
+  return true;
+}
+
 type PathAnswer = { readonly ok: true; readonly path: string } | { readonly ok: false; readonly message: string };
 
 /** The one check behind both functions above: resolve both sides, stay inside, then kind and type. */
@@ -460,15 +478,18 @@ async function pathInsideProject(
     readonly wrongKind: string;
   },
 ): Promise<PathAnswer> {
-  const root = await realpath(projectPath).catch(() => null);
-  const real = await realpath(resolve(projectPath, target)).catch(() => null);
+  const { value: root, denied: rootDenied } = await settle(realpath(projectPath));
+  const { value: real, denied: realDenied } = await settle(realpath(resolve(projectPath, target)));
+  const deniedMessage = (): string => tx(rule.noun === 'document' ? 'dialog.workflow.documentDenied' : 'dialog.workflow.fileDenied');
   if (root === null || real === null) {
+    if ((rootDenied || realDenied) && (await mayReportDenied(projectPath, root, target))) return { ok: false, message: deniedMessage() };
     return { ok: false, message: tx(rule.noun === 'document' ? 'dialog.workflow.documentNotFound' : 'dialog.workflow.fileNotFound') };
   }
   if (!insideFolder(root, real)) {
     return { ok: false, message: tx(rule.noun === 'document' ? 'dialog.workflow.documentOutside' : 'dialog.workflow.fileOutside') };
   }
-  const info = await stat(real).catch(() => null);
+  const { value: info, denied: infoDenied } = await settle(stat(real));
+  if (infoDenied) return { ok: false, message: deniedMessage() };
   if (rule.allowDirectory && info !== null && info.isDirectory()) return { ok: true, path: real };
   if (rule.extensions !== undefined && !rule.extensions.includes(extname(real).toLowerCase())) {
     return { ok: false, message: rule.wrongKind };
@@ -853,7 +874,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     const name = basename(path);
     const extension = extname(name).slice(1).toLowerCase();
     if (extensions.length > 0 && !extensions.includes(extension)) return tx('dialog.workflow.file.notAccepted', { name });
-    const info = await stat(path).catch(() => null);
+    const { value: info, denied } = await settle(stat(path));
+    if (denied) return tx('dialog.workflow.open.denied', { name });
     if (info === null || !info.isFile()) return tx('dialog.workflow.file.notRegular', { name });
     return info.size;
   }
@@ -1280,9 +1302,12 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     if (exists === undefined) return tx('dialog.runs.outputNotListed');
     // The CLI said it is not there (missing, or a link it refused): judged the same way here, without touching the disk.
     if (!exists) return tx('dialog.workflow.fileNotFound');
-    const root = await realpath(project).catch(() => null);
-    const real = await realpath(resolve(project, path)).catch(() => null);
-    if (root === null || real === null) return tx('dialog.workflow.fileNotFound');
+    const { value: root, denied: rootDenied } = await settle(realpath(project));
+    const { value: real, denied: realDenied } = await settle(realpath(resolve(project, path)));
+    if (root === null || real === null) {
+      const denied = (rootDenied || realDenied) && (await mayReportDenied(project, root, path));
+      return tx(denied ? 'dialog.workflow.fileDenied' : 'dialog.workflow.fileNotFound');
+    }
     if (!insideFolder(root, real)) return tx('dialog.workflow.fileOutside');
     return { real, root, project };
   }
@@ -1313,7 +1338,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     workflowOutputFile: async (projectPath, path): Promise<WorkflowOutputFileAnswer> => {
       const found = await outputOf(projectPath, path);
       if (typeof found === 'string') return { ok: false, message: found };
-      if (!(await stat(found.real).catch(() => null))?.isFile()) return { ok: false, message: tx('dialog.workflow.fileNotRegular') };
+      const { value: info, denied } = await settle(stat(found.real));
+      if (!info?.isFile()) return { ok: false, message: tx(denied ? 'dialog.workflow.fileDenied' : 'dialog.workflow.fileNotRegular') };
       const name = basename(path as string);
       const id = randomUUID();
       outputFiles.set(id, { project: found.project, path: path as string, name });
@@ -1333,7 +1359,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         // Judged again now: the file may have been replaced, or the list may have changed, since the id was handed out.
         const found = await outputOf(remembered.project, remembered.path);
         if (typeof found === 'string') return refusedAction(found);
-        if (!(await stat(found.real).catch(() => null))?.isFile()) return refusedAction(tx('dialog.workflow.fileNotRegular'));
+        const { value: info, denied } = await settle(stat(found.real));
+        if (!info?.isFile()) return refusedAction(tx(denied ? 'dialog.workflow.fileDenied' : 'dialog.workflow.fileNotRegular'));
         return await openResolved(found.real, remembered.name, mode);
       } catch (error) {
         return refusedAction(error instanceof Error ? error.message : String(error));
@@ -1361,8 +1388,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     revealWorkflowOutput: async (projectPath, path): Promise<WorkflowActionAnswer> => {
       const found = await outputOf(projectPath, path);
       if (typeof found === 'string') return refusedAction(found);
-      const info = await stat(found.real).catch(() => null);
-      if (info === null || !(info.isFile() || info.isDirectory())) return refusedAction(tx('dialog.workflow.fileNotRegular'));
+      const { value: info, denied } = await settle(stat(found.real));
+      if (info === null || !(info.isFile() || info.isDirectory())) return refusedAction(tx(denied ? 'dialog.workflow.fileDenied' : 'dialog.workflow.fileNotRegular'));
       deps.showItemInFolder(found.real);
       return { ok: true };
     },
@@ -1487,8 +1514,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         // Checked again now: the file may have been replaced since it was chosen.
         const size = await checkFile(remembered.path, input.extensions);
         if (typeof size === 'string') return refusedAction(size);
-        const real = await realpath(remembered.path).catch(() => null);
-        if (real === null) return refusedAction(tx('dialog.workflow.open.notFound', { name: remembered.name }));
+        const { value: real, denied } = await settle(realpath(remembered.path));
+        if (real === null) return refusedAction(tx(denied ? 'dialog.workflow.open.denied' : 'dialog.workflow.open.notFound', { name: remembered.name }));
         // Everything below is judged on the file that will actually be opened, not on the name
         // that was picked: `brief.pdf` may be a link to a script, and the operating system runs
         // a file by what it is. So the real name must be accepted by the input too, and must be a
@@ -1769,8 +1796,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     revealToolFolder: async (projectPath): Promise<WorkflowActionAnswer> => {
       const run = runFolderOf(projectPath);
       if (run === null) return refusedAction(tx('dialog.workflow.notOffered'));
-      const real = await realpath(run.folder).catch(() => null);
-      if (real === null || !(await stat(real).catch(() => null))?.isDirectory()) return refusedAction(tx('dialog.folderNotOnDisk'));
+      const { value: real, denied } = await settle(realpath(run.folder));
+      if (real === null) return refusedAction(tx(denied ? 'dialog.folderDenied' : 'dialog.folderNotOnDisk'));
+      const { value: info, denied: infoDenied } = await settle(stat(real));
+      if (!info?.isDirectory()) return refusedAction(tx(infoDenied ? 'dialog.folderDenied' : 'dialog.folderNotOnDisk'));
       deps.showItemInFolder(real);
       return { ok: true };
     },
@@ -2056,8 +2085,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       // A page an unattended session wrote never goes to the user's browser; only HTML is previewed.
       if (extname(checked.path).toLowerCase() !== '.html')
         return refusedAction(tx('dialog.workflow.htmlOnly'));
-      const root = await realpath(found.folder).catch(() => null);
-      if (root === null) return refusedAction(tx('dialog.folderNotOnDisk'));
+      const { value: root, denied } = await settle(realpath(found.folder));
+      if (root === null) return refusedAction(tx(denied ? 'dialog.folderDenied' : 'dialog.folderNotOnDisk'));
       deps.openPreview(checked.path, root);
       return { ok: true };
     },
