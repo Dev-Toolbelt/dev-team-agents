@@ -107,6 +107,7 @@ A label the map does not list gets an id in the same `system-<name>.<field>` for
 - Classic scripts loaded with `defer`; never `type="module"` and never a dynamic `import()`: browsers block module scripts on pages opened from `file://`.
 - One file per behavior, started on `DOMContentLoaded`, hooked on `data-*` attributes, safe when its element is absent.
 - Respect `prefers-reduced-motion`; reveal-on-scroll uses `IntersectionObserver` and shows content when the observer is missing.
+- An effect taken from the reference library follows `.dev-team-agents/skills/design/visual-reference-library/SKILL.md` § Porting an Effect.
 - No network calls. A form posts nowhere: submit shows the direction's success state and says it is a prototype.
 
 ## Images and Assets

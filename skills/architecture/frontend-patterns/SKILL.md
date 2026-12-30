@@ -81,7 +81,7 @@ A runtime error in one component must not crash the entire UI. Wrap every route/
 Take the first that meets the need:
 
 1. What the project already uses for this kind of motion: CSS transitions for a hover, focus or other one-property state change, its animation library for what that library already does
-2. CSS or native browser features
+2. CSS or native browser features; on a public site, check `.dev-team-agents/skills/design/visual-reference-library/SKILL.md` for a dependency-free effect to port
 3. Motion or GSAP, only for a named need CSS cannot meet — a new dependency, so ask the user for approval first
 
 GSAP in use or being considered: read `references/gsap.md`. The deliverable is a video or GIF file: read `references/rendered-motion.md`. `site-prototype` keeps its own rule: CSS first, no external loads.

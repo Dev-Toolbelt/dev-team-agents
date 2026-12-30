@@ -15,7 +15,7 @@ A higher source is followed as written; taste fills only what it leaves open.
 2. The project's design system, brand guide, approved layout direction and platform guidelines (iOS, Android).
 3. The existing UI of the product.
 4. The client's subject, content and audience.
-5. General taste: this skill and any third-party design skill. When they disagree, this skill wins.
+5. General taste: this skill, the reference library (`.dev-team-agents/skills/design/visual-reference-library/SKILL.md`) and any third-party design skill. When they disagree, this skill wins.
 
 ## When to Invent
 

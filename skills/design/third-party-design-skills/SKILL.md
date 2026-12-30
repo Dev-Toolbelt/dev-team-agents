@@ -27,6 +27,8 @@ Load only the skill the task calls for. Each one is large; loading several for a
 | A web app built for or reviewed on a phone: hover states, tap highlight, viewport height, input zoom, safe areas, touch behavior, PWA | `mobile-native` | `frontend-developer`, `ui-ux-designer` |
 | Stress-testing a component or screen with realistic worst-case data | `break-ui` — the coding agent follows its workflow; `qa-specialist` uses only its `CATALOG.md` as edge-case data and changes no code | `frontend-developer`, `frontend-test-specialist`, `qa-specialist` |
 
+The framework's reference library (`.dev-team-agents/skills/design/visual-reference-library/SKILL.md`) supplies the idea or the base effect; `emil-design-eng` and `choreograph` tune it, and `improve-animations` reviews it.
+
 `ui-ux-pro-max` matches by product category, which tends to give every product in a category the same look: treat its matches as candidates and test them against the client's facts (`frontend-design` § Finding the Identity).
 
 A backend-only or non-UI task loads none of them.

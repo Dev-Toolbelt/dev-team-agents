@@ -33,6 +33,10 @@ In scope: visual design, layout, motion, components, accessibility, UX copy, mob
 
 If the source already makes the subject plain, decide scope before fetching anything. Otherwise decide after reading the first part. Out-of-scope notices are written in the user's language, one line: "Out of scope for this command: <subject>." A mixed source is analysed only for its in-scope part.
 
+### Already analysed
+
+Before reading a public source, search `docs/wiki/external-sources/evaluated-repositories.md` for its URL and name. Listed: report the row (date, commit, outcome, where it lives) and offer to analyse only what changed since that commit. A new focus, or another skill of the same repository, is a new analysis. After an analysis, add or update the source's row in the same approved change. Private sources (§ 2) are never listed.
+
 ## 2. Extraction
 
 **Candidate:** each distinct recommendation, technique, rule or tool in a source. A candidate is the "item" of the verdict table.
@@ -65,11 +69,14 @@ Judge against the current working tree. Search by concept and synonyms, then rea
 |-------|-----|
 | `skills/`, `agents/`, `commands/` | Existing rules and agent loads |
 | `skills/third-party/` | Vendored upstream skills, read only |
+| `skills/design/visual-reference-library/` | Segment references and effects already held. Search it; do not read it whole |
 | `skills/shared/reuse-guidelines/SKILL.md` | Reuse rules |
 | `CLAUDE-md/authoring-standards.md` § Canonical Rule Homes | Where each rule lives |
 | `docs/development/adrs/` (index `README.md`) | Decisions already taken |
 
 If coverage exists only on an unmerged branch, say so in the result.
+
+Judge a visual idea by `skills/design/frontend-design/SKILL.md` § What Decides the Look: a reference is general taste and overrides nothing above it.
 
 A source that contradicts an existing rule, ADR or canonical home loses. List the conflict; do not change the rule in this run.
 
@@ -95,7 +102,9 @@ A gap found during research that the source did not mention may be listed, marke
 
 Each verdict has a one-line reason a non-specialist understands.
 
-**No IMPROVE or CREATE item:** show the table, sources and conflicts, then stop. No plan, no question.
+A new library entry or effect (§ 7) counts as `IMPROVE`.
+
+**No IMPROVE or CREATE item:** show the table, sources and conflicts. With a public source, ask one short `AskUserQuestion` to record its row in the evaluated list, with no plan and no plan file. Otherwise stop with no question.
 
 ## 5. Rights
 
@@ -131,6 +140,19 @@ Send the plan first, as its own message. Then ask once with `AskUserQuestion`, u
 - **Docs:** sync per `skills/shared/docs-sync/SKILL.md` when behaviour is observable. The README does not describe contributor skills.
 - **Memory:** session summary per `CLAUDE.md` § Agent Memory System.
 - **Commit** only when the user asks. Never edit `skills/third-party/`.
+
+### Library destinations
+
+Both fall under the one approval of § 6, and § 5 applies to them. For a replaced entry, the plan names it and says why. Private sources never enter the library.
+
+**A website example** becomes an entry in Brazilian Portuguese in `skills/design/visual-reference-library/<segment>/<site>.md`, in the format of the entries there: title and author as the source shows them, link, adherence, style, motion, and an original `O que aproveitar` note (the originality check covers the note).
+
+- Only a page from that file's site (Behance, Dribbble, Pinterest, MotionSites), opened in this run. Another site has no file: use its principles only.
+- Every file keeps exactly 10 entries: replace the weakest, never append. The weak points list in the library `README.md` names candidates first.
+- The new link appears nowhere else in the library. Leave out the thumbnail line; nothing is downloaded.
+- Recount from the files and update `README.md` (segment row, totals, per-site table, weak points and validation notes) and the direct count in the library `SKILL.md`.
+
+**An animation idea** becomes an original effect through `helpers/efeitos/criar-efeito.md`, with the commands in `helpers/efeitos/README.md`. The plan carries the two-sentence description that prompt asks to approve. Update the effect count in the library `SKILL.md`, `efeitos/README.md` and `tests/test_visual_reference_library.py`. Add it to the `SKILL.md` map only when it answers a visitor question better than a listed one.
 
 ## 8. Closing report
 

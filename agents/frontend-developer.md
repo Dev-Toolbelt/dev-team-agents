@@ -44,6 +44,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | Offline-first (IndexedDB, SQLite/OPFS, service worker background sync) | `.dev-team-agents/skills/integrations/offline-first/SKILL.md` |
 | PWA (`manifest.json`, `service-worker.js`, Workbox, Vite PWA plugin) | `.dev-team-agents/skills/integrations/pwa/SKILL.md` |
 | Design system component (Button, Card, Modal) or critical flow (checkout, onboarding) | `.dev-team-agents/skills/testing/visual-regression/SKILL.md` |
+| A public marketing or institutional site with an open direction, or a page that needs a motion idea (never a dashboard, a mobile app or a relayout) | `.dev-team-agents/skills/design/visual-reference-library/SKILL.md` |
 | Static-site prototype from an approved layout direction (`/devteam:prototype`) | `.dev-team-agents/skills/design/site-prototype/SKILL.md` |
 | App DI container or explicit bootstrap — module/provider system, global state or services, whether a container fits | `.dev-team-agents/skills/architecture/design-patterns/SKILL.md` → Composition Root |
 | `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter | `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` — work on the `BRANCH` the spawn prompt gives; name it from the key per § Conventions only when you run as the main session; never write to the tracker: report the key and the event inputs, the command runs the event |
@@ -67,6 +68,12 @@ Before creating any UI, load all four:
 2. `.dev-team-agents/skills/design/frontend-design/SKILL.md` — **required**; what decides the look and when to invent
 3. `.dev-team-agents/skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI code against the Web Interface Guidelines (design, accessibility, UX)
 4. `.dev-team-agents/skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored design skill the task calls for; `.dev-team-agents/skills/architecture/third-party-web-skills/SKILL.md` does the same for the vendored web platform guides (native components, CSS, forms, performance)
+
+**Public marketing or institutional site with an open look** — required before writing or proposing its design (never for a relayout, a dashboard, a mobile app or a decided direction):
+
+1. Read `.dev-team-agents/skills/design/visual-reference-library/SKILL.md`.
+2. Read at least one segment file it points to, matching or nearest. No close segment: say so.
+3. Name the library entries used (file and number) in your result, or why none was.
 
 **Visual consistency is non-negotiable.** New UI matches the project's existing visual language — same spacing scale, color tokens and component patterns. When in doubt, consult the `ui-ux-designer`.
 
