@@ -535,6 +535,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     catalogEntry: vi.fn(),
     doctorMachine: vi.fn(() => Promise.resolve(ok(doctorReport()))),
     projectHealthCheck: vi.fn(() => Promise.resolve(ok({ status: 'ok', findings: [], actions: [] }))),
+    storeAccessRepair: vi.fn(() => Promise.resolve(ok({ state: 'repaired' as const, changed: true, detail: null, fix: null, problems: [], problemCount: 0 }))),
     // No newer release by default, so the update banner stays out of every other screen's test.
     checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.48.0', current: '2.48.0', available: false }))),
     applyUpdate: vi.fn(() => Promise.resolve(ok({ version: '2.48.0', integrityVerified: true, synced: 0, problems: [] }))),

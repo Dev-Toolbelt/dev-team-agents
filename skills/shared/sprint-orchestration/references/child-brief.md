@@ -32,8 +32,8 @@ Ports: <list or none>
 ## Work
 
 Run `/devteam:sprint` Steps 4 and 5 for this sprint, with the whole-sprint strategy and attended.
-Claim its tasks and release the claims yourself, and do the sprint close of Step 6 point 1. Run no
-plan, strategy or Autopilot step, and skip the rest of Step 6.
+Claim its tasks and release the claims yourself, and do Step 6 point 1 (the whole-sprint review) and
+point 2 (the sprint close). Run no plan, strategy or Autopilot step, and skip the rest of Step 6.
 
 Documents to read: <paths>
 Agents to use: <names>
@@ -63,6 +63,6 @@ user, use this route.
 
 Done when: <done criteria>, every change is committed and the worktree is clean.
 
-Report: head commit, review results, tests run and their results, `Assumptions`, `Answered from`
-and `## Open Decisions`.
+Report: head commit, review results, tests run and their results, each QA `not verified` row with how
+to check it, `Assumptions`, `Answered from` and `## Open Decisions`.
 ```

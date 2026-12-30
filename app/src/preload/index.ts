@@ -194,6 +194,7 @@ const bridge: DevteamBridge = {
   // runs is the one main kept from the CLI's own answer, so nothing a command is made of
   // crosses this bridge.
   doctorMachine: () => ipcRenderer.invoke(CHANNELS.doctorMachine),
+  storeAccessRepair: () => ipcRenderer.invoke(CHANNELS.storeAccessRepair),
   runMachineFix: (index: number) => ipcRenderer.invoke(CHANNELS.runMachineFix, Number(index)),
   projectHealthCheck: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.projectHealthCheck, String(projectId)),
   checkForUpdate: () => ipcRenderer.invoke(CHANNELS.checkForUpdate),

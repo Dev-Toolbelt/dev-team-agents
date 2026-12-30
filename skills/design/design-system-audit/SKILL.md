@@ -102,7 +102,7 @@ PROBLEMATIC: [accessibility issues, low contrast, missing focus states]
 
 ## Step 4 — Produce Design Context Document
 
-This document is capped at 80 lines — see `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale`); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
+This document is capped at 80 lines — see `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale / Visual Direction`); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
 
 When in **Design Mode** (pre-build), generate `docs/design/design-system.md`:
 
@@ -194,6 +194,6 @@ For each major flow: step-by-step description with screen transitions, decision 
 
 ---
 
-## `anthropic-skills:frontend-design` Integration
+## `frontend-design` Integration
 
-This skill is used alongside the `frontend-design` skill (installed automatically by `scripts/install.sh`), which provides component patterns, layout techniques, and visual design guidance. Load it at the start of every design session — it is required, not optional.
+Load `.dev-team-agents/skills/design/frontend-design/SKILL.md` at the start of every design session. It decides what the look is based on and when to invent; this skill owns the tokens and the components.

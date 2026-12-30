@@ -103,8 +103,9 @@ if [ "$NEW_DEP" = 1 ] || [ "$NEW_MIGRATION" = 1 ] || [ "$NEW_PROVIDER_CONFIG" = 
  but added no new ADR file (in the directory \`new-adr.sh --dir\` prints).
 
  This is a heuristic, not a rule — false positives are
- expected. If this decision is hard to reverse, affects
- multiple components, or has non-obvious reasoning, run:
+ expected. If this decision is hard to reverse or settles
+ a real trade-off, and its reasoning is not obvious from
+ the result, run:
 
    bash .dev-team-agents/scripts/new-adr.sh "title of the decision"
 

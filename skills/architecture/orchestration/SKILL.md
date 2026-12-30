@@ -272,6 +272,7 @@ own turn is about to end**, schedule a follow-up instead of ending silently:
   scheduling and surface it to the user as a real blocker ("`<agent>` has not reported back after two
   checkbacks over `<elapsed>` — want me to re-spawn it or investigate directly?") rather than looping
   indefinitely.
+- **A usage or rate limit is not a stall.** When an agent or the provider reports one, do not nudge, retry or spawn on that provider before the reset. Leave the worktree as it is. As soon as the session can act, record the finished steps, the step that was cut and the files it changed, where the run already keeps its state (the autopilot run, the sprint file, otherwise the session summary). Tell the user what stopped and the reset time, when the provider gave one. After the reset, give the cut step to a fresh agent with that record, and have it read the diff before editing. Changing provider or lowering the tier to get around a limit is the user's choice.
 
 If `ScheduleWakeup` is not available in the current context, this check cannot be satisfied — fall
 back to check 4's reactive behavior and say so if asked, rather than claiming a checkback is
@@ -447,6 +448,8 @@ usual cause.
 
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**
+   - One agent per independent piece of work, not one per step: consecutive steps for the same agent on the same files go in one spawn. A sprint task keeps its own spawn, and a reviewer is never the author.
+   - Ask a research agent for its findings with `file:line`, not for an account of the search.
    - Schema before backend: `database-specialist` completes before `backend-developer` starts
    - Tests run after their implementation agent completes
    - Start the local environment before parallel spawns that need it (`.dev-team-agents/skills/devops/local-environment/SKILL.md` § Start)

@@ -42,68 +42,113 @@ UNRESOLVED_MSGS=()
 # Suggested consumer for an orphan template, mirroring orphan-skill-scan.sh.
 suggest_consumer() {
     case "$1" in
-        adr-template.md)     echo "software-architect (or scripts/new-adr.sh, which already anchors its own path)" ;;
-        plan-template.md)    echo "skills/shared/plan-mode/SKILL.md or any agent that presents a plan" ;;
-        runbook-template.md) echo "skills/shared/runbook/SKILL.md or devops-specialist" ;;
-        *)                   echo "(inspect template content to determine the right agent or skill)" ;;
+        adr-template.md)     SUGGESTED="software-architect (or scripts/new-adr.sh, which already anchors its own path)" ;;
+        plan-template.md)    SUGGESTED="skills/shared/plan-mode/SKILL.md or any agent that presents a plan" ;;
+        runbook-template.md) SUGGESTED="skills/shared/runbook/SKILL.md or devops-specialist" ;;
+        *)                   SUGGESTED="(inspect template content to determine the right agent or skill)" ;;
     esac
 }
 
+NAMES=()
+PATTERNS=()
 for template_file in "$TEMPLATES_DIR"/*.md; do
     [ -f "$template_file" ] || continue
-    template_name="$(basename "$template_file")"
+    NAMES+=("${template_file##*/}")
+    PATTERNS+=(-e "${template_file##*/}")
+done
+
+# One grep per consumer covers every template name; hits are attributed to a
+# template below, so the process count does not grow with the template count.
+# The consumers stay separate greps: grep omits the file name when its target is
+# a single file (CLAUDE.md), and the parsing below depends on the exact output.
+HIT_CONTEXT=()
+HIT_REL=()
+HIT_LINE=()
+HIT_TEXT=()
+HIT_CONTENT=()
+hits=0
+
+collect_hits() {
+    local context="$1" consumer target out hit hit_path rest
+    shift
+    for consumer in "$@"; do
+        target="$REPO_ROOT/$consumer"
+        [ -e "$target" ] || continue
+        out="$(grep -rn "${PATTERNS[@]}" "$target" 2>/dev/null || true)"
+        local IFS=$'\n'
+        set -f
+        for hit in $out; do
+            # hit = <path>:<line-no>:<content>
+            hit_path="${hit%%:*}"
+            rest="${hit#*:}"
+            HIT_CONTEXT[hits]="$context"
+            HIT_REL[hits]="${hit_path#"$REPO_ROOT"/}"
+            HIT_LINE[hits]="${rest%%:*}"
+            HIT_CONTENT[hits]="${rest#*:}"
+            # The whole matched line, without grep's prefixes.
+            if [ "$target" = "$hit_path" ] || [[ "$hit_path" == "$target"/* ]]; then
+                HIT_TEXT[hits]="${rest#*:}"
+            else
+                HIT_TEXT[hits]="$rest"
+            fi
+            hits=$((hits + 1))
+        done
+        set +f
+        unset IFS
+    done
+}
+
+if [ "${#NAMES[@]}" -gt 0 ]; then
+    # shellcheck disable=SC2086
+    collect_hits shipped $SHIPPED_CONSUMERS
+    # shellcheck disable=SC2086
+    collect_hits repo $REPO_CONSUMERS
+fi
+
+ANCHOR_RE='(\$[A-Za-z_][A-Za-z0-9_]*|\.\.)/[^ `"'"'"']*templates/'
+
+for ((t = 0; t < ${#NAMES[@]}; t++)); do
+    template_name="${NAMES[$t]}"
     rel_template="templates/$template_name"
     name_re="${template_name//./\\.}"
+    installed_re="\\.dev-team-agents/templates/$name_re"
+    anchored_re="$ANCHOR_RE$name_re"
+    bare_re="templates/$name_re"
 
     resolvable_refs=0
     unresolved_refs=0
 
-    for context in shipped repo; do
-        if [ "$context" = "shipped" ]; then
-            consumers="$SHIPPED_CONSUMERS"
-        else
-            consumers="$REPO_CONSUMERS"
+    for ((i = 0; i < hits; i++)); do
+        # The unescaped name is a regex on purpose ('.' matches any character).
+        [[ "${HIT_TEXT[$i]}" =~ $template_name ]] || continue
+        content="${HIT_CONTENT[$i]}"
+
+        if [[ "$content" =~ $installed_re ]]; then
+            resolvable_refs=$((resolvable_refs + 1))
+        elif [[ "$content" =~ $anchored_re ]]; then
+            # Self-anchored path (e.g. "$SCRIPT_DIR/../templates/x.md") — resolves
+            # relative to the referencing script, wherever it is installed.
+            resolvable_refs=$((resolvable_refs + 1))
+        elif [[ "$content" =~ $bare_re ]]; then
+            if [ "${HIT_CONTEXT[$i]}" = "repo" ]; then
+                resolvable_refs=$((resolvable_refs + 1))
+            else
+                unresolved_refs=$((unresolved_refs + 1))
+                UNRESOLVED_MSGS+=("  · ${HIT_REL[$i]}:${HIT_LINE[$i]} — bare \`templates/$template_name\`\n    → unreachable from a project root; use \`.dev-team-agents/templates/$template_name\`")
+            fi
         fi
-
-        for consumer in $consumers; do
-            target="$REPO_ROOT/$consumer"
-            [ -e "$target" ] || continue
-
-            while IFS= read -r hit; do
-                [ -z "$hit" ] && continue
-                # hit = <path>:<line-no>:<content>
-                hit_path="${hit%%:*}"
-                rest="${hit#*:}"
-                hit_line="${rest%%:*}"
-                content="${rest#*:}"
-                rel_hit="${hit_path#"$REPO_ROOT"/}"
-
-                if printf '%s' "$content" | grep -q "\.dev-team-agents/templates/$name_re"; then
-                    resolvable_refs=$((resolvable_refs + 1))
-                elif printf '%s' "$content" | grep -qE "(\\\$[A-Za-z_][A-Za-z0-9_]*|\.\.)/[^ \`\"']*templates/$name_re"; then
-                    # Self-anchored path (e.g. "$SCRIPT_DIR/../templates/x.md") — resolves
-                    # relative to the referencing script, wherever it is installed.
-                    resolvable_refs=$((resolvable_refs + 1))
-                elif printf '%s' "$content" | grep -qE "templates/$name_re"; then
-                    if [ "$context" = "repo" ]; then
-                        resolvable_refs=$((resolvable_refs + 1))
-                    else
-                        unresolved_refs=$((unresolved_refs + 1))
-                        UNRESOLVED_MSGS+=("  · $rel_hit:$hit_line — bare \`templates/$template_name\`\n    → unreachable from a project root; use \`.dev-team-agents/templates/$template_name\`")
-                    fi
-                fi
-                # A bare basename with no path (prose, or a label in this scanner
-                # itself) is not a path reference: it is neither evidence of health
-                # nor a broken link, so it is ignored entirely.
-            done < <(grep -rn "$template_name" "$target" 2>/dev/null || true)
-        done
+        # A bare basename with no path (prose, or a label in this scanner
+        # itself) is not a path reference: it is neither evidence of health
+        # nor a broken link, so it is ignored entirely.
     done
 
     if [ "$resolvable_refs" -eq 0 ] && [ "$unresolved_refs" -eq 0 ]; then
-        ORPHAN_MSGS+=("  · $rel_template\n    → Suggested consumer: $(suggest_consumer "$template_name")\n    → Add a reference using the installed path form: \`.dev-team-agents/templates/$template_name\`")
+        suggest_consumer "$template_name"
+        ORPHAN_MSGS+=("  · $rel_template\n    → Suggested consumer: $SUGGESTED\n    → Add a reference using the installed path form: \`.dev-team-agents/templates/$template_name\`")
     elif [ "$resolvable_refs" -eq 0 ]; then
         # Referenced, but no reference that an agent can actually follow.
-        ORPHAN_MSGS+=("  · $rel_template — referenced, but no reference resolves at runtime\n    → Suggested consumer: $(suggest_consumer "$template_name")\n    → Fix the reference(s) listed below to \`.dev-team-agents/templates/$template_name\`")
+        suggest_consumer "$template_name"
+        ORPHAN_MSGS+=("  · $rel_template — referenced, but no reference resolves at runtime\n    → Suggested consumer: $SUGGESTED\n    → Fix the reference(s) listed below to \`.dev-team-agents/templates/$template_name\`")
     fi
 done
 

@@ -1887,7 +1887,8 @@ class HarnessReadCheckTests(unittest.TestCase):
         self.addCleanup(headless._SANDBOX_PASSED.clear)
         self.real_spawn = headless._spawn_process
         rule = _sandbox_rule(headless._load())
-        self.rule = dict(rule, read=dict(rule["read"], wait_seconds=20, retry_seconds=0.05))
+        self.rule = dict(rule, read=dict(rule["read"], wait_seconds=20, retry_seconds=0.05),
+                         folder_read=dict(rule["folder_read"], wait_seconds=20, retry_seconds=0.05))
         self.seen, self.cwds, self.procs, self.activity, self.events = [], [], [], [], []
 
     def _core(self, version="9.9.9", project="pro ject", store=AWKWARD):
@@ -1950,8 +1951,8 @@ class HarnessReadCheckTests(unittest.TestCase):
         outcome = self._check(root, codes=(0, 2), wait_seconds=1.5)
         self.assertLess(time.monotonic() - began, 12)
         self.assertGreater(len(self.seen), 2)
-        self.assertEqual(sorted(outcome), ["message", "status"])
-        self.assertEqual(outcome["status"], "failed")
+        self.assertEqual(sorted(outcome), ["message", "repair", "status"])
+        self.assertEqual((outcome["status"], outcome["repair"]), ("failed", "store-access"))
         self.assertIn("cannot read the devteam harness", outcome["message"])
         self.assertIn("Folder: %s\n" % core, outcome["message"])
         message = outcome["message"]
@@ -1967,9 +1968,101 @@ class HarnessReadCheckTests(unittest.TestCase):
         message = self._check(root, codes=(0, 2), checking=True, wait_seconds=0.2)["message"]
         self.assertIn("The check cannot run", message)
         self.assertIn("1. Run `devteam store access --repair`", message)
-        self.assertIn("devteam's data folder, which that does not cover", message)
-        self.assertIn("in a project whose folder the sandbox can read, without the check", message)
+        self.assertIn("2. Start the run again.", message)
+        self.assertNotIn("does not cover", message)
         self.assertNotIn("--mode copy", message)
+
+    def _session_root(self, name="run folder"):
+        root = Path(self.base) / name
+        (root / ".dev-team-agents").mkdir(parents=True)
+        (root / ".dev-team-agents" / "project.json").write_text("{}\n", encoding="utf-8")
+        return root
+
+    def test_only_the_codex_entry_reads_from_inside_a_folder_and_only_on_windows(self):
+        table = headless._load()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, self.READS_ON, "a provider without a case")
+                for platform in ("linux", "darwin", "win32"):
+                    rule = headless._on_platform(table["providers"][provider].get("sandbox_check"), platform)
+                    self.assertEqual(bool(rule and rule.get("folder_read")), self.READS_ON[provider] == platform)
+
+    def test_a_check_folder_is_read_from_inside_by_powershell_and_the_command_holds_no_path(self):
+        root = self._session_root()
+        self.assertIsNone(self._check(root, checking=True))
+        self.assertEqual(len(self.seen), 2)
+        self.assertEqual(self.cwds[-1], str(root))
+        program, *arguments = self.seen[-1][self.seen[-1].index("--") + 1:]
+        self.assertTrue(program.endswith("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"), program)
+        self.assertEqual(arguments[:3], ["-NoProfile", "-NonInteractive", "-Command"])
+        self.assertIn(os.path.join(".dev-team-agents", "project.json"), arguments[3])
+        self.assertNotIn(self.base, arguments[3])
+
+    def test_a_run_with_no_project_is_read_from_inside_and_a_project_run_is_not(self):
+        root = self._session_root()
+        for workspace, probes in ((False, 1), (True, 2)):
+            headless._SANDBOX_PASSED.clear()
+            del self.seen[:]
+            with self.subTest(workspace=workspace), \
+                    mock.patch("devteam.workflow.is_workspace", return_value=workspace):
+                self.assertIsNone(self._check(root))
+                self.assertEqual(len(self.seen), probes)
+
+    def test_a_folder_the_sandbox_cannot_work_in_ends_the_session_and_names_the_repair(self):
+        root = self._session_root()
+        for checking in (True, False):
+            with self.subTest(checking=checking), \
+                    mock.patch("devteam.workflow.is_workspace", return_value=True):
+                rule = dict(self.rule, folder_read=dict(self.rule["folder_read"], wait_seconds=0.3))
+                self.rule, before = rule, self.rule
+                outcome = self._check(root, codes=(0, 1), checking=checking)
+                self.rule = before
+                self.assertEqual((outcome["status"], outcome["repair"]), ("failed", "store-access"))
+                self.assertIn("The %s cannot run" % ("check" if checking else "step"), outcome["message"])
+                self.assertIn("Folder: %s\n" % root, outcome["message"])
+                self.assertIn("1. Run `devteam store access --repair`", outcome["message"])
+                self.assertEqual(headless._SANDBOX_PASSED, set())
+
+    def test_a_folder_powershell_cannot_work_in_is_refused_at_once_with_no_repair(self):
+        for name, checking in (("run [1]", True), ("run ]", False)):
+            with self.subTest(name=name), mock.patch("devteam.workflow.is_workspace", return_value=True):
+                root = self._session_root(name)
+                outcome = self._check(root, checking=checking)
+                self.assertEqual((sorted(outcome), outcome["status"]), (["message", "status"], "failed"))
+                self.assertIn("[ or ]", outcome["message"])
+                self.assertIn("Folder: %s\n" % root, outcome["message"])
+                self.assertEqual(self.seen, [])
+
+    def test_a_folder_read_that_succeeds_on_a_retry_passes_and_is_kept_for_that_folder_only(self):
+        root = self._session_root()
+        self.assertIsNone(self._check(root, codes=(0, 1, 0), checking=True))
+        self.assertEqual(len(self.seen), 3)
+        self.assertIsNone(self._check(root, checking=True))
+        self.assertEqual(len(self.seen), 3)
+        self.assertIsNone(self._check(self._session_root("another"), checking=True))
+        self.assertEqual(len(self.seen), 5)
+
+    def test_the_folder_probe_outside_a_session_works_in_a_leaf_it_removes(self):
+        base = Path(self.base) / "tool-clarify"
+        base.mkdir()
+        codex = headless._load()["providers"]["codex"]
+        rule = dict(self.rule, folder_read=dict(self.rule["folder_read"], wait_seconds=0.2, retry_seconds=1))
+        table = {"providers": {"codex": dict(codex, sandbox_check={"win": rule})}}
+        for codes, answer in (((0, 0), "readable"), ((0, 1), "unreadable"), ((1, 0), "not-setup")):
+            left, inside = list(codes), []
+
+            def spawn(argv, cwd, env):
+                if any(part.endswith("powershell.exe") for part in argv):
+                    inside.append((Path(cwd), (Path(cwd) / ".dev-team-agents" / "project.json").is_file()))
+                code = left.pop(0) if len(left) > 1 else left[0]
+                return self.real_spawn([sys.executable, "-c", "raise SystemExit(%d)" % code], cwd, env)
+            with self.subTest(answer=answer):
+                self.assertEqual(headless.probe_folder_read("codex", base, "win32", table, spawn), answer)
+                self.assertEqual(os.listdir(str(base)), [])
+                if answer == "readable":
+                    self.assertEqual(inside[0][0].parent.parent, base)
+                    self.assertTrue(inside[0][1])
+        self.assertEqual(headless.probe_folder_read("codex", base / "missing", "win32", table), "unavailable")
 
     def test_a_read_that_succeeds_on_a_retry_passes_and_no_job_ends_before_that(self):
         root, _, _ = self._core()

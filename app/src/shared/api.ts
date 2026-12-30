@@ -1990,6 +1990,11 @@ export interface DevteamBridge {
   readonly catalogSummary: () => Promise<OperationResult<CatalogSummary>>;
   readonly catalogListing: (kind: CatalogKind) => Promise<OperationResult<CatalogListing>>;
   readonly catalogEntry: (name: string) => Promise<OperationResult<CatalogDetail>>;
+  /**
+   * `store access --repair`: gives Codex's sandbox read access to devteam's folders. Takes nothing; only run after the
+   * user confirmed. Concurrent calls, from any window, share the one run.
+   */
+  readonly storeAccessRepair: () => Promise<OperationResult<StoreAccessReport>>;
   /** `doctor --machine`: git, Python and the providers, each finding with its fix. */
   readonly doctorMachine: () => Promise<OperationResult<DoctorReport>>;
   /** Runs the fix of finding `index` of the last `doctorMachine` answer, only when that finding is auto-fixable. */
@@ -3234,7 +3239,7 @@ export type ToolClarifyOutcome =
   | { readonly status: 'clear'; readonly round: number }
   | { readonly status: 'questions' | 'cap-reached'; readonly round: number; readonly questions: readonly ToolClarifyQuestion[] }
   /** `answer` is the session's own explanation: untrusted, bounded, one line, shown as text. */
-  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string }
+  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string; readonly repair?: RepairKind }
   | { readonly status: 'cancelled' };
 
 /** The latest line of work a running check reported; the CLI's own text, shown as text. */
@@ -3275,6 +3280,34 @@ export const WORKFLOW_INPUT_LIMITS = {
   /** Bytes across one choice, and across one request. */
   maxTotalBytes: 100 * 1024 * 1024,
 } as const;
+
+/** The one repair a failed outcome may offer (`devteam store access --repair`). Any other value is ignored. */
+export type RepairKind = 'store-access';
+
+/** `repair` as read from the CLI: the known value, else nothing. */
+export function repairKind(value: unknown): RepairKind | undefined {
+  return value === 'store-access' ? value : undefined;
+}
+
+export type StoreAccessState = 'granted' | 'already-readable' | 'repaired' | 'not-applicable' | 'missing' | 'unreadable' | 'unverified' | 'failed' | 'not-set-up';
+
+/** A folder or file `store access` could not give access to. `reason` is the CLI's code; new ones may appear. */
+export interface StoreAccessProblem {
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** `devteam store access --repair`. `detail` and `fix` are the CLI's own text, shown as text. */
+export interface StoreAccessReport {
+  readonly state: StoreAccessState;
+  readonly changed: boolean;
+  readonly detail: string | null;
+  readonly fix: string | null;
+  /** The core's problems, then the tool folders'; the CLI lists only some of them. */
+  readonly problems: readonly StoreAccessProblem[];
+  /** How many there are in all, listed or not. */
+  readonly problemCount: number;
+}
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'done' | 'failed' | 'needs-input' | 'interrupted';
 export type WorkflowSubstepStatus = 'running' | 'done' | 'failed' | 'skipped';
@@ -3351,6 +3384,7 @@ export type WorkflowEvent =
       readonly started_at: number | null;
       readonly finished_at: number | null;
       readonly message: string | null;
+      readonly repair?: RepairKind;
     }
   | {
       readonly event: 'substep';
@@ -3386,6 +3420,7 @@ export type WorkflowEvent =
       readonly written?: readonly string[];
       /** Only on an `end` main composed because the child died without writing one. */
       readonly problem?: string;
+      readonly repair?: RepairKind;
       /** Which stop line the CLI read on stdin, when one stopped the run (ADR-0094). Absent from a CLI that predates it. */
       readonly stop_cause?: WorkflowStopCause | null;
     };
@@ -3404,6 +3439,8 @@ export interface WorkflowSubstepState {
 }
 
 export interface WorkflowStepState extends WorkflowStepSummary {
+  /** Set when the step's failure can be repaired from the app. */
+  readonly repair?: RepairKind;
   readonly started_at: number | null;
   readonly finished_at: number | null;
   readonly message: string | null;
@@ -3448,6 +3485,7 @@ export interface WorkflowSnapshot {
     readonly failed_step: string | null;
     /** A tool run only: the paths it wrote, relative to the project (uncommitted) or, for a standalone run, to its run folder. */
     readonly written?: readonly string[];
+    readonly repair?: RepairKind;
     /** The stop line behind a `stdin-closed` end: from the CLI, else what main itself wrote. */
     readonly stop_cause?: WorkflowStopCause | null;
   } | null;
@@ -3472,6 +3510,7 @@ export interface WorkflowRecordStep {
   readonly started_at: number | null;
   readonly finished_at: number | null;
   readonly message: string | null;
+  readonly repair?: RepairKind;
   /** On an approval step: what the person may choose from. */
   readonly choices?: readonly WorkflowApprovalChoice[];
   readonly preview?: WorkflowApprovalPreview;
@@ -3779,6 +3818,7 @@ export const CHANNELS = {
   catalogListing: 'devteam:catalog-listing',
   catalogEntry: 'devteam:catalog-entry',
   doctorMachine: 'devteam:doctor-machine',
+  storeAccessRepair: 'devteam:store-access-repair',
   projectHealthCheck: 'devteam:project-health-check',
   checkForUpdate: 'devteam:check-for-update',
   applyUpdate: 'devteam:apply-update',

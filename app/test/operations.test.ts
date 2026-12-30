@@ -234,6 +234,8 @@ describe('what this slice is allowed to run', () => {
       'tools install',
       // ADR-0076: removes the core versions no project uses, in the background. The keep-set is the CLI's.
       'store gc',
+      // Grants Codex's Windows sandbox read access to devteam's folders: the Repair access button, after a confirmation.
+      'store access',
       // ADR-0078: the update banner's button, run only from an explicit click. `--check` reads only.
       'update',
       // ADR-0030: `start` sets the chosen folder up for the framework. `detect` only reads and

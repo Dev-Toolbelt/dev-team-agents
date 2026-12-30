@@ -49,8 +49,11 @@ cd "$REPO_ROOT"
 
 _say() { [ "$QUIET" = "1" ] || printf '%s\n' "$*"; }
 
+# The helpers below answer in REPLY: a `$(...)` per table cell is a fork per cell, and
+# Git Bash pays for each one.
+
 # Repo-controlled text reaches the agent's prompt through the Stop hook: cap it.
-_cap() { local s="$1"; [ "${#s}" -gt 120 ] && s="${s:0:120}…"; printf '%s' "$s"; }
+_cap() { REPLY="$1"; [ "${#REPLY}" -gt 120 ] && REPLY="${REPLY:0:120}…"; return 0; }
 
 # Strip surrounding backticks/whitespace a Markdown table cell may carry.
 _clean() {
@@ -58,8 +61,7 @@ _clean() {
   s="${s#"${s%%[![:space:]]*}"}"
   s="${s%"${s##*[![:space:]]}"}"
   s="${s#\`}"
-  s="${s%\`}"
-  printf '%s' "$s"
+  REPLY="${s%\`}"
 }
 
 # grep exits 2 on an invalid pattern; 0/1 both mean it compiled. Back-references
@@ -75,18 +77,32 @@ _regex_ok() {
 
 # A scope is a comma-separated list of globs matched against the repo-relative
 # path; `*` crosses directory separators, so `src/api/*` covers nested files.
-# Empty or `*` means the whole repository.
-_in_scope() {
-  local path="$1" scope="$2" glob globs
-  [ -z "$scope" ] && return 0
+# Empty or `*` means the whole repository. _set_scope splits one rule's scope once;
+# _in_scope then tests each path against it.
+GLOBS=() NGLOBS=0 SCOPED=0
+_set_scope() {
+  local glob parts
+  GLOBS=() NGLOBS=0 SCOPED=0
+  [ -z "$1" ] && return 0
+  SCOPED=1
   # read -a splits without pathname expansion; an unquoted `for in $scope` would
   # expand `src/*` against the working tree.
-  IFS=',' read -r -a globs <<<"$scope"
-  for glob in "${globs[@]}"; do
-    glob="$(_clean "$glob")"
-    [ -z "$glob" ] && continue
+  IFS=',' read -r -a parts <<<"$1"
+  for glob in "${parts[@]}"; do
+    _clean "$glob"
+    [ -z "$REPLY" ] && continue
+    GLOBS[NGLOBS]="$REPLY"
+    NGLOBS=$((NGLOBS + 1))
+  done
+}
+
+_in_scope() {
+  local j=0
+  [ "$SCOPED" = "0" ] && return 0
+  while [ "$j" -lt "$NGLOBS" ]; do
     # shellcheck disable=SC2053 # intentional glob match against the registry's scope
-    [[ "$path" == $glob ]] && return 0
+    [[ "$1" == ${GLOBS[j]} ]] && return 0
+    j=$((j + 1))
   done
   return 1
 }
@@ -100,20 +116,19 @@ while IFS= read -r raw; do
   row="${raw//\\|/$SEP}"
   pipes="${row//[^|]/}"
   IFS='|' read -r _ f_name f_type _ f_detect f_ref f_scope f_sev f_added _ <<<"$row"
-  name="$(_clean "$f_name")"
+  _clean "$f_name"; name="$REPLY"
   [ -z "$name" ] && continue
   [ "$name" = "name" ] && continue
   case "$name" in *---*) continue ;; esac
-  NAMES+=("$(_cap "$name")")
-  TYPES+=("$(_clean "$f_type")")
-  detect="$(_clean "$f_detect")"
-  DETECTS+=("${detect//$SEP/|}")
-  REFS+=("$(_cap "$(_clean "$f_ref")")")
-  scope="$(_clean "${f_scope:-}")"
+  _cap "$name"; NAMES+=("$REPLY")
+  _clean "$f_type"; TYPES+=("$REPLY")
+  _clean "$f_detect"; DETECTS+=("${REPLY//$SEP/|}")
+  _clean "$f_ref"; _cap "$REPLY"; REFS+=("$REPLY")
+  _clean "${f_scope:-}"; scope="$REPLY"
   [ "$scope" = "*" ] && scope=""
   SCOPES+=("${scope//$SEP/|}")
-  SEVS+=("$(_clean "${f_sev:-}")")
-  ADDEDS+=("$(_clean "${f_added:-}")")
+  _clean "${f_sev:-}"; SEVS+=("$REPLY")
+  _clean "${f_added:-}"; ADDEDS+=("$REPLY")
   CELLS+=("$((${#pipes} - 1))")
 done < <(grep '^|' "$REGISTRY" || true)
 
@@ -155,7 +170,7 @@ fi
 # --- Collect added lines --------------------------------------------------------
 TMP="$(mktemp -d 2>/dev/null || mktemp -d -t reuselint)"
 trap 'rm -rf "$TMP"' EXIT
-PATHS_F="$TMP/paths" LINES_F="$TMP/lines" FILES_F="$TMP/files"
+PATHS_F="$TMP/paths" LINES_F="$TMP/lines" FILES_F="$TMP/files" NAMES_F="$TMP/names"
 : >"$PATHS_F"; : >"$LINES_F"; : >"$FILES_F"
 
 # `.dev-team-agents/` is the installed framework — immutable, replaced on update, and
@@ -164,10 +179,14 @@ PATHSPEC=(-- . ':(exclude).dev-team-agents')
 UNTRACKED_MAX_BYTES=1048576
 
 # The user's diff settings (noprefix, mnemonicPrefix, external diff, textconv) are
-# pinned off; and the file path never comes from a diff header — git C-quotes names
-# with quotes, backslashes or control characters there. Files are listed with -z
-# and diffed one by one, so the path is exactly the one git listed.
-GIT_DIFF=(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-color --unified=0)
+# pinned off; and the file path is never read out of a diff header — git C-quotes
+# names with quotes, backslashes or control characters there. Paths are listed with
+# -z. One diff then covers all of them, and a section counts only when its header is
+# exactly the one a listed path predicts; a path that no header matched (a quoted
+# name, an empty diff) is diffed on its own.
+GIT_LIST=(git -c core.quotepath=false diff --no-ext-diff --no-textconv --no-color)
+# --unified implies a patch, so the listing command must not carry it.
+GIT_DIFF=("${GIT_LIST[@]}" --unified=0)
 
 # Appends the added lines of one file's diff (stdin) to the path/line files. Values go
 # through ENVIRON, not `awk -v`, which would interpret backslashes in a file name.
@@ -181,15 +200,44 @@ _record_hunks() {
 }
 
 # _record_range <rev-args...> — every non-deleted file the range changes.
+# Renames are off so a renamed file is all added lines, as when it is diffed alone.
 _record_range() {
-  local f
-  while IFS= read -r -d '' f; do
+  local meta f names="" alone=""
+  while IFS= read -r -d '' meta && IFS= read -r -d '' f; do
     case "$f" in *$'\n'*) continue ;; esac
-    printf '%s\n' "$f" >>"$FILES_F"
-    "${GIT_DIFF[@]}" "$@" -- "$f" 2>/dev/null | _record_hunks "$f" || true
-  done < <("${GIT_DIFF[@]}" --name-only -z --diff-filter=d "$@" "${PATHSPEC[@]}" 2>/dev/null || true)
+    printf '%s\n' "$f" >&3
+    case "$meta" in
+      # A submodule's section depends on diff.submodule: always diffed on its own.
+      ':160000 '* | :??????' 160000 '*) alone="$alone$f"$'\n' ;;
+      *) names="$names$f"$'\n' ;;
+    esac
+  done < <("${GIT_LIST[@]}" --raw -z --no-renames --diff-filter=d "$@" "${PATHSPEC[@]}" 2>/dev/null || true)
+
+  if [ -n "$names" ]; then
+    printf '%s' "$names" >"$NAMES_F"
+    # Prints the listed paths that got no section.
+    alone="$alone$("${GIT_DIFF[@]}" --no-renames --src-prefix=a/ --dst-prefix=b/ --diff-filter=d "$@" "${PATHSPEC[@]}" 2>/dev/null |
+      LC_ALL=C RL_NF="$NAMES_F" RL_PF="$PATHS_F" RL_LF="$LINES_F" awk '
+        BEGIN {
+          nf = ENVIRON["RL_NF"]; pf = ENVIRON["RL_PF"]; lf = ENVIRON["RL_LF"]
+          while ((getline n < nf) > 0) listed["diff --git a/" n " b/" n] = n
+        }
+        /^diff --git / { h = 0; known = ($0 in listed); if (known) { f = listed[$0]; seen[$0] = 1 } next }
+        /^@@/ { h = known; next }
+        h && /^\+/ { print f >> pf; print substr($0, 2) >> lf }
+        END { for (k in listed) if (!(k in seen)) print listed[k] }
+      ')" || true
+  fi
+
+  [ -n "$alone" ] || return 0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    # Literal: a glob character in the name must not match another file.
+    "${GIT_DIFF[@]}" "$@" -- ":(literal)$f" 2>/dev/null | _record_hunks "$f" || true
+  done <<<"$alone"
 }
 
+exec 3>>"$FILES_F"
 DIFF_RANGE="${REUSE_LINT_DIFF_RANGE:-}"
 if [ -z "$DIFF_RANGE" ]; then
   # A repository without origin/HEAD (one wired with `git remote add`) is common;
@@ -212,77 +260,150 @@ else
 fi
 
 SKIPPED_LARGE=0 SKIPPED_NAMES=""
+CHUNK=() CHUNK_N=0 CHUNK_LEN=0
+
+# Records the text files of the pending chunk of untracked paths (each `./`-prefixed, so
+# none reads as an option, stdin or an awk assignment): one grep, find and awk per chunk.
+# "Text" means `grep -Iq .`. A file past GNU grep's first 32 KB read is asked on its own:
+# in a batch the buffer grows, and a late NUL byte would turn it binary.
+_record_untracked() {
+  local t n=0 kept=0 longs=0 nshort=0 long=$'\n' found=$'\n' large=$'\n' short text keep
+  [ "$CHUNK_N" -gt 0 ] || return 0
+  while IFS= read -r t; do
+    long="$long$t"$'\n'
+    longs=$((longs + 1))
+  done < <(find "${CHUNK[@]}" -prune -size +32768c -print 2>/dev/null)
+  for t in "${CHUNK[@]}"; do
+    case "$long" in *$'\n'"$t"$'\n'*) continue ;; esac
+    short[nshort]="$t"
+    nshort=$((nshort + 1))
+  done
+  if [ "$nshort" -gt 0 ]; then
+    while IFS= read -r t; do
+      found="$found$t"$'\n'
+    done < <(grep -Il . "${short[@]}" 2>/dev/null)
+  fi
+  for t in "${CHUNK[@]}"; do
+    case "$long" in
+      *$'\n'"$t"$'\n'*) grep -Iq . "$t" 2>/dev/null || continue ;;
+      *) case "$found" in *$'\n'"$t"$'\n'*) ;; *) continue ;; esac ;;
+    esac
+    text[n]="$t"
+    n=$((n + 1))
+  done
+  CHUNK=() CHUNK_N=0 CHUNK_LEN=0
+  [ "$n" -gt 0 ] || return 0
+  if [ "$longs" -gt 0 ]; then
+    while IFS= read -r t; do
+      large="$large$t"$'\n'
+      SKIPPED_LARGE=$((SKIPPED_LARGE + 1))
+      [ "$SKIPPED_LARGE" -le 5 ] && SKIPPED_NAMES="$SKIPPED_NAMES ${t#./}"
+    done < <(find "${text[@]}" -prune -size +"$UNTRACKED_MAX_BYTES"c -print 2>/dev/null)
+  fi
+  for t in "${text[@]}"; do
+    case "$large" in *$'\n'"$t"$'\n'*) continue ;; esac
+    keep[kept]="$t"
+    kept=$((kept + 1))
+  done
+  [ "$kept" -gt 0 ] || return 0
+  RL_PF="$PATHS_F" RL_LF="$LINES_F" awk '
+    BEGIN { pf = ENVIRON["RL_PF"]; lf = ENVIRON["RL_LF"] }
+    FNR == 1 { f = substr(FILENAME, 3) }
+    { print f >> pf; print >> lf }' "${keep[@]}"
+}
+
 while IFS= read -r -d '' f; do
   # A symlink is never followed: an untracked link could point outside the repository.
   [ -L "$f" ] && continue
   [ -f "$f" ] || continue
   case "$f" in *$'\n'*) continue ;; esac
-  printf '%s\n' "$f" >>"$FILES_F"
-  grep -Iq . "$f" 2>/dev/null || continue
-  if [ "$(wc -c <"$f" | tr -d ' ')" -gt "$UNTRACKED_MAX_BYTES" ]; then
-    SKIPPED_LARGE=$((SKIPPED_LARGE + 1))
-    [ "$SKIPPED_LARGE" -le 5 ] && SKIPPED_NAMES="$SKIPPED_NAMES $f"
-    continue
-  fi
-  RL_F="$f" RL_PF="$PATHS_F" RL_LF="$LINES_F" awk '
-    BEGIN { f = ENVIRON["RL_F"]; pf = ENVIRON["RL_PF"]; lf = ENVIRON["RL_LF"] }
-    { print f >> pf; print >> lf }' "$f"
+  printf '%s\n' "$f" >&3
+  CHUNK[CHUNK_N]="./$f"
+  CHUNK_N=$((CHUNK_N + 1))
+  CHUNK_LEN=$((CHUNK_LEN + ${#f} + 3))
+  # Windows caps a command line near 32 KB.
+  if [ "$CHUNK_N" -ge 200 ] || [ "$CHUNK_LEN" -ge 8000 ]; then _record_untracked; fi
 done < <(git ls-files -z --others --exclude-standard "${PATHSPEC[@]}" 2>/dev/null || true)
+_record_untracked
+exec 3>&-
 if [ "$SKIPPED_LARGE" -gt 0 ]; then
   _say "[reuse-lint] SKIPPED — $SKIPPED_LARGE untracked text file(s) over ${UNTRACKED_MAX_BYTES} bytes not scanned:$SKIPPED_NAMES"
 fi
 
 # --- Check ----------------------------------------------------------------------
-BLOCKING=0
-REPORTED="$TMP/reported"
-: >"$REPORTED"
+# Findings are collected as <B|A><message> and deduplicated once at the end.
+REPORTS=() NREPORTS=0
 
 _report() {
-  local sev="$1" msg="$2"
-  grep -Fxq -- "$msg" "$REPORTED" 2>/dev/null && return 0
-  printf '%s\n' "$msg" >>"$REPORTED"
-  if [ "$sev" = "advisory" ]; then
-    _say "[reuse-lint] ADVISORY — $msg"
-  else
-    BLOCKING=$((BLOCKING + 1))
-    _say "[reuse-lint] BLOCKED — $msg"
-  fi
+  local mark=B
+  [ "$1" = "advisory" ] && mark=A
+  REPORTS[NREPORTS]="$mark$2"
+  NREPORTS=$((NREPORTS + 1))
 }
+
+HITS="$TMP/hits" SORTED_F=""
 
 for i in "${!NAMES[@]}"; do
   n="${NAMES[$i]}" t="${TYPES[$i]}" d="${DETECTS[$i]}" r="${REFS[$i]}" s="${SCOPES[$i]}" sev="${SEVS[$i]}"
   case "$t" in
     code-pattern)
       [ -n "$d" ] || continue
-      if ! _regex_ok "$d"; then
+      # The search doubles as the validity check; only exit 2 (or a back-reference,
+      # which must never run) is looked at again.
+      rc=2
+      # shellcheck disable=SC1003 # a literal backslash in the pattern, not an escaped quote
+      case "$d" in
+        *'\'[1-9]*) : ;;
+        *) rc=0; grep -anE -e "$d" "$LINES_F" >"$HITS" 2>/dev/null || rc=$? ;;
+      esac
+      if [ "$rc" -eq 2 ] && ! _regex_ok "$d"; then
         _report blocking "rule '$n' has an invalid detection regex — fix the registry row (run reuse-lint.sh --validate)"
         continue
       fi
-      [ -s "$LINES_F" ] || continue
+      [ "$rc" -eq 0 ] || continue
+      _set_scope "$s"
       # Matching line numbers → their paths in one awk pass, deduplicated.
       while IFS= read -r p; do
         [ -n "$p" ] || continue
-        _in_scope "$p" "$s" || continue
+        _in_scope "$p" || continue
         _report "$sev" "$p: matches '$n' rule, use $r instead"
-      done < <(grep -anE -e "$d" "$LINES_F" 2>/dev/null | cut -d: -f1 | awk 'NR == FNR { want[$1] = 1; next } FNR in want' - "$PATHS_F" | sort -u || true)
+      done < <(LC_ALL=C awk 'NR == FNR { want[substr($0, 1, index($0, ":") - 1)] = 1; next } FNR in want' "$HITS" "$PATHS_F" | sort -u || true)
       ;;
     path-convention)
       name_glob="${d#path:}"
       name_glob="${name_glob%%=>*}"
       required_dir="${d#*=>}"
       [ -n "$name_glob" ] && [ -n "$required_dir" ] || continue
+      if [ -z "$SORTED_F" ]; then
+        SORTED_F="$TMP/sorted"
+        sort -u "$FILES_F" >"$SORTED_F"
+      fi
+      _set_scope "$s"
       while IFS= read -r p; do
         [ -n "$p" ] || continue
-        _in_scope "$p" "$s" || continue
-        base="$(basename "$p")"
+        _in_scope "$p" || continue
+        base="${p##*/}"
         # shellcheck disable=SC2053 # intentional glob match against the registry's name-glob/dir-prefix
         if [[ "$base" == $name_glob ]] && [[ "$p" != $required_dir* ]]; then
           _report "$sev" "$p: violates '$n' path-convention, must live under $required_dir"
         fi
-      done < <(sort -u "$FILES_F")
+      done <"$SORTED_F"
       ;;
   esac
 done
+
+BLOCKING=0
+if [ "$NREPORTS" -gt 0 ]; then
+  while IFS= read -r line; do
+    case "$line" in
+      A*) _say "[reuse-lint] ADVISORY — ${line#?}" ;;
+      *)
+        BLOCKING=$((BLOCKING + 1))
+        _say "[reuse-lint] BLOCKED — ${line#?}"
+        ;;
+    esac
+  done < <(printf '%s\n' "${REPORTS[@]}" | LC_ALL=C awk '!seen[substr($0, 2)]++')
+fi
 
 [ "$BLOCKING" -gt 0 ] && exit 1
 exit 0

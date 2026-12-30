@@ -26,6 +26,7 @@ import ntpath
 import os
 import queue
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -1358,6 +1359,10 @@ _SANDBOX_PASSED = set()
 #: The bound core's skills as a project reaches them, and a file every core version ships under them.
 _HARNESS_LINK = (".dev-team-agents", "skills")
 _HARNESS_FILE = ("shared", "project-context", "SKILL.md")
+#: The file read from inside a devteam working folder; every bound run folder holds it.
+_FOLDER_FILE = os.path.join(project.PROJECT_DIR, project.PROJECT_FILE)
+#: The ``repair`` value of an outcome that ``devteam store access --repair`` addresses (read by the app).
+REPAIR_STORE_ACCESS = "store-access"
 
 
 def _sandbox_failure(rule, why, code=None):
@@ -1396,25 +1401,56 @@ def _harness_broken(link, checking):
     return {"status": "failed", "message": "\n".join(lines)}
 
 
+def _read_check_answer(code):
+    return "The read check did not answer in time." if code is None else "The read check exited with code %d." % code
+
+
 def _harness_unreadable(target, code, checking):
     """The outcome of a read check that never passed; ``target`` is the file it tried to read."""
     folder = target.parents[len(_HARNESS_FILE)]
-    why = "The read check did not answer in time." if code is None else "The read check exited with code %d." % code
     lines = ["The %s cannot run: the tool's sandbox cannot read the devteam harness."
-             % ("check" if checking else "step"), "Folder: %s" % folder, why, ""]
-    lines += ["To fix it:",
-              "1. Run `devteam store access --repair` in a terminal. It covers devteam's core folder only."]
+             % ("check" if checking else "step"), "Folder: %s" % folder, _read_check_answer(code), ""]
+    lines += ["To fix it:", "1. Run `devteam store access --repair` in a terminal."]
     if checking:
         # A check runs in a folder devteam binds itself under its data store, always with links.
-        lines += ["2. Start the run again.",
-                  "A check works in devteam's data folder, which that does not cover. If it still fails, run the "
-                  "tool in a project whose folder the sandbox can read, without the check."]
+        lines.append("2. Start the run again.")
     else:
         lines += ["2. %s" % _AFTER_SIGNIN["resume"],
-                  "If that does not work, run `devteam bind --mode copy` in the project folder.",
-                  "A tool run with no project works in devteam's data folder, which neither covers: run the tool in "
-                  "a project whose folder the sandbox can read."]
+                  "If that does not work and the run is in a project, run `devteam bind --mode copy` in the "
+                  "project folder."]
+    return {"status": "failed", "message": "\n".join(lines), "repair": REPAIR_STORE_ACCESS}
+
+
+def _folder_unreadable(folder, code, checking):
+    """The outcome when the sandbox cannot work in ``folder``, the session's own working folder."""
+    lines = ["The %s cannot run: the tool's sandbox cannot read the folder it has to work in."
+             % ("check" if checking else "step"), "Folder: %s" % folder, _read_check_answer(code), "",
+             "To fix it:", "1. Run `devteam store access --repair` in a terminal.",
+             "2. %s" % ("Start the run again." if checking else _AFTER_SIGNIN["resume"])]
+    return {"status": "failed", "message": "\n".join(lines), "repair": REPAIR_STORE_ACCESS}
+
+
+def unworkable_folder(folder):
+    """Whether Windows PowerShell cannot work in ``folder``: it reads ``[`` and ``]`` in it as a pattern."""
+    return any(character in str(folder) for character in "[]")
+
+
+def _folder_unworkable(folder, checking):
+    """No access change helps here, so the outcome carries no ``repair``."""
+    lines = ["The %s cannot run: the path of the folder it has to work in holds [ or ], and Windows PowerShell "
+             "in the tool's sandbox cannot work there." % ("check" if checking else "step"), "Folder: %s" % folder, "",
+             "To fix it, set `DEVTEAM_HOME` to a folder whose path has neither character, then start the run again."]
     return {"status": "failed", "message": "\n".join(lines)}
+
+
+def _session_folder(project_root, checking):
+    """``project_root`` when it is a folder devteam made under its data store (a pre-run check's, or the
+    run folder of a run with no project) that holds the file the folder read opens, else None."""
+    from . import workflow
+
+    if project_root is None or not (checking or workflow.is_workspace(project_root)):
+        return None
+    return Path(project_root) if project.project_file(project_root).is_file() else None
 
 
 def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, activity=None, project_root=None,
@@ -1428,8 +1464,12 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
     still be granting that access in the background. Both run from a new, empty, private temporary
     folder, never the project (the tool may load that folder's configuration or start a helper by
     bare name from it) and never the home folder (the workspace sandbox would make it writable); the
-    folder is removed afterwards. A pass is kept per launcher, rule and core file for this process,
-    a failure never. Bounded, and ``should_stop`` is polled.
+    folder is removed afterwards. A pass is kept per launcher, rule, core file and working folder for
+    this process, a failure never. Bounded, and ``should_stop`` is polled.
+
+    A third stage, ``folder_read``, runs only when ``project_root`` is a pre-run check's folder or the
+    run folder of a run with no project: it starts in that folder, the session's own, and reads a file
+    there, because a sandbox that cannot read the parents of a folder does not stay in it.
 
     One readable file does not prove the whole core is granted: on a pass, a caller that gives
     ``keep`` gets the function that ends the probes and removes the folder appended to it, and must
@@ -1440,7 +1480,11 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
         return None
     read = rule.get("read") if project_root is not None else None
     target, state = _harness_target(project_root) if read else (None, "none")
-    key = (tuple(prefix), tuple(rule["argv"][1:]), str(target) if state == "linked" else None)
+    own = _session_folder(project_root, checking) if rule.get("folder_read") else None
+    if own and unworkable_folder(own):
+        return _folder_unworkable(own, checking)
+    key = (tuple(prefix), tuple(rule["argv"][1:]), str(target) if state == "linked" else None,
+           str(own) if own else None)
     if state != "broken" and key in _SANDBOX_PASSED:
         return None
     if activity:
@@ -1461,10 +1505,16 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
         if outcome is None and state == "broken":
             outcome = _harness_broken(target, checking)
         elif outcome is None and state == "linked":
-            outcome = _wait_for_harness(rule, sandboxed, target, folder, env, should_stop, spawn, held, activity,
-                                        checking)
+            outcome = _wait_for_read(read, sandboxed, folder, env, should_stop, spawn, held, activity,
+                                     "Waiting for the tool's sandbox to be able to read the devteam harness",
+                                     lambda code: _harness_unreadable(target, code, checking))
         elif outcome is None and read and state == "none" and activity:
             activity("The harness read check was skipped: this folder has no devteam skills to read")
+        if outcome is None and own:
+            _, inside = _sandbox_commands(rule, prefix, env, _FOLDER_FILE, "folder_read")
+            outcome = _wait_for_read(rule["folder_read"], inside, str(own), env, should_stop, spawn, held,
+                                     activity, "Waiting for the tool's sandbox to be able to read its working folder",
+                                     lambda code: _folder_unreadable(own, code, checking))
         passed = outcome is None
     except OSError:
         outcome = _sandbox_failure(rule, "the tool could not be started to check its sandbox")
@@ -1478,15 +1528,14 @@ def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, a
     return outcome
 
 
-def _sandbox_commands(rule, prefix, env, target=None):
-    """``(check, read)``: the sandboxed no-op of ``rule`` and, given a ``target`` file, its read of it."""
+def _sandbox_commands(rule, prefix, env, target=None, stage="read"):
+    """``(check, read)``: the sandboxed no-op of ``rule`` and, given a ``target`` file, the ``stage`` read of it."""
     root = _env_value(env, "SYSTEMROOT") or "C:\\Windows"
     check = [*prefix, *(part.replace("{system_root}", root) for part in rule["argv"][1:])]
     if target is None:
         return check, None
     read = check[:check.index("--", len(prefix)) + 1]
-    read += [str(target) if part == "{file}" else part.replace("{system_root}", root)
-             for part in rule["read"]["argv"]]
+    read += [part.replace("{system_root}", root).replace("{file}", str(target)) for part in rule[stage]["argv"]]
     return check, read
 
 
@@ -1545,16 +1594,15 @@ def _run_sandbox_check(rule, argv, folder, env, should_stop, spawn, held):
     return _sandbox_failure(rule, "the tool's sandbox is not set up on this computer", code)
 
 
-def _wait_for_harness(rule, argv, target, folder, env, should_stop, spawn, held, activity, checking):
-    """None as soon as one sandboxed read of ``target`` succeeds, else the failed outcome.
+def _wait_for_read(read, argv, cwd, env, should_stop, spawn, held, activity, waiting_text, failed):
+    """None as soon as one sandboxed run of ``argv`` in ``cwd`` exits 0, else ``failed(last exit code)``.
 
-    Raises ``OSError`` when a read cannot start.
+    ``read`` is the stage's map entry (its bounds). Raises ``OSError`` when a read cannot start.
     """
-    read = rule["read"]
     deadline = time.monotonic() + read["wait_seconds"]
     last, waiting = None, False
     while True:
-        code = _probe(argv, folder, env, deadline, should_stop, spawn, held)
+        code = _probe(argv, cwd, env, deadline, should_stop, spawn, held)
         if code == 0:
             return None
         if code == "stopped":
@@ -1562,9 +1610,9 @@ def _wait_for_harness(rule, argv, target, folder, env, should_stop, spawn, held,
         last = last if code is None else code
         retry_at = time.monotonic() + read["retry_seconds"]
         if retry_at >= deadline:
-            return _harness_unreadable(target, last, checking)
+            return failed(last)
         if activity and not waiting:
-            activity("Waiting for the tool's sandbox to be able to read the devteam harness")
+            activity(waiting_text)
             waiting = True
         while time.monotonic() < retry_at:
             if should_stop():
@@ -1580,6 +1628,36 @@ def probe_core_read(provider, target, platform=None, table=None, spawn=None):
     After a successful read, what else the probes started is given time to end before their jobs are
     closed: the tool may still be granting access in the background.
     """
+    return _probe_outside(provider, "read", target, None, platform, table, spawn)
+
+
+def probe_folder_read(provider, base, platform=None, table=None, spawn=None):
+    """Whether ``provider``'s sandbox can work in a folder under ``base``, the root of the pre-run check
+    folders (``store access``); the same answers as :func:`probe_core_read`.
+
+    The folder is made the way a check's is (an inheriting tool folder, an owner-only leaf inside it),
+    holds the one file the read opens, and is removed afterwards. ``unavailable`` also when it cannot be
+    made.
+    """
+    middle = Path(base) / ("probe-" + secrets.token_hex(4))
+    leaf = middle / "{}-{}".format(time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
+    try:
+        try:
+            os.mkdir(str(middle))
+            os.mkdir(str(leaf), 0o700)
+            marker = leaf / _FOLDER_FILE
+            marker.parent.mkdir()
+            marker.write_text("{}\n", encoding="utf-8")
+        except OSError:
+            return "unavailable"
+        return _probe_outside(provider, "folder_read", _FOLDER_FILE, str(leaf), platform, table, spawn)
+    finally:
+        shutil.rmtree(str(middle), ignore_errors=True)
+
+
+def _probe_outside(provider, stage, target, cwd, platform, table, spawn):
+    """The no-op and then the ``stage`` read, outside any session; the read runs in ``cwd``, else beside
+    the no-op in a temporary folder."""
     entry = _entry(provider, table if table is not None else _load())
     rule = _on_platform(entry.get("sandbox_check"), platform)
     env = child_env(entry)
@@ -1591,15 +1669,16 @@ def probe_core_read(provider, target, platform=None, table=None, spawn=None):
             return "unavailable"
     else:
         prefix = [rule["argv"][0]]
-    check, read = _sandbox_commands(rule, prefix, env, target)
+    check, read = _sandbox_commands(rule, prefix, env, target, stage)
     folder = tempfile.mkdtemp(prefix="devteam-sandbox-")
     held = []
     try:
         if _run_sandbox_check(rule, check, folder, env, lambda: False, spawn, held):
             return "not-setup"
-        if _wait_for_harness(rule, read, target, folder, env, lambda: False, spawn, held, None, False):
+        if _wait_for_read(rule[stage], read, cwd or folder, env, lambda: False, spawn, held, None, "",
+                          lambda code: "unreadable"):
             return "unreadable"
-        _wait_for_jobs(held, rule["read"]["wait_seconds"])
+        _wait_for_jobs(held, rule[stage]["wait_seconds"])
         return "readable"
     except OSError:
         return "unavailable"

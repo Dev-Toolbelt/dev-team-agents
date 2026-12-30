@@ -124,8 +124,10 @@ In the gated layout the `backlog-index` doc (`docs/backlog.md`) replaces it.
 ```markdown
 <!-- last-updated: YYYY-MM-DD -->
 # Design System
-## UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale
+## UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale / Visual Direction
 ```
+
+**Visual Direction** (optional, at most 5 lines): what the product should feel like and why, its one memorable element, and what it avoids. Written from an approved layout direction or a brand guide; never invented to fill the section.
 
 In the **gated** layout the same file holds usage rules that reference token **names** plus the
 component inventory: values live only in the `design-tokens` doc (`docs/design/tokens.json`), and

@@ -58,6 +58,13 @@ Rule). A contract is complete only when its `### Open Points` holds zero points.
 **False** (single layer, no new integration surface) → skip the contract; the sprint task links the
 spec alone.
 
+## Spec Check
+
+Before asking for approval, the spec's author checks two things and fixes them in place:
+
+- **Nothing was dropped.** Go through the request and the scope overview sentence by sentence. Each requirement ends in a scenario, in Out of Scope, or in an open question.
+- **Each scenario can be tested as written.** It covers one behavior, and its `Then` names a value, message or state. If it can be read two ways, ask.
+
 ## Spec Status
 
 | Status | Set by | When |
@@ -139,7 +146,7 @@ even when the assumption turned out correct.
 When a command's test gate resolves to running tests (`TESTS_REQUIRED=yes` or the key absent) **and** the task links a spec, tests are written **before** the implementing developer agent runs, not after:
 
 1. The test author for the track — `backend-test-specialist`, `frontend-test-specialist`, or `mobile-developer` for Flutter/native suites — reads the spec's `Given/When/Then` blocks (only the task's `**Covers**:` IDs when a task was resolved) — the same ones the developer will treat as the implementation boundary — and writes one failing test per scenario, tagged per § Traceability. No implementation exists yet; these tests assert against the interface described in the spec (and contract, if one exists), not against code.
-2. These tests are expected to fail (red) — that is the point. Commit them as-is; do not adjust assertions to make them pass against a stub.
+2. Run them once and read each failure. It must fail because the behavior is missing, not because of a typo, a wrong path or broken setup. A symbol the spec or contract names and nobody has written yet counts as missing behavior. Report a test that already passes: either the behavior exists or the test proves nothing. Commit the tests red; never adjust an assertion to make it pass against a stub.
 3. Only after the red tests exist does the developer agent implement, iterating until every derived test is green plus the rest of its own scope.
 4. On a spec that touches several layers, each track's test author derives only the scenarios whose `Then` is observable at its layer (the spec's `touches` and the contract say which) — a scenario is never tested twice at two layers for the same assertion.
 5. If a `Given/When/Then` block cannot be turned into a concrete assertion (the criterion is genuinely ambiguous about expected output, not just under-specified on an edge case), that is the `<HARD-GATE>` in Scope Lock firing early — run § Documented Answer First and, when the criterion stays open, stop and ask, do not write a vague or tautological test to move forward.
@@ -222,8 +229,8 @@ Before the mandatory review handoff (`code-reviewer` + `qa-specialist`) on a spe
 considered complete, `qa-specialist` verifies:
 
 1. Every `Given/When/Then` in the spec still matches what was actually built — and, when
-   `TESTS_REQUIRED` is not `no`, at least one test carries its `[spec:<feature>#S<n>]` token. A
-   scenario with no token is reported as uncovered, not silently passed.
+   `TESTS_REQUIRED` is not `no`, at least one test carries its `[spec:<feature>#S<n>]` token and passed,
+   in this pass or in a current `Checks` row. A scenario with no such test is reported as uncovered, not silently passed.
 2. Every `Amendment Log` entry carries a reason — no blank or placeholder entries.
 
 In the `gated` layout, the visual comparison of a frontend task follows doc-flow § Design Consumption.

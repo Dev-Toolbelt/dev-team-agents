@@ -78,8 +78,9 @@ When the sprint is complete, or nothing independent remains:
 devteam autopilot end --reason done --run <run_id> --json
 ```
 
-Use `--reason blocked` when parked steps stop the rest of the sprint. The result is recorded on the
-parent's grant; the commits stay.
+Use `--reason blocked` when parked steps stop the rest of the sprint, or when the whole-sprint review
+(Step 6 point 1) leaves a BLOCKING open, even with every step done: never `done` then, so the parent
+does not push the branch. The result is recorded on the parent's grant; the commits stay.
 
 Once you have ended, this session is fenced: it can only read and report until the user types in it
 or the deadline passes. Commit everything and release your claims before you end. If the deadline passes first, the run ends
@@ -92,6 +93,7 @@ Your final message is the report the parent reads. It holds, and nothing else:
 
 - the head commit;
 - the review results and the tests run, with their results, for that head;
+- each QA `not verified` row, with how to check it;
 - `Assumptions`, `Answered from`;
 - `## Open Decisions`, one line for each parked item.
 

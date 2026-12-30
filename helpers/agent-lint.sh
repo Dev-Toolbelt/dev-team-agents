@@ -86,21 +86,34 @@ for agent, entry in lib.get("agent_effort", {}).items():
 ' "$TIERS_JSON" 2>/dev/null || true)
 fi
 
+# The lookups below set REPLY instead of printing, so a call costs no process.
+# Git Bash's awk drops the CR that python3 writes on Windows and bash keeps it,
+# so the effort map goes through awk once to read the way an awk lookup would.
+if [ -n "$TIER_EFFORT_MAP" ]; then
+  TIER_EFFORT_MAP=$(printf '%s\n' "$TIER_EFFORT_MAP" | awk '1')
+fi
+
+# $1 = key, $2 = "<key><TAB><value>" lines; first match wins.
+map_lookup() {
+  REPLY=""
+  local rest=$'\n'"$2"
+  case "$rest" in
+    *$'\n'"$1"$'\t'*) ;;
+    *) return 0 ;;
+  esac
+  rest="${rest#*$'\n'"$1"$'\t'}"
+  rest="${rest%%$'\n'*}"
+  REPLY="${rest%%$'\t'*}"
+}
+
 claude_model_for_tier() {
-  [ -z "$TIER_MODEL_MAP" ] && return 0
-  printf '%s\n' "$TIER_MODEL_MAP" | awk -F'\t' -v t="$1" '$1 == t { print $2; exit }'
+  map_lookup "$1" "$TIER_MODEL_MAP"
 }
 
 # $1 = tier, $2 = agent name. A per-agent override wins over the tier level.
 claude_effort_for() {
-  [ -z "$TIER_EFFORT_MAP" ] && return 0
-  local hit
-  hit=$(printf '%s\n' "$TIER_EFFORT_MAP" | awk -F'\t' -v a="@$2" '$1 == a { print $2; exit }')
-  if [ -n "$hit" ]; then
-    printf '%s\n' "$hit"
-    return 0
-  fi
-  printf '%s\n' "$TIER_EFFORT_MAP" | awk -F'\t' -v t="$1" '$1 == t { print $2; exit }'
+  map_lookup "@$2" "$TIER_EFFORT_MAP"
+  [ -n "$REPLY" ] || map_lookup "$1" "$TIER_EFFORT_MAP"
 }
 
 # Skill `description` feeds the always-loaded skill index across every skill in
@@ -135,36 +148,116 @@ REVIEW_RESULT_AGENTS="qa-specialist code-reviewer backend-reviewer frontend-revi
 # "<name><TAB><file>" entries, scanned for duplicates after all skills are read.
 SKILL_NAMES=()
 
+# ── Frontmatter helpers (pure bash) ─────────────────────────────────────────
+# A tab or newline in a key would break the lookups, so keys are fixed literals.
+
+# Whether $1 reads as a frontmatter opener. Matches `$(head -1)`, which on Git
+# Bash also drops the CR of a CRLF line ending.
+first_line_is_fence() {
+  local line=""
+  if IFS= read -r line < "$1"; then
+    [ "$STRIPS_CR" = true ] && line="${line%$'\r'}"
+  fi
+  [ "$line" = "---" ]
+}
+
+# Sets REPLY to the index of $1 in FILES, or returns 1.
+file_index() {
+  local i
+  for ((i = 0; i < ${#FILES[@]}; i++)); do
+    if [ "${FILES[$i]}" = "$1" ]; then
+      REPLY=$i
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Splits $1 into FM_LINES (blank lines dropped: no rule reads them).
+split_lines() {
+  local IFS=$'\n'
+  set -f
+  # shellcheck disable=SC2206
+  FM_LINES=($1)
+  set +f
+}
+
+# $2 with the key prefix $1 and the whitespace after it removed, into REPLY.
+field_value() {
+  REPLY="${2#"$1":}"
+  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
+}
+
+# Value of the first FM_LINES entry for key $1: CRs removed into FM_RAW, and
+# trailing space removed too into REPLY. Returns 1 when no line carries the key.
+fm_first() {
+  local line
+  for line in "${FM_LINES[@]}"; do
+    case "$line" in
+      "$1":*)
+        field_value "$1" "$line"
+        FM_RAW="${REPLY//$'\r'/}"
+        REPLY="${FM_RAW%"${REPLY##*[![:space:]]}"}"
+        return 0
+        ;;
+    esac
+  done
+  REPLY=""
+  return 1
+}
+
+fm_has() {
+  local line
+  for line in "${FM_LINES[@]}"; do
+    case "$line" in "$1":*) return 0 ;; esac
+  done
+  return 1
+}
+
+# One leading quote, one quote that ends the line, then trailing space: a quote
+# followed by spaces stays, so pass the value with its trailing space.
+unquote() {
+  REPLY="${1#[\"\']}"
+  REPLY="${REPLY%[\"\']}"
+  REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
+}
+
 check_agent() {
-  local file="$1"
+  local file="$1" frontmatter="$2"
 
   # Check frontmatter block exists
-  local first_line
-  first_line=$(head -1 "$file")
-  if [ "$first_line" != "---" ]; then
+  if ! first_line_is_fence "$file"; then
     ERRORS+=("  · ${file}: missing frontmatter (file must start with ---)")
     return
   fi
-
-  # Extract frontmatter (between first and second ---)
-  local frontmatter
-  frontmatter=$(awk '/^---/{n++; if(n==2) exit} n==1 && !/^---/' "$file")
 
   if [ -z "$frontmatter" ]; then
     ERRORS+=("  · ${file}: empty or malformed frontmatter block")
     return
   fi
+  split_lines "$frontmatter"
 
   # Check required fields
   for field in "${REQUIRED_FIELDS[@]}"; do
-    if ! echo "$frontmatter" | grep -qE "^${field}:"; then
+    if ! fm_has "$field"; then
       ERRORS+=("  · ${file}: missing field: ${field}")
     fi
   done
 
-  # Validate tier value (used by render-provider.sh to pick the model per provider)
-  local tier
-  tier=$(echo "$frontmatter" | grep -E "^tier:" | sed 's/^tier:[[:space:]]*//' | tr -d '\r')
+  # Validate tier value (used by render-provider.sh to pick the model per provider).
+  # A missing tier, model or name line ends the run with exit 1 and no report.
+  local tier="" line found=false
+  for line in "${FM_LINES[@]}"; do
+    case "$line" in
+      tier:*)
+        field_value tier "$line"
+        tier+="${REPLY//$'\r'/}"$'\n'
+        found=true
+        ;;
+    esac
+  done
+  [ "$found" = true ] || exit 1
+  while [[ "$tier" == *$'\n' ]]; do tier="${tier%$'\n'}"; done
   if [ -z "$tier" ]; then
     ERRORS+=("  · ${file}: missing field: tier")
   else
@@ -174,15 +267,19 @@ check_agent() {
     done
     if [ "$tier_valid" = false ]; then
       local tier_allowed
-      tier_allowed=$(IFS=", "; echo "${VALID_TIERS[*]}")
+      local IFS=", "
+      tier_allowed="${VALID_TIERS[*]}"
+      unset IFS
       ERRORS+=("  · ${file}: invalid tier: ${tier} (allowed: ${tier_allowed})")
     fi
   fi
 
   # ── model: must mirror tiers.json[tier].claude[0] (the primary alias) ──────
   local model expected
-  model=$(echo "$frontmatter" | grep -E "^model:" | head -1 | sed 's/^model:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
-  expected=$(claude_model_for_tier "$tier")
+  fm_first model || exit 1
+  model="$REPLY"
+  claude_model_for_tier "$tier"
+  expected="$REPLY"
   if [ -n "$expected" ] && [ -n "$model" ] && [ "$model" != "$expected" ]; then
     ERRORS+=("  · ${file}: model '${model}' does not match tiers.json for tier '${tier}' (expected '${expected}')")
   fi
@@ -194,12 +291,12 @@ check_agent() {
   local effort_fm expected_effort agent_stem
   # Key the override lookup on the filename stem: that is the name the renderer
   # uses, so the two lookups cannot disagree.
-  agent_stem=$(basename "$file" .md)
-  # `|| true` is load-bearing: effort is absent on most agents, and under
-  # `set -o pipefail` a non-matching grep fails the whole substitution and
-  # kills the script before a single finding is printed.
-  effort_fm=$(echo "$frontmatter" | grep -E "^effort:" | head -1 | sed 's/^effort:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//' || true)
-  expected_effort=$(claude_effort_for "$tier" "$agent_stem")
+  agent_stem="${file##*/}"
+  agent_stem="${agent_stem%.md}"
+  fm_first effort || true
+  effort_fm="$REPLY"
+  claude_effort_for "$tier" "$agent_stem"
+  expected_effort="$REPLY"
   if [ -n "$expected_effort" ] && [ "$effort_fm" != "$expected_effort" ]; then
     ERRORS+=("  · ${file}: effort '${effort_fm:-<missing>}' does not match tiers.json (expected '${expected_effort}')")
   elif [ -z "$expected_effort" ] && [ -n "$effort_fm" ]; then
@@ -207,27 +304,28 @@ check_agent() {
   fi
 
   local name_fm
-  name_fm=$(echo "$frontmatter" | grep -E "^name:" | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
+  fm_first name || exit 1
+  name_fm="$REPLY"
   # The task board reads a review's outcome only from this marker; a reviewer
   # that stops emitting it leaves every card at "result not read". The
   # requirement may sit anywhere in the body.
   case " $REVIEW_RESULT_AGENTS " in
     *" $name_fm "*)
-      if ! grep -q 'review-result: findings=N' "$file"; then
+      if [[ "$MARKER_FILES" != *$'\n'"$file"$'\n'* ]]; then
         ERRORS+=("  · ${file}: review/QA agent must name the '<!-- review-result: findings=N -->' marker (skills/shared/review-result/SKILL.md)")
       fi
       ;;
   esac
 
   # Check for quiz-first compliance (AskUserQuestion required for finite-answer prompts)
-  check_quiz_first "$file" "$QUIZ_YESNO_RE" "plain-text yes/no prompt found"
-  check_quiz_first "$file" "$QUIZ_MC_RE" "plain-text multiple-choice prompt found"
+  check_quiz_first "$file" "$QUIZ_YESNO_FILES" "plain-text yes/no prompt found"
+  check_quiz_first "$file" "$QUIZ_MC_FILES" "plain-text multiple-choice prompt found"
 
   # Every agent must load project-context/SKILL.md (the Foundational Rule) —
   # it is the only place preferences.json, the Contradiction Guard, and the
   # Memory Layers routing actually get read. An agent that skips this load
   # silently ignores every user preference instead of failing loudly.
-  if ! grep -q 'project-context/SKILL\.md' "$file"; then
+  if [[ "$CONTEXT_FILES" != *$'\n'"$file"$'\n'* ]]; then
     ERRORS+=("  · ${file}: does not reference skills/shared/project-context/SKILL.md (Foundational Rule) — user preferences.json would go unread")
   fi
 }
@@ -235,16 +333,19 @@ check_agent() {
 # Flags plain-text prompts that should be an AskUserQuestion call.
 # Lines inside fenced blocks or containing inline code are skipped, matching the
 # original yes/no check: those are documentation of the pattern, not a live prompt.
+# $2 = newline-delimited list of the files holding a violation (quiz_files).
 check_quiz_first() {
-  local file="$1" regex="$2" label="$3"
+  local file="$1" violations="$2" label="$3"
 
-  local violations
-  violations=$(grep -nE "$regex" "$file" 2>/dev/null | grep -v "^[0-9]*:[[:space:]]*\`\`\`" | grep -cv "^[0-9]*:.*\`" || true)
-  [ -z "$violations" ] && violations=0
-
-  if [ "$violations" -gt 0 ]; then
+  if [[ "$violations" == *$'\n'"$file"$'\n'* ]]; then
     ERRORS+=("  · ${file}: ${label} — use AskUserQuestion tool instead (see skills/shared/interaction-patterns/SKILL.md)")
   fi
+}
+
+# Agent files with a line matching $1 and no backtick, one grep for all of them.
+quiz_files() {
+  # -a: a NUL byte must not turn a file's findings into a "Binary file" notice.
+  grep -aHnE "$1" agents/*.md 2>/dev/null | awk -F: 'index($0, "`") == 0 { print $1 }' || true
 }
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -264,21 +365,18 @@ check_no_run_banner() {
 
 # ── Validate skill frontmatter (name + description only) ─────────────────────
 check_skill() {
-  local file="$1"
+  local file="$1" frontmatter="$2"
 
-  local first_line
-  first_line=$(head -1 "$file")
-  if [ "$first_line" != "---" ]; then
+  if ! first_line_is_fence "$file"; then
     return  # No frontmatter — acceptable for some skills
   fi
 
-  local frontmatter
-  frontmatter=$(awk '/^---/{n++; if(n==2) exit} n==1 && !/^---/' "$file")
   [ -z "$frontmatter" ] && return
+  split_lines "$frontmatter"
 
   # Check required skill fields
   for field in name description; do
-    if ! echo "$frontmatter" | grep -qE "^${field}:"; then
+    if ! fm_has "$field"; then
       ERRORS+=("  · ${file}: missing skill field: ${field}")
     fi
   done
@@ -294,24 +392,28 @@ check_skill() {
   # Check for non-canonical keys. `disable-model-invocation` is written by
   # helpers/skill-listing.py; check_skill_listing decides which skills carry it.
   if [ "$third_party" = false ]; then
-    while IFS= read -r line; do
-      [ -z "$line" ] && continue
-      key=$(echo "$line" | grep -oE '^[a-zA-Z_-]+:' | tr -d ':' || true)
-      [ -z "$key" ] && continue
+    local line key_re='^[a-zA-Z_-]+:'
+    for line in "${FM_LINES[@]}"; do
+      [[ "$line" =~ $key_re ]] || continue
+      key="${line%%:*}"
       case "$key" in
         name|description|disable-model-invocation) ;;  # canonical
         *) ERRORS+=("  · ${file}: non-canonical frontmatter key: ${key} (only name/description allowed)") ;;
       esac
-    done <<< "$frontmatter"
+    done
   fi
 
   # ── name must equal the directory basename ─────────────────────────────────
   # The render engine resolves opencode skills by frontmatter `name`, while the
   # installers symlink by directory. If the two disagree, the skill is
   # unreachable under one of the two providers.
+  # A missing name or description line ends the run with exit 1 and no report.
   local name dir_name
-  name=$(echo "$frontmatter" | grep -E "^name:" | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '\r' | sed 's/^["'"'"']//; s/["'"'"']$//; s/[[:space:]]*$//')
-  dir_name=$(basename "$(dirname "$file")")
+  fm_first name || exit 1
+  unquote "$FM_RAW"
+  name="$REPLY"
+  dir_name="${file%/*}"
+  dir_name="${dir_name##*/}"
   if [ -n "$name" ]; then
     if [ "$name" != "$dir_name" ]; then
       ERRORS+=("  · ${rel}: name '${name}' does not match directory '${dir_name}' (they must be identical)")
@@ -321,7 +423,9 @@ check_skill() {
 
   # ── description budget (warning — see SKILL_DESC_STRICT) ───────────────────
   local desc
-  desc=$(echo "$frontmatter" | grep -E "^description:" | head -1 | sed 's/^description:[[:space:]]*//' | tr -d '\r' | sed 's/^["'"'"']//; s/["'"'"']$//; s/[[:space:]]*$//')
+  fm_first description || exit 1
+  unquote "$FM_RAW"
+  desc="$REPLY"
   if [ "$third_party" = false ] && [ -n "$desc" ] && [ "${#desc}" -gt "$SKILL_DESC_LIMIT" ]; then
     if [ "$SKILL_DESC_STRICT" = true ]; then
       ERRORS+=("  · ${rel}: description is ${#desc} chars (budget: ${SKILL_DESC_LIMIT})")
@@ -365,17 +469,18 @@ check_plan_mode_mirroring() {
   fi
   # Every command that runs a plan gate reaches the rule through plan-mode, except those that
   # only delegate or never run an approved multi-step plan themselves.
-  local cmd
+  local cmd loads_plan_mode
+  loads_plan_mode=$'\n'"$(grep -l 'skills/shared/plan-mode/SKILL.md' "$REPO_ROOT"/commands/*.md "$REPO_ROOT"/agents/*.md 2>/dev/null || true)"$'\n'
   for cmd in $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=d.get("commands", d); print(" ".join(sorted(k for k, v in c.items() if isinstance(v, dict) and v.get("plan_gate") in ("required", "conditional"))))' "$REPO_ROOT/scripts/lib/commands.json" 2>/dev/null); do
     case " $PLAN_MODE_COMMAND_EXEMPT " in *" $cmd "*) continue ;; esac
-    if ! grep -q 'skills/shared/plan-mode/SKILL.md' "$REPO_ROOT/commands/${cmd}.md" 2>/dev/null; then
+    if [[ "$loads_plan_mode" != *$'\n'"$REPO_ROOT/commands/${cmd}.md"$'\n'* ]]; then
       ERRORS+=("  · commands/${cmd}.md: runs a plan gate but no longer points at skills/shared/plan-mode/SKILL.md — its approved plans would not become native tasks (or add it to PLAN_MODE_COMMAND_EXEMPT)")
     fi
   done
   for agent in $PLAN_MODE_LOADERS; do
     if [ ! -f "$REPO_ROOT/agents/${agent}.md" ]; then
       ERRORS+=("  · PLAN_MODE_LOADERS lists '${agent}', but agents/${agent}.md does not exist — update the list")
-    elif ! grep -q 'skills/shared/plan-mode/SKILL.md' "$REPO_ROOT/agents/${agent}.md"; then
+    elif [[ "$loads_plan_mode" != *$'\n'"$REPO_ROOT/agents/${agent}.md"$'\n'* ]]; then
       ERRORS+=("  · agents/${agent}.md: no longer loads skills/shared/plan-mode/SKILL.md — its approved plans would not become native tasks")
     fi
   done
@@ -452,6 +557,15 @@ check_orchestrator_not_spawned() {
   done <<< "$hits"
 }
 
+# Tier on the first `tier:` line anywhere in $1, all whitespace removed.
+declared_tier() {
+  REPLY=""
+  if file_index "$1"; then
+    field_value tier "${TIER_LINES[$REPLY]:-}"
+    REPLY="${REPLY//[[:space:]]/}"
+  fi
+}
+
 check_orchestration_roster() {
   [ -f "$ROSTER_FILE" ] || return 0
 
@@ -467,8 +581,10 @@ check_orchestration_roster() {
 
   while IFS= read -r row; do
     [ -z "$row" ] && continue
-    name=$(printf '%s' "$row" | awk -F'`' '{print $2}')
-    tier=$(printf '%s' "$row" | awk -F'`' '{print $4}')
+    name="${row#*\`}"
+    tier="${name#*\`*\`}"
+    name="${name%%\`*}"
+    tier="${tier%%\`*}"
     seen="${seen}${name} "
 
     agent_file="$REPO_ROOT/agents/${name}.md"
@@ -477,7 +593,8 @@ check_orchestration_roster() {
       continue
     fi
 
-    actual=$(grep -m1 '^tier:' "$agent_file" | sed 's/^tier:[[:space:]]*//' | tr -d '[:space:]' || true)
+    declared_tier "$agent_file"
+    actual="$REPLY"
     if [ -n "$actual" ] && [ "$actual" != "$tier" ]; then
       ERRORS+=("  · orchestration roster: '${name}' listed as tier '${tier}' but agents/${name}.md declares '${actual}'")
     fi
@@ -487,7 +604,8 @@ check_orchestration_roster() {
   local a base
   for a in "$REPO_ROOT"/agents/*.md; do
     [ -f "$a" ] || continue
-    base=$(basename "$a" .md)
+    base="${a##*/}"
+    base="${base%.md}"
     case " ${ROSTER_EXEMPT[*]} " in *" $base "*) continue ;; esac
     case "$seen" in *" $base "*) continue ;; esac
     ERRORS+=("  · agents/${base}.md is missing from the orchestration roster — no orchestrator can delegate to it (add a row, or add it to ROSTER_EXEMPT)")
@@ -540,7 +658,8 @@ for name, entry in lib.get("commands", {}).items():
       continue
     fi
 
-    actual=$(grep -m1 '^tier:' "$agent_file" | sed 's/^tier:[[:space:]]*//' | tr -d '[:space:]' || true)
+    declared_tier "$agent_file"
+    actual="$REPLY"
     if [ -n "$actual" ] && [ "$actual" != "$tier" ]; then
       ERRORS+=("  · commands.json: '${name}' is tier '${tier}' but its lead agent '${agent}' declares '${actual}' — on opencode that runs the agent on a model that is not its own (see _tier_rule)")
     fi
@@ -553,14 +672,18 @@ for name, entry in lib.get("commands", {}).items():
     # lowered the session for cost. Presence is permitted, not required — see
     # _claude_model_pin in commands.json for why `explain` deliberately has none.
     cmd_file="$REPO_ROOT/commands/${name}.md"
-    if [ -f "$cmd_file" ] && [ "$(head -1 "$cmd_file")" = "---" ]; then
-      pin=$(awk 'NR==1 { next } /^---[[:space:]]*$/ { exit } /^model:/ { sub(/^model:[[:space:]]*/, ""); print; exit }' \
-            "$cmd_file" | tr -d '[:space:]')
+    if [ -f "$cmd_file" ] && first_line_is_fence "$cmd_file"; then
+      pin=""
+      if file_index "$cmd_file"; then
+        field_value model "${PIN_LINES[$REPLY]:-}"
+        pin="${REPLY//[[:space:]]/}"
+      fi
       if [ -n "$pin" ]; then
         if [ "$tier" != "repetitive" ]; then
           ERRORS+=("  · commands/${name}.md: 'model: ${pin}' on a '${tier}' command — the key overrides the session model, so only 'repetitive' may pin one (see commands.json _claude_model_pin)")
         else
-          expected_pin=$(claude_model_for_tier "$tier")
+          claude_model_for_tier "$tier"
+          expected_pin="$REPLY"
           if [ -n "$expected_pin" ] && [ "$pin" != "$expected_pin" ]; then
             ERRORS+=("  · commands/${name}.md: 'model: ${pin}' does not match tiers.json['${tier}'].claude (expected '${expected_pin}')")
           fi
@@ -581,16 +704,84 @@ if [ -n "$TIER_SHAPE_BAD" ]; then
   done <<< "$TIER_SHAPE_BAD"
 fi
 
-for agent_file in agents/*.md; do
-  [ -f "$agent_file" ] || continue
-  check_agent "$agent_file"
+# Read every agent, skill and command once. Per file: the frontmatter block, the
+# first `tier:` line anywhere, and a `model:` line between the first line and the
+# next fence. Lists are held in parallel arrays (bash 3.2 has no associative ones).
+FILES=()
+for f in agents/*.md "$REPO_ROOT"/agents/*.md "$REPO_ROOT"/commands/*.md; do
+  [ -f "$f" ] && FILES+=("$f")
+done
+FIRST_SKILL=${#FILES[@]}
+while IFS= read -r f; do
+  [ -n "$f" ] && FILES+=("$f")
+done <<< "$(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)"
+
+FRONTMATTERS=()
+TIER_LINES=()
+PIN_LINES=()
+
+if [ "${#FILES[@]}" -gt 0 ]; then
+  # Records: F<file>, L<frontmatter line>, T<tier line>, P<model line>.
+  records=$(awk '
+    FNR == 1 { print "F" FILENAME; fences = 0; done = 0; tier = 0; pin = 0 }
+    !tier && /^tier:/ { print "T" $0; tier = 1 }
+    FNR > 1 && !pin {
+      if ($0 ~ /^---[[:space:]]*$/) pin = 1
+      else if ($0 ~ /^model:/) { print "P" $0; pin = 1 }
+    }
+    !done {
+      if ($0 ~ /^---/) { if (++fences == 2) done = 1 }
+      else if (fences == 1) print "L" $0
+    }
+  ' "${FILES[@]}")
+
+  # awk reports files in argument order and says nothing about an empty one.
+  cursor=0
+  current=0
+  while IFS= read -r record; do
+    value="${record#?}"
+    case "$record" in
+      F*)
+        while [ "${FILES[$cursor]}" != "$value" ]; do cursor=$((cursor + 1)); done
+        current=$cursor
+        cursor=$((cursor + 1))
+        ;;
+      L*) FRONTMATTERS[current]="${FRONTMATTERS[$current]:-}${value}"$'\n' ;;
+      T*) TIER_LINES[current]="$value" ;;
+      P*) PIN_LINES[current]="$value" ;;
+    esac
+  done <<< "$records"
+fi
+
+# Trailing blank lines are not content: a block of only blank lines is empty.
+frontmatter_of() {
+  REPLY="${FRONTMATTERS[$1]:-}"
+  while [[ "$REPLY" == *$'\n' ]]; do REPLY="${REPLY%$'\n'}"; done
+}
+
+# Whether this shell's `$(...)` and awk drop the CR of a CRLF ending (Git Bash).
+STRIPS_CR=false
+[ "$(printf 'a\r\n')" = "a" ] && STRIPS_CR=true
+
+MARKER_FILES=$'\n'"$(grep -l 'review-result: findings=N' agents/*.md 2>/dev/null || true)"$'\n'
+CONTEXT_FILES=$'\n'"$(grep -l 'project-context/SKILL\.md' agents/*.md 2>/dev/null || true)"$'\n'
+QUIZ_YESNO_FILES=$'\n'"$(quiz_files "$QUIZ_YESNO_RE")"$'\n'
+QUIZ_MC_FILES=$'\n'"$(quiz_files "$QUIZ_MC_RE")"$'\n'
+
+for ((n = 0; n < FIRST_SKILL; n++)); do
+  agent_file="${FILES[$n]}"
+  [[ "$agent_file" == agents/* ]] || continue
+  frontmatter_of "$n"
+  check_agent "$agent_file" "$REPLY"
 done
 
-while IFS= read -r skill_file; do
+for ((n = FIRST_SKILL; n < ${#FILES[@]}; n++)); do
+  skill_file="${FILES[$n]}"
   # Skip references/ subdirectories
   [[ "$skill_file" == *"/references/"* ]] && continue
-  check_skill "$skill_file"
-done < <(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)
+  frontmatter_of "$n"
+  check_skill "$skill_file" "$REPLY"
+done
 
 check_no_run_banner
 check_skill_name_uniqueness

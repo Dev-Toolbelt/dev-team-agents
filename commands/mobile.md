@@ -63,7 +63,7 @@ Then add the **Verified:** lines the agents returned (`review-result` skill § C
     "options": [
       { "label": "Aplicar todos os findings (Recomendado)", "description": "Re-spawn mobile-developer + test-specialist para corrigir tudo." },
       { "label": "Aplicar somente findings do Code Review", "description": "Re-spawn apenas mobile-developer para corrigir os apontamentos de código." },
-      { "label": "Aplicar somente findings do QA", "description": "Re-spawn apenas o test-specialist apropriado para ajustar os testes." },
+      { "label": "Aplicar somente findings do QA", "description": "Re-spawn mobile-developer para corrigir o comportamento, mais o test-specialist apropriado quando o finding for sobre teste." },
       { "label": "Não aplicar nada agora", "description": "Ignorar os findings por enquanto." },
       { "label": "Outro", "description": "Especificar outra abordagem manualmente." }
     ]
@@ -74,7 +74,7 @@ Then add the **Verified:** lines the agents returned (`review-result` skill § C
 Based on the user's choice:
 - **Aplicar todos** → spawn `mobile-developer` + the appropriate `test-specialist` in parallel via Task tool
 - **Code Review** → spawn `mobile-developer` via Task tool to fix the findings
-- **QA** → spawn the appropriate `test-specialist` via Task tool to fix the findings
+- **QA** → spawn `mobile-developer` via Task tool to fix the behavior, plus the appropriate `test-specialist` when a finding is about a missing or wrong test and `TESTS_REQUIRED` is not `no`. A test is never changed to accept the behavior QA rejected.
 - **Não aplicar nada agora** → end the review
 - **Outro** → ask the user to describe their desired approach, then adapt accordingly
 

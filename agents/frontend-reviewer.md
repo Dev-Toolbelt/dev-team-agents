@@ -90,6 +90,7 @@ Apply `.dev-team-agents/skills/shared/token-efficiency/SKILL.md` — prefer `gre
 - Specificity wars: overriding styles with `!important` or deep descendant selectors
 - Missing responsive breakpoints for new UI surfaces
 - Motion without `prefers-reduced-motion` guard for animated components
+- **Identity** (new or restyled UI only; load `.dev-team-agents/skills/design/frontend-design/SKILL.md`): a departure from the design system or approved direction, or a § Default Habits item no source calls for. Name the file and line or the screenshot; without that evidence, do not report it. A default habit is at most `[SUGGESTION]`
 - Load `.dev-team-agents/skills/architecture/css-quality/SKILL.md` for full reference
 
 ### 9. Forms
