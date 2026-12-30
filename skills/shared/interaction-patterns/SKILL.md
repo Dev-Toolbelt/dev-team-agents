@@ -446,7 +446,7 @@ The single browser-selection rule — `qa-specialist` Browser Testing follows it
 
 Two exceptions. First, a scenario that needs a signed-in session from `devteam qa auth` runs in Playwright with its `storageState`, which the in-app browser cannot load (`.dev-team-agents/skills/shared/release-qa/SKILL.md` § Step 4).
 
-Second, a `qa-specialist` pass that keeps evidence uses the browser driver the project already has installed (Playwright, for example), because the in-app browser shows its screenshots in the conversation and does not save them to a file. With no such driver, use the order above, describe what was seen and say that no file was saved. A spawned agent cannot ask step 3's question: with no browser at all it reports the scenarios `not verified` and lists the screens under **Screens to check**. Never install a driver to get evidence.
+Second, a `qa-specialist` pass that keeps evidence uses the browser driver the project already has installed (Playwright, for example), because the in-app browser shows its screenshots in the conversation and does not save them to a file. With no such driver, use the order above, describe what was seen and say that no file was saved. A spawned agent cannot ask step 3's question: with no browser that opens (a sandbox that blocks it counts) it reports the scenarios `not verified`, even when the server's reply looks right, and lists the screens under **Screens to check**. Never install a driver to get evidence.
 
 ### Options
 
