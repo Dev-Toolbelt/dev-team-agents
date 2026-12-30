@@ -50,7 +50,7 @@ When handed a logo reference to rebuild, load `.dev-team-agents/skills/design/lo
 
 When handed brand material to turn into the site's share image, load `.dev-team-agents/skills/design/og-image/SKILL.md` — the Open Graph image and its tags (`/devteam:og-image`).
 
-When specifying motion, follow § Motion of the `design-system-audit` skill (already loaded above) (durations, easing, reduced motion, a timeline for coordinated motion); asked for a video or GIF, also read `.dev-team-agents/skills/architecture/frontend-patterns/references/rendered-motion.md`.
+When specifying motion, follow § Motion of the `design-system-audit` skill loaded above: durations, easing, reduced motion and a timeline for coordinated motion; asked for a video or GIF, also read `.dev-team-agents/skills/architecture/frontend-patterns/references/rendered-motion.md`.
 
 ### Mobile Platform Design Skills
 

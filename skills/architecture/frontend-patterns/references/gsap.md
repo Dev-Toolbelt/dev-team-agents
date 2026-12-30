@@ -49,7 +49,7 @@ For a value updated on every pointer move, reuse one tween with `gsap.quickTo()`
 | Pitfall | Rule |
 |---------|------|
 | Positions go stale | It refreshes on `DOMContentLoaded`, `load`, `resize` and `visibilitychange`. Call `ScrollTrigger.refresh()` after anything else moves layout: web fonts (`document.fonts.ready`), lazy images without dimensions, fetched content, accordions |
-| Triggers created out of page order, with pins | Create top to bottom, or set `refreshPriority` |
+| Triggers created out of page order, with pins | Create top to bottom, or set `refreshPriority` (a higher value refreshes earlier) |
 | `scrub` with `toggleActions` | Pick one |
 | `scrollTrigger` on a tween inside a timeline | Put it on the timeline or on a top-level tween |
 | Pin jumps | Do not animate the pinned element, animate its children. A `transform` or `will-change` on an ancestor breaks `position: fixed` |
@@ -57,7 +57,7 @@ For a value updated on every pointer move, reuse one tween with `gsap.quickTo()`
 | Values that depend on viewport size | Function-based values plus `invalidateOnRefresh: true` |
 | `markers: true` | Development only, never shipped |
 
-Horizontal movement driven by vertical scroll:
+Horizontal movement driven by vertical scroll (give `section` `overflow: hidden`, and wrap this and the split-text call in `gsap.matchMedia()` as shown below):
 
 ```js
 const distance = () => track.scrollWidth - section.clientWidth;
@@ -78,8 +78,8 @@ A trigger on an element inside `track` passes `containerAnimation: move`. Such t
 `SplitText.create(target, { type: "words", autoSplit: true, onSplit: (self) => gsap.from(self.words, { autoAlpha: 0, stagger: 0.05 }) })`. With `autoSplit`, create the animation inside `onSplit` and return it, so a re-split rebuilds it.
 
 - Split only the unit you animate.
-- The default `aria: "auto"` puts `aria-label` on the target and hides the pieces. ARIA does not allow naming a plain `div`, `span` or `p`, so for those use `aria: "hidden"` plus a visually hidden copy of the text.
-- Links and other nested semantics are lost under `"auto"`: use `aria: "none"` with a screen-reader copy, or do not split.
+- The default `aria: "auto"` puts `aria-label` on the target and hides the pieces. ARIA does not allow naming a plain `div`, `span` or `p`, so for those use `aria: "hidden"` plus a visually hidden copy of the text in a sibling element, outside the target.
+- Do not split text that holds links or other nested semantics: `"auto"` and `"hidden"` lose them, and `"none"` leaves the split pieces exposed to screen readers.
 
 ## Breakpoints and reduced motion
 
@@ -101,7 +101,7 @@ Animate `x`, `y`, `scale`, `rotation` and `autoAlpha`, not `top`, `left`, `width
 ## Server rendering and initial state
 
 - Run GSAP only on the client (`useGSAP`, `onMounted`, `onMount`); in the Next.js App Router the component needs `"use client"`.
-- Server HTML paints before the script runs, so a `from()` entrance shows the final state, then jumps back. For above-the-fold entrances, hide the start state in CSS behind a class set in `<head>`, with a failsafe that reveals it, then tween with `fromTo()` or `to()`.
+- Server HTML paints before the script runs, so a `from()` entrance shows the final state, then jumps back. For above-the-fold entrances, hide the start state in CSS inside `@media (prefers-reduced-motion: no-preference)`, behind a class set in `<head>`, with a failsafe that reveals it, then tween with `fromTo()` or `to()`.
 - Lazy loading, the failsafe and Safari boot: `webkit-motion-boot.md` in this folder.
 
 ## License
@@ -115,3 +115,4 @@ GSAP is free, plugins included, under Webflow's Standard "no charge" license (ef
 | Recommend GSAP by default when no library is named | CSS and the installed library come first |
 | Set `will-change: transform` on elements that will animate | As a permanent style it costs memory; see `css-quality` |
 | Horizontal-scroll sample in `gsap-scrolltrigger` | It calls `Max.max`, which throws, and omits the `scrub` its own steps require |
+| `refreshPriority`: a lower value refreshes first | The GSAP docs say the opposite: a higher value refreshes earlier |

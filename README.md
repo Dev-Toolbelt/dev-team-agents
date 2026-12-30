@@ -582,8 +582,8 @@ Community skills vendored for the design, frontend, writing and security agents,
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Visual direction, palettes, font pairings, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Design critique, audit and polish of existing screens (instructions only) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel, at build time only; motion review goes to `improve-animations` |
-| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Reviewing, speeding up, finding, removing and interrupting motion |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel when building UI; motion review goes to `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Reviewing, speeding up, finding and removing motion; its `interrupt` mode fixes how motion behaves when the user interrupts it |
 | `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Several elements moving together: sequence, overlap, interruption and timeline |
 | `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Deprecated in 2.63.0: use `improve-animations` (`review` / `performance`). Still shipped unchanged; removed in 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Stress-testing UI with realistic worst-case data |

@@ -41,7 +41,7 @@ For each color: **name + HEX + RGB**, grouped as primary with tints/shades (50, 
 
 ## 14. Consolidated Visual Tokens
 
-Same block as the brand guide, with the values written out (HEX, px) instead of token names:
+Same block as the brand guide plus a `motion` line, with the values written out (HEX, px, ms) instead of token names:
 
 ```
 fonts: { heading: ..., body: ..., support: ... }

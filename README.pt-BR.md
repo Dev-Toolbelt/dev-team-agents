@@ -588,8 +588,8 @@ Skills da comunidade vendorizadas para os agentes de design, de frontend, de esc
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Direção visual, paletas, pares de fontes, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Crítica, auditoria e polimento de telas existentes (só instruções) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes, só em tempo de build; a revisão de motion vai para o `improve-animations` |
-| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisar, acelerar, encontrar, remover e interromper motion |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes ao construir UI; a revisão de motion vai para o `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisar, acelerar, encontrar e remover motion; o modo `interrupt` corrige como o motion se comporta quando o usuário o interrompe |
 | `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Vários elementos em movimento juntos: sequência, sobreposição, interrupção e timeline |
 | `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Descontinuada na 2.63.0: use o `improve-animations` (`review` / `performance`). Continua entregue sem alterações; removida na 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Teste da UI com dados extremos realistas |

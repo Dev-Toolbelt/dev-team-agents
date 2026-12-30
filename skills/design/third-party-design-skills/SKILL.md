@@ -18,10 +18,10 @@ Load only the skill the task calls for. Each one is large; loading several for a
 |---|---|---|
 | Choosing a visual direction, palette, font pairing, chart type or style for a new surface; building or extending a design system | `ui-ux-pro-max` | `ui-ux-designer` |
 | Designing, redesigning, critiquing, auditing or polishing an existing screen; hardening edge states; UX copy; making bland UI bolder or loud UI quieter | `impeccable` | `ui-ux-designer`, `frontend-developer` |
-| Building an animation, transition, hover or press state, or component feel | `emil-design-eng` (build-time: its `SKILL.md`, `TECHNIQUES.md`, `RECIPES.md`) | `frontend-developer` |
+| Building an animation, transition, gesture, spring, hover or press state, or component feel | `emil-design-eng` (for building: its `SKILL.md`; `RECIPES.md` or `TECHNIQUES.md` only when its § Reference files calls for it) | `frontend-developer` |
 | Several elements moving together: sequence, stagger, overlap, interruption, timeline hand-off | `choreograph` | `ui-ux-designer`, `frontend-developer` |
 | Reviewing a UI diff for visual quality | `impeccable` (critique/audit), plus `improve-animations` `review` when the diff adds motion | `frontend-reviewer` |
-| Reviewing motion in a diff or component | `improve-animations` `review` (read only) | `frontend-reviewer` |
+| Reviewing motion in a diff or component | `improve-animations` `review` (read only) | `frontend-reviewer`, `frontend-developer` |
 | An animation drops frames; choosing which property to animate; CSS vs JS on performance grounds; `will-change` | `improve-animations` `performance` (reviewer: read only) | `frontend-developer`, `frontend-reviewer` |
 | Finding motion that should exist, removing motion that should not, fixing jumps or ignored clicks on interruption | `improve-animations` `find`, `remove`, `interrupt` | `frontend-developer` |
 | A web app built for or reviewed on a phone: hover states, tap highlight, viewport height, input zoom, safe areas, touch behavior, PWA | `mobile-native` | `frontend-developer`, `ui-ux-designer` |

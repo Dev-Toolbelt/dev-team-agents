@@ -19,7 +19,8 @@ Every fact routes to exactly **one** owning doc (`.dev-team-agents/skills/shared
 | New linter/formatter rule added | `code-standards` | Detected Config |
 | Sprint file created | `backlog-readme` (development) · `backlog-index` (gated) | Sprint Files · sprint row |
 | New UI component added | `design-system` | Component Inventory |
-| Duration or easing token, reduced-motion behavior, or coordinated motion added or changed | `design-system` (development) · `design-tokens` (gated, values) | Motion · token entry |
+| Duration or easing token added or changed | `design-system` (development) · `design-tokens` (gated) | Motion · token entry |
+| Reduced-motion behavior or coordinated motion added or changed | `design-system` | Motion |
 | New color or typography token | `design-system` (development) · `design-tokens` (gated) | relevant section · token entry |
 | Task completed touching a directory | `project` | Active Areas |
 | Environment deployed for the first time, taken down, or its URL changed | `project` | Environments / status |

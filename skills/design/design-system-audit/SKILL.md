@@ -192,7 +192,7 @@ Optional: a project without motion leaves it out, and its absence is never repor
 |---|---|---|
 | `--duration-fast` | 100–160ms | Feedback: press, hover, color change |
 | `--duration-base` | 150–300ms | Component transitions: tooltips, popovers, dropdowns, state changes |
-| `--duration-slow` | 300–500ms | Large surfaces: modals, drawers, sheets, view transitions |
+| `--duration-slow` | 300–500ms | Large surfaces: modals, drawers, sheets |
 
 Easing: `--ease-out` for entering and exiting, `--ease-in-out` for movement already on screen; curve values from the codebase, else from `.dev-team-agents/skills/third-party/emil-design-eng/SKILL.md`.
 
