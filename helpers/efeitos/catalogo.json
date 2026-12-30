@@ -40,7 +40,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular.",
       "arquivo": "chegada/carimbo.html",
-      "prompt": "Aplique o efeito \"Carimbo\" (acervo-referencias/efeitos/chegada/carimbo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: queda (tempo até a batida, 240 a 420ms); --inclinacao (ângulo final do selo, -4 a -14deg); --cor-tinta (cor da tinta). Pronto quando: o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular."
+      "prompt": "Aplique o efeito \"Carimbo\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/carimbo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: queda (tempo até a batida, 240 a 420ms); --inclinacao (ângulo final do selo, -4 a -14deg); --cor-tinta (cor da tinta). Pronto quando: o papel só se mexe depois da batida e cliques seguidos no botão recomeçam o efeito sem acumular."
     },
     {
       "id": "escada",
@@ -70,7 +70,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral.",
       "arquivo": "chegada/escada.html",
-      "prompt": "Aplique o efeito \"Escada de entrada\" (acervo-referencias/efeitos/chegada/escada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --degrau (avanço para a direita por item, 16 a 44px); --queda (avanço para baixo por item, 8 a 20px); --intervalo (atraso entre itens, 60 a 140ms). Pronto quando: os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral."
+      "prompt": "Aplique o efeito \"Escada de entrada\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/escada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --degrau (avanço para a direita por item, 16 a 44px); --queda (avanço para baixo por item, 8 a 20px); --intervalo (atraso entre itens, 60 a 140ms). Pronto quando: os degraus ficam visíveis por um instante, todos terminam alinhados e a página não ganha rolagem lateral."
     },
     {
       "id": "folha-dobrada",
@@ -99,7 +99,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana.",
       "arquivo": "chegada/folha-dobrada.html",
-      "prompt": "Aplique o efeito \"Folha que desdobra\" (acervo-referencias/efeitos/chegada/folha-dobrada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo de cada dobra, 450 a 800ms); perspective (profundidade da cena, 1100 a 2000px). Pronto quando: as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana."
+      "prompt": "Aplique o efeito \"Folha que desdobra\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/folha-dobrada.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo de cada dobra, 450 a 800ms); perspective (profundidade da cena, 1100 a 2000px). Pronto quando: as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana."
     },
     {
       "id": "gaveta",
@@ -129,7 +129,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir.",
       "arquivo": "chegada/gaveta.html",
-      "prompt": "Aplique o efeito \"Gaveta\" (acervo-referencias/efeitos/chegada/gaveta.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --correr (tempo para abrir, 700 a 1200ms); --frente (altura da frente da gaveta, 72 a 110px); --madeira (cor do móvel). Pronto quando: a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir."
+      "prompt": "Aplique o efeito \"Gaveta\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/gaveta.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --correr (tempo para abrir, 700 a 1200ms); --frente (altura da frente da gaveta, 72 a 110px); --madeira (cor do móvel). Pronto quando: a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir."
     },
     {
       "id": "neblina",
@@ -158,7 +158,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito.",
       "arquivo": "chegada/neblina.html",
-      "prompt": "Aplique o efeito \"Neblina que baixa\" (acervo-referencias/efeitos/chegada/neblina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --descida (tempo da camada principal, 1.6 a 3s); --nevoa (cor da neblina; use um tom claro do fundo). Pronto quando: o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito."
+      "prompt": "Aplique o efeito \"Neblina que baixa\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/neblina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --descida (tempo da camada principal, 1.6 a 3s); --nevoa (cor da neblina; use um tom claro do fundo). Pronto quando: o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito."
     },
     {
       "id": "persiana",
@@ -188,7 +188,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho.",
       "arquivo": "chegada/persiana.html",
-      "prompt": "Aplique o efeito \"Persiana\" (acervo-referencias/efeitos/chegada/persiana.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: laminas (5 a 9; padrão 7); --giro (tempo de cada lâmina, 500 a 900ms); --intervalo (atraso entre lâminas, 40 a 90ms). Pronto quando: as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho."
+      "prompt": "Aplique o efeito \"Persiana\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/persiana.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: laminas (5 a 9; padrão 7); --giro (tempo de cada lâmina, 500 a 900ms); --intervalo (atraso entre lâminas, 40 a 90ms). Pronto quando: as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho."
     },
     {
       "id": "planta-baixa",
@@ -219,7 +219,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total.",
       "arquivo": "chegada/planta-baixa.html",
-      "prompt": "Aplique o efeito \"Planta que se monta\" (acervo-referencias/efeitos/chegada/planta-baixa.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --traco (tempo de cada parede, 500 a 900ms); --ordem (posição de cada peça na sequência, em cada elemento); --parede (cor das paredes). Pronto quando: a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total."
+      "prompt": "Aplique o efeito \"Planta que se monta\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/chegada/planta-baixa.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --traco (tempo de cada parede, 500 a 900ms); --ordem (posição de cada peça na sequência, em cada elemento); --parede (cor das paredes). Pronto quando: a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total."
     },
     {
       "id": "folhas-sob",
@@ -248,7 +248,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado.",
       "arquivo": "gesto/folhas-sob.html",
-      "prompt": "Aplique o efeito \"Folhas sob o cartão\" (acervo-referencias/efeitos/gesto/folhas-sob.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --leque (abertura de cada folha, 3 a 8deg); --subida (quanto as folhas sobem, 10 a 26px). Pronto quando: as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado."
+      "prompt": "Aplique o efeito \"Folhas sob o cartão\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/folhas-sob.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --leque (abertura de cada folha, 3 a 8deg); --subida (quanto as folhas sobem, 10 a 26px). Pronto quando: as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado."
     },
     {
       "id": "maquete",
@@ -279,7 +279,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai.",
       "arquivo": "gesto/maquete.html",
-      "prompt": "Aplique o efeito \"Maquete em camadas\" (acervo-referencias/efeitos/gesto/maquete.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: giro (ângulo máximo para os lados, 5 a 12 graus); --z (profundidade de cada plano, -30 a 13cqw); --calma (tempo para acompanhar o ponteiro, 300 a 700ms). Pronto quando: nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai."
+      "prompt": "Aplique o efeito \"Maquete em camadas\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/maquete.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: giro (ângulo máximo para os lados, 5 a 12 graus); --z (profundidade de cada plano, -30 a 13cqw); --calma (tempo para acompanhar o ponteiro, 300 a 700ms). Pronto quando: nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai."
     },
     {
       "id": "pegadas",
@@ -309,7 +309,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois.",
       "arquivo": "gesto/pegadas.html",
-      "prompt": "Aplique o efeito \"Pegadas no toque\" (acervo-referencias/efeitos/gesto/pegadas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: passo (distância entre patinhas, 18 a 34px); ritmo (atraso entre patinhas, 60 a 120ms); --pata (cor das patinhas). Pronto quando: a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois."
+      "prompt": "Aplique o efeito \"Pegadas no toque\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/pegadas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: passo (distância entre patinhas, 18 a 34px); ritmo (atraso entre patinhas, 60 a 120ms); --pata (cor das patinhas). Pronto quando: a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois."
     },
     {
       "id": "raio-x",
@@ -340,7 +340,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem.",
       "arquivo": "gesto/raio-x.html",
-      "prompt": "Aplique o efeito \"Raio X sob o cursor\" (acervo-referencias/efeitos/gesto/raio-x.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --raio (raio da lente, 11 a 20cqw); salto (distância por seta do teclado, 2 a 6%); partes (nome e centro de cada parte, em % do desenho). Pronto quando: o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem."
+      "prompt": "Aplique o efeito \"Raio X sob o cursor\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/raio-x.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --raio (raio da lente, 11 a 20cqw); salto (distância por seta do teclado, 2 a 6%); partes (nome e centro de cada parte, em % do desenho). Pronto quando: o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem."
     },
     {
       "id": "regua",
@@ -371,7 +371,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam.",
       "arquivo": "gesto/regua.html",
-      "prompt": "Aplique o efeito \"Régua sob o link\" (acervo-referencias/efeitos/gesto/regua.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --entre (distância entre as marcas pequenas, 5 a 10px); --tempo (tempo para estender, 350 a 700ms); --grafite (cor da régua). Pronto quando: em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam."
+      "prompt": "Aplique o efeito \"Régua sob o link\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/regua.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --entre (distância entre as marcas pequenas, 5 a 10px); --tempo (tempo para estender, 350 a 700ms); --grafite (cor da régua). Pronto quando: em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam."
     },
     {
       "id": "tecla",
@@ -402,7 +402,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda.",
       "arquivo": "gesto/tecla.html",
-      "prompt": "Aplique o efeito \"Tecla que afunda\" (acervo-referencias/efeitos/gesto/tecla.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: fundo (quanto a tecla desce, 6 a 14px); rigidez (força da mola, 400 a 1100); atrito (freio da mola, 14 a 34; menor pula mais). Pronto quando: um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda."
+      "prompt": "Aplique o efeito \"Tecla que afunda\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/tecla.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: fundo (quanto a tecla desce, 6 a 14px); rigidez (força da mola, 400 a 1100); atrito (freio da mola, 14 a 34; menor pula mais). Pronto quando: um toque rápido ainda mostra a descida, a tecla solta se o ponteiro sai e a área de clique não muda."
     },
     {
       "id": "verniz",
@@ -433,7 +433,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado.",
       "arquivo": "gesto/verniz.html",
-      "prompt": "Aplique o efeito \"Verniz\" (acervo-referencias/efeitos/gesto/verniz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: rapidez (quanto o reflexo acompanha o ponteiro, 5 a 14); repouso (posição do reflexo parado, 0 a 1); --largura (largura do desenho, usada para mover a luz). Pronto quando: a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado."
+      "prompt": "Aplique o efeito \"Verniz\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/gesto/verniz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: rapidez (quanto o reflexo acompanha o ponteiro, 5 a 14); repouso (posição do reflexo parado, 0 a 1); --largura (largura do desenho, usada para mover a luz). Pronto quando: a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado."
     },
     {
       "id": "corredor",
@@ -463,7 +463,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 16 ou mais novo)",
       "aceite": "o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance.",
       "arquivo": "percurso/corredor.html",
-      "prompt": "Aplique o efeito \"Corredor de ambientes\" (acervo-referencias/efeitos/percurso/corredor.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (rolagem gasta em cada ambiente, 60 a 110vh); --batente (largura do batente, 28 a 60px); --fundo (quanto a cena desliza ao fundo, 0 a 8%). Pronto quando: o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance."
+      "prompt": "Aplique o efeito \"Corredor de ambientes\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/corredor.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (rolagem gasta em cada ambiente, 60 a 110vh); --batente (largura do batente, 28 a 60px); --fundo (quanto a cena desliza ao fundo, 0 a 8%). Pronto quando: o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance."
     },
     {
       "id": "dia-inteiro",
@@ -493,7 +493,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
       "aceite": "o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol.",
       "arquivo": "percurso/dia-inteiro.html",
-      "prompt": "Aplique o efeito \"Do amanhecer à noite\" (acervo-referencias/efeitos/percurso/dia-inteiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 450vh); pico (potência ao meio-dia em kW; padrão 5); CEU (cores do céu por hora). Pronto quando: o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol."
+      "prompt": "Aplique o efeito \"Do amanhecer à noite\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/dia-inteiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 450vh); pico (potência ao meio-dia em kW; padrão 5); CEU (cores do céu por hora). Pronto quando: o pico aparece às 12h, a geração zera às 18h e as janelas só acendem depois do pôr do sol."
     },
     {
       "id": "elevador",
@@ -523,7 +523,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
       "aceite": "a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página.",
       "arquivo": "percurso/elevador.html",
-      "prompt": "Aplique o efeito \"Elevador\" (acervo-referencias/efeitos/percurso/elevador.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (distância entre botões, 48 a 64px); viagem (parte da seção em que a cabine se move, 0.2 a 0.6; padrão 0.4); chegada (altura da tela em que o andar conta como atual, 0.3 a 0.6; padrão 0.45). Pronto quando: a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página."
+      "prompt": "Aplique o efeito \"Elevador\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/elevador.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (distância entre botões, 48 a 64px); viagem (parte da seção em que a cabine se move, 0.2 a 0.6; padrão 0.4); chegada (altura da tela em que o andar conta como atual, 0.3 a 0.6; padrão 0.45). Pronto quando: a cabine para alinhada ao botão do andar, abre as portas e chega ao último andar no fim da página."
     },
     {
       "id": "fichario",
@@ -553,7 +553,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
       "aceite": "no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta.",
       "arquivo": "percurso/fichario.html",
-      "prompt": "Aplique o efeito \"Fichário\" (acervo-referencias/efeitos/percurso/fichario.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --aba (altura de cada aba, 44 a 56px); --total (quantidade de pastas, 3 a 5); inclinacao (graus da pasta enquanto sobe, 0 a 1; padrão 0.7). Pronto quando: no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta."
+      "prompt": "Aplique o efeito \"Fichário\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/fichario.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --aba (altura de cada aba, 44 a 56px); --total (quantidade de pastas, 3 a 5); inclinacao (graus da pasta enquanto sobe, 0 a 1; padrão 0.7). Pronto quando: no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta."
     },
     {
       "id": "marca-texto",
@@ -583,7 +583,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página.",
       "arquivo": "percurso/marca-texto.html",
-      "prompt": "Aplique o efeito \"Marca-texto\" (acervo-referencias/efeitos/percurso/marca-texto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: leitura (altura da linha de leitura na tela, 0.5 a 0.75; padrão 0.62); trecho (distância de rolagem para completar um risco, 0.1 a 0.3 da tela; padrão 0.18); --tinta-marcador (cor do marcador, sempre clara). Pronto quando: o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página."
+      "prompt": "Aplique o efeito \"Marca-texto\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/marca-texto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: leitura (altura da linha de leitura na tela, 0.5 a 0.75; padrão 0.62); trecho (distância de rolagem para completar um risco, 0.1 a 0.3 da tela; padrão 0.18); --tinta-marcador (cor do marcador, sempre clara). Pronto quando: o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página."
     },
     {
       "id": "obra",
@@ -612,7 +612,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena.",
       "arquivo": "percurso/obra.html",
-      "prompt": "Aplique o efeito \"Obra em andamento\" (acervo-referencias/efeitos/percurso/obra.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 500vh); andares (3 a 6; padrão 5). Pronto quando: rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena."
+      "prompt": "Aplique o efeito \"Obra em andamento\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/obra.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --percurso (altura total da rolagem, 300 a 500vh); andares (3 a 6; padrão 5). Pronto quando: rolar para baixo constrói, rolar para cima desmonta, e no fim o guindaste já saiu de cena."
     },
     {
       "id": "prumo",
@@ -642,7 +642,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa.",
       "arquivo": "percurso/prumo.html",
-      "prompt": "Aplique o efeito \"Fio de prumo\" (acervo-referencias/efeitos/percurso/prumo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: altura (posição do peso na tela, 0.4 a 0.65; padrão 0.55); balanco (força do balanço, 0 a 1.5; padrão 1); --acesa (cor da etapa já alcançada). Pronto quando: o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa."
+      "prompt": "Aplique o efeito \"Fio de prumo\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/percurso/prumo.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: altura (posição do peso na tela, 0.4 a 0.65; padrão 0.55); balanco (força do balanço, 0 a 1.5; padrão 1); --acesa (cor da etapa já alcançada). Pronto quando: o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa."
     },
     {
       "id": "antes-depois",
@@ -673,7 +673,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle.",
       "arquivo": "prova/antes-depois.html",
-      "prompt": "Aplique o efeito \"Antes e depois com alça\" (acervo-referencias/efeitos/prova/antes-depois.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --corte (posição inicial da divisão, 0 a 1; padrão 0.5); amplitude (tamanho do vai e volta na entrada, 0 a 20 pontos; padrão 12); duracao (tempo do vai e volta, 1200 a 2400ms; padrão 1800). Pronto quando: a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle."
+      "prompt": "Aplique o efeito \"Antes e depois com alça\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/antes-depois.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --corte (posição inicial da divisão, 0 a 1; padrão 0.5); amplitude (tamanho do vai e volta na entrada, 0 a 20 pontos; padrão 12); duracao (tempo do vai e volta, 1200 a 2400ms; padrão 1800). Pronto quando: a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle."
     },
     {
       "id": "blocos",
@@ -705,7 +705,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa.",
       "arquivo": "prova/blocos.html",
-      "prompt": "Aplique o efeito \"Colunas de blocos\" (acervo-referencias/efeitos/prova/blocos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-bloco (quanto vale cada bloco, na unidade da tabela); data-unidade (nome da unidade, como mil reais); --altura-bloco (altura de um bloco inteiro, 16 a 30px); --ritmo (atraso entre blocos da mesma coluna, 40 a 90ms). Pronto quando: a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa."
+      "prompt": "Aplique o efeito \"Colunas de blocos\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/blocos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-bloco (quanto vale cada bloco, na unidade da tabela); data-unidade (nome da unidade, como mil reais); --altura-bloco (altura de um bloco inteiro, 16 a 30px); --ritmo (atraso entre blocos da mesma coluna, 40 a 90ms). Pronto quando: a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa."
     },
     {
       "id": "conta-de-luz",
@@ -735,7 +735,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima.",
       "arquivo": "prova/conta-de-luz.html",
-      "prompt": "Aplique o efeito \"Conta de luz que encolhe\" (acervo-referencias/efeitos/prova/conta-de-luz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: CONSUMO (consumo de cada mês em kWh); GERACAO (kWh por painel em cada mês); tarifa (preço do kWh em reais; padrão 0.95); minimo (consumo mínimo cobrado em kWh; padrão 50). Pronto quando: com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima."
+      "prompt": "Aplique o efeito \"Conta de luz que encolhe\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/conta-de-luz.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: CONSUMO (consumo de cada mês em kWh); GERACAO (kWh por painel em cada mês); tarifa (preço do kWh em reais; padrão 0.95); minimo (consumo mínimo cobrado em kWh; padrão 50). Pronto quando: com zero painéis a economia é zero, e nenhuma conta fica abaixo da cobrança mínima."
     },
     {
       "id": "curva",
@@ -767,7 +767,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o marcador nunca sai do traço e a frase corresponde ao ponto em que ele parou.",
       "arquivo": "prova/curva.html",
-      "prompt": "Aplique o efeito \"Curva de evolução\" (acervo-referencias/efeitos/prova/curva.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (valor de cada ponto); data-nota (frase mostrada quando o marcador para no ponto); teto (maior valor do eixo; padrão 5); duracao (tempo por trecho, 250 a 600ms; padrão 420). Pronto quando: o marcador nunca sai do traço e a frase corresponde ao ponto em que ele parou."
+      "prompt": "Aplique o efeito \"Curva de evolução\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/curva.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (valor de cada ponto); data-nota (frase mostrada quando o marcador para no ponto); teto (maior valor do eixo; padrão 5); duracao (tempo por trecho, 250 a 600ms; padrão 420). Pronto quando: o marcador nunca sai do traço e a frase corresponde ao ponto em que ele parou."
     },
     {
       "id": "estrelas",
@@ -797,7 +797,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total.",
       "arquivo": "prova/estrelas.html",
-      "prompt": "Aplique o efeito \"Estrelas que se completam\" (acervo-referencias/efeitos/prova/estrelas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-notas (quantidade de avaliações de 5 a 1 estrela, separadas por vírgula); --pintura (tempo da pintura, 900 a 1800ms; padrão 1.3s). Pronto quando: a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total."
+      "prompt": "Aplique o efeito \"Estrelas que se completam\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/estrelas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-notas (quantidade de avaliações de 5 a 1 estrela, separadas por vírgula); --pintura (tempo da pintura, 900 a 1800ms; padrão 1.3s). Pronto quando: a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total."
     },
     {
       "id": "palhetas",
@@ -828,7 +828,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada.",
       "arquivo": "prova/palhetas.html",
-      "prompt": "Aplique o efeito \"Placar de palhetas\" (acervo-referencias/efeitos/prova/palhetas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: virada (tempo de cada placa, 110 a 220ms; padrão 150); data-valor (número de cada botão); casas (quantidade de dígitos, 3 a 6; padrão 4). Pronto quando: cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada."
+      "prompt": "Aplique o efeito \"Placar de palhetas\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/palhetas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: virada (tempo de cada placa, 110 a 220ms; padrão 150); data-valor (número de cada botão); casas (quantidade de dígitos, 3 a 6; padrão 4). Pronto quando: cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada."
     },
     {
       "id": "termostato",
@@ -859,7 +859,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o ponteiro para exatamente no valor escrito e os botões param nos limites da escala.",
       "arquivo": "prova/termostato.html",
-      "prompt": "Aplique o efeito \"Termostato\" (acervo-referencias/efeitos/prova/termostato.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: FAIXAS (limite e nome de cada faixa, em ordem; os arcos seguem os limites, mas low e high do meter e os nomes no desenho são ajustados à mão); min (menor valor do meter; padrão 16. Troque também o texto no desenho); max (maior valor do meter; padrão 30. Troque também o texto no desenho). Pronto quando: o ponteiro para exatamente no valor escrito e os botões param nos limites da escala."
+      "prompt": "Aplique o efeito \"Termostato\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/termostato.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: FAIXAS (limite e nome de cada faixa, em ordem; os arcos seguem os limites, mas low e high do meter e os nomes no desenho são ajustados à mão); min (menor valor do meter; padrão 16. Troque também o texto no desenho); max (maior valor do meter; padrão 30. Troque também o texto no desenho). Pronto quando: o ponteiro para exatamente no valor escrito e os botões param nos limites da escala."
     },
     {
       "id": "trena",
@@ -890,7 +890,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala.",
       "arquivo": "prova/trena.html",
-      "prompt": "Aplique o efeito \"Trena\" (acervo-referencias/efeitos/prova/trena.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (quantidade medida, inteiro positivo); data-maximo (valor que ocupa a largura inteira); duracao (tempo da fita, 900 a 2000ms; padrão 1500). Pronto quando: a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala."
+      "prompt": "Aplique o efeito \"Trena\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/prova/trena.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-valor (quantidade medida, inteiro positivo); data-maximo (valor que ocupa a largura inteira); duracao (tempo da fita, 900 a 2000ms; padrão 1500). Pronto quando: a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala."
     },
     {
       "id": "ditado",
@@ -919,7 +919,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a frase termina inteira e parada, sem mudar as quebras de linha.",
       "arquivo": "palavra/ditado.html",
-      "prompt": "Aplique o efeito \"Ditado\" (acervo-referencias/efeitos/palavra/ditado.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: porLetra (tempo de fala por letra, 20 a 34ms; padrão 26); --ditado-cor (cor das barras e da poltrona). Pronto quando: a frase termina inteira e parada, sem mudar as quebras de linha."
+      "prompt": "Aplique o efeito \"Ditado\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/ditado.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: porLetra (tempo de fala por letra, 20 a 34ms; padrão 26); --ditado-cor (cor das barras e da poltrona). Pronto quando: a frase termina inteira e parada, sem mudar as quebras de linha."
     },
     {
       "id": "letreiro",
@@ -948,7 +948,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "não há buraco nem salto na volta, e todo nome recebe foco sempre visível.",
       "arquivo": "palavra/letreiro.html",
-      "prompt": "Aplique o efeito \"Letreiro de convênios\" (acervo-referencias/efeitos/palavra/letreiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: velocidade (pixels por segundo, 25 a 70; padrão 45); --letreiro-vao (espaço entre os nomes). Pronto quando: não há buraco nem salto na volta, e todo nome recebe foco sempre visível."
+      "prompt": "Aplique o efeito \"Letreiro de convênios\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/letreiro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: velocidade (pixels por segundo, 25 a 70; padrão 45); --letreiro-vao (espaço entre os nomes). Pronto quando: não há buraco nem salto na volta, e todo nome recebe foco sempre visível."
     },
     {
       "id": "linhas",
@@ -978,7 +978,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar.",
       "arquivo": "palavra/linhas.html",
-      "prompt": "Aplique o efeito \"Linha por linha\" (acervo-referencias/efeitos/palavra/linhas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (intervalo entre linhas, 90 a 180ms); --descida (tempo de cada linha, 600 a 1000ms); --fio (cor do fio). Pronto quando: as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar."
+      "prompt": "Aplique o efeito \"Linha por linha\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/linhas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --passo (intervalo entre linhas, 90 a 180ms); --descida (tempo de cada linha, 600 a 1000ms); --fio (cor do fio). Pronto quando: as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar."
     },
     {
       "id": "placa-que-vira",
@@ -1007,7 +1007,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "cada opção aparece uma vez, a placa para na última e nada em volta muda de lugar.",
       "arquivo": "palavra/placa-que-vira.html",
-      "prompt": "Aplique o efeito \"Placa que vira\" (acervo-referencias/efeitos/palavra/placa-que-vira.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-opcoes (palavras separadas por barra vertical, 2 a 4); espera (tempo parado em cada palavra, 400 a 750ms; padrão 500). Pronto quando: cada opção aparece uma vez, a placa para na última e nada em volta muda de lugar."
+      "prompt": "Aplique o efeito \"Placa que vira\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/placa-que-vira.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-opcoes (palavras separadas por barra vertical, 2 a 4); espera (tempo parado em cada palavra, 400 a 750ms; padrão 500). Pronto quando: cada opção aparece uma vez, a placa para na última e nada em volta muda de lugar."
     },
     {
       "id": "rasura",
@@ -1036,7 +1036,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "cada risco cobre só a palavra errada e a correção não encosta na linha de cima.",
       "arquivo": "palavra/rasura.html",
-      "prompt": "Aplique o efeito \"Rasura que corrige\" (acervo-referencias/efeitos/palavra/rasura.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (tempo entre uma correção e a próxima, 700 a 1200ms; padrão 950); --rasura-cor (cor do lápis de correção). Pronto quando: cada risco cobre só a palavra errada e a correção não encosta na linha de cima."
+      "prompt": "Aplique o efeito \"Rasura que corrige\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/rasura.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (tempo entre uma correção e a próxima, 700 a 1200ms; padrão 950); --rasura-cor (cor do lápis de correção). Pronto quando: cada risco cobre só a palavra errada e a correção não encosta na linha de cima."
     },
     {
       "id": "tipos-moveis",
@@ -1066,7 +1066,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "todas as letras terminam na mesma linha e o título não muda de altura.",
       "arquivo": "palavra/tipos-moveis.html",
-      "prompt": "Aplique o efeito \"Tipos móveis\" (acervo-referencias/efeitos/palavra/tipos-moveis.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --salto (distância de cada bloco até a régua, em em); --tempo (duração do ajuste, 600 a 1100ms); --ordem (atraso de cada bloco). Pronto quando: todas as letras terminam na mesma linha e o título não muda de altura."
+      "prompt": "Aplique o efeito \"Tipos móveis\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/palavra/tipos-moveis.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --salto (distância de cada bloco até a régua, em em); --tempo (duração do ajuste, 600 a 1100ms); --ordem (atraso de cada bloco). Pronto quando: todas as letras terminam na mesma linha e o título não muda de altura."
     },
     {
       "id": "azulejos",
@@ -1096,7 +1096,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas.",
       "arquivo": "espera/azulejos.html",
-      "prompt": "Aplique o efeito \"Azulejos\" (acervo-referencias/efeitos/espera/azulejos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --azulejos-lado (tamanho de cada peça, 32 a 64px); --azulejos-ciclo (tempo de uma volta completa, 4 a 7s); --n (ordem de assentamento de cada peça, 0 a 8). Pronto quando: o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas."
+      "prompt": "Aplique o efeito \"Azulejos\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/azulejos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --azulejos-lado (tamanho de cada peça, 32 a 64px); --azulejos-ciclo (tempo de uma volta completa, 4 a 7s); --n (ordem de assentamento de cada peça, 0 a 8). Pronto quando: o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas."
     },
     {
       "id": "confirma",
@@ -1126,7 +1126,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio.",
       "arquivo": "espera/confirma.html",
-      "prompt": "Aplique o efeito \"Botão que confirma\" (acervo-referencias/efeitos/espera/confirma.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: enviar (função que recebe FormData e devolve uma promessa; rejeitar mostra o erro); minimo (tempo mínimo em 'enviando', 500 a 900ms; padrão 700); --confirma-cor (cor do botão). Pronto quando: clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio."
+      "prompt": "Aplique o efeito \"Botão que confirma\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/confirma.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: enviar (função que recebe FormData e devolve uma promessa; rejeitar mostra o erro); minimo (tempo mínimo em 'enviando', 500 a 900ms; padrão 700); --confirma-cor (cor do botão). Pronto quando: clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio."
     },
     {
       "id": "folhinha",
@@ -1156,7 +1156,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a contagem continua certa depois de trocar de aba e termina com a frase de chegada.",
       "arquivo": "espera/folhinha.html",
-      "prompt": "Aplique o efeito \"Folhinha do evento\" (acervo-referencias/efeitos/espera/folhinha.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: datetime (data e hora do evento no elemento time, com fuso); aoChegar (frase mostrada quando a hora chega); --folhinha-cor (cor do topo das folhas). Pronto quando: a contagem continua certa depois de trocar de aba e termina com a frase de chegada."
+      "prompt": "Aplique o efeito \"Folhinha do evento\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/folhinha.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: datetime (data e hora do evento no elemento time, com fuso); aoChegar (frase mostrada quando a hora chega); --folhinha-cor (cor do topo das folhas). Pronto quando: a contagem continua certa depois de trocar de aba e termina com a frase de chegada."
     },
     {
       "id": "molde",
@@ -1186,7 +1186,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só.",
       "arquivo": "espera/molde.html",
-      "prompt": "Aplique o efeito \"Molde do conteúdo\" (acervo-referencias/efeitos/espera/molde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-campo (marca cada texto que vira molde); --molde-cor (cor do molde); --revela (tempo da passagem do molde ao texto, 350 a 700ms). Pronto quando: a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só."
+      "prompt": "Aplique o efeito \"Molde do conteúdo\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/molde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-campo (marca cada texto que vira molde); --molde-cor (cor do molde); --revela (tempo da passagem do molde ao texto, 350 a 700ms). Pronto quando: a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só."
     },
     {
       "id": "oficina",
@@ -1216,7 +1216,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos.",
       "arquivo": "espera/oficina.html",
-      "prompt": "Aplique o efeito \"Acompanhar o serviço\" (acervo-referencias/efeitos/espera/oficina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: aria-current (marca no HTML a etapa inicial); data-detalhe (frase de cada etapa); --viagem (tempo entre estações, 700 a 1400ms). Pronto quando: o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos."
+      "prompt": "Aplique o efeito \"Acompanhar o serviço\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/oficina.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: aria-current (marca no HTML a etapa inicial); data-detalhe (frase de cada etapa); --viagem (tempo entre estações, 700 a 1400ms). Pronto quando: o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos."
     },
     {
       "id": "plantao",
@@ -1246,7 +1246,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana.",
       "arquivo": "espera/plantao.html",
-      "prompt": "Aplique o efeito \"Luz de plantão\" (acervo-referencias/efeitos/espera/plantao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-dias (dias da faixa, de 0 (domingo) a 6 (sábado)); data-faixas (horários no formato 08:00-12:00, separados por espaço; podem passar da meia-noite); fuso (fuso do estabelecimento; padrão America/Sao_Paulo). Pronto quando: o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana."
+      "prompt": "Aplique o efeito \"Luz de plantão\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/plantao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: data-dias (dias da faixa, de 0 (domingo) a 6 (sábado)); data-faixas (horários no formato 08:00-12:00, separados por espaço; podem passar da meia-noite); fuso (fuso do estabelecimento; padrão America/Sao_Paulo). Pronto quando: o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana."
     },
     {
       "id": "serpentinas",
@@ -1276,7 +1276,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas.",
       "arquivo": "espera/serpentinas.html",
-      "prompt": "Aplique o efeito \"Serpentinas\" (acervo-referencias/efeitos/espera/serpentinas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: quantas (número de fitas, 14 a 36; padrão 24); duracao (tempo total em ms, 2500 a 3800; padrão 3500); CORES (pares de cor: frente e avesso da fita). Pronto quando: o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas."
+      "prompt": "Aplique o efeito \"Serpentinas\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/espera/serpentinas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: quantas (número de fitas, 14 a 36; padrão 24); duracao (tempo total em ms, 2500 a 3800; padrão 3500); CORES (pares de cor: frente e avesso da fita). Pronto quando: o canvas termina vazio em menos de 4 segundos e cliques repetidos recomeçam sem somar fitas."
     },
     {
       "id": "acabamento",
@@ -1306,7 +1306,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida.",
       "arquivo": "arrumacao/acabamento.html",
-      "prompt": "Aplique o efeito \"Trocar o acabamento\" (acervo-referencias/efeitos/arrumacao/acabamento.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do espalhamento em ms, 500 a 900; padrão 700); --madeira (cor de cada acabamento); --veio (cor das fibras; transparente na laca). Pronto quando: escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida."
+      "prompt": "Aplique o efeito \"Trocar o acabamento\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/acabamento.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do espalhamento em ms, 500 a 900; padrão 700); --madeira (cor de cada acabamento); --veio (cor das fibras; transparente na laca). Pronto quando: escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida."
     },
     {
       "id": "agenda",
@@ -1336,7 +1336,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "os riscos seguem a ordem da semana e acabam em menos de 2 segundos; só um horário fica reservado.",
       "arquivo": "arrumacao/agenda.html",
-      "prompt": "Aplique o efeito \"Agenda que se preenche\" (acervo-referencias/efeitos/arrumacao/agenda.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (intervalo entre riscos em ms, 25 a 70; padrão 45); --tinta (cor da caneta e da reserva). Pronto quando: os riscos seguem a ordem da semana e acabam em menos de 2 segundos; só um horário fica reservado."
+      "prompt": "Aplique o efeito \"Agenda que se preenche\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/agenda.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (intervalo entre riscos em ms, 25 a 70; padrão 45); --tinta (cor da caneta e da reserva). Pronto quando: os riscos seguem a ordem da semana e acabam em menos de 2 segundos; só um horário fica reservado."
     },
     {
       "id": "amostras",
@@ -1366,7 +1366,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "arrastar nunca abre o link, o clique simples sempre abre e os botões param nas pontas.",
       "arquivo": "arrumacao/amostras.html",
-      "prompt": "Aplique o efeito \"Mesa de amostras\" (acervo-referencias/efeitos/arrumacao/amostras.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: atrito (fração da velocidade mantida a cada 16 ms, 0.9 a 0.97; padrão 0.95); folga (pixels até o clique virar arraste, 4 a 10; padrão 6). Pronto quando: arrastar nunca abre o link, o clique simples sempre abre e os botões param nas pontas."
+      "prompt": "Aplique o efeito \"Mesa de amostras\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/amostras.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: atrito (fração da velocidade mantida a cada 16 ms, 0.9 a 0.97; padrão 0.95); folga (pixels até o clique virar arraste, 4 a 10; padrão 6). Pronto quando: arrastar nunca abre o link, o clique simples sempre abre e os botões param nas pontas."
     },
     {
       "id": "ficha-em-etapas",
@@ -1384,11 +1384,11 @@
         "tornar um cadastro longo mais leve",
         "mostrar em que ponto a pessoa está"
       ],
-      "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros.",
+      "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros. Dados de saúde ou outros dados sensíveis exigem o aviso de privacidade do cliente e base legal; sem isso, retire o campo do motivo.",
       "quando_evitar": "Com menos de 5 campos: uma folha só é mais rápida.",
       "parametros": {
         "duracao": "tempo da passagem em ms, 280 a 500; padrão 380",
-        "aoEnviar": "função que recebe os dados no fim"
+        "aoEnviar": "função obrigatória que envia os dados no fim e rejeita se falhar"
       },
       "acessibilidade": "Sem JavaScript é um formulário comum. O foco vai ao título de cada etapa e os erros ficam ligados ao campo.",
       "custo": "baixo",
@@ -1396,7 +1396,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo.",
       "arquivo": "arrumacao/ficha-em-etapas.html",
-      "prompt": "Aplique o efeito \"Ficha em etapas\" (acervo-referencias/efeitos/arrumacao/ficha-em-etapas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da passagem em ms, 280 a 500; padrão 380); aoEnviar (função que recebe os dados no fim). Pronto quando: não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo."
+      "prompt": "Aplique o efeito \"Ficha em etapas\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/ficha-em-etapas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da passagem em ms, 280 a 500; padrão 380); aoEnviar (função obrigatória que envia os dados no fim e rejeita se falhar). Pronto quando: não avança com erro, voltar mantém o que foi escrito e a tecla Enter avança em vez de enviar cedo."
     },
     {
       "id": "fila",
@@ -1425,7 +1425,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "trocar a ordem no meio do movimento parte de onde cada item está, sem saltos.",
       "arquivo": "arrumacao/fila.html",
-      "prompt": "Aplique o efeito \"Fila que se arruma\" (acervo-referencias/efeitos/arrumacao/fila.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 350 a 700; padrão 520); atraso (diferença entre itens em ms, 0 a 40; padrão 22). Pronto quando: trocar a ordem no meio do movimento parte de onde cada item está, sem saltos."
+      "prompt": "Aplique o efeito \"Fila que se arruma\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/fila.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 350 a 700; padrão 520); atraso (diferença entre itens em ms, 0 a 40; padrão 22). Pronto quando: trocar a ordem no meio do movimento parte de onde cada item está, sem saltos."
     },
     {
       "id": "pasta-de-duvidas",
@@ -1454,7 +1454,7 @@
       "compatibilidade": "Navegadores atuais; onde a altura automática não anima, a resposta aparece de uma vez.",
       "aceite": "cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima.",
       "arquivo": "arrumacao/pasta-de-duvidas.html",
-      "prompt": "Aplique o efeito \"Pasta de dúvidas\" (acervo-referencias/efeitos/arrumacao/pasta-de-duvidas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --subida (quanto a ficha sobe ao abrir, 6 a 14px; padrão 10px); --tempo (duração da abertura, 250 a 500ms; padrão 380ms); --aba (posição da aba de cada ficha, 0 a 60%). Pronto quando: cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima."
+      "prompt": "Aplique o efeito \"Pasta de dúvidas\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/pasta-de-duvidas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --subida (quanto a ficha sobe ao abrir, 6 a 14px; padrão 10px); --tempo (duração da abertura, 250 a 500ms; padrão 380ms); --aba (posição da aba de cada ficha, 0 a 60%). Pronto quando: cada ficha abre e fecha pelo teclado, sobe ao abrir e nunca cobre a pergunta de cima."
     },
     {
       "id": "planos",
@@ -1484,7 +1484,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços.",
       "arquivo": "arrumacao/planos.html",
-      "prompt": "Aplique o efeito \"Planos que se ajustam\" (acervo-referencias/efeitos/arrumacao/planos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do giro em ms, 250 a 500; padrão 360); data-mensal (preço por mês no plano mensal); data-anual (preço por mês no plano anual). Pronto quando: trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços."
+      "prompt": "Aplique o efeito \"Planos que se ajustam\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/planos.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do giro em ms, 250 a 500; padrão 360); data-mensal (preço por mês no plano mensal); data-anual (preço por mês no plano anual). Pronto quando: trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços."
     },
     {
       "id": "portas",
@@ -1513,7 +1513,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca.",
       "arquivo": "arrumacao/portas.html",
-      "prompt": "Aplique o efeito \"Portas de correr\" (acervo-referencias/efeitos/arrumacao/portas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --faixa (largura visível da porta fechada, 48 a 76px; padrão 64px); --tempo (duração do deslize, 450 a 800ms; padrão 620ms). Pronto quando: sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca."
+      "prompt": "Aplique o efeito \"Portas de correr\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/portas.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --faixa (largura visível da porta fechada, 48 a 76px; padrão 64px); --tempo (duração do deslize, 450 a 800ms; padrão 620ms). Pronto quando: sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca."
     },
     {
       "id": "quarto",
@@ -1542,7 +1542,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão.",
       "arquivo": "arrumacao/quarto.html",
-      "prompt": "Aplique o efeito \"Quarto ampliado\" (acervo-referencias/efeitos/arrumacao/quarto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da ampliação em ms, 300 a 550; padrão 420). Pronto quando: abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão."
+      "prompt": "Aplique o efeito \"Quarto ampliado\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/quarto.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo da ampliação em ms, 300 a 550; padrão 420). Pronto quando: abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão."
     },
     {
       "id": "vitrine",
@@ -1571,7 +1571,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída.",
       "arquivo": "arrumacao/vitrine.html",
-      "prompt": "Aplique o efeito \"Vitrine que se recompõe\" (acervo-referencias/efeitos/arrumacao/vitrine.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 300 a 600; padrão 420); encolher (tamanho final de quem sai, 0.5 a 0.9; padrão 0.7). Pronto quando: filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída."
+      "prompt": "Aplique o efeito \"Vitrine que se recompõe\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/arrumacao/vitrine.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: duracao (tempo do deslize em ms, 300 a 600; padrão 420); encolher (tamanho final de quem sai, 0.5 a 0.9; padrão 0.7). Pronto quando: filtrar várias vezes seguidas nunca deixa item sobreposto, e sem resultado aparece um aviso com saída."
     },
     {
       "id": "corrente-de-ar",
@@ -1600,7 +1600,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho.",
       "arquivo": "ambiente/corrente-de-ar.html",
-      "prompt": "Aplique o efeito \"Corrente de ar\" (acervo-referencias/efeitos/ambiente/corrente-de-ar.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: filetes (quantidade de linhas de ar, 14 a 36; padrão 26); raio (tamanho do desvio em volta do ponteiro em px, 40 a 90; padrão 62). Pronto quando: nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho."
+      "prompt": "Aplique o efeito \"Corrente de ar\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/corrente-de-ar.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: filetes (quantidade de linhas de ar, 14 a 36; padrão 26); raio (tamanho do desvio em volta do ponteiro em px, 40 a 90; padrão 62). Pronto quando: nenhum filete atravessa a luminária ou o ponteiro, e todos partem da saída do aparelho."
     },
     {
       "id": "curvas-de-nivel",
@@ -1630,7 +1630,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras.",
       "arquivo": "ambiente/curvas-de-nivel.html",
-      "prompt": "Aplique o efeito \"Curvas de nível\" (acervo-referencias/efeitos/ambiente/curvas-de-nivel.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (diferença de altitude entre linhas em metros, 5 a 20; padrão 10); malha (lado de cada célula em px, 6 a 14; padrão 9). Pronto quando: as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras."
+      "prompt": "Aplique o efeito \"Curvas de nível\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/curvas-de-nivel.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: intervalo (diferença de altitude entre linhas em metros, 5 a 20; padrão 10); malha (lado de cada célula em px, 6 a 14; padrão 9). Pronto quando: as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras."
     },
     {
       "id": "luz-da-tarde",
@@ -1661,7 +1661,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas.",
       "arquivo": "ambiente/luz-da-tarde.html",
-      "prompt": "Aplique o efeito \"Luz da tarde\" (acervo-referencias/efeitos/ambiente/luz-da-tarde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: --parede (cor da parede e das sombras; precisa ser lisa); --sol (cor da luz); --passeio (tempo de um passeio da luz, 30 a 60s; padrão 38s). Pronto quando: o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas."
+      "prompt": "Aplique o efeito \"Luz da tarde\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/luz-da-tarde.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: --parede (cor da parede e das sombras; precisa ser lisa); --sol (cor da luz); --passeio (tempo de um passeio da luz, 30 a 60s; padrão 38s). Pronto quando: o texto continua legível com a luz em qualquer posição e a pausa congela folhas e janela juntas."
     },
     {
       "id": "marmore",
@@ -1691,7 +1691,7 @@
       "compatibilidade": "Navegadores atuais; sem WebGL, ou se ele cair, fica um mármore parado em CSS.",
       "aceite": "desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar.",
       "arquivo": "ambiente/marmore.html",
-      "prompt": "Aplique o efeito \"Veios de mármore\" (acervo-referencias/efeitos/ambiente/marmore.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (velocidade da deformação, 0.5 a 2; padrão 1); --pedra (cor de fundo quando o WebGL falta). Pronto quando: desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar."
+      "prompt": "Aplique o efeito \"Veios de mármore\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/marmore.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: ritmo (velocidade da deformação, 0.5 a 2; padrão 1); --pedra (cor de fundo quando o WebGL falta). Pronto quando: desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar."
     },
     {
       "id": "respiracao",
@@ -1721,7 +1721,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo.",
       "arquivo": "ambiente/respiracao.html",
-      "prompt": "Aplique o efeito \"Respiração guiada\" (acervo-referencias/efeitos/ambiente/respiracao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ciclos (quantas respirações, 2 a 5; padrão 3); fases (palavra, segundos e tamanho da flor em cada fase). Pronto quando: três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo."
+      "prompt": "Aplique o efeito \"Respiração guiada\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/respiracao.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: ciclos (quantas respirações, 2 a 5; padrão 3); fases (palavra, segundos e tamanho da flor em cada fase). Pronto quando: três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo."
     },
     {
       "id": "sensores",
@@ -1750,7 +1750,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro.",
       "arquivo": "ambiente/sensores.html",
-      "prompt": "Aplique o efeito \"Rede de sensores\" (acervo-referencias/efeitos/ambiente/sensores.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: alcance (distância em px para acender um sensor, 60 a 140; padrão 95); velocidade (ritmo dos sinais em px por segundo, 40 a 120; padrão 70). Pronto quando: os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro."
+      "prompt": "Aplique o efeito \"Rede de sensores\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/sensores.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: alcance (distância em px para acender um sensor, 60 a 140; padrão 95); velocidade (ritmo dos sinais em px por segundo, 40 a 120; padrão 70). Pronto quando: os sinais seguem os cabos até a central e os sensores acendem e apagam suavemente perto do ponteiro."
     },
     {
       "id": "trigal",
@@ -1780,7 +1780,7 @@
       "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
       "aceite": "a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer.",
       "arquivo": "ambiente/trigal.html",
-      "prompt": "Aplique o efeito \"Trigal\" (acervo-referencias/efeitos/ambiente/trigal.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: densidade (hastes por 100px de largura em cada fileira, 6 a 14; padrão 10); vento (força do vento, 0.4 a 1.6; padrão 1). Pronto quando: a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer."
+      "prompt": "Aplique o efeito \"Trigal\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/trigal.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: densidade (hastes por 100px de largura em cada fileira, 6 a 14; padrão 10); vento (força do vento, 0.4 a 1.6; padrão 1). Pronto quando: a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer."
     },
     {
       "id": "vidro",
@@ -1810,7 +1810,7 @@
       "compatibilidade": "Navegadores atuais; o desfoque não usa filtros, então funciona igual no Safari.",
       "aceite": "gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim.",
       "arquivo": "ambiente/vidro.html",
-      "prompt": "Aplique o efeito \"Gotas no vidro\" (acervo-referencias/efeitos/ambiente/vidro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: limite (máximo de gotas, 60 a 180; padrão 130); chuva (gotas novas por segundo, 4 a 20; padrão 11). Pronto quando: gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim."
+      "prompt": "Aplique o efeito \"Gotas no vidro\" (.dev-team-agents/skills/design/visual-reference-library/efeitos/ambiente/vidro.html) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga .dev-team-agents/skills/design/visual-reference-library/efeitos/prompts/aplicar.md. Ajustes disponíveis: limite (máximo de gotas, 60 a 180; padrão 130); chuva (gotas novas por segundo, 4 a 20; padrão 11). Pronto quando: gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim."
     }
   ]
 }

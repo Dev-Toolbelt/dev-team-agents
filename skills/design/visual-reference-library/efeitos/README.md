@@ -5,34 +5,16 @@
 ## Para o agente: como usar
 
 1. **Comece pela dúvida do visitante**, não pelo efeito. Se o movimento não responde a nada, deixe parado.
-2. **Procure** na tabela abaixo ou em `catalogo.json`, pelos campos `objetivo` e `segmentos`.
-3. **Leia a ficha** no topo do arquivo, principalmente `quando_evitar` e `aceite`.
-4. **Leve só o efeito**: `#efeito-css`, o trecho entre `<!-- efeito:html -->` e `<!-- /efeito:html -->`, e `#efeito-js`. O bloco `#uso` mostra a chamada. `_demo/demo.css` é moldura; não copie.
+2. **Procure, não leia tudo.** Use a [tabela de dúvidas](../SKILL.md) (§ Effects by Visitor Question) ou busque neste arquivo. A busca pelo texto `(<família>/` (por exemplo, `(prova/`) devolve só as linhas que apontam para aquela família. Famílias: `chegada`, `gesto`, `percurso`, `prova`, `palavra`, `espera`, `arrumacao` e `ambiente`.
+3. **Abra um ou dois arquivos** e leia a ficha no topo, principalmente `quando_evitar` e `aceite`.
+4. **Porte o efeito, não cole.** As regras estão em [SKILL.md](../SKILL.md) § Porting an Effect.
 5. **Troque o cenário.** Desenhos, textos e números são de exemplo. Veja [adaptar-ao-segmento.md](prompts/adaptar-ao-segmento.md).
-6. **Confira** no navegador: `aceite`, 375 px, teclado e movimento reduzido.
 
-As regras do projeto valem mais que as deste acervo. Limite por página: um efeito de custo alto e um contínuo.
-
-Veja cinco efeitos trabalhando juntos na [página de móveis planejados](../paginas/moveis-planejados/index.html), uma demonstração com empresa fictícia.
+As regras do projeto valem mais que as deste acervo.
 
 ## Que efeito responde a qual dúvida
 
-| O visitante pergunta... | Comece por | Outra opção |
-|---|---|---|
-| Como é o trabalho de vocês? | [obra](percurso/obra.html) | [corredor](percurso/corredor.html) |
-| Que diferença vai fazer? | [antes-depois](prova/antes-depois.html) | [conta-de-luz](prova/conta-de-luz.html) |
-| Posso confiar? | [estrelas](prova/estrelas.html) | [trena](prova/trena.html) para um número forte |
-| Como funciona o processo? | [prumo](percurso/prumo.html) | [fichario](percurso/fichario.html) |
-| Estão abertos agora? | [plantao](espera/plantao.html) | |
-| Quando posso ir? | [agenda](arrumacao/agenda.html) | [ficha-em-etapas](arrumacao/ficha-em-etapas.html) |
-| Quanto custa? | [planos](arrumacao/planos.html) | |
-| Tem do jeito que eu quero? | [acabamento](arrumacao/acabamento.html) | [amostras](arrumacao/amostras.html) |
-| Qual destes serve para mim? | [fila](arrumacao/fila.html) para ordenar | [vitrine](arrumacao/vitrine.html) para filtrar |
-| O que há por dentro? | [raio-x](gesto/raio-x.html) | [maquete](gesto/maquete.html) |
-| E se eu tiver uma dúvida? | [pasta-de-duvidas](arrumacao/pasta-de-duvidas.html) | |
-| Meu envio deu certo? | [confirma](espera/confirma.html) | [carimbo](chegada/carimbo.html) |
-| Está carregando? | [molde](espera/molde.html) | [azulejos](espera/azulejos.html) |
-| Em que pé está o meu serviço? | [oficina](espera/oficina.html) | |
+A tabela de dúvidas do visitante está em [SKILL.md](../SKILL.md) § Effects by Visitor Question.
 
 ## Regras de todo efeito
 
@@ -53,7 +35,7 @@ Vários efeitos criam elementos dentro do alvo. Em React ou Vue, aplique-os a um
 
 ## Funções comuns
 
-Ficam em `_ferramentas/auxiliares.js` e são repetidas em cada arquivo, entre `@auxiliar` e `@fim`, para ele funcionar sozinho. No projeto, mantenha uma cópia só.
+São repetidas em cada arquivo, entre `@auxiliar` e `@fim`, para ele funcionar sozinho. No projeto, mantenha uma cópia só.
 
 | Função | Para que serve |
 |---|---|
@@ -176,21 +158,8 @@ A classificação vem da técnica usada, não de medição em aparelhos.
 
 ## Prompts
 
-[prompts/](prompts/README.md) tem pedidos prontos para planejar, aplicar, adaptar, criar, revisar e diagnosticar.
+[prompts/](prompts/README.md) tem pedidos prontos para planejar, aplicar, adaptar, revisar e diagnosticar.
 
-## Manutenção
+## Direitos
 
-```bash
-node _ferramentas/testar.mjs                  # todos, em 4 modos; precisa do Chrome e do Node 22+
-node _ferramentas/testar.mjs --parte 1/3      # divide para rodar em partes
-node _ferramentas/testar.mjs trena agenda     # só alguns
-node _ferramentas/embutir.mjs                 # leva auxiliares.js para dentro dos efeitos
-node _ferramentas/gerar-catalogo.mjs          # refaz catalogo.json e as tabelas acima
-node _ferramentas/gerar-catalogo.mjs --conferir
-```
-
-A página em `paginas/moveis-planejados/` traz cópias de alguns efeitos em `pagina.js`. Estas ferramentas não conferem essas cópias: ao corrigir um efeito, corrija também lá.
-
-O teste abre cada efeito no Chrome em modo normal, com movimento reduzido, em celular com toque e sem JavaScript. Confere erros no console, rolagem lateral, se há movimento quando deve, se não há quando não deve, se a limpeza desliga tudo e se o texto aparece sem JavaScript. **Não cobre** Firefox, Safari, aparelhos reais nem leitor de tela.
-
-Para criar um efeito, siga [criar-efeito.md](prompts/criar-efeito.md).
+Os efeitos e os textos deste acervo são próprios e seguem a licença do repositório. Ela não cobre o trabalho de terceiros apontado pelas [referências por segmento](../README.md).

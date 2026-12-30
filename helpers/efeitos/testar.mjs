@@ -1,18 +1,21 @@
 // Testa as demonstrações no Chrome, sem dependências (Node 22+).
-// Uso: node testar.mjs [--fotos <pasta>] [--parte 1/3] [filtro ...]
+// Uso: node testar.mjs [--fotos <pasta>] [--parte 1/3] [--paralelo 4] [filtro ...]
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'skills', 'design', 'visual-reference-library', 'efeitos');
 const args = process.argv.slice(2);
 const iFotos = args.indexOf('--fotos');
 const FOTOS = iFotos >= 0 ? args.splice(iFotos, 2)[1] : null;
 if (FOTOS) mkdirSync(FOTOS, { recursive: true });
 const iParte = args.indexOf('--parte');
 const [PARTE, PARTES] = iParte >= 0 ? args.splice(iParte, 2)[1].split('/').map(Number) : [1, 1];
+const iParalelo = args.indexOf('--paralelo');
+const PARALELO = iParalelo >= 0 ? Number(args.splice(iParalelo, 2)[1]) : 4;
+if (!Number.isInteger(PARALELO) || PARALELO < 1) { console.log('--paralelo pede um número inteiro a partir de 1.'); process.exit(1); }
 const CHROME = process.env.CHROME || ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 if (!CHROME) { console.log('Chrome não encontrado. Informe o caminho na variável CHROME.'); process.exit(1); }
 const pastas = readdirSync(RAIZ, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_') && d.name !== 'prompts').map((d) => d.name).sort();
@@ -37,10 +40,16 @@ await new Promise((r) => { ws.onopen = r; });
 let n = 0; const espera = new Map(), ouvintes = new Map();
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
-  if (m.id) { const p = espera.get(m.id); espera.delete(m.id); m.error ? p.erro(new Error(m.error.message)) : p.ok(m.result); }
+  if (m.id) { const p = espera.get(m.id); if (!p) return; espera.delete(m.id); m.error ? p.erro(new Error(m.error.message)) : p.ok(m.result); }
   else ouvintes.get(m.sessionId)?.(m);
 };
-const cdp = (method, params = {}, sessionId) => new Promise((ok, erro) => { espera.set(++n, { ok, erro }); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+/* Um comando sem resposta vira falha visível, em vez de travar o teste inteiro. */
+const cdp = (method, params = {}, sessionId) => new Promise((ok, erro) => {
+  const id = ++n;
+  const prazo = setTimeout(() => { espera.delete(id); erro(new Error(`Chrome sem resposta em 30s: ${method}`)); }, 30000);
+  espera.set(id, { ok: (v) => { clearTimeout(prazo); ok(v); }, erro: (e) => { clearTimeout(prazo); erro(e); } });
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+});
 
 async function testar(arquivo, modo) {
   const falhas = [];
@@ -162,7 +171,7 @@ async function testar(arquivo, modo) {
 
 const fila = arquivos.flatMap((a) => ['normal', 'reduzido', 'celular', 'semjs'].map((m) => [a, m]));
 const total = fila.length, resultados = [];
-await Promise.all(Array.from({ length: 4 }, async () => { while (fila.length) {
+await Promise.all(Array.from({ length: PARALELO }, async () => { while (fila.length) {
   const item = fila.shift();
   let r = await testar(...item);
   /* Erro interno do Chrome não é defeito do efeito: repete uma vez. */

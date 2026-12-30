@@ -36,9 +36,6 @@
 # (the Homebrew formula's whole payload) and all five KEEP_ROOT trees still ship.
 app/ export-ignore
 
-# Dev-only reference library, dropped by the same KEEP_ROOT allowlist: no install reads it.
-acervo-referencias/ export-ignore
-
 # Keep this repository's own bind out of the release archive. The repository is a bound
 # project, so `.dev-team-agents/` is tracked here; in the archive it reached every v2
 # install as a nested `.dev-team-agents/.dev-team-agents/` holding this repository's

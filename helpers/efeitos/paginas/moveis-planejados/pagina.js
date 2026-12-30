@@ -329,7 +329,7 @@ function dividirEmEtapas(form, { duracao = 380, aoEnviar, mensagem = () => 'Rece
     seguir.setAttribute('aria-disabled', 'true');
     seguir.textContent = 'Enviando…';
     let deuErro = false;
-    try { await aoEnviar?.(dados); } catch { deuErro = true; }
+    try { await aoEnviar(dados); } catch { deuErro = true; }
     enviando = false;
     seguir.removeAttribute('aria-disabled');
     seguir.textContent = textoFinal;

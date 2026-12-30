@@ -1,10 +1,13 @@
-// Lê a ficha de cada efeito, gera catalogo.json e as tabelas do README.
+// Lê a ficha de cada efeito, gera catalogo.json e as tabelas do README dos efeitos.
 // Uso: node gerar-catalogo.mjs [--conferir]   (--conferir não grava, só aponta problemas)
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const RAIZ = join(AQUI, '..', '..', 'skills', 'design', 'visual-reference-library', 'efeitos');
+/* Caminho da skill num projeto vinculado, usado nos pedidos prontos. */
+const INSTALADO = '.dev-team-agents/skills/design/visual-reference-library/efeitos';
 const FAMILIAS = {
   chegada: 'Apresentar algo pela primeira vez',
   gesto: 'Responder ao ponteiro, ao toque ou ao teclado',
@@ -41,7 +44,7 @@ const efeitos = Object.keys(FAMILIAS).flatMap((familia) => readdirSync(join(RAIZ
   /* Parâmetro documentado precisa existir no código que será copiado. */
   const codigo = html.slice(html.indexOf('id="efeito-css"'));
   for (const p of Object.keys(ficha.parametros)) if (!new RegExp(`(?<![\\w-])${p}(?![\\w-])`).test(codigo) && !codigo.includes(`dataset.${p.replace('data-', '')}`)) erro(`parâmetro ${p} não existe no código`);
-  const prompt = `Aplique o efeito "${ficha.nome}" (acervo-referencias/efeitos/${arquivo}) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga acervo-referencias/efeitos/prompts/aplicar.md. Ajustes disponíveis: ${Object.entries(ficha.parametros).map(([k, v]) => `${k} (${v})`).join('; ')}. Pronto quando: ${ficha.aceite}`;
+  const prompt = `Aplique o efeito "${ficha.nome}" (${INSTALADO}/${arquivo}) em [ARQUIVO E SEÇÃO], com o conteúdo real de [ONDE ESTÁ]. Siga ${INSTALADO}/prompts/aplicar.md. Ajustes disponíveis: ${Object.entries(ficha.parametros).map(([k, v]) => `${k} (${v})`).join('; ')}. Pronto quando: ${ficha.aceite}`;
   return { ...ficha, arquivo, prompt };
 }));
 if (new Set(efeitos.map((e) => e.id)).size !== efeitos.length) problemas.push('há ids repetidos');
@@ -49,7 +52,9 @@ if (new Set(efeitos.map((e) => e.nome)).size !== efeitos.length) problemas.push(
 
 const tabelas = Object.entries(FAMILIAS).map(([f, titulo]) => [`### ${titulo} (\`${f}/\`)`, '', '| Efeito | O que faz | Aciona | Custo | Evite |', '|---|---|---|---|---|',
   ...efeitos.filter((e) => e.familia === f).map((e) => `| [${e.nome}](${e.arquivo}) | ${e.resumo} | ${e.gatilho} | ${e.custo} | ${e.quando_evitar} |`)].join('\n')).join('\n\n');
-const saidas = { 'catalogo.json': `${JSON.stringify({ versao: 2, total: efeitos.length, familias: FAMILIAS, efeitos }, null, 2)}\n` };
+/* Chaves relativas a RAIZ; o catálogo fica ao lado desta ferramenta. */
+const CATALOGO = relative(RAIZ, join(AQUI, 'catalogo.json'));
+const saidas = { [CATALOGO]: `${JSON.stringify({ versao: 2, total: efeitos.length, familias: FAMILIAS, efeitos }, null, 2)}\n` };
 const guia = ler(join(RAIZ, 'README.md')), marcas = /(<!-- tabelas -->)[\s\S]*?(<!-- \/tabelas -->)/;
 if (!marcas.test(guia)) problemas.push('README.md: faltam as marcas das tabelas');
 saidas['README.md'] = guia.replace(marcas, (_, a, b) => `${a}\n${tabelas}\n${b}`);
@@ -64,7 +69,7 @@ const conferir = process.argv.includes('--conferir');
 for (const [nome, texto] of Object.entries(saidas)) {
   const caminho = join(RAIZ, nome);
   if ((existsSync(caminho) ? ler(caminho) : '') === texto) continue;
-  if (conferir) problemas.push(`${nome}: desatualizado, rode gerar-catalogo.mjs`);
+  if (conferir) problemas.push(`${basename(nome)}: desatualizado, rode gerar-catalogo.mjs`);
   else writeFileSync(caminho, texto);
 }
 problemas.forEach((p) => console.log(p));

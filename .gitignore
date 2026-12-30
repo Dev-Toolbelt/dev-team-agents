@@ -47,5 +47,8 @@ infra/.temp/
 /.opencode/skills/dev-team-agents
 
 # Reference library: third-party thumbnails and raw collected data stay local
+skills/design/visual-reference-library/**/miniaturas/
+skills/design/visual-reference-library/_coleta/
+# The library's former folder, so files left there on a contributor's machine stay ignored.
 acervo-referencias/**/miniaturas/
 acervo-referencias/_coleta/

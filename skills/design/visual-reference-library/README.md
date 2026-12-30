@@ -1,15 +1,14 @@
 # Acervo de referências visuais
 
-800 referências de sites animados, 3D, premium e de luxo para 20 segmentos de negócio: 10 por segmento em cada um de 4 sites, sem links repetidos. Servem para inspirar direção visual, não para copiar.
+800 referências de sites animados, 3D, premium e de luxo para 20 segmentos de negócio: 10 por segmento em cada um de 4 sites, sem links repetidos. Servem para inspirar direção visual, não para copiar. Os efeitos de animação próprios ficam em [`efeitos/`](efeitos/README.md), com guia separado.
 
 Coleta em 29/12/2026, validação em 30/12/2026.
 
 ## Como usar
 
-1. Abra o segmento na tabela abaixo. O número é a quantidade de referências **diretas** entre as 10 do arquivo, e leva ao arquivo.
-2. Leia **O que aproveitar**: a nota diz qual ideia levar, e não só que a peça é bonita.
-3. Faltou opção direta? As **transferíveis** são de outra área, com o motivo de servirem ao segmento.
-4. Abra o link antes de decidir. A miniatura mostra um só momento da página.
+O que carregar, quanto ler, como usar uma referência e como tratar o material de terceiros estão em [SKILL.md](SKILL.md) (§ Read Budget, § Using a Reference e § Rights and Untrusted Data). Na tabela abaixo, o número é a quantidade de referências **diretas** entre as 10 do arquivo, e leva ao arquivo.
+
+As miniaturas citadas nos arquivos não são distribuídas: a imagem não aparece, e isso não é defeito.
 
 | Campo | O que significa |
 |---|---|
@@ -76,12 +75,4 @@ Itens para trocar quando o Pinterest puder ser acessado de novo:
 
 ## Direitos
 
-Projetos, nomes e imagens são dos seus autores. O acervo guarda link, crédito e uma miniatura para consulta, sem licença de uso. A licença deste repositório não cobre esse material. Não reutilize imagem, texto ou layout de uma referência.
-
-## Organização
-
-- `<NN-segmento>/<site>.md`: as 10 referências do site.
-- `<NN-segmento>/miniaturas/`: imagens locais, fora do Git. Em outro computador, elas não aparecem.
-- `_coleta/`: dados brutos da coleta, locais e fora do Git.
-- [`efeitos/`](efeitos/README.md): efeitos de animação próprios, com guia separado.
-- [`paginas/`](paginas/moveis-planejados/index.html): página de demonstração com empresa fictícia, que junta cinco efeitos.
+Projetos, nomes e imagens são dos seus autores. O acervo guarda link e crédito para consulta, sem licença de uso. A licença deste repositório cobre os nossos efeitos e textos, não a obra apontada pelos links. Não reutilize imagem, texto ou layout de uma referência.

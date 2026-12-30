@@ -14,11 +14,11 @@
   "gatilho": "toque, controle",
   "resumo": "O formulário vira três folhas que passam para a frente ou para trás conforme a pessoa avança.",
   "objetivo": ["tornar um cadastro longo mais leve", "mostrar em que ponto a pessoa está"],
-  "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros.",
+  "quando_usar": "Em pedidos de 6 a 12 campos que se dividem em assuntos claros. Dados de saúde ou outros dados sensíveis exigem o aviso de privacidade do cliente e base legal; sem isso, retire o campo do motivo.",
   "quando_evitar": "Com menos de 5 campos: uma folha só é mais rápida.",
   "parametros": {
     "duracao": "tempo da passagem em ms, 280 a 500; padrão 380",
-    "aoEnviar": "função que recebe os dados no fim"
+    "aoEnviar": "função obrigatória que envia os dados no fim e rejeita se falhar"
   },
   "acessibilidade": "Sem JavaScript é um formulário comum. O foco vai ao título de cada etapa e os erros ficam ligados ao campo.",
   "custo": "baixo",
@@ -172,7 +172,8 @@ function dividirEmEtapas(form, { duracao = 380, aoEnviar, mensagem = () => 'Rece
     seguir.setAttribute('aria-disabled', 'true');
     seguir.textContent = 'Enviando…';
     let deuErro = false;
-    try { await aoEnviar?.(dados); } catch { deuErro = true; }
+    /* Sem aoEnviar nada é enviado: a chamada lança e a pessoa vê o erro, com os dados mantidos. */
+    try { await aoEnviar(dados); } catch { deuErro = true; }
     enviando = false;
     seguir.removeAttribute('aria-disabled');
     seguir.textContent = textoFinal;
@@ -222,7 +223,8 @@ function dividirEmEtapas(form, { duracao = 380, aoEnviar, mensagem = () => 'Rece
 </script>
 <script id="uso">
 window.parar = dividirEmEtapas(document.querySelector('.etapas'), {
-  /* No site real, passe também aoEnviar: (dados) => fetch(...) e rejeite se a resposta falhar. */
+  /* Exemplo que não envia nada. No site real: fetch(...) e rejeite se a resposta falhar. */
+  aoEnviar: async () => {},
   mensagem: ({ nome, turno }) => `Pedido anotado, ${nome.trim().split(' ')[0]}. Ligaremos no período da ${turno} para confirmar. Exemplo: nada foi enviado.`,
 });
 </script>

@@ -4,7 +4,9 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), RAIZ = join(AQUI, '..');
+const AQUI = dirname(fileURLToPath(import.meta.url));
+/* Os efeitos são distribuídos na skill; as ferramentas ficam fora do pacote. */
+const RAIZ = join(AQUI, '..', '..', 'skills', 'design', 'visual-reference-library', 'efeitos');
 const ler = (c) => readFileSync(c, 'utf8').replaceAll('\r\n', '\n');
 const bloco = /\/\* @auxiliar (\w+) \*\/\n([\s\S]*?)\/\* @fim \*\//g;
 const fonte = new Map([...ler(join(AQUI, 'auxiliares.js')).matchAll(bloco)].map((m) => [m[1], m[0]]));
