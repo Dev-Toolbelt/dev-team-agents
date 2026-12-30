@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,16 @@ from pathlib import Path
 from . import paths
 from .errors import ConflictError, EnvError, UsageError
 from .lock import store_lock
+
+
+def cli_version():
+    """The installer stamps this file beside the Python package; source trees do not."""
+    stamp = Path(__file__).resolve().parent.parent / "cli-version.json"
+    try:
+        value = json.loads(stamp.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and parse_semver(value) is not None else None
 
 #: Trees copied into ``core/versions/<v>/``. Everything an agent, command or
 #: script needs at runtime, and nothing that only matters in the repository.

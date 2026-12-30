@@ -18,7 +18,7 @@ DOCS_ROOT_SH="$(dirname "${BASH_SOURCE[0]}")/../../lib/docs-root.sh"
 [ -f "$DOCS_ROOT_SH" ] || exit 0
 # shellcheck source=scripts/lib/docs-root.sh
 . "$DOCS_ROOT_SH"
-DOCS_ROOT="$(devteam_docs_root "$REPO_ROOT")"
+DOCS_ROOT="$(devteam_docs_root "$REPO_ROOT")" || exit 0
 [ -d "$REPO_ROOT/$DOCS_ROOT" ] || exit 0
 DOCS_ROOT_RE="$(devteam_regex_escape "$DOCS_ROOT")"
 

@@ -34,7 +34,8 @@ if ! grep -qE "(^|/)docs/$SPEC_LAYER_RE" <<<"$TOUCHED"; then
     DOCS_ROOT_SH="$LIB_DIR/../../lib/docs-root.sh"
     # shellcheck source=scripts/lib/docs-root.sh
     [ -f "$DOCS_ROOT_SH" ] && . "$DOCS_ROOT_SH" 2>/dev/null || exit 0
-    WRITE_ROOT_RE="$(devteam_regex_escape "$(devteam_docs_root "$REPO_ROOT")")"
+    WRITE_ROOT="$(devteam_docs_root "$REPO_ROOT")" || exit 0
+    WRITE_ROOT_RE="$(devteam_regex_escape "$WRITE_ROOT")"
     grep -qE "^$WRITE_ROOT_RE/$SPEC_LAYER_RE" <<<"$TOUCHED" || exit 0
 fi
 

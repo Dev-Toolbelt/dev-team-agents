@@ -812,27 +812,50 @@ def _bare_pass(match):
 
 
 _KEYWORD = r"(?:[A-Za-z0-9]+[-_]){0,4}(?:api[-_]?key|access[-_]key|private[-_]key|secret[-_]key|secret|token|password|passwd|pwd|pass|senha|credentials?)(?:[-_][A-Za-z0-9]+){0,4}"
-#: ``(pattern, replacement)``, applied in order. Shapes of real credentials, then a value after a
+#: Names whose value is a secret whatever it looks like: ``_KEYWORD`` and the ones its separators miss.
+_NAMED = r"(?:passphrase|_authToken|_auth|AccountKey|SharedAccessKey|" + _KEYWORD + r")"
+#: camelCase names (``accessToken``, ``dbPassword``). Matched with case, so ``maxTokens`` or ``secretary`` stay
+#: readable; the bounded prefix starts after a non-alphanumeric, which keeps a long run linear.
+_CAMEL = r"(?<![A-Za-z0-9])[A-Za-z0-9]{0,64}[a-z0-9](?:Token|Password|Passwd|Pwd|Secret|ApiKey|AccessKey|SecretKey|PrivateKey|Passphrase)(?![A-Za-z0-9])"
+_KEY_MARK = r"PRIVATE KEY(?: BLOCK)?-----"
+#: ``(pattern, replacement)``, applied in order. The app keeps the same list (``app/src/main/redact.ts``),
+#: and both run ``tests/fixtures/redaction-samples.json``. Shapes of real credentials, then a value after a
 #: secret-named key (``NAME=v``, ``"name": "v"``, ``NAME v`` for an env-style name, ``password is v``),
 #: then any long mixed token. A path is never one token (``/`` and ``.`` end it), and a 40-hex git
 #: commit id is not a secret.
 _SECRET_PATTERNS = (
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[redacted]"),
-    (re.compile(r"(?i)\bBearer\s+\S+"), "Bearer [redacted]"),
-    (re.compile(r"(?i)\b(Authorization\s*:\s*)(Basic|Token)\s+\S+"), r"\1\2 [redacted]"),
+    (re.compile(r"-----BEGIN [A-Z ]*" + _KEY_MARK + r".*?(?:-----END [A-Z ]*" + _KEY_MARK + r"|\Z)", re.S), "[redacted]"),
+    # An END with no BEGIN: the start of the key was cut off, so everything before it is the key.
+    (re.compile(r"\A.*?-----END [A-Z ]*" + _KEY_MARK, re.S), "[redacted]"),
+    (re.compile(r"(?i)(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api/webhooks|[A-Za-z0-9-]{1,63}\.webhook\.office\.com/webhookb2)/)(?!\[redacted\])[^\s\"']+"), r"\1[redacted]"),
+    # The whole value under any scheme, quoted name or not; a `key="value"` parameter goes with it.
+    (re.compile(r"(?i)\b(Authorization(?:\\?[\"'])?\s*[:=]\s*(?:\\?[\"'])?(?:(?:Bearer|Basic|Token)\s+)?)(?!\s|(?:(?:Bearer|Basic|Token)\s+)?\[redacted\])(?:=\\\"(?:(?!\\\")[^\r\n])*\\\"|=\"[^\"\r\n]*\"|[^\r\n\"'\\])+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\bBearer\s+(?!\[redacted\])\S+"), "Bearer [redacted]"),
     (re.compile(r"(?i)\b((?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?\s-p)(?=\S)[^\s\"',;]+"), r"\1[redacted]"),
-    (re.compile(r"://[^\s/:@]+:[^\s/@]+@"), "://[redacted]@"),
+    # A password holding `/`, `?` or `#`: everything up to the last `@`. A number after the colon is a port,
+    # so `host:8080/@scope` is left alone.
+    (re.compile(r"://[^\s\"'/?#:@\[]*:(?!\d{1,5}(?:[/?#\s\"']|$))[^\s\"'/?#@]*[/?#][^\s\"']{0,500}@"), "://[redacted]@"),
+    # Userinfo in the authority (a token alone, `:password`, a password holding `@`). A later `@` in the
+    # path or query is not reached.
+    (re.compile(r"://(?!\[redacted\]@)[^\s\"'/?#]*@"), "://[redacted]@"),
+    (re.compile(r"(?i)([?&](?:sig|signature|x-amz-signature)=)(?!\[redacted\])[^&\s\"'#]+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(ConvertTo-SecureString(?:\s+-[A-Za-z]+)*\s+)(?!-|\[redacted\])(?:\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s\"';|]+)"), r"\1[redacted]"),
     (re.compile(r"\b(?:sk|pk|rk)[-_](?:live_|test_|proj-)?[A-Za-z0-9_-]{8,}"), "[redacted]"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[abprs])[-_][A-Za-z0-9_-]{8,}"), "[redacted]"),
     (re.compile(r"\bhf_[A-Za-z0-9]{30,}"), "[redacted]"),
     (re.compile(r"\bAKIA[0-9A-Z]{12,}\b"), "[redacted]"),
     (re.compile(r"\bAIza[A-Za-z0-9_-]{30,}"), "[redacted]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)?"), "[redacted]"),
-    (re.compile(r"(?i)\b(" + _KEYWORD + r")([\"']?\s*[=:]\s*[\"']?)[^\s\"',;]+"), r"\1\2[redacted]"),
+    # A quoted value goes whole, spaces and all, also between escaped quotes (`\"` to the next `\"`); one never
+    # closed goes to the end of its line.
+    (re.compile(r"(?i)\b(" + _NAMED + r")((?:\\?[\"'])?\s*[=:]\s*)(\\?[\"'])(?!\[redacted\])(?:(?!\3)(?:\\.|[^\\\r\n]))+(?:\3)?"), r"\1\2\3[redacted]\3"),
+    (re.compile(r"(?i)\b(" + _NAMED + r")((?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?)(?:(?!\\[\"'])[^\s\"',;])+"), r"\1\2[redacted]"),
+    (re.compile(r"(" + _CAMEL + r")((?:\\?[\"'])?\s*[=:]\s*)(\\?[\"'])(?!\[redacted\])(?:(?!\3)(?:\\.|[^\\\r\n]))+(?:\3)?"), r"\1\2\3[redacted]\3"),
+    (re.compile(r"(" + _CAMEL + r")((?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?)(?:(?!\\[\"'])[^\s\"',;])+"), r"\1\2[redacted]"),
     (re.compile(r"\b((?:[A-Z0-9]+_)+(?:KEY|TOKEN|SECRET|PASSWORD|PASS|PWD)(?:_[A-Z0-9]+)*|[a-z0-9]+(?:_[a-z0-9]+)*_(?:key|token|secret|password))\s+(?![=:])[^\s\"',;]+"), r"\1 [redacted]"),
     (re.compile(r"(?i)\b(password|passwd|senha)\s+(is|é|eh)\s+\S+"), r"\1 \2 [redacted]"),
     (re.compile(r"(?i)\b(pass|pwd)(\s+(?:is|é|eh)\s+)(\S+)"), _bare_pass),
-    (re.compile(r"\b([A-Z][A-Z0-9_]*?(?:_(?:PASS|PASSWORD|SECRET|TOKEN|PWD)|(?<![A-Z0-9])PASS|PASSWORD|SECRET|TOKEN|PWD))(=[\"']?)[^\s\"',;]+"), r"\1\2[redacted]"),
+    (re.compile(r"\b([A-Z][A-Z0-9_]*?(?:_(?:PASS|PASSWORD|SECRET|TOKEN|PWD)|(?<![A-Z0-9])PASS|PASSWORD|SECRET|TOKEN|PWD))(=[\"']?)(?:(?!\\[\"'])[^\s\"',;])+"), r"\1\2[redacted]"),
     (re.compile(r"(?i)\b(curl\b[^\n]{0,200}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']*:)[^\s\"']+"), r"\1[redacted]"),
     # A secret given to a command as a flag's value, a `gh secret set` body, a password piped to
     # `sudo -S`, and an env-style `…_KEY=value`: shapes that matter once a command line is shown.

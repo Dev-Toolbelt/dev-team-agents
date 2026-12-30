@@ -305,6 +305,22 @@ def is_link(path):
     return os.path.islink(str(path)) or is_junction(path)
 
 
+def has_git_entry(folder, ceiling=None):
+    """Whether ``folder`` or a parent holds a ``.git`` file or folder, stopping before ``ceiling``.
+
+    Asked of the disk, not of git: git says "not a git repository" also for one it refuses to open
+    (``safe.directory``), and says nothing at all when it is missing.
+    """
+    start = Path(os.path.realpath(str(folder)))
+    stop = os.path.normcase(os.path.realpath(str(ceiling))) if ceiling else None
+    for each in (start, *start.parents):
+        if os.path.normcase(str(each)) == stop:
+            return False
+        if os.path.lexists(str(each / ".git")):
+            return True
+    return False
+
+
 def read_link(path):
     """The target of a symlink or a junction (``os.readlink`` reads both on Windows), without the
     ``\\\\?\\`` prefix Windows stores an absolute target with, so it reads as the path it was made from."""
