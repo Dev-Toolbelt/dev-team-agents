@@ -1,5 +1,6 @@
 import { FileText } from 'lucide-react';
 
+import { useScopedId } from '../navigation/tabScope.js';
 import { useToolsCopy } from './copy.js';
 
 /**
@@ -7,11 +8,12 @@ import { useToolsCopy } from './copy.js';
  * title says so. The paths are project-relative text from the CLI, drawn as text.
  */
 export function WrittenFiles({ files }: { files: readonly string[] | undefined }) {
+  const headingId = useScopedId()('tool-written-heading');
   const COPY = useToolsCopy();
   if (files === undefined || files.length === 0) return null;
   return (
-    <section aria-labelledby="tool-written-heading" className="space-y-2 rounded-md border p-3">
-      <h3 id="tool-written-heading" className="text-sm font-medium">
+    <section aria-labelledby={headingId} className="space-y-2 rounded-md border p-3">
+      <h3 id={headingId} className="text-sm font-medium">
         {COPY.run.written.title}
       </h3>
       <p className="text-sm text-muted-foreground">{COPY.run.written.body}</p>

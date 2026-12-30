@@ -22,10 +22,13 @@ export function Shell({
   environment,
   initialState,
   request = null,
+  extra = null,
 }: {
   environment: EnvironmentReport;
   initialState?: NavigationState;
   request?: ProjectRequest | null;
+  /** What the app draws beside the shell and a test needs, the run panel among it. */
+  extra?: ReactNode;
 }) {
   const [asked, setAsked] = useState<ProjectRequest | null>(request);
   const [seen, setSeen] = useState<ProjectRequest | null>(request);
@@ -45,6 +48,7 @@ export function Shell({
             onIntent={() => undefined}
           />
           <RunsToaster />
+          {extra}
         </WorkspaceRuns>
       </WorkspaceProvider>
     </AccountProvider>

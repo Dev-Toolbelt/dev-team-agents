@@ -87,7 +87,6 @@ export function RunScreen({
   folderGone = false,
   provider,
   onMinimize,
-  onBack,
   onResumed,
   onRunAgain,
   onResume,
@@ -109,8 +108,6 @@ export function RunScreen({
   provider: string | null;
   /** A live run only: back to the screen the user came from, the run keeps going. */
   onMinimize: (() => void) | undefined;
-  /** Back to the Execuções list. */
-  onBack: () => void;
   onResumed: (snapshot: WorkflowSnapshot) => void;
   /** A tool run starts over from an intake filled in with the same files; a Static site run resumes instead. */
   onRunAgain?: (() => void) | undefined;
@@ -261,7 +258,6 @@ export function RunScreen({
   return (
     <RunRefContext.Provider value={past?.runId}>
       <PageLayout
-        back={running ? undefined : { to: t('runs.detail.back'), onBack }}
         trail={[{ label: title }]}
         headingRef={headingRef}
         stickyHeader={live}
@@ -287,9 +283,6 @@ export function RunScreen({
                     </Button>
                   </Hint>
                 )}
-                <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-                  {t('runs.detail.back')}
-                </Button>
               </>
             ) : null}
             {live ? (

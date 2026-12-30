@@ -136,7 +136,7 @@ describe('the first-run wizard [spec:app-interface-translation#S1]', () => {
 });
 
 describe('the new-project intake and its mode choice [spec:app-interface-translation#S1]', () => {
-  const props = { definition: workflowDefinition(), onBack: vi.fn(), onStarted: vi.fn(), onOpenIntegrations: vi.fn() };
+  const props = { definition: workflowDefinition(), onStarted: vi.fn(), onOpenIntegrations: vi.fn() };
 
   it('shows Portuguese when the language is pt-BR', () => {
     installBridge(intakeBridge(githubMissing));

@@ -178,7 +178,7 @@ describe('a failed run', () => {
   const show = (repair: boolean) => {
     bridge(() => Promise.resolve(ok(report('repaired'))));
     render(
-      <RunScreen snapshot={snapshot(repair)} definition={definition} projectName="acme" projectId="p1" record={null} provider={null} onMinimize={undefined} onBack={noop} onResumed={noop} onRunAgain={noop} />,
+      <RunScreen snapshot={snapshot(repair)} definition={definition} projectName="acme" projectId="p1" record={null} provider={null} onMinimize={undefined} onResumed={noop} onRunAgain={noop} />,
     );
   };
 

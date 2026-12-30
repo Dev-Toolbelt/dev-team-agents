@@ -175,7 +175,8 @@ for. Each figure is clamped to the work area, so a small display still gets a wi
 ## Navigation (ADR-0124)
 
 The window has a sidebar on the left and one strip of tabs on top. There is no menu button and
-no tab bar inside a project. A tab is **All projects**, one project, or one global section.
+no tab bar inside a project. A tab is **All projects**, one project, one global section, one tool
+or Static site form, or one run.
 
 ### Sidebar and scopes
 
@@ -202,14 +203,27 @@ no tab bar inside a project. A tab is **All projects**, one project, or one glob
 - A new project tab opens on **Metrics**. The same applies to a tab that changes project. Showing a
   tab that is already open keeps its section.
 - The **+** button opens the project picker. The bell sits at the right end of the strip.
-- The app keeps at most 50 project tabs; section tabs do not count. A new tab past that limit is
-  refused with a message.
+- The app keeps at most 50 project, tool and run tabs together; section tabs do not count. A new tab
+  past that limit is refused with a message.
 - A dot marks a tab with unsaved edits. Changing section keeps the edits. Closing or reloading the
   tab, or changing its project, asks first. A running action in the tab also makes the app ask
   first. Leaving does not stop the action; it keeps running in the background.
 - When a project is unbound, its tabs close and a message says so. If one of them was on show,
   **All projects** opens. A failed project list closes no tab. A bound project whose folder is missing
   keeps its tab.
+
+### Tool and run tabs
+
+- Opening a tool, or the Static site form, opens it in its own tab, one per tool. Opening it again
+  shows that tab. Every run also opens in its own tab, one per run, from the Runs list, the run
+  panel, a notification or a project. **Runs** itself always shows the list.
+- **Start** turns the form's tab into the run's tab, in the same place. A run queued for a busy
+  project closes the form's tab and shows its card in the run panel.
+- A run's tab shows the run's name, the tool's icon and its state. Closing it never stops the run.
+  **Minimize** closes it, returns to where the run was opened from and opens the panel.
+- Closing a form that holds files, options or answers, or whose check or start is in flight, asks
+  first and discards it. **Run again** on an open form that holds something asks before filling it.
+- These tabs are not restored after a restart and have no tab menu.
 
 ### Tab menu and pinned tabs
 

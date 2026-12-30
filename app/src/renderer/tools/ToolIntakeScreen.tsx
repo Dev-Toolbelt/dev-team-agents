@@ -41,6 +41,7 @@ import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
 import { derivedProjectIconColor } from '../../shared/projectIcons.js';
 import { basename, disambiguatedNames } from '../boardModel.js';
 import { ProjectIcon } from '../navigation/ProjectIcon.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { ProjectPicker, type ProjectEntry } from '../navigation/ProjectPicker.js';
 import { useOptionalProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
@@ -81,9 +82,15 @@ interface ToolIntakeProps {
   initialProjectId?: string | undefined;
   initialProvider?: Provider | undefined;
   prefill?: IntakePrefill | null | undefined;
-  onBack: () => void;
   onStarted: (snapshot: WorkflowSnapshot, provider: Provider) => void;
   onQueued?: ((entry: WorkflowQueueEntry) => void) | undefined;
+  onHeldChange?: ((hold: IntakeHold) => void) | undefined;
+}
+
+/** What closing an intake would lose (files, options, answers) or interrupt (the pre-run check, a start). */
+export interface IntakeHold {
+  readonly dirty: boolean;
+  readonly busy: 'check' | 'start' | null;
 }
 
 function ToolIntake({
@@ -93,10 +100,11 @@ function ToolIntake({
   initialProjectId,
   initialProvider,
   prefill,
-  onBack,
   onStarted,
   onQueued,
+  onHeldChange,
 }: ToolIntakeProps) {
+  const scopedId = useScopedId();
   const COPY = useCopy();
   const TOOLS = useToolsCopy();
   const t = useT();
@@ -119,6 +127,12 @@ function ToolIntake({
       },
   );
   const [label, setLabel] = useState(saved?.label ?? '');
+  // Set by what the user does, never by what the screen fills in on its own (the AI tool, the offered project).
+  const [dirty, setDirty] = useState(saved?.dirty ?? false);
+  function edit(change: (previous: ToolDraft) => ToolDraft) {
+    setDirty(true);
+    setDraft(change);
+  }
   // Files of an earlier run that are no longer where they were: Start waits until each is removed (S43).
   const [missing, setMissing] = useState<readonly string[]>(() => (prefill == null ? [] : prefill.answer.files.filter((file) => file.missing).map((file) => file.name)));
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
@@ -208,8 +222,8 @@ function ToolIntake({
   // The draft stays for this session, per tool, until the run starts or queues.
   const dropDraft = useRef(false);
   useEffect(() => {
-    if (!dropDraft.current) drafts.setDraft(definition.name, { draft, label } satisfies SavedDraft);
-  }, [draft, label]);
+    if (!dropDraft.current) drafts.setDraft(definition.name, { draft, label, dirty } satisfies SavedDraft);
+  }, [draft, label, dirty]);
 
   // The settings are folded away while they are fine. One that blocks Start opens them, once, as it starts
   // to block: the reader can close them again afterwards.
@@ -307,6 +321,7 @@ function ToolIntake({
       const choice = await window.devteam.chooseWorkflowFolder();
       if (choice.chosen) {
         offerSeq.current += 1;
+        setDirty(true);
         changePath(choice.path);
       }
     } catch (error) {
@@ -320,6 +335,10 @@ function ToolIntake({
   const [clarify, clarifyDispatch] = useReducer(clarifyReducer, undefined, () => initialClarifyState(null, prefill?.answer.clarification ?? []));
   const checkingNow = offersCheck && isChecking(clarify);
   const locked = starting || checkingNow;
+  const busyWith = starting ? 'start' : checkingNow ? 'check' : null;
+  useEffect(() => {
+    onHeldChange?.({ dirty, busy: busyWith });
+  }, [dirty, busyWith, onHeldChange]);
   const [activity, setActivity] = useState<string | null>(null);
   const checkSeq = useRef(0);
   const checkIdRef = useRef<string | null>(null);
@@ -502,7 +521,6 @@ function ToolIntake({
   const shownProject = picked?.name ?? projectName;
   return (
     <PageLayout
-      back={{ to: COPY.intake.back, onBack }}
       trail={[{ label: TOOLS.intake.title(definition.title), icon: <Icon className="size-5 shrink-0" aria-hidden="true" /> }]}
       headingRef={headingRef}
       description={definition.description ?? TOOLS.intake.intro}
@@ -515,7 +533,7 @@ function ToolIntake({
             workflow={definition.name}
             input={input}
             files={draft.inputs[input.key] ?? []}
-            onChange={(files) => setDraft((previous) => ({ ...previous, inputs: { ...previous.inputs, [input.key]: files } }))}
+            onChange={(files) => edit((previous) => ({ ...previous, inputs: { ...previous.inputs, [input.key]: files } }))}
             view={inputViews[index] ?? { state: 'empty', problems: [] }}
             onRecheck={preflight.recheck}
             checking={preflight.checking}
@@ -556,7 +574,10 @@ function ToolIntake({
           placeholder={defaultLabel}
           disabled={locked}
           aria-describedby={labelHintId}
-          onChange={(event) => setLabel(cleanLabel(event.target.value))}
+          onChange={(event) => {
+            setDirty(true);
+            setLabel(cleanLabel(event.target.value));
+          }}
         />
         <p id={labelHintId} className="text-xs text-muted-foreground">
           {t('runs.intake.helper')}
@@ -571,8 +592,14 @@ function ToolIntake({
           disabled={starting}
           notReady={!startable}
           onDownloadLog={failedLog === undefined ? undefined : () => void saveCheckLog(t, failedLog)}
-          onEdit={(id, text) => clarifyDispatch({ type: 'edit', id, text })}
-          onUseRecommendation={(id) => clarifyDispatch({ type: 'useRecommendation', id })}
+          onEdit={(id, text) => {
+            setDirty(true);
+            clarifyDispatch({ type: 'edit', id, text });
+          }}
+          onUseRecommendation={(id) => {
+            setDirty(true);
+            clarifyDispatch({ type: 'useRecommendation', id });
+          }}
           onCheckAgain={() => void runCheck()}
           onRunAnyway={startAnyway}
           onCancel={cancelCheck}
@@ -612,8 +639,8 @@ function ToolIntake({
           <ChevronDown className={cn('ml-auto size-4 shrink-0 motion-safe:transition-transform', settingsOpen && 'rotate-180')} aria-hidden="true" />
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-5 px-3 pb-3">
-          <section aria-labelledby="tool-project-heading" className="space-y-4 rounded-md border p-3">
-            <SectionTitle id="tool-project-heading" icon="folder" state={project.state}>
+          <section aria-labelledby={scopedId('tool-project-heading')} className="space-y-4 rounded-md border p-3">
+            <SectionTitle id={scopedId('tool-project-heading')} icon="folder" state={project.state}>
               {TOOLS.intake.sections.project}
             </SectionTitle>
             <div className="space-y-2">
@@ -624,13 +651,13 @@ function ToolIntake({
                 aria-labelledby={destinationId}
                 value={draft.destination}
                 disabled={locked}
-                onValueChange={(next) => setDraft((previous) => ({ ...previous, destination: next === 'project' ? 'project' : 'standalone' }))}
+                onValueChange={(next) => edit((previous) => ({ ...previous, destination: next === 'project' ? 'project' : 'standalone' }))}
                 className="flex flex-wrap items-center gap-4"
               >
                 {(['standalone', 'project'] as const).map((value) => (
                   <div key={value} className="flex items-center gap-2">
-                    <RadioGroupItem id={`tool-destination-${value}`} value={value} />
-                    <Label htmlFor={`tool-destination-${value}`}>{TOOLS.intake.destination[value]}</Label>
+                    <RadioGroupItem id={scopedId(`tool-destination-${value}`)} value={value} />
+                    <Label htmlFor={scopedId(`tool-destination-${value}`)}>{TOOLS.intake.destination[value]}</Label>
                   </div>
                 ))}
               </RadioGroup>
@@ -650,6 +677,7 @@ function ToolIntake({
                       const entry = projectEntries.find((each) => each.id === id);
                       if (entry === undefined) return;
                       refocusProject.current = true;
+                      setDirty(true);
                       void pickBound(entry.path);
                     }}
                     trigger={
@@ -686,8 +714,8 @@ function ToolIntake({
             <SectionProblems problems={project.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
           </section>
 
-          <section aria-labelledby="tool-provider-heading" className="space-y-4 rounded-md border p-3">
-            <SectionTitle id="tool-provider-heading" icon="tool" state={tool.state}>
+          <section aria-labelledby={scopedId('tool-provider-heading')} className="space-y-4 rounded-md border p-3">
+            <SectionTitle id={scopedId('tool-provider-heading')} icon="tool" state={tool.state}>
               {TOOLS.intake.sections.tool}
             </SectionTitle>
             <div className="space-y-2">
@@ -698,7 +726,7 @@ function ToolIntake({
                 detect={detect}
                 onRetry={() => setDetectAttempt((attempt) => attempt + 1)}
                 value={draft.provider}
-                onChange={(provider) => setDraft((previous) => ({ ...previous, provider }))}
+                onChange={(provider) => edit((previous) => ({ ...previous, provider }))}
                 disabled={locked}
               />
             </div>
@@ -706,8 +734,8 @@ function ToolIntake({
           </section>
 
           {optionView !== null ? (
-            <section aria-labelledby="tool-options-heading" className="space-y-4 rounded-md border p-3">
-              <SectionTitle id="tool-options-heading" icon="options" state={optionView.state}>
+            <section aria-labelledby={scopedId('tool-options-heading')} className="space-y-4 rounded-md border p-3">
+              <SectionTitle id={scopedId('tool-options-heading')} icon="options" state={optionView.state}>
                 {COPY.intake.sections.options}
               </SectionTitle>
               <p className="text-sm text-muted-foreground">{COPY.intake.options.hint}</p>
@@ -715,19 +743,19 @@ function ToolIntake({
                 <div key={option.key} className="space-y-2">
                   {/* The label and each choice are the CLI's own text, drawn as text. */}
                   <Label asChild>
-                    <h4 id={'tool-option-' + option.key}>{option.label}</h4>
+                    <h4 id={scopedId('tool-option-' + option.key)}>{option.label}</h4>
                   </Label>
                   <RadioGroup
-                    aria-labelledby={'tool-option-' + option.key}
+                    aria-labelledby={scopedId('tool-option-' + option.key)}
                     value={chosenOptions[option.key] ?? option.default}
                     disabled={locked}
-                    onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
+                    onValueChange={(next) => edit((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
                     className="flex flex-wrap items-center gap-4"
                   >
                     {option.choices.map((choice) => (
                       <div key={choice.value} className="flex items-center gap-2">
-                        <RadioGroupItem id={['tool-option', option.key, choice.value].join('-')} value={choice.value} />
-                        <Label htmlFor={['tool-option', option.key, choice.value].join('-')}>{choice.label}</Label>
+                        <RadioGroupItem id={scopedId(['tool-option', option.key, choice.value].join('-'))} value={choice.value} />
+                        <Label htmlFor={scopedId(['tool-option', option.key, choice.value].join('-'))}>{choice.label}</Label>
                       </div>
                     ))}
                   </RadioGroup>
@@ -792,10 +820,11 @@ function localizedChecks(checks: readonly WorkflowCheck[] | null, destination: C
   return checks === null ? null : checks.map((check) => localizeToolCheck(check, checks, destination, t));
 }
 
-/** What this session keeps of an intake that was minimized: its choices and the run name. */
+/** What this session keeps of an intake that is drawn again before its tab closes: its choices and the run name. */
 interface SavedDraft {
   readonly draft: ToolDraft;
   readonly label: string;
+  readonly dirty?: boolean;
 }
 
 /** The files of an earlier run that are still there, as intake files. A file's size is not known to the run record, so it reads as zero. */

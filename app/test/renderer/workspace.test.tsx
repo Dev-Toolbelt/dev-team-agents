@@ -372,19 +372,22 @@ async function resumeFromTheTab(overrides: Parameters<typeof fakeBridge>[0] = {}
 
 describe('run details', () => {
   const runsStripTab = () => screen.getByRole('tab', { name: 'Runs' });
+  const queryRunTab = () => screen.queryByRole('tab', { name: /^Static site/ });
+  const runTab = () => screen.getByRole('tab', { name: /^Static site/ });
 
-  it('opens the Runs tab again for a run started from it after it was closed', async () => {
+  it('opens the run’s own tab for a run resumed from the Runs tab after that was closed, and Minimize goes back to the list', async () => {
     const { user, answer } = await resumeFromTheTab();
     await user.click(closeButton('Runs'));
     expect(screen.queryByRole('tab', { name: 'Runs' })).not.toBeInTheDocument();
     await answer();
 
-    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(runTab()).toHaveAttribute('aria-selected', 'true');
     await user.click(await screen.findByRole('button', { name: 'Minimize' }));
-    expect(sectionButton('Projects')).toHaveAttribute('aria-current', 'page');
+    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(queryRunTab()).not.toBeInTheDocument();
   });
 
-  it('keeps the detail in the Runs tab when the project’s tab is closed because it was unbound', async () => {
+  it('opens the run’s tab when the project’s tab was closed because it was unbound', async () => {
     const listProjects = list();
     const { user, answer } = await resumeFromTheTab({ listProjects });
     // The list is read again each time All projects comes back on show.
@@ -395,7 +398,7 @@ describe('run details', () => {
     await waitFor(() => expect(projectTab('project-1')).not.toBeInTheDocument());
     await answer();
 
-    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(runTab()).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
   });
 
@@ -419,7 +422,7 @@ describe('run details', () => {
     await user.click(projectTabButton('project-1'));
     await answer();
 
-    expect(runsStripTab()).toHaveAttribute('aria-selected', 'true');
+    expect(runTab()).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Minimize' })).toBeInTheDocument();
     expect(JSON.stringify(workflowHistory.mock.calls)).not.toContain('projectIds');
   });

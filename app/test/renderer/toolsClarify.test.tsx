@@ -130,7 +130,7 @@ async function open({ features = ["clarify"], checked = true, clarify, prefill, 
         };
   render(
     <RunsProvider>
-      <ToolIntakeScreen definition={definition} bound={[]} onBack={vi.fn()} onStarted={vi.fn()} onQueued={onQueued} {...(busy ? { initialPath: "/work/acme" } : initialPath !== undefined ? { initialPath } : {})} {...prefillProp} />
+      <ToolIntakeScreen definition={definition} bound={[]} onStarted={vi.fn()} onQueued={onQueued} {...(busy ? { initialPath: "/work/acme" } : initialPath !== undefined ? { initialPath } : {})} {...prefillProp} />
     </RunsProvider>,
   );
   const addFile = async () => {

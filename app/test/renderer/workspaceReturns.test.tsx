@@ -70,7 +70,7 @@ describe('an intake asked for before Projects mounts', () => {
     await user.click(await screen.findByRole('button', { name: 'Start Logo Kit' }));
 
     expect(await screen.findByRole('heading', { level: 2, name: /Logo Kit/ })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'All projects' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Logo Kit' })).toHaveAttribute('aria-selected', 'true');
   });
 });
 

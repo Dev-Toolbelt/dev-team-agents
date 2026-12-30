@@ -52,7 +52,7 @@ describe("a double click on the intake's start button", () => {
     const pending = deferred<WorkflowStartAnswer>();
     const bridge = toolBridge(passing, pending.promise);
     installBridge(bridge);
-    render(<ToolIntakeScreen definition={logoKit} bound={[]} onBack={vi.fn()} onStarted={vi.fn()} />);
+    render(<ToolIntakeScreen definition={logoKit} bound={[]} onStarted={vi.fn()} />);
     await user.click(within(screen.getByRole("region", { name: /Logo references/ })).getByRole("button", { name: /Add files/ }));
     const start = await screen.findByRole("button", { name: "Start" });
     await waitFor(() => expect(start).toBeEnabled());
@@ -71,7 +71,7 @@ describe("a double click on the intake's start button", () => {
     const pending = deferred<WorkflowStartAnswer>();
     const bridge = toolBridge(busy, pending.promise);
     installBridge(bridge);
-    render(<ToolIntakeScreen definition={logoKit} bound={[{ id: "p1", path: "/work/acme", name: "Acme" }]} initialPath="/work/acme" onBack={vi.fn()} onStarted={vi.fn()} />);
+    render(<ToolIntakeScreen definition={logoKit} bound={[{ id: "p1", path: "/work/acme", name: "Acme" }]} initialPath="/work/acme" onStarted={vi.fn()} />);
     await user.click(within(screen.getByRole("region", { name: /Logo references/ })).getByRole("button", { name: /Add files/ }));
     const queue = await screen.findByRole("button", { name: "Add to queue" });
     await waitFor(() => expect(queue).toBeEnabled());
@@ -92,7 +92,7 @@ describe("a double click on the intake's start button", () => {
     const bridge = siteBridge(ready);
     vi.mocked(bridge.workflowStart).mockReturnValue(pending.promise);
     installBridge(bridge);
-    render(<IntakeScreen definition={workflowDefinition()} onBack={vi.fn()} onStarted={vi.fn()} onOpenIntegrations={undefined} />);
+    render(<IntakeScreen definition={workflowDefinition()} onStarted={vi.fn()} onOpenIntegrations={undefined} />);
     await fillIntake(user);
     const start = screen.getByRole("button", { name: "Start" });
     await waitFor(() => expect(start).toBeEnabled());

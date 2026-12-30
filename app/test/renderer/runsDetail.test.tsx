@@ -44,7 +44,7 @@ const record = (inputs: WorkflowRunRecord['inputs'] = {}): WorkflowRunRecord => 
   resumable: false,
   inputs,
 });
-const common = { definition: tool, projectName: 'Acme', projectId: 'p1' as string | null, record: record(), provider: 'claude', onMinimize: undefined, onBack: vi.fn(), onResumed: vi.fn() };
+const common = { definition: tool, projectName: 'Acme', projectId: 'p1' as string | null, record: record(), provider: 'claude', onMinimize: undefined, onResumed: vi.fn() };
 const bridge = (extra: Parameters<typeof fakeBridge>[0] = {}) => installBridge(fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))), ...extra }));
 
 describe('the header', () => {

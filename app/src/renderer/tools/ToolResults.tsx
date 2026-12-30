@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, FolderSearch, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useScopedId } from '../navigation/tabScope.js';
 import { toastInfo, toastRefusal } from '../toasts.js';
 import { useToolsCopy } from './copy.js';
 
@@ -11,6 +12,7 @@ import { useToolsCopy } from './copy.js';
  * path and the dialogs. The paths are run-relative text from the CLI, drawn as text.
  */
 export function ToolResults({ projectPath, workflow, files }: { projectPath: string; workflow: string; files: readonly string[] | undefined }) {
+  const headingId = useScopedId()('tool-results-heading');
   const COPY = useToolsCopy();
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -45,8 +47,8 @@ export function ToolResults({ projectPath, workflow, files }: { projectPath: str
   }
 
   return (
-    <section aria-labelledby="tool-results-heading" className="space-y-3 rounded-md border p-3">
-      <h3 id="tool-results-heading" className="text-sm font-medium">
+    <section aria-labelledby={headingId} className="space-y-3 rounded-md border p-3">
+      <h3 id={headingId} className="text-sm font-medium">
         {COPY.run.results.title}
       </h3>
       <ul aria-label={COPY.run.results.label} className="max-h-48 space-y-1 overflow-auto font-mono text-xs">

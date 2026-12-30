@@ -41,6 +41,8 @@ import {
 } from './intakeModel.js';
 import { usePreflight } from './usePreflight.js';
 import { EnsureRuns, useRunDrafts, useRuns } from '../runs/RunsProvider.js';
+import { useScopedId } from '../navigation/tabScope.js';
+import type { IntakeHold } from '../tools/ToolIntakeScreen.js';
 import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
 
 /** The Project and AI tool cards come first, then Options when the workflow has any; the file inputs follow. */
@@ -65,22 +67,24 @@ export function IntakeScreen(props: IntakeProps) {
 interface SavedDraft {
   readonly draft: IntakeDraft;
   readonly label: string;
+  readonly pickedProvider?: boolean;
 }
 
 interface IntakeProps {
   definition: WorkflowDefinition;
-  onBack: () => void;
   /** `name` is what the person typed for the project, trimmed; `''` keeps the folder's name. */
   onStarted: (snapshot: WorkflowSnapshot, name: string) => void;
+  onHeldChange?: ((hold: IntakeHold) => void) | undefined;
   onOpenIntegrations: (() => void) | undefined;
 }
 
 function Intake({
   definition,
-  onBack,
   onStarted,
+  onHeldChange,
   onOpenIntegrations,
 }: IntakeProps) {
+  const scopedId = useScopedId();
   const COPY = useCopy();
   const t = useT();
   const runs = useRuns();
@@ -88,14 +92,30 @@ function Intake({
   const saved = draftStore.drafts[definition.name] as SavedDraft | undefined;
   const [draft, setDraft] = useState<IntakeDraft>(saved?.draft ?? EMPTY_DRAFT);
   const [label, setLabel] = useState(saved?.label ?? '');
+  // The AI tool the screen preselects does not count as chosen; one the person picks does.
+  const [pickedProvider, setPickedProvider] = useState(saved?.pickedProvider ?? false);
   const dropDraft = useRef(false);
   useEffect(() => {
-    if (!dropDraft.current) draftStore.setDraft(definition.name, { draft, label } satisfies SavedDraft);
-  }, [draft, label]);
+    if (!dropDraft.current) draftStore.setDraft(definition.name, { draft, label, pickedProvider } satisfies SavedDraft);
+  }, [draft, label, pickedProvider]);
 
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [starting, setStarting] = useState(false);
   const inFlight = useRef(false);
+  // What the person chose.
+  const dirty =
+    pickedProvider ||
+    draft.path !== null ||
+    draft.name !== '' ||
+    label !== '' ||
+    draft.repository !== '' ||
+    draft.mode !== EMPTY_DRAFT.mode ||
+    draft.visibility !== EMPTY_DRAFT.visibility ||
+    Object.keys(draft.options).length > 0 ||
+    Object.values(draft.inputs).some((files) => files.length > 0);
+  useEffect(() => {
+    onHeldChange?.({ dirty, busy: starting ? 'start' : null });
+  }, [dirty, starting, onHeldChange]);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
 
   const owners = useRepositoryOwners();
@@ -203,14 +223,13 @@ function Intake({
 
   return (
     <PageLayout
-      back={{ to: COPY.intake.back, onBack }}
       trail={[{ label: COPY.intake.title(definition.title) }]}
       headingRef={headingRef}
       description={definition.description ?? COPY.intake.intro}
       className="mx-auto max-w-3xl gap-5"
     >
-      <section aria-labelledby="project-heading" className="space-y-4 rounded-md border p-3">
-        <SectionTitle id="project-heading" number={1} icon="folder" state={project.state}>
+      <section aria-labelledby={scopedId('project-heading')} className="space-y-4 rounded-md border p-3">
+        <SectionTitle id={scopedId('project-heading')} number={1} icon="folder" state={project.state}>
           {COPY.intake.sections.project}
         </SectionTitle>
         <div className="space-y-2">
@@ -286,8 +305,8 @@ function Intake({
           >
             {(['private', 'public'] as const).map((visibility) => (
               <div key={visibility} className="flex items-center gap-2">
-                <RadioGroupItem id={`workflow-visibility-${visibility}`} value={visibility} />
-                <Label htmlFor={`workflow-visibility-${visibility}`}>{COPY.intake.repository[visibility]}</Label>
+                <RadioGroupItem id={scopedId(`workflow-visibility-${visibility}`)} value={visibility} />
+                <Label htmlFor={scopedId(`workflow-visibility-${visibility}`)}>{COPY.intake.repository[visibility]}</Label>
               </div>
             ))}
           </RadioGroup>
@@ -295,8 +314,8 @@ function Intake({
         <SectionProblems problems={project.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={onOpenIntegrations} />
       </section>
 
-      <section aria-labelledby="tool-heading" className="space-y-4 rounded-md border p-3">
-        <SectionTitle id="tool-heading" number={2} icon="tool" state={tool.state}>
+      <section aria-labelledby={scopedId('tool-heading')} className="space-y-4 rounded-md border p-3">
+        <SectionTitle id={scopedId('tool-heading')} number={2} icon="tool" state={tool.state}>
           {COPY.intake.sections.tool}
         </SectionTitle>
         <div className="space-y-2">
@@ -307,21 +326,24 @@ function Intake({
             detect={detect}
             onRetry={() => setDetectAttempt((attempt) => attempt + 1)}
             value={draft.provider}
-            onChange={(provider) => setDraft((previous) => ({ ...previous, provider }))}
+            onChange={(provider) => {
+              setPickedProvider(true);
+              setDraft((previous) => ({ ...previous, provider }));
+            }}
           />
         </div>
         <div className="space-y-2">
           <Label asChild>
-            <h4 id="workflow-mode-heading">{COPY.intake.mode.label}</h4>
+            <h4 id={scopedId('workflow-mode-heading')}>{COPY.intake.mode.label}</h4>
           </Label>
-          <ModeChoice labelledBy="workflow-mode-heading" idPrefix="workflow-mode" value={draft.mode} onChange={(mode) => setDraft((previous) => ({ ...previous, mode }))} disabled={starting} />
+          <ModeChoice labelledBy={scopedId('workflow-mode-heading')} idPrefix={scopedId('workflow-mode')} value={draft.mode} onChange={(mode) => setDraft((previous) => ({ ...previous, mode }))} disabled={starting} />
         </div>
         <SectionProblems problems={tool.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
       </section>
 
       {optionView !== null ? (
-        <section aria-labelledby="options-heading" className="space-y-4 rounded-md border p-3">
-          <SectionTitle id="options-heading" number={FIRST_SECTION_AFTER_TOOL} icon="options" state={optionView.state}>
+        <section aria-labelledby={scopedId('options-heading')} className="space-y-4 rounded-md border p-3">
+          <SectionTitle id={scopedId('options-heading')} number={FIRST_SECTION_AFTER_TOOL} icon="options" state={optionView.state}>
             {COPY.intake.sections.options}
           </SectionTitle>
           <p className="text-sm text-muted-foreground">{COPY.intake.options.hint}</p>
@@ -331,10 +353,10 @@ function Intake({
               <div key={option.key} className="space-y-2">
                 {/* The label and each choice are the CLI's own text, drawn as text. */}
                 <Label asChild>
-                  <h4 id={`workflow-option-${option.key}`}>{option.label}</h4>
+                  <h4 id={scopedId(`workflow-option-${option.key}`)}>{option.label}</h4>
                 </Label>
                 <RadioGroup
-                  aria-labelledby={`workflow-option-${option.key}`}
+                  aria-labelledby={scopedId(`workflow-option-${option.key}`)}
                   value={value}
                   disabled={starting}
                   onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
@@ -342,8 +364,8 @@ function Intake({
                 >
                   {option.choices.map((choice) => (
                     <div key={choice.value} className="flex items-center gap-2">
-                      <RadioGroupItem id={`workflow-option-${option.key}-${choice.value}`} value={choice.value} />
-                      <Label htmlFor={`workflow-option-${option.key}-${choice.value}`}>{choice.label}</Label>
+                      <RadioGroupItem id={scopedId(`workflow-option-${option.key}-${choice.value}`)} value={choice.value} />
+                      <Label htmlFor={scopedId(`workflow-option-${option.key}-${choice.value}`)}>{choice.label}</Label>
                     </div>
                   ))}
                 </RadioGroup>
