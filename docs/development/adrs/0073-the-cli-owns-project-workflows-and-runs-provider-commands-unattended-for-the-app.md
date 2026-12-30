@@ -116,6 +116,8 @@ Accepted cost: the answer may quote a client document, and unlike `activity` it 
 record, which is machine-local. Redaction matches the shape of a secret and can miss one. The field
 and the event shapes are unchanged; a message's wording is not part of the contract (ADR-0014).
 
+**Amended 2026-12-30.** A declared artifact that is present but cannot be read (access denied, or held by another program past a short wait) also leaves the step without its result, with a message that says so instead of calling it unwritten.
+
 **Amended 2026-11-29.** The first version composed every line from the kind of tool call alone, so a
 run read as a column of "Ran a shell command" and nobody could tell what a step was doing. A line
 may now carry the short text the agent gave the call: a shell command's description (or the start of

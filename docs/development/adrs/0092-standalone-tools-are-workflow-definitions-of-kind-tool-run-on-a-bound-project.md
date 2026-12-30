@@ -63,6 +63,8 @@ constraints:
    - `--repo`, `--visibility` and `--mode` are refused for a tool in both.
 **Amended 2026-12-30.** Main asks the tool's preflight right before every start, and before a tool resume without its `input:` checks; a failing check refuses the start before any child is spawned. A busy project still queues when the request asks for it (ADR-0094).
 
+**Amended 2026-12-30 (run folder permissions).** The run folder is made with mode 0700 on POSIX. On Windows it is made with no mode and inherits its parent's access list, the user's profile by default, so it is as private as that parent, and Codex's sandbox group can read there where Codex or `store access --repair` granted it. Python 3.12.15 and 3.14.8 turn mode 0700 into a protected list that names no user account, and the files a provider's sandbox account wrote there were then closed to the user. `jsonio.mkdir_run_folder` makes every run and check folder. Folders already made that way are not repaired. See `docs/wiki/windows/python-mkdir-0700-locks-out-the-user.md`.
+
 3. **A run folder is prepared by a registry-free bind.** `bind.prepare_workspace(root, provider)` runs
    the bind code for the chosen provider (Claude artifacts, the opencode or Codex installer, runtime
    links, hooks, plugin MCP and instructions), so provider parity comes from the code that already

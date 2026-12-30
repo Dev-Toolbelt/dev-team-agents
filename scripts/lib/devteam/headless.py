@@ -38,7 +38,7 @@ import time
 from collections import ChainMap
 from pathlib import Path
 
-from . import detect, paths, plugins, project, provider_binary, registry, shells, tasks, versions
+from . import detect, jsonio, paths, plugins, project, provider_binary, registry, shells, tasks, versions
 from .errors import DevteamError
 
 LIB_DIR = Path(__file__).resolve().parent.parent
@@ -1694,7 +1694,8 @@ def probe_folder_read(provider, base, platform=None, table=None, spawn=None):
     """Whether ``provider``'s sandbox can work in a folder under ``base``, the root of the pre-run check
     folders (``store access``); the same answers as :func:`probe_core_read`.
 
-    The folder is made the way a check's is (an inheriting tool folder, an owner-only leaf inside it),
+    The folder is made the way a check's is (an inheriting tool folder, a leaf from
+    :func:`jsonio.mkdir_run_folder` inside it),
     holds the one file the read opens, and is removed afterwards. ``unavailable`` also when it cannot be
     made.
     """
@@ -1703,7 +1704,7 @@ def probe_folder_read(provider, base, platform=None, table=None, spawn=None):
     try:
         try:
             os.mkdir(str(middle))
-            os.mkdir(str(leaf), 0o700)
+            jsonio.mkdir_run_folder(leaf)
             marker = leaf / _FOLDER_FILE
             marker.parent.mkdir()
             marker.write_text("{}\n", encoding="utf-8")

@@ -290,6 +290,17 @@ _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _MOUNT_POINT_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
 
+#: Set in the tag of a reparse point that stands for another path (a symlink, a junction); a cloud
+#: file's placeholder does not set it.
+_NAME_SURROGATE = 0x20000000
+
+
+def redirects(info):
+    """True when the ``lstat`` result ``info`` is a reparse point that leads elsewhere. Never off Windows."""
+    attributes = getattr(info, "st_file_attributes", 0)
+    return bool(attributes & _REPARSE_POINT and getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
+
+
 def is_junction(path):
     """True for an NTFS junction (a mount-point reparse point). Never True off Windows."""
     try:
