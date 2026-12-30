@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Respiração guiada</title>
+<script type="application/json" id="ficha">
+{
+  "id": "respiracao",
+  "nome": "Respiração guiada",
+  "familia": "ambiente",
+  "segmentos": ["psicologia", "bem-estar", "ioga"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "Uma flor de papel abre, espera e fecha para acompanhar três respirações calmas.",
+  "objetivo": ["oferecer um minuto de pausa", "mostrar o cuidado da clínica antes do contato"],
+  "quando_usar": "Em páginas de psicologia ou bem-estar, como convite que a pessoa decide aceitar.",
+  "quando_evitar": "Como tratamento ou promessa de resultado: é só um exercício simples.",
+  "parametros": {
+    "ciclos": "quantas respirações, 2 a 5; padrão 3",
+    "fases": "palavra, segundos e tamanho da flor em cada fase"
+  },
+  "acessibilidade": "Só começa por escolha da pessoa e pode parar a qualquer momento; as palavras são anunciadas. Com movimento reduzido ficam o texto e a contagem.",
+  "custo": "baixo",
+  "custo_motivo": "Uma transição de transform por fase e um temporizador por segundo.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "três ciclos completos em 42 segundos, com palavra, contagem e flor sempre de acordo."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.respiracao,.respiracao *{box-sizing:border-box}
+.respiracao [hidden]{display:none!important}
+.respiracao{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 36px;align-items:center;padding:clamp(22px,5vw,48px);background:#e4ddd2;color:#2e3a3c;font:17px/1.6 "Hoefler Text",Baskerville,"Palatino Linotype",Georgia,serif}
+.respiracao h2{margin:0 0 10px;font-size:clamp(1.7rem,5.4vw,2.6rem);font-weight:400;line-height:1.12}
+.respiracao p{margin:0;max-width:36ch}
+.respiracao button{min-height:48px;margin-top:20px;padding:0 26px;border:0;background:#2e5558;color:#fff;font:inherit;cursor:pointer}
+.respiracao button:focus-visible{outline:3px solid #a3482f;outline-offset:3px}
+.respiracao-flor{position:relative;display:grid;place-items:center;aspect-ratio:1;width:100%;max-width:370px;margin:0 auto}
+.respiracao-flor svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform:scale(var(--abertura,.62))}
+.respiracao-petalas path{stroke:#e4ddd2;stroke-width:1.5}
+.respiracao-petalas:nth-child(1){fill:#9db3a6}
+.respiracao-petalas:nth-child(2){fill:#d79a7e}
+.respiracao-petalas:nth-child(3){fill:#efc9a8}
+.respiracao-centro{position:relative;display:grid;place-content:center;width:42%;aspect-ratio:1;border-radius:50%;background:#fbf7f0;text-align:center;line-height:1.2}
+.respiracao-centro p{font-size:1.25rem}
+.respiracao-centro span{font-size:1.7rem;font-variant-numeric:tabular-nums;min-height:1.2em}
+@media (max-width:640px){.respiracao{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:no-preference){
+  .respiracao-flor svg{transition:transform var(--fase,1s) cubic-bezier(.4,0,.5,1)}
+  .respiracao-petalas{transition:transform var(--fase,1s) cubic-bezier(.4,0,.5,1);transform-origin:200px 200px}
+  .respiracao-petalas:nth-child(1){transform:rotate(calc((1 - var(--abertura,.62))*-50deg))}
+  .respiracao-petalas:nth-child(3){transform:rotate(calc((1 - var(--abertura,.62))*50deg))}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Respiração guiada</h1><p>Uma flor de papel abre, espera e fecha para acompanhar três respirações calmas.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="respiracao" aria-labelledby="respiracao-titulo">
+  <div>
+    <h2 id="respiracao-titulo">Antes de falar, respire</h2>
+    <p>Inspire por 4 segundos, segure por 4 e solte por 6. Repita três vezes, no seu tempo. Se ficar desconfortável, pare.</p>
+    <button type="button" hidden>Começar</button>
+  </div>
+  <div class="respiracao-flor">
+    <svg viewBox="0 0 400 400" aria-hidden="true">
+      <g class="respiracao-petalas"><path id="respiracao-petala" d="M200 200C140 130 150 50 200 14c50 36 60 116 0 186z"/><use href="#respiracao-petala" transform="rotate(45 200 200)"/><use href="#respiracao-petala" transform="rotate(90 200 200)"/><use href="#respiracao-petala" transform="rotate(135 200 200)"/><use href="#respiracao-petala" transform="rotate(180 200 200)"/><use href="#respiracao-petala" transform="rotate(225 200 200)"/><use href="#respiracao-petala" transform="rotate(270 200 200)"/><use href="#respiracao-petala" transform="rotate(315 200 200)"/></g>
+      <g class="respiracao-petalas"><path id="respiracao-petala-b" transform="rotate(22 200 200)" d="M200 200c-46-52-40-112 0-142 40 30 46 90 0 142z"/><use href="#respiracao-petala-b" transform="rotate(45 200 200)"/><use href="#respiracao-petala-b" transform="rotate(90 200 200)"/><use href="#respiracao-petala-b" transform="rotate(135 200 200)"/><use href="#respiracao-petala-b" transform="rotate(180 200 200)"/><use href="#respiracao-petala-b" transform="rotate(225 200 200)"/><use href="#respiracao-petala-b" transform="rotate(270 200 200)"/><use href="#respiracao-petala-b" transform="rotate(315 200 200)"/></g>
+      <g class="respiracao-petalas"><path id="respiracao-petala-c" d="M200 200c-34-40-30-80 0-104 30 24 34 64 0 104z"/><use href="#respiracao-petala-c" transform="rotate(45 200 200)"/><use href="#respiracao-petala-c" transform="rotate(90 200 200)"/><use href="#respiracao-petala-c" transform="rotate(135 200 200)"/><use href="#respiracao-petala-c" transform="rotate(180 200 200)"/><use href="#respiracao-petala-c" transform="rotate(225 200 200)"/><use href="#respiracao-petala-c" transform="rotate(270 200 200)"/><use href="#respiracao-petala-c" transform="rotate(315 200 200)"/></g>
+    </svg>
+    <div class="respiracao-centro"><p role="status">Pausa</p><span aria-hidden="true"></span></div>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function guiarRespiracao(raiz, { ciclos = 3, fases = [['Inspire', 4, 1], ['Segure', 4, 1], ['Solte', 6, 0.62]] } = {}) {
+  const botao = raiz.querySelector('button');
+  const palavra = raiz.querySelector('[role=status]');
+  const contagem = raiz.querySelector('.respiracao-centro span');
+  const flor = raiz.querySelector('.respiracao-flor');
+  /* Um item por segundo do exercício inteiro. */
+  const roteiro = Array.from({ length: ciclos }, () => fases.flatMap(([nome, segundos, abertura]) =>
+    Array.from({ length: segundos }, (_, i) => ({ nome, segundos, abertura, falta: segundos - i })))).flat();
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  let relogio = 0, inicio = 0, ativo = false;
+
+  const encerrar = (texto) => {
+    clearTimeout(relogio);
+    ativo = false;
+    palavra.textContent = texto;
+    contagem.textContent = '';
+    botao.textContent = 'Começar';
+    flor.style.setProperty('--fase', '1.2s');
+    flor.style.removeProperty('--abertura');
+  };
+  const bater = () => {
+    /* A hora real manda: se a aba dormiu, o exercício continua no ponto certo. */
+    const segundo = Math.round((performance.now() - inicio) / 1000);
+    const passo = roteiro[segundo];
+    if (!passo) return encerrar('Muito bem');
+    if (palavra.textContent !== passo.nome) {
+      palavra.textContent = passo.nome;
+      flor.style.setProperty('--fase', `${passo.falta}s`);
+      if (!reduzido.matches) flor.style.setProperty('--abertura', passo.abertura);
+    }
+    contagem.textContent = passo.falta;
+    relogio = setTimeout(bater, inicio + (segundo + 1) * 1000 - performance.now());
+  };
+  const alternar = () => {
+    if (ativo) return encerrar('Pausa');
+    ativo = true;
+    inicio = performance.now();
+    botao.textContent = 'Parar';
+    bater();
+  };
+
+  botao.hidden = false;
+  botao.addEventListener('click', alternar);
+  return () => {
+    botao.removeEventListener('click', alternar);
+    encerrar('Pausa');
+    flor.style.removeProperty('--fase');
+    botao.hidden = true;
+  };
+}
+</script>
+<script id="uso">
+window.parar = guiarRespiracao(document.querySelector('.respiracao'));
+</script>
+</body>
+</html>

@@ -44,11 +44,15 @@ When handed a brand reference image (logo, moodboard), also load `.dev-team-agen
 
 When handed a client reference folder to propose layouts from, load `.dev-team-agents/skills/design/layout-flow-proposals/SKILL.md` — distinct high-fidelity home-page directions for client approval (`/devteam:layout`).
 
+When a page needs a motion idea, take effects from the reference library named in § Proposing a Direction, step 1 (never for a relayout, a dashboard or a mobile app).
+
 When building or guiding a static-site layout or prototype, load `.dev-team-agents/skills/design/site-prototype/SKILL.md` — the portable HTML/CSS/JS contract both `/devteam:layout` and `/devteam:prototype` follow.
 
 When handed a logo reference to rebuild, load `.dev-team-agents/skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
 
 When handed brand material to turn into the site's share image, load `.dev-team-agents/skills/design/og-image/SKILL.md` — the Open Graph image and its tags (`/devteam:og-image`).
+
+When specifying motion, follow § Motion of the `design-system-audit` skill loaded above: durations, easing, reduced motion and a timeline for coordinated motion; asked for a video or GIF, also read `.dev-team-agents/skills/architecture/frontend-patterns/references/rendered-motion.md`.
 
 ### Mobile Platform Design Skills
 
@@ -86,6 +90,16 @@ Determine your mode from context:
 ## Design Mode
 
 See the **Design System Creation** section in the `design-system-audit` skill (already loaded above) — it provides the full template for producing `docs/design/design-system.md` (color system, typography, spacing, component inventory, user flows).
+
+### Proposing a Direction
+
+Required before proposing any direction for a public marketing or institutional site whose look is open, in this order:
+
+1. Read `.dev-team-agents/skills/design/visual-reference-library/SKILL.md`.
+2. Read at least one segment file it points to, matching or nearest. No close segment: say so.
+3. Propose, and name the library entries used (file and number) for each direction, or why none was. A proposal without this is incomplete.
+
+Not for a relayout, a dashboard, a mobile app or an already decided direction.
 
 ### Gated Layout (`docs_layout: gated`)
 

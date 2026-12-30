@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colunas de blocos</title>
+<script type="application/json" id="ficha">
+{
+  "id": "blocos",
+  "nome": "Colunas de blocos",
+  "familia": "prova",
+  "segmentos": ["contabilidade", "consultorias", "escolas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Uma tabela simples vira um gráfico em que os blocos caem e assentam até formar cada coluna.",
+  "objetivo": ["mostrar crescimento por período", "dar vida a uma tabela pequena"],
+  "quando_usar": "Com quatro a oito valores que façam sentido em unidades, como milhares de reais.",
+  "quando_evitar": "Com muitos períodos ou valores muito distantes entre si.",
+  "parametros": {
+    "data-bloco": "quanto vale cada bloco, na unidade da tabela",
+    "data-unidade": "nome da unidade, como mil reais",
+    "--altura-bloco": "altura de um bloco inteiro, 16 a 30px",
+    "--ritmo": "atraso entre blocos da mesma coluna, 40 a 90ms"
+  },
+  "acessibilidade": "A tabela continua no HTML para leitores de tela; o gráfico é uma cópia decorativa com os valores visíveis. Sem JavaScript, a tabela aparece normalmente.",
+  "custo": "baixo",
+  "custo_motivo": "Cerca de quarenta blocos com uma animação curta de transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a altura de cada coluna corresponde ao valor da tabela, com o último bloco cortado na proporção certa."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.blocos,.blocos *{box-sizing:border-box}
+.blocos{--altura-bloco:clamp(22px,4.4vh,32px);--ritmo:65ms;position:relative;margin:0;color:#3a2a1c;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.blocos table{width:100%;max-width:420px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.blocos caption,.blocos-titulo{margin:0;text-align:left;font:400 clamp(1.4rem,5vw,1.9rem)/1.2 Georgia,"Times New Roman",serif}
+.blocos th,.blocos td{padding:9px 4px;border-bottom:1px solid #b7a78f;text-align:left}
+.blocos td,.blocos thead th:last-child{text-align:right}
+.blocos[data-ativo] .blocos-tabela{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.blocos-nota{margin:4px 0 0}
+.blocos-grafico{display:flex;align-items:flex-end;gap:clamp(6px,2.2vw,22px);padding:26px clamp(4px,2vw,20px) 0;overflow:hidden}
+.blocos-coluna{flex:1;min-width:0;text-align:center}
+.blocos-coluna b{display:block;margin-bottom:5px;font-size:clamp(1rem,3.4vw,1.35rem);font-variant-numeric:tabular-nums}
+.blocos-pilha{display:flex;flex-direction:column-reverse}
+.blocos-pilha i{height:calc(var(--altura-bloco)*var(--parte,1));background:linear-gradient(90deg,#fff3 0 7%,#0000 7% 90%,#0002 90%),var(--madeira);border:solid #3a2a1c55;border-width:0 0 1.5px;border-radius:2px;box-shadow:inset 0 2px 0 #ffffff59;transform-origin:50% 100%;animation:blocos-cair .56s calc(var(--coluna)*110ms + var(--andar)*var(--ritmo)) both}
+.blocos-coluna b{animation:blocos-surgir .3s calc(var(--coluna)*110ms + var(--total)*var(--ritmo) + 380ms) both}
+.blocos[data-espera] .blocos-pilha i,.blocos[data-espera] .blocos-coluna b{animation:none;opacity:0}
+.blocos-chao{display:flex;gap:clamp(6px,2.2vw,22px);padding:7px clamp(4px,2vw,20px) 0;border-top:6px solid #6d4a2b}
+.blocos-chao span{flex:1;text-align:center}
+@keyframes blocos-cair{
+  0%{transform:translateY(-320px) rotate(var(--giro));opacity:0;animation-timing-function:cubic-bezier(.5,0,.9,.6)}
+  20%{opacity:1}
+  62%{transform:none;animation-timing-function:ease-out}
+  72%{transform:scale(1.05,.8);animation-timing-function:ease-in-out}
+  86%{transform:translateY(-3px) scale(.99,1.03)}
+  100%{transform:none}
+}
+@keyframes blocos-surgir{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.blocos-pilha i,.blocos-coluna b{animation:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Colunas de blocos</h1><p>Uma tabela simples vira um gráfico em que os blocos caem e assentam até formar cada coluna.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="blocos" data-bloco="10" data-unidade="mil reais">
+  <div class="blocos-tabela"><table>
+    <caption>Caixa livre no fim do mês, em mil reais (exemplo)</caption>
+    <thead><tr><th scope="col">Mês</th><th scope="col">Mil reais</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Jan</th><td>32</td></tr>
+      <tr><th scope="row">Fev</th><td>41</td></tr>
+      <tr><th scope="row">Mar</th><td>38</td></tr>
+      <tr><th scope="row">Abr</th><td>56</td></tr>
+      <tr><th scope="row">Mai</th><td>67</td></tr>
+      <tr><th scope="row">Jun</th><td>84</td></tr>
+    </tbody>
+  </table></div>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+const MADEIRAS = ['#d9a05f', '#c5713d', '#7f9a62', '#dcb65a', '#5f8b91'];
+
+function empilharBlocos(raiz) {
+  const porBloco = Number(raiz.dataset.bloco), tabela = raiz.querySelector('table');
+  const criar = (nome, classe, texto = '') => { const el = document.createElement(nome); el.className = classe; el.textContent = texto; return el; };
+  const copia = criar('div', 'blocos-copia'), grafico = criar('div', 'blocos-grafico'), chao = criar('div', 'blocos-chao');
+  copia.setAttribute('aria-hidden', 'true');
+  [...tabela.tBodies[0].rows].forEach((fila, c) => {
+    const [mes, celula] = fila.cells;
+    const valor = Number(celula.textContent.replace(/\./g, '').replace(',', '.')), total = Math.ceil(valor / porBloco);
+    const coluna = criar('div', 'blocos-coluna'), pilha = criar('div', 'blocos-pilha');
+    coluna.style.setProperty('--coluna', c);
+    coluna.style.setProperty('--total', total);
+    for (let i = 0; i < total; i++) {
+      const bloco = document.createElement('i');
+      bloco.style.setProperty('--andar', i);
+      bloco.style.setProperty('--parte', Math.min(1, valor / porBloco - i).toFixed(2));
+      bloco.style.setProperty('--madeira', MADEIRAS[(c * 2 + i * 3) % MADEIRAS.length]);
+      bloco.style.setProperty('--giro', `${((c + i * 2) % 5) * 4 - 8}deg`);
+      pilha.append(bloco);
+    }
+    coluna.append(criar('b', '', celula.textContent), pilha);
+    grafico.append(coluna);
+    chao.append(criar('span', '', mes.textContent));
+  });
+  copia.append(
+    criar('p', 'blocos-titulo', tabela.caption.textContent),
+    criar('p', 'blocos-nota', `Cada bloco inteiro vale ${porBloco} ${raiz.dataset.unidade}.`),
+    grafico, chao,
+  );
+  raiz.append(copia);
+  raiz.setAttribute('data-ativo', '');
+  const parar = observarEntrada([raiz]);
+  return () => {
+    parar();
+    copia.remove();
+    raiz.removeAttribute('data-ativo');
+  };
+}
+</script>
+<script id="uso">
+window.parar = empilharBlocos(document.querySelector('.blocos'));
+</script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veios de mármore</title>
+<script type="application/json" id="ficha">
+{
+  "id": "marmore",
+  "nome": "Veios de mármore",
+  "familia": "ambiente",
+  "segmentos": ["revestimentos", "arquitetura", "joalherias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "contínuo",
+  "resumo": "Uma pedra verde com veios claros que se deformam tão devagar que mal se percebe.",
+  "objetivo": ["passar nobreza de material", "dar fundo único a uma chamada"],
+  "quando_usar": "Atrás de uma placa sólida com título e botão, uma vez por página.",
+  "quando_evitar": "Em listas ou miniaturas: cada tela gráfica tem custo e os navegadores limitam a quantidade.",
+  "parametros": {
+    "ritmo": "velocidade da deformação, 0.5 a 2; padrão 1",
+    "--pedra": "cor de fundo quando o WebGL falta"
+  },
+  "acessibilidade": "Fundo decorativo escondido do leitor de tela; o texto fica em placa opaca. Há botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "alto",
+  "custo_motivo": "Cálculo por pixel na placa de vídeo, limitado a 30 quadros por segundo e 1,25x de nitidez.",
+  "compatibilidade": "Navegadores atuais; sem WebGL, ou se ele cair, fica um mármore parado em CSS.",
+  "aceite": "desligar o WebGL não quebra a página: a pedra estática ocupa o mesmo lugar."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.marmore,.marmore *{box-sizing:border-box}
+.marmore [hidden]{display:none!important}
+.marmore{--pedra:#17443a;position:relative;isolation:isolate;display:grid;align-items:end;min-height:500px;padding:clamp(18px,5vw,48px);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 500' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='f' x='-10%25' y='-10%25' width='120%25' height='120%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' seed='9'/%3E%3CfeDisplacementMap in='SourceGraphic' scale='90'/%3E%3C/filter%3E%3Cg filter='url(%23f)' fill='none' stroke='%23d9e6da'%3E%3Cpath stroke='%230c2b25' stroke-width='90' opacity='.6' d='M-50 90Q300 180 480 60T960 160M-50 420Q200 300 460 420T960 380'/%3E%3Cpath stroke-width='7' opacity='.75' d='M-50 60Q220 240 470 190T960 330'/%3E%3Cpath stroke-width='2.5' opacity='.7' d='M-50 300Q240 210 420 330T960 440M180-40Q260 200 430 260T640 560M560-40Q600 120 760 200T960 210'/%3E%3Cpath stroke-width='1.2' opacity='.6' d='M-50 160Q160 200 300 120T700 90 960 60M40 560Q160 380 330 400T720 470'/%3E%3C/g%3E%3C/svg%3E") center/cover var(--pedra);color:#1c2b26;font:17px/1.55 Didot,"Bodoni MT","Playfair Display",Georgia,serif}
+.marmore canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%;visibility:hidden}
+.marmore[data-ativo] canvas{visibility:visible}
+.marmore-placa{max-width:420px;padding:clamp(20px,4vw,34px);background:#f3efe4;box-shadow:inset 0 0 0 1px #f3efe4,inset 0 0 0 2px #a98f55}
+.marmore h2{margin:0;font-size:clamp(1.8rem,5.4vw,2.6rem);font-weight:400;line-height:1.1}
+.marmore p{margin:12px 0 0}
+.marmore a{color:#17443a;font-weight:700;text-underline-offset:5px}
+.marmore button{position:absolute;right:16px;top:16px;min-height:44px;padding:0 16px;border:0;background:#f3efe4;color:#1c2b26;font:inherit;font-size:.92rem;cursor:pointer}
+.marmore :focus-visible{outline:3px solid #a3482f;outline-offset:3px}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Veios de mármore</h1><p>Uma pedra verde com veios claros que se deformam tão devagar que mal se percebe.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="marmore" aria-labelledby="marmore-titulo" data-teste>
+  <canvas aria-hidden="true"></canvas>
+  <div class="marmore-placa">
+    <h2 id="marmore-titulo">Nenhuma chapa se repete</h2>
+    <p>Escolha a sua no depósito, com luz natural e sem pressa.</p>
+    <p><a href="#marmore-titulo">Agendar uma visita</a></p>
+  </div>
+  <button type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+function correrVeios(raiz, { ritmo = 1 } = {}) {
+  const canvas = raiz.querySelector('canvas'), botao = raiz.querySelector('button');
+  const vertices = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const pedra = `
+precision highp float;
+uniform vec2 tamanho; uniform float hora;
+/* Só contas com inteiros pequenos: o mesmo nó dá o mesmo valor em qualquer placa. */
+float embaralhar(float x){ return mod((x * 31. + 7.) * x, 283.); }
+float acaso(vec2 p){ p = mod(p, 283.); return embaralhar(embaralhar(p.x) + p.y) / 283.; }
+float mancha(vec2 p){
+  vec2 c = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.);
+  return mix(mix(acaso(c), acaso(c + vec2(1, 0)), f.x), mix(acaso(c + vec2(0, 1)), acaso(c + vec2(1, 1)), f.x), f.y);
+}
+float camadas(vec2 p){
+  float soma = 0., peso = .5;
+  for (int i = 0; i < 5; i++) { soma += peso * mancha(p); p = mat2(1.62, 1.18, -1.18, 1.62) * p + 11.3; peso *= .5; }
+  return soma;
+}
+float veio(float n, float finura){ return pow(1. - abs(2. * n - 1.), finura); }
+void main(){
+  vec2 p = gl_FragCoord.xy / min(tamanho.x, tamanho.y * 1.4) * 2.6 + 3.;
+  float t = hora * .025;
+  /* O ruído desloca o próprio ruído: é isso que dobra os veios. */
+  vec2 dobra = vec2(camadas(p + vec2(t, 1.7)), camadas(p * 1.1 + vec2(5.2, -t)));
+  vec2 q = p + 1.9 * (dobra - .5);
+  float fundo = camadas(q * .8 + dobra);
+  float largo = veio(camadas(q * vec2(.62, 1.05) + 2.4 + t * .4), 26.);
+  float fino = veio(camadas(q * 1.5 + 8.1), 44.);
+  vec3 cor = mix(vec3(.035, .13, .11), vec3(.15, .36, .30), smoothstep(.22, .72, fundo));
+  cor = mix(cor, vec3(.55, .70, .62), fino * .5 * smoothstep(.35, .6, fundo));
+  cor = mix(cor, vec3(.88, .93, .87), largo * (.55 + .45 * dobra.x));
+  gl_FragColor = vec4(cor, 1.);
+}`;
+  let gl = null, locais = null, hora = 0, folga = 0;
+
+  const compilar = (tipo, fonte) => {
+    const s = gl.createShader(tipo);
+    gl.shaderSource(s, fonte);
+    gl.compileShader(s);
+    return s;
+  };
+  const montar = () => {
+    gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+    if (!gl || gl.isContextLost()) return false;
+    const programa = gl.createProgram();
+    gl.attachShader(programa, compilar(gl.VERTEX_SHADER, vertices));
+    gl.attachShader(programa, compilar(gl.FRAGMENT_SHADER, pedra));
+    gl.linkProgram(programa);
+    if (!gl.getProgramParameter(programa, gl.LINK_STATUS)) return false;
+    gl.useProgram(programa);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const p = gl.getAttribLocation(programa, 'p');
+    gl.enableVertexAttribArray(p);
+    gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+    locais = { tamanho: gl.getUniformLocation(programa, 'tamanho'), hora: gl.getUniformLocation(programa, 'hora') };
+    return true;
+  };
+  const desenhar = () => {
+    if (!locais) return;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(locais.tamanho, canvas.width, canvas.height);
+    gl.uniform1f(locais.hora, hora);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  const ajustar = () => {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    const escala = Math.min(devicePixelRatio || 1, 1.25);
+    canvas.width = Math.round(canvas.clientWidth * escala);
+    canvas.height = Math.round(canvas.clientHeight * escala);
+    desenhar();
+  };
+  const passo = (dt) => {
+    hora += dt * ritmo;
+    folga += dt;
+    if (dt && folga < 0.03) return; /* 30 quadros por segundo bastam. */
+    folga = 0;
+    desenhar();
+  };
+
+  let pararCiclo = null, pausado = false;
+  const ligar = () => {
+    if (!montar()) return desligar();
+    raiz.setAttribute('data-ativo', '');
+    botao.hidden = false;
+    ajustar();
+    pararCiclo = criarCiclo(raiz, passo, botao);
+    if (pausado) botao.click();
+  };
+  /* Sem a tela, sobra o mármore em CSS; o botão some porque nada se move. */
+  const desligar = () => {
+    pararCiclo?.();
+    pararCiclo = locais = null;
+    raiz.removeAttribute('data-ativo');
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+  const perder = (e) => { e.preventDefault(); pausado = botao.textContent !== 'Pausar movimento'; desligar(); };
+
+  canvas.addEventListener('webglcontextlost', perder);
+  canvas.addEventListener('webglcontextrestored', ligar);
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ligar();
+  return () => {
+    observador.disconnect();
+    canvas.removeEventListener('webglcontextlost', perder);
+    canvas.removeEventListener('webglcontextrestored', ligar);
+    desligar();
+  };
+}
+</script>
+<script id="uso">
+window.parar = correrVeios(document.querySelector('.marmore'));
+</script>
+</body>
+</html>

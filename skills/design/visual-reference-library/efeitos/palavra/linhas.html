@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linha por linha</title>
+<script type="application/json" id="ficha">
+{
+  "id": "linhas",
+  "nome": "Linha por linha",
+  "familia": "palavra",
+  "segmentos": ["escritórios", "consultorias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Um fio se estende e cada linha do título desce de baixo dele, na ordem da leitura.",
+  "objetivo": ["conduzir a leitura de um título longo", "dar tom editorial"],
+  "quando_usar": "Em títulos de duas a cinco linhas, um por seção.",
+  "quando_evitar": "Em títulos de uma linha ou com links dentro: o efeito trabalha só com texto simples.",
+  "parametros": {
+    "--passo": "intervalo entre linhas, 90 a 180ms",
+    "--descida": "tempo de cada linha, 600 a 1000ms",
+    "--fio": "cor do fio"
+  },
+  "acessibilidade": "O título é lido inteiro uma vez, sem as quebras. Com movimento reduzido, linhas e fios já aparecem prontos.",
+  "custo": "baixo",
+  "custo_motivo": "Uma medição por largura; depois, só transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "as linhas reveladas coincidem com as quebras naturais em qualquer largura e são refeitas ao redimensionar."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.linhas{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(22px,4vw,40px);padding:clamp(22px,5vw,52px);background:#fbfaf6;color:#1c2a44;border-top:6px solid #1c2a44}
+.linhas-titulo{margin:0;font:400 clamp(1.75rem,6.2vw,3.35rem)/1.32 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;letter-spacing:-.01em}
+.linhas-linha{display:block;position:relative;overflow:hidden;white-space:nowrap}
+.linhas-linha::before{content:"";position:absolute;z-index:1;inset:0 0 auto;height:1px;background:var(--fio,#a8803a);transform-origin:left;transition:transform .55s ease-out calc(var(--ordem)*var(--passo,130ms))}
+.linhas-linha>span{display:block;transition:transform var(--descida,.8s) cubic-bezier(.2,.75,.25,1) calc(var(--ordem)*var(--passo,130ms) + 220ms)}
+.linhas-titulo[data-espera] .linhas-linha::before{transform:scaleX(0);transition:none}
+.linhas-titulo[data-espera] .linhas-linha>span{transform:translateY(-103%);transition:none}
+.linhas-apoio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:18px 36px;margin:0;line-height:1.55}
+.linhas-apoio dt{font-weight:700}
+.linhas-apoio dd{margin:2px 0 0;color:#46536b}
+.linhas-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Linha por linha</h1><p>Um fio se estende e cada linha do título desce de baixo dele, na ordem da leitura.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="linhas">
+  <h2 class="linhas-titulo">Um contrato claro hoje evita a conversa difícil que ninguém quer ter depois da assinatura.</h2>
+  <dl class="linhas-apoio">
+    <div><dt>Revisão</dt><dd>Lemos cada cláusula e marcamos o que precisa mudar.</dd></div>
+    <div><dt>Negociação</dt><dd>Levamos os pontos à outra parte, por escrito.</dd></div>
+    <div><dt>Guarda</dt><dd>Avisamos antes de cada prazo e renovação.</dd></div>
+  </dl>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function revelarLinhas(titulo) {
+  const texto = titulo.textContent.trim().replace(/\s+/g, ' ');
+  let largura = 0, ativo = true;
+
+  const quebras = () => {
+    titulo.textContent = texto;
+    const faixa = document.createRange(), linhas = [];
+    let topo = -Infinity;
+    /* O navegador também quebra depois de hífen. */
+    for (const { 0: palavra, index } of texto.matchAll(/[^\s-]+-*|-+/g)) {
+      faixa.setStart(titulo.firstChild, index);
+      faixa.setEnd(titulo.firstChild, index + palavra.length);
+      const y = faixa.getClientRects()[0]?.top ?? topo;
+      if (!linhas.length || y - topo > 4) { linhas.push(index); topo = y; }
+    }
+    return linhas.map((inicio, i) => texto.slice(inicio, linhas[i + 1]).trim());
+  };
+  const montar = () => {
+    if (!ativo) return;
+    const leitor = document.createElement('span');
+    leitor.className = 'linhas-leitor';
+    leitor.textContent = texto;
+    const linhas = quebras().map((conteudo, i) => {
+      const linha = document.createElement('span'), miolo = document.createElement('span');
+      linha.className = 'linhas-linha';
+      linha.setAttribute('aria-hidden', 'true');
+      linha.style.setProperty('--ordem', i);
+      miolo.textContent = conteudo;
+      linha.append(miolo);
+      return linha;
+    });
+    titulo.replaceChildren(leitor, ...linhas);
+    largura = titulo.clientWidth;
+  };
+
+  montar();
+  const tamanho = new ResizeObserver(() => { if (titulo.clientWidth !== largura) montar(); });
+  tamanho.observe(titulo);
+  /* Se a fonte do site ainda está chegando, as quebras mudam com ela. */
+  if (document.fonts.status !== 'loaded') document.fonts.ready.then(montar);
+  const parar = observarEntrada([titulo]);
+  return () => {
+    ativo = false;
+    tamanho.disconnect();
+    parar();
+    titulo.textContent = texto;
+  };
+}
+</script>
+<script id="uso">
+window.parar = revelarLinhas(document.querySelector('.linhas-titulo'));
+</script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raio X sob o cursor</title>
+<script type="application/json" id="ficha">
+{
+  "id": "raio-x",
+  "nome": "Raio X sob o cursor",
+  "familia": "gesto",
+  "segmentos": ["clínicas", "ortopedia", "oficinas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "ponteiro, arrastar, toque",
+  "resumo": "Uma lente redonda passa sobre o desenho e revela o que há por dentro.",
+  "objetivo": ["explicar o que não se vê por fora", "convidar a explorar"],
+  "quando_usar": "Para mostrar partes internas do corpo, de um motor ou de uma parede.",
+  "quando_evitar": "Quando a pessoa precisa comparar as duas imagens inteiras lado a lado.",
+  "parametros": {
+    "--raio": "raio da lente, 11 a 20cqw",
+    "salto": "distância por seta do teclado, 2 a 6%",
+    "partes": "nome e centro de cada parte, em % do desenho"
+  },
+  "acessibilidade": "A lente recebe foco, anda com as setas e diz o nome da parte; um botão mostra tudo.",
+  "custo": "baixo",
+  "custo_motivo": "Um recorte circular em um desenho leve.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o centro da lente não sai do desenho, o dedo ainda rola a página fora dela e sem JavaScript as duas imagens aparecem."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.raiox,.raiox *{box-sizing:border-box}
+.raiox{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);background:#e6f0ef;color:#16323a}
+.raiox-quadro{position:relative;container-type:inline-size;margin:0;background:#bcd8d5}
+.raiox-quadro>svg{display:block;width:100%;height:auto}
+.raiox-lente{position:absolute;left:var(--x,50%);top:var(--y,50%);width:calc(var(--raio,15cqw)*2);aspect-ratio:1;padding:0;border:5px solid #16323a;border-radius:50%;background:none;box-shadow:0 0 0 3px #fff,0 9px 16px 2px #16323a70,inset 0 0 0 2px #ffffff80;transform:translate(-50%,-50%);cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent}
+.raiox-lente[hidden]{display:none}
+.raiox-lente:active{cursor:grabbing}
+.raiox-lente:focus-visible{outline:4px solid #c4401c;outline-offset:4px}
+.raiox-quadro[data-ativo]{overflow:hidden;cursor:crosshair}
+.raiox-quadro[data-ativo] .raiox-dentro{position:absolute;inset:0;clip-path:circle(calc(var(--raio,15cqw) - 2px) at var(--x) var(--y))}
+.raiox-quadro[data-tudo]{cursor:auto}
+.raiox-quadro[data-tudo] .raiox-dentro{clip-path:none}
+.raiox-quadro[data-tudo] .raiox-lente{visibility:hidden}
+.raiox-texto{align-self:center;padding:clamp(22px,4vw,40px)}
+.raiox-texto h2{margin:0 0 10px;font:700 clamp(1.5rem,3vw,1.9rem)/1.15 "Segoe UI",system-ui,sans-serif}
+.raiox-texto p{margin:0 0 16px;line-height:1.55}
+.raiox-texto [role=status]{min-height:calc(3.1em + 20px);padding:10px 0 10px 14px;border-left:5px solid #c4401c}
+.raiox-texto [role=status]:empty{display:none}
+.raiox-tudo{padding:12px 20px;border:0;background:#16323a;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.raiox-tudo[hidden]{display:none}
+.raiox-tudo:hover{background:#24505c}
+.raiox-tudo[aria-pressed=true]{background:#fff;color:#16323a;box-shadow:inset 0 0 0 3px #16323a}
+.raiox-tudo:focus-visible{outline:3px solid #c4401c;outline-offset:3px}
+@media (max-width:680px){.raiox{display:block}.raiox-quadro{--raio:19cqw}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Raio X sob o cursor</h1><p>Uma lente redonda passa sobre o desenho e revela o que há por dentro.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="raiox">
+  <figure class="raiox-quadro">
+    <svg viewBox="0 0 520 600" role="img" aria-label="Dorso de uma mão, com anel no dedo anelar"><g transform="translate(-4 -30)">
+      <g stroke-linecap="round" stroke-linejoin="round"><path fill="none" stroke="#8a4f35" stroke-width="60" d="M188 132L222 332L257 394M264 84L274 314L286 384M342 106L326 318L314 386M416 184L374 342L341 400M98 306L130 352L186 424L262 506"/><path fill="#8a4f35" stroke="#8a4f35" stroke-width="6" d="M196 336Q236 300 300 298Q366 304 398 346Q404 420 372 500L366 640H236L240 520Q192 470 196 336Z"/><path fill="none" stroke="#d99a75" stroke-width="54" d="M188 132L222 332L257 394M264 84L274 314L286 384M342 106L326 318L314 386M416 184L374 342L341 400M98 306L130 352L186 424L262 506"/><path fill="#d99a75" d="M196 336Q236 300 300 298Q366 304 398 346Q404 420 372 500L366 640H236L240 520Q192 470 196 336Z"/></g>
+      <path fill="none" stroke="#b06f4e" stroke-width="3" stroke-linecap="round" d="M192 243L221 237M190 236L220 230M181 179L210 173M180 172L209 166M254 209L284 208M254 201L284 199M251 135L281 134M251 127L281 126M318 219L348 222M319 212L349 214M324 152L353 154M324 144L354 146M381 266L406 273M382 260L407 267M394 215L419 222M396 210L421 217M246 372Q254 420 268 446M300 356Q302 410 303 440M352 372Q346 420 338 446"/>
+      <g fill="#f6cdb4" stroke="#c4815f" stroke-width="2"><rect x="175" y="117" width="26" height="30" rx="11" transform="rotate(-10 188 132)"/><rect x="251" y="69" width="26" height="30" rx="11" transform="rotate(-2 264 84)"/><rect x="329" y="91" width="26" height="30" rx="11" transform="rotate(4 342 106)"/><rect x="405" y="169" width="22" height="30" rx="11" transform="rotate(15 416 184)"/><rect x="85" y="291" width="26" height="30" rx="11" transform="rotate(-35 98 306)"/></g>
+      <path stroke="#e0b02f" stroke-width="13" d="M301 274L357 278"/>
+      <path fill="#2f7f86" d="M216 604h174l16 60H200z"/><path fill="none" stroke="#1d5a60" stroke-width="4" d="M218 614h172"/></g>
+    </svg>
+    <svg class="raiox-dentro" viewBox="0 0 520 600" role="img" aria-label="A mesma mão em raio X, com todos os ossos à mostra"><path fill="#14262f" d="M0 0h520v600H0z"/><g transform="translate(-4 -30)">
+      <g fill="none" stroke="#3b5563" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="54" d="M188 132L222 332L257 394M264 84L274 314L286 384M342 106L326 318L314 386M416 184L374 342L341 400M98 306L130 352L186 424L262 506"/><path fill="#3b5563" stroke="none" d="M196 336Q236 300 300 298Q366 304 398 346Q404 420 372 500L366 640H236L240 520Q192 470 196 336Z"/></g>
+      <g fill="none" stroke="#dcecee" stroke-linecap="round"><path stroke-width="13" d="M283 472L227 345M221 326L208 248M205 232L197 184M194 168L188 132M294 468L276 328M274 307L270 217M269 199L267 144M266 125L264 84M306 469L324 332M326 312L333 229M334 212L338 161M339 144L342 106M316 475L369 354M375 337L392 276M395 263L405 225M408 212L416 184M248 484L185 418M174 405L137 361M127 347L98 306"/><path stroke-width="22" d="M283 472h0M227 345h0M221 326h0M208 248h0M205 232h0M197 184h0M194 168h0M188 132h0M294 468h0M276 328h0M274 307h0M270 217h0M269 199h0M267 144h0M266 125h0M264 84h0M306 469h0M324 332h0M326 312h0M333 229h0M334 212h0M338 161h0M339 144h0M342 106h0M316 475h0M369 354h0M375 337h0M392 276h0M395 263h0M405 225h0M408 212h0M416 184h0M248 484h0M185 418h0M174 405h0M137 361h0M127 347h0M98 306h0"/><path stroke-width="25" d="M262 512h0M288 500h0M314 498h0M340 506h0M270 536h0M296 528h0M322 526h0M346 534h0"/><path stroke-width="24" d="M274 580L268 640M332 576L334 640"/><path stroke-width="36" d="M278 566h6M332 562h2"/></g>
+      <path stroke="#fff" stroke-width="13" d="M301 274L357 278"/></g>
+    </svg>
+    <button class="raiox-lente" type="button" hidden aria-label="Lente de raio X. Mova com as setas." data-teste></button>
+  </figure>
+  <div class="raiox-texto">
+    <h2>27 ossos em uma mão</h2>
+    <p>São 14 nas falanges dos dedos, 5 na palma e 8 no punho. Por isso uma queda simples pode pedir exame de imagem.</p>
+    <p role="status"></p>
+    <button class="raiox-tudo" type="button" hidden aria-pressed="false">Mostrar tudo</button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function ligarRaioX(quadro, { partes = [], aoMudar, botaoTudo, salto = 4 } = {}) {
+  const lente = quadro.querySelector('.raiox-lente'), dentro = quadro.querySelector('.raiox-dentro');
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const limitar = (v) => Math.min(100, Math.max(0, v));
+  let x = 52, y = 62, parteAtual, animacao, dedo = null;
+  const colocar = (novoX, novoY) => {
+    x = limitar(novoX);
+    y = limitar(novoY);
+    quadro.style.setProperty('--x', `${x}%`);
+    quadro.style.setProperty('--y', `${y}%`);
+    const distancia = (p) => Math.hypot(p.x - x, p.y - y);
+    const perto = partes.length ? partes.reduce((a, b) => (distancia(b) < distancia(a) ? b : a)) : null;
+    const parte = perto && distancia(perto) < 20 ? perto.nome : '';
+    if (parte !== parteAtual) { parteAtual = parte; aoMudar?.(parte); }
+  };
+  const seguir = (e) => {
+    if (quadro.hasAttribute('data-tudo')) return;
+    const caixa = quadro.getBoundingClientRect();
+    colocar((e.clientX - caixa.left) / caixa.width * 100, (e.clientY - caixa.top) / caixa.height * 100);
+  };
+  const descer = (e) => {
+    seguir(e);
+    if (e.target !== lente) return;
+    dedo = e.pointerId;
+    lente.setPointerCapture(dedo);
+  };
+  /* O mouse leva a lente só de passar; o dedo precisa arrastá-la, para não prender a rolagem. */
+  const mover = (e) => { if (e.pointerType === 'mouse' || e.pointerId === dedo) seguir(e); };
+  const soltar = (e) => { if (e.pointerId === dedo) dedo = null; };
+  const teclar = (e) => {
+    const passo = { ArrowLeft: [-salto, 0], ArrowRight: [salto, 0], ArrowUp: [0, -salto], ArrowDown: [0, salto] }[e.key];
+    if (!passo) return;
+    e.preventDefault();
+    colocar(x + passo[0], y + passo[1]);
+  };
+  const alternar = () => {
+    animacao?.cancel();
+    const antes = getComputedStyle(dentro).clipPath;
+    const tudo = quadro.toggleAttribute('data-tudo');
+    botaoTudo.setAttribute('aria-pressed', tudo);
+    const inteiro = `circle(150% at ${x}% ${y}%)`, depois = getComputedStyle(dentro).clipPath;
+    aoMudar?.(tudo ? 'todos os ossos da mão' : parteAtual);
+    if (calmo) return;
+    animacao = dentro.animate({ clipPath: tudo ? [antes, inteiro] : [inteiro, depois] }, { duration: 500, easing: tudo ? 'ease-in' : 'ease-out' });
+  };
+  const ouvintes = [[quadro, 'pointerdown', descer], [quadro, 'pointermove', mover], [quadro, 'pointerup', soltar], [quadro, 'pointercancel', soltar], [lente, 'keydown', teclar]];
+  if (botaoTudo) { ouvintes.push([botaoTudo, 'click', alternar]); botaoTudo.hidden = false; }
+  ouvintes.forEach(([el, tipo, f]) => el.addEventListener(tipo, f));
+  quadro.setAttribute('data-ativo', '');
+  lente.hidden = false;
+  colocar(x, y);
+  return () => {
+    ouvintes.forEach(([el, tipo, f]) => el.removeEventListener(tipo, f));
+    animacao?.cancel();
+    quadro.removeAttribute('data-ativo');
+    quadro.removeAttribute('data-tudo');
+    quadro.style.removeProperty('--x');
+    quadro.style.removeProperty('--y');
+    lente.hidden = true;
+    if (botaoTudo) { botaoTudo.hidden = true; botaoTudo.setAttribute('aria-pressed', false); }
+    aoMudar?.(null);
+  };
+}
+</script>
+<script id="uso">
+{
+  const aviso = document.querySelector('.raiox-texto [role=status]');
+  window.parar = ligarRaioX(document.querySelector('.raiox-quadro'), {
+    botaoTudo: document.querySelector('.raiox-tudo'),
+    aoMudar: (parte) => { aviso.textContent = parte === null ? '' : parte ? `Você está vendo: ${parte}.` : 'Passe a lente sobre a mão.'; },
+    partes: [
+      { nome: 'falanges do polegar', x: 21, y: 54 }, { nome: 'falanges do indicador', x: 38, y: 34 },
+      { nome: 'falanges do dedo médio', x: 51, y: 28 }, { nome: 'falanges do anelar', x: 63, y: 30 },
+      { nome: 'falanges do dedo mínimo', x: 75, y: 39 }, { nome: 'metacarpos, os ossos da palma', x: 56, y: 62 },
+      { nome: 'carpo, os ossos do punho', x: 58, y: 81 }, { nome: 'rádio e ulna, os ossos do antebraço', x: 58, y: 97 },
+    ],
+  });
+}
+</script>
+</body>
+</html>

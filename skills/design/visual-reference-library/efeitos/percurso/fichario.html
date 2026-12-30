@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fichário</title>
+<script type="application/json" id="ficha">
+{
+  "id": "fichario",
+  "nome": "Fichário",
+  "familia": "percurso",
+  "segmentos": ["advocacia", "contabilidade"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "Pastas sobem e cobrem as anteriores, mas as abas ficam à vista e levam de volta a cada assunto.",
+  "objetivo": ["explicar etapas em ordem", "deixar fácil voltar a um assunto"],
+  "quando_usar": "Para três a cinco assuntos curtos, com títulos de uma palavra ou duas.",
+  "quando_evitar": "Em textos longos: cada pasta precisa caber na altura da tela.",
+  "parametros": {
+    "--aba": "altura de cada aba, 44 a 56px",
+    "--total": "quantidade de pastas, 3 a 5",
+    "inclinacao": "graus da pasta enquanto sobe, 0 a 1; padrão 0.7"
+  },
+  "acessibilidade": "As abas são links dentro dos títulos e funcionam sem JavaScript. A aba aberta recebe aria-current e o foco nunca fica escondido sob outra pasta.",
+  "custo": "baixo",
+  "custo_motivo": "O empilhamento usa position sticky; o JavaScript só inclina a pasta que sobe.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 15.4 ou mais novo)",
+  "aceite": "no fim da rolagem todas as abas aparecem em degraus no topo e cada uma leva à sua pasta."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.fichario,.fichario *{box-sizing:border-box}
+.fichario{--aba:46px;--minimo:400px;color:#2b2317;font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+.fichario-ancora{height:20px;scroll-margin-top:calc(var(--n)*var(--aba) - 20px)}
+.fichario-pasta{position:sticky;top:calc(var(--n)*var(--aba));display:flex;flex-direction:column;min-height:max(calc(var(--minimo) + (var(--total) - 1 - var(--n))*var(--aba)),calc(100vh - var(--n)*var(--aba)));transform:rotate(var(--giro,0deg));transform-origin:50% 0}
+.fichario-pasta h2{margin:0 0 -1px;height:var(--aba);flex:none;font:inherit}
+.fichario-pasta h2 a{position:relative;display:flex;align-items:center;justify-content:center;width:calc(100%/var(--total));height:100%;margin-left:calc(var(--n)*100%/var(--total));padding:0 4px;background:var(--cor);border:1px solid #0003;border-bottom:0;border-radius:9px 9px 0 0;color:inherit;font-weight:600;font-size:clamp(.82rem,2.6vw,1rem);text-decoration:none;box-shadow:inset 0 2px 0 #fff6}
+.fichario-pasta h2 a:hover{text-decoration:underline;text-underline-offset:4px}
+.fichario-pasta h2 a[aria-current]::before{content:"";width:8px;height:8px;margin-right:7px;border-radius:50%;background:#9c2f1b;flex:none}
+.fichario-pasta h2 a:focus-visible{outline:3px solid #2b2317;outline-offset:-6px}
+.fichario-corpo{flex:1;display:flex;padding:calc(var(--aba) + 6px) clamp(14px,4vw,44px) 30px;background:linear-gradient(#fff3,#0000 60px),var(--cor);border:1px solid #0003;border-radius:4px 4px 8px 8px;box-shadow:0 -5px 14px #3a2a1022}
+.fichario-pasta:first-of-type .fichario-corpo{padding-top:26px}
+.fichario-folha{position:relative;flex:1;max-width:680px;padding:clamp(22px,5vw,42px) clamp(18px,5vw,48px);background:#fffdf7;box-shadow:0 1px 2px #0004,7px 7px 0 -2px #f4efe2,7px 7px 2px -2px #0004}
+.fichario-folha::before{content:"";position:absolute;top:-10px;right:34px;width:15px;height:46px;border:3px solid #77808a;border-radius:9px}
+.fichario-folha p{margin:0 0 14px;max-width:54ch}
+.fichario-folha .fichario-frase{font:400 clamp(1.35rem,4.4vw,2rem)/1.22 Georgia,"Times New Roman",serif;text-wrap:balance}
+.fichario-folha ul{margin:18px 0 0;padding:0;list-style:none;border-top:1px solid #d8cfba}
+.fichario-folha li{padding:9px 0;border-bottom:1px solid #d8cfba}
+@media (max-width:480px){.fichario{--minimo:570px}.fichario-pasta h2 a[aria-current]::before{position:absolute;top:5px;left:calc(50% - 4px);margin:0}.fichario-folha::before{right:7px;height:38px}}
+@media (max-height:539px){.fichario-pasta{position:static;min-height:0}.fichario-ancora{scroll-margin-top:0}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Fichário</h1><p>Pastas sobem e cobrem as anteriores, mas as abas ficam à vista e levam de volta a cada assunto.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="fichario" style="--total:4">
+  <div class="fichario-ancora" id="pasta-conversa" style="--n:0"></div>
+  <section class="fichario-pasta" style="--n:0;--cor:#e6c88f">
+    <h2><a href="#pasta-conversa">Conversa</a></h2>
+    <div class="fichario-corpo"><div class="fichario-folha">
+      <p class="fichario-frase">Você conta o que aconteceu. Nós anotamos o que dá para provar.</p>
+      <p>A primeira reunião dura cerca de 40 minutos e pode ser por vídeo.</p>
+      <ul><li>Documento de identidade</li><li>Mensagens e e-mails sobre o caso</li><li>Contrato, se houver</li></ul>
+    </div></div>
+  </section>
+  <div class="fichario-ancora" id="pasta-provas" style="--n:1"></div>
+  <section class="fichario-pasta" style="--n:1;--cor:#bfcdb0">
+    <h2><a href="#pasta-provas">Provas</a></h2>
+    <div class="fichario-corpo"><div class="fichario-folha">
+      <p class="fichario-frase">Cada fato ganha um documento ao lado.</p>
+      <p>Montamos uma linha do tempo e avisamos logo o que ainda falta.</p>
+      <ul><li>Lista do que já temos</li><li>Lista do que precisamos pedir</li><li>Prazo para cada pedido</li></ul>
+    </div></div>
+  </section>
+  <div class="fichario-ancora" id="pasta-acordo" style="--n:2"></div>
+  <section class="fichario-pasta" style="--n:2;--cor:#e0b7a0">
+    <h2><a href="#pasta-acordo">Acordo</a></h2>
+    <div class="fichario-corpo"><div class="fichario-folha">
+      <p class="fichario-frase">Antes do processo, tentamos resolver na mesa.</p>
+      <p>Você recebe a proposta por escrito, com o que ganha e o que cede.</p>
+      <ul><li>Proposta explicada em uma página</li><li>Tempo para pensar</li><li>Nada é aceito sem a sua assinatura</li></ul>
+    </div></div>
+  </section>
+  <div class="fichario-ancora" id="pasta-processo" style="--n:3"></div>
+  <section class="fichario-pasta" style="--n:3;--cor:#b4c7d3">
+    <h2><a href="#pasta-processo">Processo</a></h2>
+    <div class="fichario-corpo"><div class="fichario-folha">
+      <p class="fichario-frase">Se for preciso ir à Justiça, você acompanha cada passo.</p>
+      <p>Todo mês enviamos um resumo curto, mesmo quando nada mudou.</p>
+      <ul><li>Resumo mensal por e-mail</li><li>Aviso de audiência com antecedência</li><li>Custos combinados desde o início</li></ul>
+    </div></div>
+  </section>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+function organizarFichario(raiz, { inclinacao = 0.7 } = {}) {
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ancoras = [...raiz.querySelectorAll('.fichario-ancora')];
+  const pastas = [...raiz.querySelectorAll('.fichario-pasta')];
+  const abas = pastas.map((pasta) => pasta.querySelector('h2 a'));
+  let aberta = 0;
+  /* As âncoras não grudam no topo, então dizem quanto falta para cada pasta chegar. */
+  const falta = (i) => ancoras[i].getBoundingClientRect().bottom - i * abas[i].offsetHeight;
+  const parar = progressoDaRolagem(raiz, () => {
+    const distancias = pastas.map((_, i) => falta(i));
+    aberta = Math.max(0, distancias.findLastIndex((d) => d <= 4));
+    abas.forEach((aba, i) => {
+      if (i === aberta) aba.setAttribute('aria-current', 'true');
+      else aba.removeAttribute('aria-current');
+      if (calmo || !i) return;
+      const giro = Math.min(1, Math.max(0, distancias[i] / 420)) * inclinacao * (i % 2 ? 1 : -1);
+      pastas[i].style.setProperty('--giro', `${giro.toFixed(2)}deg`);
+    });
+  });
+  const irPara = (i) => ancoras[i].scrollIntoView({ behavior: calmo ? 'instant' : 'smooth' });
+  const aoClicar = (e) => {
+    const i = abas.indexOf(e.target.closest('a'));
+    if (i < 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    history.replaceState(null, '', abas[i].hash);
+    irPara(i);
+  };
+  /* Um link dentro de pasta coberta traz a pasta de volta ao receber foco. */
+  const aoFocar = (e) => {
+    const i = pastas.findIndex((pasta) => pasta.contains(e.target));
+    if (i >= 0 && i < aberta && !abas.includes(e.target)) irPara(i);
+  };
+  raiz.addEventListener('click', aoClicar);
+  raiz.addEventListener('focusin', aoFocar);
+  return () => {
+    parar();
+    raiz.removeEventListener('click', aoClicar);
+    raiz.removeEventListener('focusin', aoFocar);
+    pastas.forEach((pasta) => pasta.style.removeProperty('--giro'));
+    abas.forEach((aba) => aba.removeAttribute('aria-current'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = organizarFichario(document.querySelector('.fichario'));
+</script>
+</body>
+</html>

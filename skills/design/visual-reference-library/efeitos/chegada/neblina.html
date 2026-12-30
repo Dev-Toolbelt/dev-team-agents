@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neblina que baixa</title>
+<script type="application/json" id="ficha">
+{
+  "id": "neblina",
+  "nome": "Neblina que baixa",
+  "familia": "chegada",
+  "segmentos": ["hotéis e pousadas", "clínicas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Um véu de neblina desce e descobre o texto de cima para baixo.",
+  "objetivo": ["criar clima de calma", "guiar a leitura do título ao botão"],
+  "quando_usar": "Na abertura de um hotel de serra, spa ou clínica, com pouco texto.",
+  "quando_evitar": "Em telas de uso diário ou quando a pessoa procura um telefone com pressa.",
+  "parametros": {
+    "--descida": "tempo da camada principal, 1.6 a 3s",
+    "--nevoa": "cor da neblina; use um tom claro do fundo"
+  },
+  "acessibilidade": "O véu é decorativo, não bloqueia cliques e só existe com JavaScript; o texto já está na página.",
+  "custo": "baixo",
+  "custo_motivo": "Duas camadas prontas que se movem só com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o título aparece antes do botão, a neblina some do HTML no fim e o botão responde durante o efeito."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.neblina,.neblina *{box-sizing:border-box}
+.neblina{position:relative;overflow:hidden;isolation:isolate;display:flex;min-height:480px;padding:clamp(26px,5vw,52px);background:#dfe9e6;color:#17343a}
+.neblina-vista{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.neblina-texto{max-width:430px;padding-bottom:190px}
+.neblina-texto p{margin:0 0 22px;line-height:1.55}
+.neblina-texto .neblina-lugar{margin:0 0 14px;font-weight:600;color:#2b5c60}
+.neblina-texto h2{margin:0 0 14px;font:400 clamp(2rem,5vw,3.1rem)/1.08 Georgia,serif}
+.neblina-texto a{display:inline-block;padding:12px 22px;background:#17343a;color:#fff;text-decoration:none}
+.neblina-texto a:hover{background:#23505a}
+@media (max-width:620px){.neblina-vista{top:auto;height:310px}.neblina-texto{padding-bottom:225px}}
+.neblina-veu{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.neblina-veu i{position:absolute;left:-15%;width:130%;top:-45%;height:200%;transform:translate3d(var(--vento,3%),76%,0);transition:transform var(--descida,2.4s) cubic-bezier(.45,.05,.5,1);
+  background:radial-gradient(28% 13% at 22% 21%,#fff,transparent 72%),radial-gradient(34% 12% at 66% 25%,#fff,transparent 72%),radial-gradient(26% 14% at 88% 45%,#fff,transparent 70%),radial-gradient(38% 14% at 38% 56%,#fff,transparent 70%),var(--nevoa,#e9f0ee);
+  -webkit-mask-image:linear-gradient(transparent,#000 24%);mask-image:linear-gradient(transparent,#000 24%)}
+.neblina-veu i+i{--vento:-5%;opacity:.75;transform:translate3d(var(--vento),82%,0) scaleX(-1);transition-duration:calc(var(--descida,2.4s)*1.25)}
+.neblina[data-espera] .neblina-veu i{transform:none;transition:none}
+.neblina[data-espera] .neblina-veu i+i{transform:scaleX(-1)}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Neblina que baixa</h1><p>Um véu de neblina desce e descobre o texto de cima para baixo.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="neblina">
+  <svg class="neblina-vista" viewBox="0 0 900 520" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+    <defs><linearGradient id="neblina-vale" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef4f1" stop-opacity="0"/><stop offset="1" stop-color="#eef4f1" stop-opacity=".9"/></linearGradient></defs>
+    <circle cx="700" cy="150" r="46" fill="#f6ecd2"/>
+    <path fill="#b9d0cd" d="M0 330 90 285 170 312 290 250 380 306 505 246 590 272 690 180 790 250 900 210V520H0z"/>
+    <path fill="#8db1ae" d="M0 385 120 335 230 372 350 318 470 362 600 282 720 345 830 300 900 330V520H0z"/>
+    <path fill="url(#neblina-vale)" d="M0 300h900v110H0z"/>
+    <path fill="#4f8080" d="M0 440q130-52 270-22t270-18 220-32 140 12V520H0z"/>
+    <g fill="#2f5d5c"><path d="M560 432l16-46 16 46zM590 436l20-60 20 60zM806 412l18-54 18 54zM840 416l22-66 22 66zM30 448l15-44 15 44zM58 450l19-56 19 56z"/></g>
+    <path fill="#f4eddd" d="M668 366h104v52H668z"/><path fill="#7b3f2a" d="M656 370l64-42 64 42z"/>
+    <path fill="#e9a94a" d="M682 382h18v18h-18zM742 382h18v18h-18z"/><path fill="#5a2e1f" d="M711 384h20v34h-20z"/>
+    <path fill="#234a4a" d="M0 482q180-46 390-24t510-26V520H0z"/>
+  </svg>
+  <div class="neblina-texto">
+    <p class="neblina-lugar">Pousada Serra Fictícia</p>
+    <h2>Acorde acima das nuvens</h2>
+    <p>Doze chalés com lareira, café servido na varanda e trilha que sai da porta do quarto.</p>
+    <a href="#neblina-chales" id="neblina-chales" data-teste>Ver os chalés</a>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function baixarNeblina(cena) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const veu = document.createElement('div');
+  veu.className = 'neblina-veu';
+  veu.setAttribute('aria-hidden', 'true');
+  veu.append(document.createElement('i'), document.createElement('i'));
+  /* A segunda camada é a mais lenta: quando ela termina, o véu inteiro já saiu. */
+  veu.addEventListener('transitionend', (e) => { if (e.target === veu.lastChild) veu.remove(); });
+  cena.append(veu);
+  const parar = observarEntrada([cena]);
+  return () => { parar(); veu.remove(); };
+}
+</script>
+<script id="uso">
+window.parar = baixarNeblina(document.querySelector('.neblina'));
+</script>
+</body>
+</html>

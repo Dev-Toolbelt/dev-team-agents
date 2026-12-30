@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folhas sob o cartão</title>
+<script type="application/json" id="ficha">
+{
+  "id": "folhas-sob",
+  "nome": "Folhas sob o cartão",
+  "familia": "gesto",
+  "segmentos": ["escolas e cursos", "papelarias"],
+  "tecnologia": "CSS",
+  "gatilho": "ponteiro, toque",
+  "resumo": "Ao passar ou focar, folhas de caderno se abrem em leque atrás do cartão.",
+  "objetivo": ["mostrar que o cartão é clicável", "sugerir que há mais conteúdo dentro"],
+  "quando_usar": "Em turmas, cursos ou materiais, com espaço livre em volta do cartão.",
+  "quando_evitar": "Em grades apertadas, onde as folhas cobririam o vizinho.",
+  "parametros": {
+    "--leque": "abertura de cada folha, 3 a 8deg",
+    "--subida": "quanto as folhas sobem, 10 a 26px"
+  },
+  "acessibilidade": "O cartão é um link comum; as folhas são decorativas e também abrem com o foco do teclado.",
+  "custo": "baixo",
+  "custo_motivo": "Três folhas por cartão, só com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "as folhas não tremem quando o ponteiro passa pela borda e não cobrem o cartão ao lado."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.folhas-sob,.folhas-sob *{box-sizing:border-box}
+.folhas-sob{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:64px 54px;margin:0;padding:58px 40px 44px;background:#34597a;list-style:none}
+.folhas-cartao{position:relative;z-index:0;display:flex;flex-direction:column;height:100%;min-height:270px;color:#1f2a44;text-decoration:none}
+.folhas-frente{position:relative;flex:1;display:flex;flex-direction:column;padding:20px 20px 18px;background:var(--capa,#ffd35c);border-left:16px solid var(--lombada,#d99a13);transition:transform .35s cubic-bezier(.2,.8,.3,1)}
+.folhas-frente svg{display:block;width:100%;height:92px;margin-bottom:16px}
+.folhas-frente h3{margin:0 0 6px;font:700 1.25rem/1.2 "Trebuchet MS","Segoe UI",sans-serif}
+.folhas-frente p{margin:0 0 14px;line-height:1.45}
+.folhas-frente b{margin-top:auto;text-decoration:underline;text-underline-offset:4px}
+.folhas-folha{position:absolute;z-index:-1;inset:4px 4px 6px 12px;pointer-events:none;box-shadow:0 1px 5px #14202e66;transform:rotate(calc(var(--lado)*var(--repouso,0deg)));transform-origin:50% 100%;transition:transform .45s cubic-bezier(.2,1.25,.4,1) calc(var(--vez)*35ms)}
+.folhas-folha:nth-child(1){--lado:-1;--vez:2;background:linear-gradient(90deg,#0000 26px,#e88a8a 26px 27px,#0000 27px),repeating-linear-gradient(#fff 0 15px,#b9cfe8 15px 16px)}
+.folhas-folha:nth-child(2){--lado:1;--vez:1;background:repeating-linear-gradient(#0000 0 11px,#a9d3bd 11px 12px),repeating-linear-gradient(90deg,#fbfffc 0 11px,#a9d3bd 11px 12px)}
+.folhas-folha:nth-child(3){--lado:.12;--vez:0;background:#fff}
+.folhas-cartao:is(:hover,:focus-visible,:active) .folhas-folha{transform:translateY(calc(var(--subida,18px)*-1)) rotate(calc(var(--lado)*var(--leque,7deg)))}
+.folhas-cartao:is(:hover,:focus-visible,:active) .folhas-frente{transform:translateY(4px)}
+.folhas-cartao:focus-visible{outline:none}
+.folhas-cartao:focus-visible .folhas-frente{outline:3px solid #1f2a44;outline-offset:-7px}
+@media (hover:none){.folhas-folha{--repouso:2.5deg}}
+@media (max-width:480px){.folhas-sob{padding-inline:26px;--leque:4deg;gap:52px}}
+@media (prefers-reduced-motion:reduce){.folhas-frente,.folhas-folha{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Folhas sob o cartão</h1><p>Ao passar ou focar, folhas de caderno se abrem em leque atrás do cartão.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<ul class="folhas-sob">
+  <li><a class="folhas-cartao" id="turma-infantil" href="#turma-infantil" style="--capa:#ffd35c;--lombada:#d99a13">
+    <span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span>
+    <div class="folhas-frente">
+      <svg viewBox="0 0 180 92" aria-hidden="true"><circle cx="38" cy="54" r="30" fill="#e4572e"/><path fill="#2a6fbb" d="M74 26h56v58H74z"/><path fill="#3a8f5c" d="m136 84 22-62 22 62z"/></svg>
+      <h3>Infantil</h3><p>De 3 a 5 anos, com brincadeira, horta e música.</p><b>Conhecer a turma</b>
+    </div></a></li>
+  <li><a class="folhas-cartao" id="turma-fundamental" href="#turma-fundamental" style="--capa:#a9dcc3;--lombada:#2f8a62" data-teste>
+    <span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span>
+    <div class="folhas-frente">
+      <svg viewBox="0 0 180 92" aria-hidden="true"><path fill="#fff" d="M90 24Q58 6 14 16v62q44-10 76 8 32-18 76-8V16Q122 6 90 24z"/><path fill="none" stroke="#1f2a44" stroke-width="3" d="M90 24v62M90 24Q58 6 14 16v62q44-10 76 8 32-18 76-8V16Q122 6 90 24zM30 34q24-4 44 5M30 50q24-4 44 5M106 39q20-9 44-5M106 55q20-9 44-5"/></svg>
+      <h3>Fundamental</h3><p>Do 1º ao 9º ano, com leitura e projetos em grupo.</p><b>Conhecer a turma</b>
+    </div></a></li>
+  <li><a class="folhas-cartao" id="turma-medio" href="#turma-medio" style="--capa:#f6b7a4;--lombada:#c1502f">
+    <span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span><span class="folhas-folha" aria-hidden="true"></span>
+    <div class="folhas-frente">
+      <svg viewBox="0 0 180 92" aria-hidden="true"><g fill="none" stroke="#1f2a44" stroke-width="3"><path fill="#fff" d="M54 8h26M60 8v28L36 78q-4 8 6 8h50q10 0 6-8L74 36V8"/><path fill="#2a6fbb" d="M49 58h36l12 20q3 6-5 6H42q-8 0-5-6z"/><circle cx="140" cy="46" r="7" fill="#1f2a44"/><ellipse cx="140" cy="46" rx="36" ry="13"/><ellipse cx="140" cy="46" rx="36" ry="13" transform="rotate(60 140 46)"/><ellipse cx="140" cy="46" rx="36" ry="13" transform="rotate(120 140 46)"/></g></svg>
+      <h3>Médio</h3><p>Laboratório toda semana e preparo para o vestibular.</p><b>Conhecer a turma</b>
+    </div></a></li>
+</ul>
+<!-- /efeito:html -->
+</main>
+</body>
+</html>

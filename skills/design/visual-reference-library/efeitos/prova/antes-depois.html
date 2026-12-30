@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antes e depois com alça</title>
+<script type="application/json" id="ficha">
+{
+  "id": "antes-depois",
+  "nome": "Antes e depois com alça",
+  "familia": "prova",
+  "segmentos": ["reformas", "odontologia", "estética automotiva"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, arrastar",
+  "resumo": "Uma alça divide a cena entre antes e depois. Ela responde a arrasto, toque e setas do teclado.",
+  "objetivo": ["provar o resultado de um serviço", "convidar a interagir"],
+  "quando_usar": "Com duas imagens no mesmo enquadramento e com a mesma luz.",
+  "quando_evitar": "Quando as fotos têm ângulos diferentes: a comparação perde o sentido.",
+  "parametros": {
+    "--corte": "posição inicial da divisão, 0 a 1; padrão 0.5",
+    "amplitude": "tamanho do vai e volta na entrada, 0 a 20 pontos; padrão 12",
+    "duracao": "tempo do vai e volta, 1200 a 2400ms; padrão 1800"
+  },
+  "acessibilidade": "O controle é um input range nativo com nome e valor falado. As duas cenas têm descrição. Sem JavaScript, a divisão fica no meio.",
+  "custo": "baixo",
+  "custo_motivo": "Um clip-path e a posição da alça, só enquanto há movimento.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a alça acompanha o dedo sem atraso, e o vai e volta para assim que a pessoa toca no controle."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.antesdepois,.antesdepois *{box-sizing:border-box}
+.antesdepois{--pega:48px;--x:calc(var(--pega)/2 + var(--corte,.5)*(100% - var(--pega)));margin:0;color:#26302c;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.antesdepois-quadro{position:relative;overflow:hidden;background:#d9cda9}
+.antesdepois-quadro svg{display:block;width:100%;height:auto;aspect-ratio:880/500}
+.antesdepois-depois{position:absolute;inset:0;clip-path:inset(0 0 0 var(--x))}
+.antesdepois-depois svg{height:100%}
+.antesdepois-rotulo{position:absolute;top:0;padding:5px 14px 7px;font-weight:600;pointer-events:none}
+.antesdepois-rotulo-antes{left:0;opacity:clamp(0,(var(--corte,.5) - .15)*20,1);background:#4a3f2c;color:#fff}
+.antesdepois-depois .antesdepois-rotulo{right:0;opacity:clamp(0,(.85 - var(--corte,.5))*20,1);background:#1f5c4a;color:#fff}
+.antesdepois-alca{position:absolute;top:0;bottom:0;left:var(--x);width:0;pointer-events:none}
+.antesdepois-alca::before{content:"";position:absolute;left:-2px;top:0;bottom:0;width:4px;background:#fff}
+.antesdepois-alca svg{position:absolute;left:calc(var(--pega)/-2);top:calc(50% - var(--pega)/2);width:var(--pega);height:var(--pega);aspect-ratio:auto;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0006}
+.antesdepois:not([data-ativo]) .antesdepois-alca svg{display:none}
+.antesdepois-controle{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y;-webkit-appearance:none;appearance:none}
+.antesdepois-controle[hidden]{display:none}
+.antesdepois-controle::-webkit-slider-runnable-track{height:100%}
+.antesdepois-controle::-webkit-slider-thumb{-webkit-appearance:none;width:var(--pega);height:100%}
+.antesdepois-controle::-moz-range-thumb{width:var(--pega);height:100%;border:0}
+.antesdepois-controle:focus-visible~.antesdepois-alca svg{outline:4px solid #1f5c4a;outline-offset:3px;box-shadow:0 0 0 3px #fff}
+.antesdepois figcaption{padding:12px 0 0;max-width:62ch}
+@media (max-width:600px){.antesdepois-quadro svg{aspect-ratio:4/3.6}.antesdepois-alca svg{aspect-ratio:auto}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Antes e depois com alça</h1><p>Uma alça divide a cena entre antes e depois. Ela responde a arrasto, toque e setas do teclado.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<figure class="antesdepois">
+  <div class="antesdepois-quadro">
+    <svg viewBox="0 0 880 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Antes: cozinha escura, com armários gastos, azulejo manchado e lâmpada solta no teto">
+      <path fill="#cbbd93" d="M0 0h880v400H0z"/><path fill="#8d7a5c" d="M0 400h880v100H0z"/><path stroke="#7a694e" stroke-width="3" d="M0 440h880M120 400l-50 100M300 400l-24 100M480 400v100M660 400l24 100M820 400l50 100"/>
+      <path fill="#d8cc9f" d="M90 180h700v90H90z"/><path stroke="#b5a675" stroke-width="3" d="M90 210h700M90 240h700M125 180v90M160 180v90M195 180v90M230 180v90M265 180v90M300 180v90M335 180v90M370 180v90M405 180v90M440 180v90M475 180v90M510 180v90M545 180v90M580 180v90M615 180v90M650 180v90M685 180v90M720 180v90M755 180v90"/><path fill="#a8945a" opacity=".6" d="M265 180h70v60h-35v30h-35zM580 210h35v60h-35z"/><path fill="#b9ab86" d="M440 180h35v30h-35z"/>
+      <path fill="#7a5230" d="M90 40h190v140H90zM600 40h190v140H600z"/><path fill="none" stroke="#5a3a20" stroke-width="5" d="M90 40h190v140H90zM185 40v140M600 40h190v140H600zM695 40v140"/><path fill="none" stroke="#5a3a20" stroke-width="3" d="M104 54h68v112h-68zM198 54h68v112h-68zM614 54h68v112h-68z"/><path fill="#7a5230" stroke="#5a3a20" stroke-width="3" d="M700 46l78 9-10 124-74-8z"/>
+      <path stroke="#2e2820" stroke-width="3" d="M440 0v74"/><path fill="#5b5140" d="M433 74h14v12h-14z"/><circle cx="440" cy="98" r="14" fill="#f1d98a"/>
+      <path fill="#9b8c78" d="M80 266h720v18H80z"/><path fill="#7a5230" d="M90 284h700v126H90z"/><path fill="none" stroke="#5a3a20" stroke-width="5" d="M90 284h700v126H90zM230 284v126M370 284v126M510 284v126M650 284v126"/><path fill="#3a2716" d="M374 288h132v118H374z"/><path fill="#6b7a7c" d="M400 300h14v106h-14zM400 340h70v12h-70z"/><g fill="#c0b394"><circle cx="216" cy="340" r="6"/><circle cx="246" cy="340" r="6"/><circle cx="634" cy="340" r="6"/><circle cx="664" cy="340" r="6"/></g>
+      <path fill="none" stroke="#7d8587" stroke-width="8" d="M440 266v-40h34"/><path fill="#b9b3a4" d="M560 240h70v26h-70z"/><path fill="none" stroke="#8a7c5a" stroke-width="3" d="M330 0l14 40-18 30 12 34M790 120l-10 40"/>
+    </svg>
+    <span class="antesdepois-rotulo antesdepois-rotulo-antes" aria-hidden="true">Antes</span>
+    <div class="antesdepois-depois">
+      <svg viewBox="0 0 880 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Depois: cozinha clara, com armários verdes, bancada de madeira, azulejos brancos e duas luminárias">
+        <path fill="#f3efe6" d="M0 0h880v400H0z"/><path fill="#c99b67" d="M0 400h880v100H0z"/><path stroke="#b6884f" stroke-width="3" d="M0 434h880M0 468h880M200 400v34M520 400v34M740 400v34M340 434v34M640 434v34M120 468v32M460 468v32M780 468v32"/>
+        <path fill="#fff" d="M90 60h700v210H90z"/><path stroke="#dcd8cc" stroke-width="2" d="M90 102h700M90 144h700M90 186h700M90 228h700M160 60v42M300 60v42M440 60v42M580 60v42M720 60v42M230 102v42M370 102v42M510 102v42M650 102v42M160 144v42M300 144v42M440 144v42M580 144v42M720 144v42M230 186v42M370 186v42M510 186v42M650 186v42M160 228v38M300 228v38M440 228v38M580 228v38M720 228v38"/>
+        <path fill="#2f6b57" d="M90 40h190v140H90z"/><path fill="none" stroke="#245443" stroke-width="4" d="M185 40v140"/><path fill="#d9ad62" d="M172 130h6v32h-6zM192 130h6v32h-6z"/>
+        <path fill="#c48a4f" d="M560 96h230v12H560zM560 168h230v12H560z"/><path fill="#d9674a" d="M580 66h30v30h-30z"/><path fill="#e8dcc4" d="M618 58h26v38h-26z"/><path fill="#3f7d4f" d="M720 96q-40-40 2-66 42 26-2 66zM742 96q0-40 34-46 6 38-34 46z"/><path fill="#8fb4b0" d="M584 134h70v34h-70z"/><path fill="#d9ad62" d="M680 128h22v40h-22zM710 138h22v30h-22z"/>
+        <path stroke="#26302c" stroke-width="3" d="M370 0v50M500 0v50"/><path fill="#d9674a" d="M340 84q0-34 30-34t30 34zM470 84q0-34 30-34t30 34z"/><path fill="#ffe7a8" d="M352 84h36l-6 9h-24zM482 84h36l-6 9h-24z"/>
+        <path fill="#c48a4f" d="M80 264h720v20H80z"/><path fill="#2f6b57" d="M90 284h700v116H90z"/><path fill="none" stroke="#245443" stroke-width="4" d="M230 284v116M370 284v116M510 284v116M650 284v116M370 322h140M370 360h140"/><path fill="#d9ad62" d="M212 304h6v34h-6zM242 304h6v34h-6zM632 304h6v34h-6zM662 304h6v34h-6zM420 300h40v6h-40zM420 338h40v6h-40zM420 376h40v6h-40z"/><path fill="#26302c" d="M90 400h700v10H90z"/>
+        <path fill="none" stroke="#c9a25a" stroke-width="8" stroke-linecap="round" d="M430 262v-46q0-20 20-20t20 20v8"/><path fill="#26302c" d="M560 256h100v8H560z"/><path fill="#e8dcc4" d="M130 216h40v48h-40z"/><path fill="#3f7d4f" d="M150 216q-34-26-14-56 30 16 14 56zM154 216q0-34 28-42 8 34-28 42z"/><path fill="#d9674a" d="M590 226h40q4 30-6 30h-28q-10 0-6-30z"/>
+      </svg>
+      <span class="antesdepois-rotulo" aria-hidden="true">Depois</span>
+    </div>
+    <input class="antesdepois-controle" type="range" min="0" max="100" value="50" aria-label="Divisão entre antes e depois" data-teste hidden>
+    <div class="antesdepois-alca" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="none" stroke="#26302c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M17 15l-8 9 8 9M31 15l8 9-8 9"/></svg></div>
+  </div>
+  <figcaption>Exemplo ilustrado: a mesma cozinha, reformada em 18 dias sem trocar o encanamento de lugar.</figcaption>
+</figure>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function compararCenas(figura, { amplitude = 12, duracao = 1800 } = {}) {
+  const controle = figura.querySelector('.antesdepois-controle');
+  let laco = 0, guardado = controle.value;
+  const cortar = (valor) => figura.style.setProperty('--corte', (valor / 100).toFixed(4));
+  const aplicar = () => {
+    cortar(controle.value);
+    controle.setAttribute('aria-valuetext', `${controle.value}% antes, ${100 - controle.value}% depois`);
+  };
+  const interromper = () => {
+    if (!laco) return;
+    cancelAnimationFrame(laco);
+    laco = 0;
+    aplicar();
+  };
+  const convidar = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let inicio = 0;
+    const passo = (agora) => {
+      inicio ||= agora;
+      const t = Math.min(1, (agora - inicio) / duracao);
+      cortar(Number(controle.value) + Math.sin(t * Math.PI * 2) * Math.sin(t * Math.PI) * amplitude * 1.3);
+      laco = t < 1 ? requestAnimationFrame(passo) : 0;
+    };
+    laco = requestAnimationFrame(passo);
+  };
+  const aoMexer = () => { interromper(); aplicar(); };
+  const aoTocar = () => { interromper(); guardado = controle.value; };
+  /* O dedo estava rolando a página, não movendo a alça: volta ao que era. */
+  const aoCancelar = () => { controle.value = guardado; aplicar(); };
+  controle.hidden = false;
+  figura.setAttribute('data-ativo', '');
+  aplicar();
+  controle.addEventListener('input', aoMexer);
+  controle.addEventListener('pointerdown', aoTocar);
+  controle.addEventListener('pointercancel', aoCancelar);
+  controle.addEventListener('keydown', interromper);
+  const parar = observarEntrada([figura.querySelector('figcaption')], convidar);
+  return () => {
+    parar();
+    cancelAnimationFrame(laco);
+    controle.removeEventListener('input', aoMexer);
+    controle.removeEventListener('pointerdown', aoTocar);
+    controle.removeEventListener('pointercancel', aoCancelar);
+    controle.removeEventListener('keydown', interromper);
+    controle.hidden = true;
+    figura.removeAttribute('data-ativo');
+    figura.style.removeProperty('--corte');
+  };
+}
+</script>
+<script id="uso">
+window.parar = compararCenas(document.querySelector('.antesdepois'));
+</script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trena</title>
+<script type="application/json" id="ficha">
+{
+  "id": "trena",
+  "nome": "Trena",
+  "familia": "prova",
+  "segmentos": ["reformas", "construtoras", "pisos e revestimentos"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "A fita métrica sai da caixa até a medida certa, e o número cresce junto com ela.",
+  "objetivo": ["dar peso a um número", "comparar quantidades na mesma unidade"],
+  "quando_usar": "Com duas a quatro quantidades na mesma unidade, como metros quadrados.",
+  "quando_evitar": "Com porcentagens ou unidades diferentes: o comprimento da fita enganaria.",
+  "parametros": {
+    "data-valor": "quantidade medida, inteiro positivo",
+    "data-maximo": "valor que ocupa a largura inteira",
+    "duracao": "tempo da fita, 900 a 2000ms; padrão 1500"
+  },
+  "acessibilidade": "O número final está no texto desde o início e é lido uma vez. A fita é decorativa e já aparece esticada com movimento reduzido.",
+  "custo": "baixo",
+  "custo_motivo": "Um transform por fita, durante menos de dois segundos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a fita para junto com o número, e fitas maiores representam valores maiores na mesma escala."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.trena,.trena *{box-sizing:border-box}
+.trena{--caixa:86px;margin:0;padding:0;list-style:none;color:#22262a;font:16px/1.4 "Segoe UI",system-ui,sans-serif}
+.trena-medida{padding:18px 0 26px;border-bottom:1px solid #b9c0c4}
+.trena-texto{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin:0 0 12px}
+.trena-numero{font:700 clamp(2rem,8vw,3.1rem)/1.05 "Bahnschrift","Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.trena-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.trena-corpo{position:relative;height:var(--caixa);padding-left:calc(var(--caixa) - 6px)}
+.trena-corpo>svg{position:absolute;left:0;top:0;width:var(--caixa);height:var(--caixa);z-index:1}
+.trena-saida{height:100%;padding-top:calc(var(--caixa)*.52);overflow:hidden}
+.trena-fita{position:relative;forced-color-adjust:none;color:#22262a;width:calc((100% - 8px)*var(--parte));height:34px;transform:translateX(calc((var(--puxada,1) - 1)*100% - (1 - var(--puxada,1))*8px));background:
+  linear-gradient(to left,#22262a 1.5px,#0000 1.5px) 100% 0/calc(400%/var(--marcas)) 17px repeat-x,
+  linear-gradient(to left,#22262a 1px,#0000 1px) 100% 0/calc(100%/var(--marcas)) 9px repeat-x,
+  linear-gradient(#fff3a8,#ffd62e 25% 80%,#dba80e)}
+.trena-fita::after{content:"";position:absolute;right:-7px;top:-2px;width:9px;height:46px;background:linear-gradient(90deg,#7b858b,#e7ecee 45%,#8d979d);border-radius:0 2px 2px 0}
+.trena-fita b{position:absolute;right:calc(var(--em)*100%);top:15px;padding-right:3px;font:700 12px/1.2 "Arial Narrow",Arial,sans-serif}
+@media (max-width:560px){.trena{--caixa:62px}.trena-fita{height:28px}.trena-fita::after{height:37px}.trena-fita b{top:12px;font-size:11px}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Trena</h1><p>A fita métrica sai da caixa até a medida certa, e o número cresce junto com ela.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<ul class="trena" data-maximo="1240">
+  <li class="trena-medida" data-valor="1240">
+    <p class="trena-texto"><strong class="trena-numero">1.240 m²</strong> <span>de piso assentado neste ano (exemplo)</span></p>
+    <div class="trena-corpo" aria-hidden="true" style="--parte:1;--marcas:24.8">
+      <svg viewBox="0 0 86 86"><path fill="#22262a" d="M8 20Q8 4 24 4h32q24 0 24 26v44q0 8-8 8H12q-4 0-4-4z"/><path fill="#c9361f" d="M14 24q0-14 14-14h26q20 0 20 22v32H14z"/><circle cx="42" cy="37" r="19" fill="#22262a"/><circle cx="42" cy="37" r="14" fill="#ffd62e"/><path fill="#22262a" d="M34 35h16v4H34zM68 42h14v32H68z"/><path fill="#8d979d" d="M16 68h44v8H16z"/></svg>
+      <div class="trena-saida"><div class="trena-fita"></div></div>
+    </div>
+  </li>
+  <li class="trena-medida" data-valor="860">
+    <p class="trena-texto"><strong class="trena-numero">860 m²</strong> <span>de parede pintada</span></p>
+    <div class="trena-corpo" aria-hidden="true" style="--parte:.6935;--marcas:17.2">
+      <svg viewBox="0 0 86 86"><path fill="#22262a" d="M8 20Q8 4 24 4h32q24 0 24 26v44q0 8-8 8H12q-4 0-4-4z"/><path fill="#1f6f8b" d="M14 24q0-14 14-14h26q20 0 20 22v32H14z"/><circle cx="42" cy="37" r="19" fill="#22262a"/><circle cx="42" cy="37" r="14" fill="#ffd62e"/><path fill="#22262a" d="M34 35h16v4H34zM68 42h14v32H68z"/><path fill="#8d979d" d="M16 68h44v8H16z"/></svg>
+      <div class="trena-saida"><div class="trena-fita"></div></div>
+    </div>
+  </li>
+  <li class="trena-medida" data-valor="410">
+    <p class="trena-texto"><strong class="trena-numero">410 m²</strong> <span>de azulejo trocado</span></p>
+    <div class="trena-corpo" aria-hidden="true" style="--parte:.3306;--marcas:8.2">
+      <svg viewBox="0 0 86 86"><path fill="#22262a" d="M8 20Q8 4 24 4h32q24 0 24 26v44q0 8-8 8H12q-4 0-4-4z"/><path fill="#3f7d4f" d="M14 24q0-14 14-14h26q20 0 20 22v32H14z"/><circle cx="42" cy="37" r="19" fill="#22262a"/><circle cx="42" cy="37" r="14" fill="#ffd62e"/><path fill="#22262a" d="M34 35h16v4H34zM68 42h14v32H68z"/><path fill="#8d979d" d="M16 68h44v8H16z"/></svg>
+      <div class="trena-saida"><div class="trena-fita"></div></div>
+    </div>
+  </li>
+</ul>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function esticarTrenas(lista, { duracao = 1500, marca = 50 } = {}) {
+  const formato = new Intl.NumberFormat('pt-BR');
+  const lacos = new Set(), desfazer = [];
+  const medidas = [...lista.querySelectorAll('.trena-medida')];
+  const fitas = new Map(medidas.map((medida) => {
+    const valor = Number(medida.dataset.valor), corpo = medida.querySelector('.trena-corpo');
+    const fita = corpo.querySelector('.trena-fita'), numero = medida.querySelector('.trena-numero');
+    corpo.style.setProperty('--parte', valor / lista.dataset.maximo);
+    corpo.style.setProperty('--marcas', valor / marca);
+    /* Como na trena de verdade, a escala começa na ponta e cresce em direção à caixa. */
+    for (let v = marca * 4; valor - v > marca * 2.5; v += marca * 4) {
+      const rotulo = document.createElement('b');
+      rotulo.textContent = formato.format(v);
+      rotulo.style.setProperty('--em', v / valor);
+      fita.append(rotulo);
+    }
+    /* O leitor de tela recebe o texto final; só a cópia visual conta. */
+    const texto = numero.textContent, final = document.createElement('span'), visual = document.createElement('span');
+    final.className = 'trena-leitor';
+    final.textContent = texto;
+    visual.setAttribute('aria-hidden', 'true');
+    visual.textContent = texto;
+    numero.replaceChildren(final, visual);
+    desfazer.push(() => { numero.textContent = texto; fita.replaceChildren(); fita.style.removeProperty('--puxada'); });
+    const puxar = (p) => {
+      fita.style.setProperty('--puxada', p.toFixed(4));
+      visual.textContent = p < 1 ? texto.replace(/[\d.]+/, formato.format(Math.round(valor * p))) : texto;
+    };
+    return [medida, puxar];
+  }));
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!calmo) fitas.forEach((puxar) => puxar(0));
+  const parar = observarEntrada(medidas, (medida) => {
+    if (calmo) return;
+    const puxar = fitas.get(medida), espera = medidas.indexOf(medida) * 180;
+    let inicio = 0;
+    const laco = { id: 0 };
+    const passo = (agora) => {
+      inicio ||= agora + espera;
+      const t = Math.min(1, Math.max(0, (agora - inicio) / duracao));
+      puxar(1 - (1 - t) ** 3);
+      if (t < 1) laco.id = requestAnimationFrame(passo);
+      else lacos.delete(laco);
+    };
+    lacos.add(laco);
+    laco.id = requestAnimationFrame(passo);
+  });
+  return () => {
+    parar();
+    lacos.forEach((laco) => cancelAnimationFrame(laco.id));
+    desfazer.forEach((volta) => volta());
+  };
+}
+</script>
+<script id="uso">
+window.parar = esticarTrenas(document.querySelector('.trena'));
+</script>
+</body>
+</html>

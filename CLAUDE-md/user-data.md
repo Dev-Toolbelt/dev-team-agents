@@ -114,7 +114,7 @@ A file that is none of the three is a sign it does not belong in memory at all. 
 | `docs/` | allowlist (not in `KEEP_ROOT`) | Repository-level reports and internal docs irrelevant to users |
 | `CLAUDE-md/` | allowlist (not in `KEEP_ROOT`) | Companion sections of this repo's `CLAUDE.md` — authoring rules, not for end-users |
 | `.gitignore` | explicit `rm -f` (dotfile strip) | Repo-level gitignore — not for user projects |
-| `.claude/` | explicit `rm -rf` (dotfile strip) | Repo-level Claude config, including the `agent-creator` and `release-prep` skills — not for user projects |
+| `.claude/` | explicit `rm -rf` (dotfile strip) | Repo-level Claude config, including the `agent-creator`, `repo-release-prep` and `design-reference` skills — not for user projects |
 | `.github/` | explicit `rm -rf` (dotfile strip) | Repo-level GitHub config (templates, CODEOWNERS, CI scripts) — not for user projects |
 | `helpers/` | explicit `rm -rf` | Root-level authoring tools for this repo (linting, scanning, archiving) — not for user projects. **Not** `scripts/helpers/`, which ships. |
 | `opencode/` | explicit `rm -rf` | opencode provider-plugin source — fetched on demand by `install-opencode.sh` / `install-provider.sh` |

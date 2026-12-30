@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fila que se arruma</title>
+<script type="application/json" id="ficha">
+{
+  "id": "fila",
+  "nome": "Fila que se arruma",
+  "familia": "arrumacao",
+  "segmentos": ["imobiliárias", "comparadores"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "controle",
+  "resumo": "Ao mudar a ordem, cada imóvel desliza da posição antiga para a nova.",
+  "objetivo": ["mostrar o que mudou na lista", "ajudar a comparar por preço, área ou distância"],
+  "quando_usar": "Em listas de 4 a 20 itens que a pessoa reordena na mesma tela.",
+  "quando_evitar": "Em listas longas ou paginadas: os itens cruzam a tela e ninguém acompanha.",
+  "parametros": {
+    "duracao": "tempo do deslize em ms, 350 a 700; padrão 520",
+    "atraso": "diferença entre itens em ms, 0 a 40; padrão 22"
+  },
+  "acessibilidade": "Botões de opção nativos; a nova ordem é a do HTML e é anunciada em texto.",
+  "custo": "baixo",
+  "custo_motivo": "Uma medição por troca e só transform na animação.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "trocar a ordem no meio do movimento parte de onde cada item está, sem saltos."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.fila,.fila *{box-sizing:border-box}
+.fila{--tijolo:var(--marca-fila,#a23b22);position:relative;padding:clamp(18px,4vw,34px);background:#f6efe4;color:#2a211b;font:16px/1.45 "Gill Sans","Gill Sans MT",Calibri,"Segoe UI",sans-serif}
+.fila h2{margin:0 0 16px;font:700 clamp(1.35rem,4vw,1.9rem)/1.15 Georgia,serif}
+.fila-ordem{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0 0 14px;padding:0;border:0}
+.fila-ordem legend{padding:0;margin-bottom:2px;font-size:.92rem;color:#66564a}
+.fila-ordem label{position:relative;cursor:pointer}
+.fila-ordem input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.fila-ordem span{display:flex;align-items:center;min-height:44px;border-bottom:3px solid transparent;font-weight:600}
+.fila-ordem input:checked+span{border-color:var(--tijolo);color:var(--tijolo)}
+.fila-ordem input:focus-visible+span{outline:3px solid #1d4e6b;outline-offset:2px}
+.fila-lista{margin:0;padding:0;list-style:none;overflow-anchor:none;border-top:2px solid #2a211b}
+.fila-lista li{position:relative;display:grid;grid-template-columns:112px 1fr repeat(3,96px);gap:6px 16px;align-items:center;padding:10px 0;background:#f6efe4;border-bottom:1px solid #cbbba6}
+.fila-lista svg{display:block;width:112px;height:78px}
+.fila-lista h3{margin:0;font-size:1.08rem;line-height:1.25}
+.fila-lista h3+p{margin:2px 0 0;font-size:.92rem;color:#66564a}
+.fila-lista dl{display:contents}
+.fila-lista dl div{min-width:0}
+.fila-lista dt{font-size:.78rem;color:#66564a}
+.fila-lista dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fila[data-ordem=preco] .fila-preco dd,.fila[data-ordem=area] .fila-area dd,.fila[data-ordem=distancia] .fila-distancia dd{color:var(--tijolo);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.fila-leitor{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:680px){
+  .fila-lista li{grid-template-columns:84px minmax(0,1fr);gap:8px 10px}
+  .fila-lista svg{width:84px;height:59px}
+  .fila-lista dl{display:flex;justify-content:space-between;gap:10px;grid-column:1/-1;margin:0}
+  .fila-lista dd{font-size:.95rem}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Fila que se arruma</h1><p>Ao mudar a ordem, cada imóvel desliza da posição antiga para a nova.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="fila" aria-labelledby="fila-titulo">
+  <h2 id="fila-titulo">Casas para visitar nesta semana</h2>
+  <template><fieldset class="fila-ordem">
+    <legend>Ordenar por</legend>
+    <label><input type="radio" name="fila-ordem" value="preco" checked><span>Menor preço</span></label>
+    <label data-teste><input type="radio" name="fila-ordem" value="area"><span>Maior área</span></label>
+    <label><input type="radio" name="fila-ordem" value="distancia"><span>Mais perto do centro</span></label>
+  </fieldset></template>
+  <ol class="fila-lista">
+    <li data-preco="318000" data-area="64" data-distancia="6.2">
+      <svg viewBox="0 0 112 78" aria-hidden="true"><path fill="#cfe0dd" d="M0 0h112v78H0z"/><path fill="#8fa67c" d="M0 64h112v14H0z"/><path fill="#e9b44c" d="M24 36h64v30H24z"/><path fill="#8d3a24" d="M16 38 56 14l40 24z"/><path fill="#f8f1e2" d="M34 44h14v12H34z"/><path fill="#5b2c1d" d="M60 44h13v22H60z"/></svg>
+      <div class="fila-nome"><h3>Casa da Rua do Moinho</h3><p>2 quartos, quintal pequeno</p></div>
+      <dl><div class="fila-preco"><dt>Preço</dt><dd>R$ 318 mil</dd></div><div class="fila-area"><dt>Área</dt><dd>64 m²</dd></div><div class="fila-distancia"><dt>Até o centro</dt><dd>6,2 km</dd></div></dl>
+    </li>
+    <li data-preco="385000" data-area="52" data-distancia="0.9">
+      <svg viewBox="0 0 112 78" aria-hidden="true"><path fill="#f0d9c0" d="M0 0h112v78H0z"/><path fill="#b9ab98" d="M0 66h112v12H0z"/><path fill="#5d7f8c" d="M34 6h44v60H34z"/><path fill="#f8f1e2" d="M40 13h13v10H40zM59 13h13v10H59zM40 29h13v10H40zM59 29h13v10H59zM40 45h13v10H40z"/><path fill="#263c45" d="M59 45h13v21H59zM30 6h52v3H30z"/></svg>
+      <div class="fila-nome"><h3>Apartamento da Praça Velha</h3><p>1 quarto, terceiro andar</p></div>
+      <dl><div class="fila-preco"><dt>Preço</dt><dd>R$ 385 mil</dd></div><div class="fila-area"><dt>Área</dt><dd>52 m²</dd></div><div class="fila-distancia"><dt>Até o centro</dt><dd>0,9 km</dd></div></dl>
+    </li>
+    <li data-preco="462000" data-area="118" data-distancia="8.7">
+      <svg viewBox="0 0 112 78" aria-hidden="true"><path fill="#d8e6ea" d="M0 0h112v78H0z"/><path fill="#7f9b62" d="M0 60h112v18H0z"/><path fill="#fbf6ea" d="M12 38h88v26H12z"/><path fill="#a4512f" d="M6 38 20 24h72l14 14z"/><path fill="#3c6b6f" d="M20 45h16v12H20zM76 45h16v12H76z"/><path fill="#6d3a22" d="M48 44h16v20H48z"/><path stroke="#6d3a22" stroke-width="2" d="M42 38v26M70 38v26"/></svg>
+      <div class="fila-nome"><h3>Sobrado do Alto das Figueiras</h3><p>3 quartos, varanda larga</p></div>
+      <dl><div class="fila-preco"><dt>Preço</dt><dd>R$ 462 mil</dd></div><div class="fila-area"><dt>Área</dt><dd>118 m²</dd></div><div class="fila-distancia"><dt>Até o centro</dt><dd>8,7 km</dd></div></dl>
+    </li>
+    <li data-preco="540000" data-area="96" data-distancia="3.4">
+      <svg viewBox="0 0 112 78" aria-hidden="true"><path fill="#f3dcc9" d="M0 0h112v78H0z"/><path fill="#8c9a6b" d="M0 64h112v14H0z"/><path fill="#e8e0d2" d="M14 40h84v26H14z"/><path fill="#4b4f48" d="M38 18h50v22H38z"/><path fill="#f0c56a" d="M44 24h20v10H44z"/><path fill="#9cc0c4" d="M22 46h34v14H22z"/><path fill="#8d5a34" d="M68 45h12v21H68z"/><path fill="#4b4f48" d="M10 38h92v4H10z"/></svg>
+      <div class="fila-nome"><h3>Casa do Jardim das Pitangas</h3><p>2 quartos e escritório</p></div>
+      <dl><div class="fila-preco"><dt>Preço</dt><dd>R$ 540 mil</dd></div><div class="fila-area"><dt>Área</dt><dd>96 m²</dd></div><div class="fila-distancia"><dt>Até o centro</dt><dd>3,4 km</dd></div></dl>
+    </li>
+    <li data-preco="695000" data-area="142" data-distancia="2.1">
+      <svg viewBox="0 0 112 78" aria-hidden="true"><path fill="#c9d9e2" d="M0 0h112v78H0z"/><path fill="#a59b88" d="M0 66h112v12H0z"/><path fill="#b5533a" d="M22 20h68v46H22z"/><path fill="#59281a" d="M18 20 32 8h48l14 12z"/><path fill="#f8f1e2" d="M30 27h12v13H30zM50 27h12v13H50zM70 27h12v13H70zM30 47h12v12H30zM70 47h12v12H70z"/><path fill="#2f4a3c" d="M49 46h14v20H49z"/></svg>
+      <div class="fila-nome"><h3>Casarão da Ladeira Nova</h3><p>4 quartos, reformado</p></div>
+      <dl><div class="fila-preco"><dt>Preço</dt><dd>R$ 695 mil</dd></div><div class="fila-area"><dt>Área</dt><dd>142 m²</dd></div><div class="fila-distancia"><dt>Até o centro</dt><dd>2,1 km</dd></div></dl>
+    </li>
+  </ol>
+  <p class="fila-leitor" role="status"></p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function arrumarFila(raiz, { duracao = 520, atraso = 22 } = {}) {
+  const lista = raiz.querySelector('.fila-lista');
+  const campos = raiz.querySelector('template').content.firstElementChild.cloneNode(true);
+  const aviso = raiz.querySelector('[role=status]');
+  const original = [...lista.children];
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  let animacoes = [];
+  const cancelar = () => { animacoes.forEach((a) => a.cancel()); animacoes = []; };
+
+  const emOrdem = (chave) => {
+    const sentido = chave === 'area' ? -1 : 1;
+    return [...original].sort((a, b) => sentido * (a.dataset[chave] - b.dataset[chave]));
+  };
+  const ordenar = ({ target }) => {
+    const chave = target.value;
+    /* Medir antes de cancelar inclui o deslize em andamento: a troca parte de onde o item está. */
+    const antes = new Map(original.map((li) => [li, li.getBoundingClientRect().top]));
+    cancelar();
+    const ordem = emOrdem(chave);
+    lista.append(...ordem);
+    raiz.dataset.ordem = chave;
+    aviso.textContent = `Lista em ordem de ${target.nextElementSibling.textContent.toLowerCase()}. Primeiro: ${ordem[0].querySelector('h3').textContent}.`;
+    if (reduzido.matches) return;
+    const depois = ordem.map((li) => li.getBoundingClientRect().top);
+    ordem.forEach((li, i) => {
+      const dy = antes.get(li) - depois[i];
+      if (Math.abs(dy) < 1) return;
+      const zIndex = dy > 0 ? 2 : 1;
+      animacoes.push(li.animate(
+        [{ transform: `translateY(${dy}px)`, zIndex }, { transform: 'none', zIndex }],
+        { duration: duracao, delay: i * atraso, fill: 'backwards', easing: 'cubic-bezier(.2,.7,.2,1)' },
+      ));
+    });
+  };
+
+  raiz.dataset.ordem = campos.querySelector('input:checked').value;
+  lista.append(...emOrdem(raiz.dataset.ordem));
+  lista.before(campos);
+  campos.addEventListener('change', ordenar);
+  return () => {
+    campos.removeEventListener('change', ordenar);
+    cancelar();
+    lista.append(...original);
+    campos.remove();
+    aviso.textContent = '';
+    delete raiz.dataset.ordem;
+  };
+}
+</script>
+<script id="uso">
+window.parar = arrumarFila(document.querySelector('.fila'));
+</script>
+</body>
+</html>

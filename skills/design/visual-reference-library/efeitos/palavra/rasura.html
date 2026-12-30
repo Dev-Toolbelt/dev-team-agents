@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rasura que corrige</title>
+<script type="application/json" id="ficha">
+{
+  "id": "rasura",
+  "nome": "Rasura que corrige",
+  "familia": "palavra",
+  "segmentos": ["escolas", "reforço escolar"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "O lápis risca a palavra errada e escreve a certa logo acima, como numa correção de caderno.",
+  "objetivo": ["mostrar cuidado com o aprendizado", "ensinar pela correção"],
+  "quando_usar": "Com até quatro correções numa frase curta e grande.",
+  "quando_evitar": "Para mostrar mudança de preço ou de contrato: ali a rasura parece descuido.",
+  "parametros": {
+    "intervalo": "tempo entre uma correção e a próxima, 700 a 1200ms; padrão 950",
+    "--rasura-cor": "cor do lápis de correção"
+  },
+  "acessibilidade": "Usa del e ins, com a ligação 'corrigido para' em texto oculto. Com movimento reduzido, as correções já aparecem feitas.",
+  "custo": "baixo",
+  "custo_motivo": "Poucos traços em SVG e recortes curtos, uma vez.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "cada risco cobre só a palavra errada e a correção não encosta na linha de cima."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.rasura-folha{--rasura-cor:#b3201b;box-sizing:border-box;padding:18px clamp(14px,4vw,36px) 26px clamp(44px,10vw,92px);color:#22335c;background:linear-gradient(90deg,#0000 clamp(30px,7.4vw,70px),#e39a97 0 calc(clamp(30px,7.4vw,70px) + 2px),#0000 0),repeating-linear-gradient(#0000 0 33px,#c9d9ec 33px 34px) 0 -24px/100% calc(100% + 24px),#fdfdf8;box-shadow:0 1px 0 #cbd2da,4px 5px 0 #dfe4e6;border-radius:2px 12px 12px 2px}
+.rasura-tema{margin:0;font-size:1rem;line-height:34px;color:#46557a}
+.rasura-texto{position:relative;top:12px;margin:34px 0 0;font:clamp(1.3rem,4.6vw,1.95rem)/68px "Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive}
+.rasura{position:relative;display:inline-block;white-space:nowrap;line-height:1.2}
+.rasura del{position:relative;text-decoration:line-through 3px var(--rasura-cor)}
+.rasura ins{position:absolute;left:50%;bottom:86%;translate:-50%;color:var(--rasura-cor);font-size:.86em;font-weight:700;text-decoration:none}
+.rasura-folha[data-ativo] del{text-decoration:none}
+.rasura-risco{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--rasura-cor);stroke-width:3;stroke-linecap:round;stroke-dasharray:1 2;pointer-events:none}
+.rasura-folha[data-espera] .rasura-risco{stroke-dashoffset:1.05}
+.rasura-folha[data-espera] ins{clip-path:inset(-20% 100% -20% 0)}
+.rasura-lapis{position:absolute;left:-2px;bottom:4px;width:30px;height:30px;opacity:0;pointer-events:none}
+.rasura-nota{margin:34px 0 0;font-size:1rem;line-height:34px;color:#46557a}
+.rasura-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Rasura que corrige</h1><p>O lápis risca a palavra errada e escreve a certa logo acima, como numa correção de caderno.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<article class="rasura-folha">
+  <p class="rasura-tema">Redação: um dia na oficina do meu avô</p>
+  <p class="rasura-texto">O <span class="rasura"><del>concerto</del><span class="rasura-leitor">, corrigido para </span><ins>conserto</ins></span> da bicicleta ficou pronto, <span class="rasura"><del>mais</del><span class="rasura-leitor">, corrigido para </span><ins>mas</ins></span> a roda ainda fazia <span class="rasura"><del>baruio</del><span class="rasura-leitor">, corrigido para </span><ins>barulho</ins></span>.</p>
+  <p class="rasura-nota">Ótima história! Vamos rever juntos na quinta.</p>
+</article>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function corrigirRasuras(folha, { intervalo = 950 } = {}) {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const animacoes = [], criados = [];
+  const desenho = (classe, caixa, tracos) => {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', classe);
+    svg.setAttribute('viewBox', caixa);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const atributos of tracos) {
+      const traco = document.createElementNS(SVG, 'path');
+      for (const nome in atributos) traco.setAttribute(nome, atributos[nome]);
+      svg.append(traco);
+    }
+    criados.push(svg);
+    return svg;
+  };
+  const correcoes = [...folha.querySelectorAll('.rasura')].map((el) => {
+    const errada = el.querySelector('del'), certa = el.querySelector('ins');
+    const l = errada.offsetWidth, a = errada.offsetHeight, y = (n) => (a * n).toFixed(1), x = (n) => (l * n).toFixed(1);
+    const risco = desenho('rasura-risco', `0 0 ${l} ${a}`, [{
+      pathLength: 1,
+      d: `M-3 ${y(0.6)}Q${x(0.3)} ${y(0.44)} ${x(0.55)} ${y(0.55)}T${l + 3} ${y(0.45)}Q${x(0.6)} ${y(0.72)} ${x(0.14)} ${y(0.7)}`,
+    }]);
+    risco.setAttribute('preserveAspectRatio', 'none');
+    const lapis = desenho('rasura-lapis', '0 0 30 30', [
+      { fill: '#e2a22e', d: 'M7 17 23 1l6 6-16 16z' }, { fill: '#f3d9b0', d: 'M7 17l6 6-11 5z' }, { fill: '#b3201b', d: 'M4.500 23 7 25.500 1 29z' },
+    ]);
+    errada.append(risco);
+    certa.append(lapis);
+    return { risco, certa, lapis };
+  });
+  folha.dataset.ativo = '';
+
+  const animar = (el, quadros, delay, duration, fill = 'backwards') =>
+    animacoes.push(el.animate(quadros, { delay, duration, fill }));
+  const corrigir = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    correcoes.forEach(({ risco, certa, lapis }, i) => {
+      const inicio = 350 + i * intervalo, largura = certa.offsetWidth;
+      animar(risco, [{ strokeDashoffset: 1.05 }, { strokeDashoffset: 0 }], inicio, 340);
+      /* O recorte inferior e o lateral têm folga para o lápis aparecer inteiro na ponta. */
+      animar(certa, [{ clipPath: `inset(-60% ${largura}px -40% -4px)` }, { clipPath: 'inset(-60% -34px -40% -4px)' }], inicio + 360, 520);
+      animar(lapis, [
+        { opacity: 1, transform: 'translate(0,0)' }, { transform: `translate(${largura * 0.25}px,-5px)` }, { transform: `translate(${largura * 0.5}px,2px)` },
+        { transform: `translate(${largura * 0.75}px,-5px)` }, { opacity: 1, transform: `translate(${largura}px,0)` },
+      ], inicio + 360, 520, 'none');
+    });
+  };
+  const parar = observarEntrada([folha], corrigir);
+  return () => {
+    parar();
+    animacoes.forEach((a) => a.cancel());
+    criados.forEach((el) => el.remove());
+    delete folha.dataset.ativo;
+  };
+}
+</script>
+<script id="uso">
+window.parar = corrigirRasuras(document.querySelector('.rasura-folha'));
+</script>
+</body>
+</html>

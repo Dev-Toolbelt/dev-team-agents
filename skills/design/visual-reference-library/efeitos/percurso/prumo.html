@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fio de prumo</title>
+<script type="application/json" id="ficha">
+{
+  "id": "prumo",
+  "nome": "Fio de prumo",
+  "familia": "percurso",
+  "segmentos": ["engenharia", "construtoras"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "Um peso desce pela linha do tempo, balança com a rolagem e acende cada etapa por onde passa.",
+  "objetivo": ["contar uma história em ordem", "mostrar o quanto já foi lido"],
+  "quando_usar": "Em linhas do tempo e processos com quatro a oito etapas.",
+  "quando_evitar": "Quando as etapas não têm ordem ou cabem todas em uma tela.",
+  "parametros": {
+    "altura": "posição do peso na tela, 0.4 a 0.65; padrão 0.55",
+    "balanco": "força do balanço, 0 a 1.5; padrão 1",
+    "--acesa": "cor da etapa já alcançada"
+  },
+  "acessibilidade": "O fio é decorativo e as etapas formam uma lista ordenada, legível o tempo todo. Com movimento reduzido todas as etapas já aparecem marcadas.",
+  "custo": "baixo",
+  "custo_motivo": "Um SVG pequeno; o laço para sozinho quando o peso se aquieta.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o peso balança quando a rolagem acelera, volta ao prumo em cerca de três segundos e termina na última etapa."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.prumo,.prumo *{box-sizing:border-box}
+.prumo{--acesa:#b3471d;--calha:34px;position:relative;margin:0;padding:30px 0 60px;list-style:none;color:#1f2d3a;font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+.prumo::before{content:"";position:absolute;left:calc(var(--calha) - 1px);top:0;bottom:0;border-left:2px dashed #a9b6bf}
+.prumo-etapa{position:relative;padding:0 0 76px calc(var(--calha) + 60px);max-width:660px}
+.prumo-etapa:last-child{padding-bottom:20px}
+.prumo-etapa::before{content:"";position:absolute;left:calc(var(--calha) - 22px);top:15px;width:44px;height:3px;background:#6d7d89;transition:background .3s,transform .3s}
+.prumo-etapa::after{content:"";position:absolute;left:calc(var(--calha) + 34px);top:9px;width:14px;height:14px;border:3px solid #6d7d89;border-radius:50%;background:#fff;transition:background .3s,border-color .3s}
+.prumo-data{display:block;font-weight:600;color:#4d5d69;transition:color .3s}
+.prumo-etapa :is(h2,h3){margin:0 0 6px;font:700 clamp(1.3rem,4.5vw,1.75rem)/1.2 "Bahnschrift","Segoe UI",system-ui,sans-serif}
+.prumo-etapa p{margin:0;max-width:52ch}
+.prumo:not([data-ativo]) .prumo-etapa::after,.prumo-etapa[data-aceso]::after{background:var(--acesa);border-color:var(--acesa)}
+.prumo:not([data-ativo]) .prumo-etapa::before,.prumo-etapa[data-aceso]::before{background:var(--acesa)}
+.prumo:not([data-ativo]) .prumo-data,.prumo-etapa[data-aceso] .prumo-data{color:var(--acesa)}
+.prumo-etapa[data-aceso]::before{transform:scaleX(1.25)}
+.prumo-fio{position:absolute;left:calc(var(--calha) - 60px);top:0;width:120px;height:100%;overflow:visible;pointer-events:none}
+@media (min-width:720px){.prumo{--calha:120px}.prumo-etapa{max-width:800px;padding:0 0 96px 240px}}
+@media (prefers-reduced-motion:reduce){.prumo *,.prumo *::before,.prumo *::after{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Fio de prumo</h1><p>Um peso desce pela linha do tempo, balança com a rolagem e acende cada etapa por onde passa.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<ol class="prumo">
+  <li class="prumo-etapa"><span class="prumo-data">Semana 1</span><h2>Visita ao terreno</h2><p>Medimos o desnível, fotografamos os vizinhos e colhemos amostras do solo.</p></li>
+  <li class="prumo-etapa"><span class="prumo-data">Semanas 2 a 5</span><h2>Cálculo da estrutura</h2><p>Cada viga e cada pilar recebem dimensões, carga e lista de aço.</p></li>
+  <li class="prumo-etapa"><span class="prumo-data">Semana 6</span><h2>Revisão independente</h2><p>Outro engenheiro refaz as contas principais antes de o projeto sair do escritório.</p></li>
+  <li class="prumo-etapa"><span class="prumo-data">Meses 3 a 9</span><h2>Acompanhamento da obra</h2><p>Visitamos o canteiro toda semana e registramos o que foi conferido.</p></li>
+  <li class="prumo-etapa"><span class="prumo-data">Mês 10</span><h2>Entrega com laudo</h2><p>Você recebe os desenhos finais, o laudo e o plano de manutenção.</p></li>
+</ol>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+function descerPrumo(lista, { altura = 0.55, balanco = 1 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const etapas = [...lista.querySelectorAll('.prumo-etapa')];
+  const novo = (nome, atributos) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', nome);
+    for (const [chave, valor] of Object.entries(atributos)) el.setAttribute(chave, valor);
+    return el;
+  };
+  const svg = novo('svg', { class: 'prumo-fio', 'aria-hidden': 'true' });
+  const fio = novo('path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 2 });
+  const peso = novo('g', {});
+  peso.append(
+    novo('path', { fill: 'currentColor', d: 'M-5-2h10v8H-5z' }),
+    novo('path', { fill: '#c98a2b', d: 'M-13 6h26v24L0 58-13 30z' }),
+    novo('path', { fill: '#f0c274', d: 'M-13 6h8v32l-8-8z' }),
+    novo('path', { fill: '#8a5a14', d: 'M6 6h7v24L6 45z' }),
+  );
+  svg.append(fio, peso);
+  lista.append(svg);
+  lista.setAttribute('data-ativo', '');
+
+  const folga = innerWidth < 720 ? 17 : 34;
+  let y = 0, alvo = 0, angulo = 0, giro = 0, laco = 0, anterior = 0;
+  const desenhar = () => {
+    const dx = angulo * folga;
+    fio.setAttribute('d', `M60 0Q60 ${(y * 0.7).toFixed(1)} ${(60 + dx).toFixed(1)} ${y.toFixed(1)}`);
+    peso.setAttribute('transform', `translate(${(60 + dx).toFixed(1)} ${y.toFixed(1)}) rotate(${(-angulo * 24).toFixed(1)})`);
+  };
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.033);
+    anterior = agora;
+    const antes = y;
+    y += (alvo - y) * (1 - Math.exp(-dt * 11));
+    /* A velocidade da descida empurra o pêndulo; a gravidade traz de volta. */
+    giro += ((y - antes) * 0.16 * balanco - angulo * 34 * dt - giro * 3.4 * dt);
+    angulo = Math.max(-1, Math.min(1, angulo + giro * dt));
+    if (Math.abs(alvo - y) < 0.3 && Math.abs(angulo) < 0.006 && Math.abs(giro) < 0.03) {
+      y = alvo; angulo = giro = laco = 0;
+    } else laco = requestAnimationFrame(passo);
+    desenhar();
+    etapas.forEach((etapa) => etapa.toggleAttribute('data-aceso', y + 58 >= etapa.offsetTop + 14));
+  };
+  const parar = progressoDaRolagem(lista, () => {
+    const resta = document.documentElement.scrollHeight - innerHeight - scrollY;
+    const linha = innerHeight * altura + Math.max(0, innerHeight * (1 - altura) - resta);
+    const fim = etapas.at(-1).offsetTop - 30;
+    alvo = Math.min(fim, Math.max(12, linha - lista.getBoundingClientRect().top - 58));
+    if (!laco) { anterior = performance.now(); laco = requestAnimationFrame(passo); }
+  });
+  return () => {
+    parar();
+    cancelAnimationFrame(laco);
+    svg.remove();
+    lista.removeAttribute('data-ativo');
+    etapas.forEach((etapa) => etapa.removeAttribute('data-aceso'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = descerPrumo(document.querySelector('.prumo'));
+</script>
+</body>
+</html>

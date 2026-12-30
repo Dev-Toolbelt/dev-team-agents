@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Azulejos</title>
+<script type="application/json" id="ficha">
+{
+  "id": "azulejos",
+  "nome": "Azulejos",
+  "familia": "espera",
+  "segmentos": ["reformas", "construção"],
+  "tecnologia": "CSS",
+  "gatilho": "contínuo",
+  "resumo": "Nove azulejos giram, trocam de cor e se assentam em ordem enquanto o cálculo não chega.",
+  "objetivo": ["mostrar que algo está em andamento", "manter o tom da marca na espera"],
+  "quando_usar": "Em esperas de 2 a 10 segundos, no lugar onde o resultado vai aparecer.",
+  "quando_evitar": "Em esperas longas ou com etapas conhecidas: mostre o progresso real.",
+  "parametros": {
+    "--azulejos-lado": "tamanho de cada peça, 32 a 64px",
+    "--azulejos-ciclo": "tempo de uma volta completa, 4 a 7s",
+    "--n": "ordem de assentamento de cada peça, 0 a 8"
+  },
+  "acessibilidade": "Os azulejos são decorativos; o texto fica em role=status. Para o leitor anunciar, insira o texto quando a espera começar. Com movimento reduzido, o painel fica montado e parado.",
+  "custo": "baixo",
+  "custo_motivo": "Nove elementos, só com transform e opacity. Remova do HTML quando a espera acabar.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o ciclo recomeça sem salto e o desenho dos azulejos se encaixa em todas as pausas."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.azulejos{--azulejos-lado:clamp(46px,14vw,64px);--azulejos-ciclo:5.6s;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:26px clamp(26px,6vw,60px);padding:clamp(22px,5vw,44px);background:#f3efe7;color:#1f3140;border-bottom:12px solid #b9532f}
+.azulejos-painel{display:grid;grid-template-columns:repeat(3,var(--azulejos-lado));gap:3px;padding:6px;background:#cfc6b6}
+.azulejos-painel i{--cor:#1b5c8f;position:relative;aspect-ratio:1;background:radial-gradient(circle var(--azulejos-lado) at 0 0,#0000 37%,var(--cor) 38% 62%,#0000 63%),radial-gradient(circle var(--azulejos-lado) at 100% 100%,#0000 37%,var(--cor) 38% 62%,#0000 63%),#fdfcf8;animation:azulejos-assentar var(--azulejos-ciclo) linear calc(var(--n)*.23s) infinite}
+.azulejos-painel i:nth-child(even){rotate:90deg}
+.azulejos-painel i::after{--cor:#b9532f;content:"";position:absolute;inset:0;background:radial-gradient(circle var(--azulejos-lado) at 0 0,#0000 37%,var(--cor) 38% 62%,#0000 63%),radial-gradient(circle var(--azulejos-lado) at 100% 100%,#0000 37%,var(--cor) 38% 62%,#0000 63%),#fbf1df;opacity:0;animation:azulejos-cor var(--azulejos-ciclo) linear calc(var(--n)*.23s) infinite}
+.azulejos-texto{margin:0;font-size:1.45rem;font-weight:700;line-height:1.3}
+.azulejos-texto small{display:block;margin-top:6px;font-size:1rem;font-weight:400;color:#4a5a66}
+/* Cada azulejo é igual a si mesmo depois de meia volta, por isso o ciclo termina em 180 graus. */
+@keyframes azulejos-assentar{
+  0%{transform:none;z-index:0;animation-timing-function:ease-out}
+  5%{transform:scale(1.22) rotate(50deg);z-index:1;animation-timing-function:cubic-bezier(.4,0,.6,1.3)}
+  11%,50%{transform:rotate(90deg);z-index:0}
+  50%{animation-timing-function:ease-out}
+  55%{transform:scale(1.22) rotate(140deg);z-index:1;animation-timing-function:cubic-bezier(.4,0,.6,1.3)}
+  61%,100%{transform:rotate(180deg);z-index:0}
+}
+@keyframes azulejos-cor{0%,3%{opacity:0}9%,53%{opacity:1}59%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.azulejos-painel i,.azulejos-painel i::after{animation:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Azulejos</h1><p>Nove azulejos giram, trocam de cor e se assentam em ordem enquanto o cálculo não chega.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="azulejos" role="status">
+  <div class="azulejos-painel" aria-hidden="true">
+    <i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i>
+    <i style="--n:5"></i><i style="--n:4"></i><i style="--n:3"></i>
+    <i style="--n:6"></i><i style="--n:7"></i><i style="--n:8"></i>
+  </div>
+  <p class="azulejos-texto">Calculando o piso da cozinha… <small>12 m², já contando a sobra dos recortes.</small></p>
+</div>
+<!-- /efeito:html -->
+</main>
+</body>
+</html>

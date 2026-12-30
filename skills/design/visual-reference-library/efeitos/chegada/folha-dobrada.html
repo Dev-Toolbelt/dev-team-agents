@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folha que desdobra</title>
+<script type="application/json" id="ficha">
+{
+  "id": "folha-dobrada",
+  "nome": "Folha que desdobra",
+  "familia": "chegada",
+  "segmentos": ["advocacia", "contabilidade"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "O documento abre em três dobras seguidas, com sombra em cada vinco.",
+  "objetivo": ["apresentar um documento", "dar ordem de leitura às partes"],
+  "quando_usar": "Para um resumo de contrato, uma carta ou uma proposta curta.",
+  "quando_evitar": "Em textos longos ou quando a pessoa volta à página várias vezes ao dia.",
+  "parametros": {
+    "duracao": "tempo de cada dobra, 450 a 800ms",
+    "perspective": "profundidade da cena, 1100 a 2000px"
+  },
+  "acessibilidade": "O texto é um só, na ordem certa; o verso e as sombras são decorativos.",
+  "custo": "médio",
+  "custo_motivo": "Camadas 3D aninhadas durante cerca de dois segundos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "as dobras abrem uma após a outra, o texto nunca aparece espelhado e a folha termina plana."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.folha-dobrada,.folha-dobrada *{box-sizing:border-box}
+.folha-dobrada{max-width:600px;margin:0 auto;padding:16px 16px 28px;background:#5d4433;perspective:1500px;perspective-origin:50% 30%;overflow:hidden;color:#2a2622;font:1rem/1.55 Georgia,serif}
+.folha-dobrada :is(article,.folha-parte){position:relative;transform-style:preserve-3d}
+.folha-parte{transform-origin:50% 0}
+.folha-face{position:relative;min-height:9.7rem;padding:20px clamp(18px,5vw,44px);background:#fbf7ec;backface-visibility:hidden}
+.folha-parte>.folha-face{border-top:1px solid #d8cfb9}
+.folha-face::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#4a3a2526,#0000 16px,#0000 calc(100% - 12px),#4a3a2514)}
+.folha-verso{position:absolute;inset:0;background:linear-gradient(#cfc4ab,#e6ddc8 30% 70%,#cfc4ab);transform:rotateX(180deg);backface-visibility:hidden}
+.folha-sombra{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#2a1e10cc,#2a1e1055);opacity:0;backface-visibility:hidden}
+.folha-face h2{margin:0 0 4px;font-size:1.5rem;line-height:1.2}
+.folha-face h3{margin:0 0 4px;font-size:1.05rem}
+.folha-face p{margin:0}
+.folha-face .folha-timbre{margin-bottom:12px;padding-bottom:6px;border-bottom:2px solid #7a2230;color:#7a2230;font-weight:700}
+.folha-assina{display:flex;flex-wrap:wrap;gap:20px 34px;padding-top:26px}
+.folha-assina span{flex:1 1 105px;padding-top:6px;border-top:1px solid #2a2622;font-size:.95rem}
+@media (max-width:480px){.folha-face{min-height:11.2rem}}
+.folha-dobrada[data-espera] .folha-parte{transform:rotateX(178deg)}
+.folha-dobrada[data-espera] .folha-parte .folha-parte{transform:rotateX(-178deg)}
+.folha-dobrada[data-espera] .folha-parte .folha-parte .folha-parte{transform:rotateX(178deg)}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Folha que desdobra</h1><p>O documento abre em três dobras seguidas, com sombra em cada vinco.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="folha-dobrada">
+  <article>
+    <div class="folha-face">
+      <p class="folha-timbre">Escritório Modelo</p>
+      <h2>Carta de honorários</h2>
+      <p>Resumo em linguagem simples, documento de exemplo.</p>
+    </div>
+    <div class="folha-parte">
+      <div class="folha-face"><h3>O que está incluído</h3><p>Análise do caso, defesa em primeira instância e uma reunião por mês com quem cuida do processo.</p></div>
+      <div class="folha-parte">
+        <div class="folha-face"><h3>Quanto custa</h3><p>R$ 1.200,00 na assinatura e R$ 400,00 por mês. Custas do tribunal são pagas à parte.</p></div>
+        <div class="folha-parte">
+          <div class="folha-face"><h3>Como encerrar</h3><p>Basta avisar por escrito com 30 dias de antecedência.</p><p class="folha-assina"><span>Cliente</span><span>Escritório</span></p></div>
+        </div>
+      </div>
+    </div>
+  </article>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function desdobrar(folha, { duracao = 620 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const partes = [...folha.querySelectorAll('.folha-parte')];
+  const criadas = [], animacoes = [];
+  const criar = (face, classe) => {
+    const el = document.createElement('span');
+    el.className = classe;
+    el.setAttribute('aria-hidden', 'true');
+    face.after(el);
+    /* A camada cobre só esta parte da folha, não as que vêm dentro dela. */
+    el.style.bottom = 'auto';
+    el.style.height = `${face.offsetHeight}px`;
+    criadas.push(el);
+    return el;
+  };
+  const sombras = partes.map((parte) => {
+    const face = parte.firstElementChild;
+    criar(face, 'folha-verso');
+    return criar(face, 'folha-sombra');
+  });
+  const limpar = () => { animacoes.forEach((a) => a.cancel()); criadas.forEach((el) => el.remove()); };
+  const parar = observarEntrada([folha], () => {
+    partes.forEach((parte, i) => {
+      const tempo = { duration: duracao, delay: 250 + i * duracao * 0.85, fill: 'backwards', easing: 'cubic-bezier(.45,0,.25,1)' };
+      /* As dobras alternam o lado, como numa sanfona. */
+      animacoes.push(parte.animate([{ transform: `rotateX(${i % 2 ? -178 : 178}deg)` }, { transform: 'rotateX(0deg)' }], tempo));
+      animacoes.push(sombras[i].animate([{ opacity: 1 }, { opacity: 0.75, offset: 0.6 }, { opacity: 0 }], tempo));
+    });
+    animacoes.at(-1).onfinish = limpar;
+  });
+  return () => { parar(); limpar(); };
+}
+</script>
+<script id="uso">
+window.parar = desdobrar(document.querySelector('.folha-dobrada'));
+</script>
+</body>
+</html>

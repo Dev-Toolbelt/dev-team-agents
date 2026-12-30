@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luz de plantão</title>
+<script type="application/json" id="ficha">
+{
+  "id": "plantao",
+  "nome": "Luz de plantão",
+  "familia": "espera",
+  "segmentos": ["clínicas", "chaveiros"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, controle",
+  "resumo": "A luz da placa acende quando a casa está aberta e o texto diz até que horas.",
+  "objetivo": ["evitar visita ou ligação fora de hora", "mostrar disponibilidade agora"],
+  "quando_usar": "Perto do telefone ou do mapa, com os horários reais no próprio HTML.",
+  "quando_evitar": "Se há muitas exceções: feriados não entram no cálculo e precisam de aviso à parte.",
+  "parametros": {
+    "data-dias": "dias da faixa, de 0 (domingo) a 6 (sábado)",
+    "data-faixas": "horários no formato 08:00-12:00, separados por espaço; podem passar da meia-noite",
+    "fuso": "fuso do estabelecimento; padrão America/Sao_Paulo"
+  },
+  "acessibilidade": "O estado está em texto, não só na cor, e muda em role=status quando abre, fecha ou vira o dia; as ondas só aparecem quando abre ou fecha. A lista de horários continua visível.",
+  "custo": "baixo",
+  "custo_motivo": "Três ondas curtas e uma conferência por minuto.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o estado segue o horário de São Paulo em qualquer aparelho e o próximo horário aparece certo no fim de semana."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.plantao{box-sizing:border-box;display:grid;justify-items:center;padding:34px 16px 40px;background:repeating-linear-gradient(#0000 0 38px,#c9b39a 38px 40px),repeating-linear-gradient(90deg,#d9c6ae 0 78px,#c9b39a 78px 80px),#d9c6ae}
+.plantao *{box-sizing:border-box}
+.plantao-luz{position:relative;width:96px;height:84px}
+.plantao-luz svg{position:relative;display:block;width:100%;height:100%}
+.plantao-globo{fill:#aab2b0;transition:fill .5s}
+.plantao[data-estado=aberto] .plantao-globo{fill:#35b06b}
+.plantao-luz i{position:absolute;left:50%;top:45px;width:64px;height:64px;margin:-32px;border:5px solid #1d7a46;border-radius:50%;opacity:0}
+.plantao[data-estado=fechado] .plantao-luz i{border-color:#6c5a49}
+.plantao-placa{position:relative;width:min(100%,460px);padding:26px clamp(18px,5vw,34px);background:#134a73;color:#fff;border:3px solid #fff;outline:7px solid #134a73;border-radius:14px;text-align:center}
+.plantao-placa h2{margin:0;font-size:1.05rem;font-weight:600;line-height:1.4}
+.plantao-estado{margin:6px 0 16px;font-size:clamp(1.35rem,5vw,1.8rem);font-weight:750;line-height:1.25}
+.plantao-estado span{display:block;margin-top:4px;font-size:1.05rem;font-weight:500}
+.plantao-horas{margin:0;padding:14px 0 0;border-top:1px solid #8fb3cd;list-style:none;line-height:1.7}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Luz de plantão</h1><p>A luz da placa acende quando a casa está aberta e o texto diz até que horas.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="plantao" aria-labelledby="plantao-titulo">
+  <div class="plantao-luz" aria-hidden="true"><i></i><i></i><i></i>
+    <svg viewBox="0 0 96 84"><path fill="#3a3f42" d="M44 0h8v16h-8zM28 14h40l6 10H22z"/><circle class="plantao-globo" cx="48" cy="45" r="23"/><path fill="#fff" opacity=".45" d="M33 42q2-11 12-14l2 4q-8 2-10 11z"/><path fill="#3a3f42" d="M30 66h36v6H30zM44 72h8v12h-8z"/></svg>
+  </div>
+  <div class="plantao-placa">
+    <h2 id="plantao-titulo">Clínica do bairro</h2>
+    <p class="plantao-estado" role="status" hidden></p>
+    <ul class="plantao-horas">
+      <li data-dias="1 2 3 4 5" data-faixas="08:00-18:00">Segunda a sexta, das 8h às 18h</li>
+      <li data-dias="6" data-faixas="08:00-12:00">Sábado, das 8h às 12h</li>
+      <li>Domingo, fechado</li>
+    </ul>
+  </div>
+</section>
+<!-- /efeito:html -->
+<p data-controles hidden role="group" aria-label="Simular horário" style="text-align:center;margin:20px 0 0;line-height:2.4">
+  <button type="button" style="min-height:44px;padding:4px 14px;font:inherit" data-momento="">Ver agora</button> <button type="button" style="min-height:44px;padding:4px 14px;font:inherit" data-momento="2" data-teste>Ver terça, 10h</button> <button type="button" style="min-height:44px;padding:4px 14px;font:inherit" data-momento="0">Ver domingo, 15h</button></p>
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function acenderPlantao(placa, { agora = () => new Date(), fuso = 'America/Sao_Paulo' } = {}) {
+  const SEMANA = 10080, DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const estado = placa.querySelector('.plantao-estado');
+  const ondas = placa.querySelectorAll('.plantao-luz i');
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const relogio = new Intl.DateTimeFormat('en-US', { timeZone: fuso, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  let espera = 0, animacoes = [], visivel = false;
+
+  /* Tudo vira minuto da semana; a semana é repetida antes e depois para a virada de sábado a domingo. */
+  const minutos = (hora) => { const [h, m] = hora.split(':').map(Number); return h * 60 + m; };
+  const periodos = [];
+  for (const li of placa.querySelectorAll('[data-faixas]')) {
+    for (const dia of li.dataset.dias.split(' ')) for (const faixa of li.dataset.faixas.split(' ')) {
+      const [abre, fecha] = faixa.split('-').map(minutos), inicio = dia * 1440 + abre;
+      const fim = dia * 1440 + fecha + (fecha <= abre ? 1440 : 0);
+      for (const s of [-SEMANA, 0, SEMANA]) periodos.push([inicio + s, fim + s]);
+    }
+  }
+  periodos.sort((a, b) => a[0] - b[0]);
+  const juntos = [];
+  for (const [inicio, fim] of periodos) {
+    const ultimo = juntos.at(-1);
+    if (ultimo && inicio <= ultimo[1]) ultimo[1] = Math.max(ultimo[1], fim);
+    else juntos.push([inicio, fim]);
+  }
+
+  const dizer = (alvo, hoje) => {
+    const dia = Math.floor(alvo / 1440), h = Math.floor(alvo / 60) % 24, m = (alvo % 60 + 60) % 60;
+    const hora = (h + 24) % 24, quando = dia === hoje ? '' : dia === hoje + 1 ? 'amanhã ' : `${DIAS[(dia + 7) % 7]} `;
+    return `${quando}${hora === 1 ? 'à' : 'às'} ${hora}h${m ? String(m).padStart(2, '0') : ''}`;
+  };
+  const calcular = () => {
+    const p = Object.fromEntries(relogio.formatToParts(agora()).map(({ type, value }) => [type, value]));
+    const dia = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
+    const minuto = dia * 1440 + p.hour * 60 + Number(p.minute);
+    const atual = juntos.find(([a, b]) => a <= minuto && minuto < b);
+    if (atual) return ['aberto', 'Aberto agora', atual[1] - atual[0] >= SEMANA ? '24 horas, todos os dias' : `Fecha ${dizer(atual[1], dia)}`];
+    const proximo = juntos.find(([a]) => a > minuto);
+    return ['fechado', 'Fechado agora', proximo ? `Abre ${dizer(proximo[0], dia)}` : 'Consulte os horários'];
+  };
+  const ondular = () => {
+    animacoes.forEach((a) => a.cancel());
+    animacoes = reduzido || !visivel ? [] : [...ondas].map((onda, i) => onda.animate(
+      [{ transform: 'scale(.7)', opacity: 0 }, { opacity: 0.75, offset: 0.2 }, { transform: 'scale(2.1)', opacity: 0 }],
+      { duration: 1700, delay: 150 + i * 600, easing: 'ease-out' }));
+  };
+  const atualizar = () => {
+    clearTimeout(espera);
+    const [situacao, titulo, detalhe] = calcular();
+    if (estado.textContent !== titulo + detalhe) {
+      const linha = document.createElement('span');
+      linha.textContent = detalhe;
+      estado.replaceChildren(titulo, linha);
+      const mudou = placa.dataset.estado !== situacao;
+      placa.dataset.estado = situacao;
+      if (mudou) ondular();
+    }
+    espera = setTimeout(atualizar, 60000 - Date.now() % 60000 + 50);
+  };
+  estado.hidden = false;
+  atualizar();
+  const pararEntrada = observarEntrada([placa], () => { visivel = true; ondular(); });
+  const parar = () => {
+    clearTimeout(espera);
+    pararEntrada();
+    animacoes.forEach((a) => a.cancel());
+    estado.hidden = true;
+    estado.replaceChildren();
+    delete placa.dataset.estado;
+  };
+  return Object.assign(parar, { atualizar });
+}
+</script>
+<script id="uso">
+{
+  let simulado = null;
+  const plantao = acenderPlantao(document.querySelector('.plantao'), { agora: () => simulado ?? new Date() });
+  const controles = document.querySelector('[data-controles]');
+  const momentos = { 2: '2026-03-03T10:00:00-03:00', 0: '2026-03-01T15:00:00-03:00' };
+  const simular = (e) => {
+    const { momento } = e.target.dataset;
+    if (momento === undefined) return;
+    simulado = momento ? new Date(momentos[momento]) : null;
+    plantao.atualizar();
+  };
+  controles.hidden = false;
+  controles.addEventListener('click', simular);
+  window.parar = () => { controles.removeEventListener('click', simular); plantao(); controles.hidden = true; };
+}
+</script>
+</body>
+</html>

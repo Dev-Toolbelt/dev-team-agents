@@ -102,7 +102,7 @@ PROBLEMATIC: [accessibility issues, low contrast, missing focus states]
 
 ## Step 4 — Produce Design Context Document
 
-This document is capped at 80 lines — see `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale / Visual Direction`); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
+This document is capped at 80 lines — see `.dev-team-agents/skills/shared/docs-sync/SKILL.md` § `design-system` for the enforced schema. Condense to that schema (`UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale / Visual Direction`, plus the optional `Motion` of § Motion below); do not emit every sub-section below verbatim on a mature project. In the **gated** layout (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Doc Layout) the values go to the `design-tokens` doc (`docs/design/tokens.json`, W3C Design Tokens) and `design-system.md` keeps only usage rules that reference token names plus the component inventory.
 
 When in **Design Mode** (pre-build), generate `docs/design/design-system.md`:
 
@@ -125,6 +125,9 @@ When in **Design Mode** (pre-build), generate `docs/design/design-system.md`:
 
 ## Spacing
 Base: 4px. Scale: 4, 8, 12, 16, 24, 32, 48, 64px
+
+## Motion
+[optional — see § Design System Creation → Motion; omit when the project has no motion]
 
 ## Components
 [component list with variants · prototype selector → app component (gated)]
@@ -181,6 +184,26 @@ Line height: 1.5 (body), 1.2 (headings)
 Base unit: 4px
 Scale: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96px
 ```
+
+### Motion
+Optional: a project without motion leaves it out, and its absence is never reported as a gap. Existing duration and easing tokens win; extend them, never add a parallel set.
+
+| Duration token | Range | Use |
+|---|---|---|
+| `--duration-fast` | 100–160ms | Feedback: press, hover, color change |
+| `--duration-base` | 150–300ms | Component transitions: tooltips, popovers, dropdowns, state changes |
+| `--duration-slow` | 300–500ms | Large surfaces: modals, drawers, sheets |
+
+Easing: `--ease-out` for entering and exiting, `--ease-in-out` for movement already on screen; curve values from the codebase, else from `.dev-team-agents/skills/third-party/emil-design-eng/SKILL.md`.
+
+The Motion entry of the design doc holds:
+- Durations and easing (token and value; gated layout: values in `design-tokens`, names here)
+- Reduced motion: what each motion becomes, under the rule of `.dev-team-agents/skills/architecture/css-quality/SKILL.md`
+- Coordinated motion only, one compact timeline:
+
+| Element | Property | Start | Duration | Easing | Waits for / overlaps |
+|---|---|---|---|---|---|
+| [panel] | [transform] | [0ms] | [`--duration-slow`] | [`--ease-out`] | [nothing] |
 
 ### Component Inventory
 Document every reusable component with:

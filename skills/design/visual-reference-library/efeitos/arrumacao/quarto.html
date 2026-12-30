@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quarto ampliado</title>
+<script type="application/json" id="ficha">
+{
+  "id": "quarto",
+  "nome": "Quarto ampliado",
+  "familia": "arrumacao",
+  "segmentos": ["hotéis", "pousadas", "imobiliárias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "O cartão do quarto cresce até virar a ficha completa e volta ao mesmo lugar ao fechar.",
+  "objetivo": ["mostrar detalhes sem sair da lista", "manter a noção de qual quarto foi aberto"],
+  "quando_usar": "Em listas curtas de quartos, imóveis ou produtos com foto grande.",
+  "quando_evitar": "Quando o detalhe precisa de endereço próprio para ser compartilhado: use uma página.",
+  "parametros": {
+    "duracao": "tempo da ampliação em ms, 300 a 550; padrão 420"
+  },
+  "acessibilidade": "Usa dialog nativo com título: o foco entra na janela, Esc fecha e o foco volta ao botão do cartão.",
+  "custo": "baixo",
+  "custo_motivo": "Anima transform e clip-path de um elemento por vez.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "abrir e fechar depressa, com clique duplo ou Esc repetido, sempre termina com a lista inteira e o foco no cartão."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.quarto,.quarto *{box-sizing:border-box}
+.quarto [hidden]{display:none!important}
+.quarto{color:#2c2620;font:16px/1.55 "Palatino Linotype",Palatino,Georgia,serif}
+.quarto>h2{margin:0 0 18px;font-size:clamp(1.6rem,5vw,2.3rem);font-weight:400;line-height:1.15}
+.quarto-lista{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.quarto-cartao{position:relative;background:#fffaf1}
+.quarto-cartao>svg,.quarto-janela>svg{display:block;width:100%;height:auto}
+.quarto-corpo{padding:14px 16px 16px}
+.quarto-corpo h2,.quarto-corpo h3{margin:0;font-size:1.25rem;line-height:1.25}
+.quarto-corpo p{margin:4px 0 0}
+.quarto-corpo ul{margin:12px 0 0;padding:0;list-style:none}
+.quarto-corpo li{padding:7px 0;border-top:1px solid #ddcfb9}
+.quarto-reserva{display:inline-flex;align-items:center;min-height:44px;margin-top:14px;padding:0 20px;background:#7b2d3b;color:#fff;text-decoration:none}
+.quarto-abrir{margin:10px 0 0;padding:6px 0;border:0;background:none;color:#7b2d3b;font:inherit;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.quarto-abrir::after{content:"";position:absolute;inset:0}
+.quarto-abrir:focus-visible{outline:none}
+.quarto-abrir:focus-visible::after,.quarto-janela :focus-visible{outline:3px solid #1d5b63;outline-offset:3px}
+.quarto[data-ativo] .quarto-cartao .quarto-mais{display:none}
+.quarto-cartao[data-fora]{visibility:hidden}
+.quarto-janela{width:min(660px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:0;border:0;overflow:auto;overscroll-behavior:contain;background:#fffaf1;color:#2c2620;transform-origin:0 0}
+.quarto-janela::backdrop{background:rgb(38 25 18/.62)}
+.quarto-janela .quarto-corpo{padding:20px clamp(18px,5vw,34px) 28px}
+.quarto-janela h2{font-size:1.8rem}
+.quarto-fechar{position:sticky;z-index:1;top:12px;display:block;height:44px;margin:12px 12px -56px auto;padding:0 16px;border:0;background:#2c2620;color:#fffaf1;font:inherit;cursor:pointer}
+.quarto-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:640px){.quarto-lista{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Quarto ampliado</h1><p>O cartão do quarto cresce até virar a ficha completa e volta ao mesmo lugar ao fechar.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="quarto" aria-labelledby="quarto-titulo">
+  <h2 id="quarto-titulo">Três jeitos de acordar na serra</h2>
+  <div class="quarto-lista">
+    <article class="quarto-cartao">
+      <svg viewBox="0 0 400 300" role="img" aria-label="Quarto com cama de casal e janela para as montanhas">
+        <path fill="#d9c3a5" d="M0 0h400v230H0z"/><path fill="#8a5f3f" d="M0 230h400v70H0z"/><path fill="#f3d9b0" d="M130 28h240v130H130z"/><path fill="#7f9a8c" d="m130 130 60-52 44 34 58-62 78 70v38H130z"/><path fill="#52705f" d="M130 158v-16l70-26 60 22 60-20 50 18v22z"/><circle cx="318" cy="56" r="13" fill="#e8823a"/><path fill="none" stroke="#5a3a26" stroke-width="7" d="M130 28h240v130H130zM250 28v130"/>
+        <path fill="#5a3a26" d="M22 150h20v110H22z"/><path fill="#f8f1e4" d="M40 190h226v50H40z"/><path fill="#7b2d3b" d="M112 186h154q14 0 14 14v44H112z"/><path fill="#fffdf8" d="M44 172q32-12 62 0v22H44z"/><path fill="#5a3a26" d="M34 240h250v12H34zM270 250h10v18h-10z"/><path fill="#c9973f" d="M318 214h52v46h-52z"/><path fill="#f4e6c8" d="m328 176 32 0 8 26h-48z"/><path stroke="#5a3a26" stroke-width="4" d="M344 202v12"/>
+      </svg>
+      <div class="quarto-corpo">
+        <h3>Suíte Horizonte</h3><p>A partir de R$ 640 por noite</p>
+        <div class="quarto-mais"><p>No andar mais alto, com janela larga virada para o nascer do sol.</p>
+          <ul><li>Cama de casal, 32 m²</li><li>Café servido no quarto até 11h</li><li>Lareira a lenha no inverno</li></ul><a class="quarto-reserva" href="#quarto-titulo">Consultar datas</a></div>
+        <button data-teste class="quarto-abrir" type="button" hidden aria-haspopup="dialog">Ver detalhes<span class="quarto-leitor"> da Suíte Horizonte</span></button>
+      </div>
+    </article>
+    <article class="quarto-cartao">
+      <svg viewBox="0 0 400 300" role="img" aria-label="Quarto verde com duas camas e varanda com rede">
+        <path fill="#6f8b7a" d="M0 0h400v235H0z"/><path fill="#b8895a" d="M0 235h400v65H0z"/><path fill="#dbe8dc" d="M226 24h150v211H226z"/><path fill="#8fb08d" d="M226 150q40-50 76-14t74-24v123H226z"/><path fill="none" stroke="#f5ecda" stroke-width="8" d="M226 235V24h150v211"/><path fill="none" stroke="#c8553d" stroke-width="12" d="M238 110q62 84 126 0"/><path stroke="#f5ecda" stroke-width="3" d="M238 110V84M364 110V84"/>
+        <g fill="#f5ecda"><path d="M22 196h78v44H22zM122 196h78v44h-78z"/></g><path fill="#d9a441" d="M22 212h78v32H22zM122 212h78v32h-78z"/><path fill="#fffdf8" d="M30 184h62v18H30zM130 184h62v18h-62z"/><path fill="#543622" d="M18 240h86v8H18zM118 240h86v8h-86zM18 160h6v98h-6zM118 160h6v98h-6zM98 240h6v18h-6zM198 240h6v18h-6z"/><path fill="none" stroke="#f5ecda" stroke-width="5" d="M38 60h140v74H38z"/><path fill="#3f5c4c" d="M44 66h128v62H44z"/><path fill="#d9a441" d="M80 128q4-44 28-48 26 6 28 48z"/>
+      </svg>
+      <div class="quarto-corpo">
+        <h3>Quarto da Rede</h3><p>A partir de R$ 420 por noite</p>
+        <div class="quarto-mais"><p>Térreo, com varanda própria e rede na sombra das árvores.</p>
+          <ul><li>Duas camas de solteiro, 26 m²</li><li>Entrada sem degraus</li><li>Aceita um animal pequeno</li></ul><a class="quarto-reserva" href="#quarto-titulo">Consultar datas</a></div>
+        <button class="quarto-abrir" type="button" hidden aria-haspopup="dialog">Ver detalhes<span class="quarto-leitor"> do Quarto da Rede</span></button>
+      </div>
+    </article>
+    <article class="quarto-cartao">
+      <svg viewBox="0 0 400 300" role="img" aria-label="Chalé de madeira com teto inclinado e banheira ao lado da cama">
+        <path fill="#c58f5c" d="M0 0h400v300H0z"/><path fill="#a87446" d="M0 0h200L0 150zM400 0H200l200 150z"/><path stroke="#8d5d35" stroke-width="3" d="M200 0 0 150M200 0l200 150M0 190h400M0 172h400M0 208h400"/><path fill="#6b4529" d="M0 232h400v68H0z"/><path fill="#26394a" d="M158 58h84v84h-84z"/><path fill="none" stroke="#f1e2c8" stroke-width="7" d="M158 58h84v84h-84zM200 58v84"/><circle cx="222" cy="80" r="7" fill="#f7e8b0"/>
+        <path fill="#f7efe0" d="M34 200h150v44H34z"/><path fill="#34566b" d="M84 196h100q10 0 10 10v40H84z"/><path fill="#fffdf8" d="M38 184q22-10 44 0v18H38z"/><path fill="#4a2f1b" d="M26 160h10v100H26zM30 244h168v10H30z"/><path fill="#fbf7ee" d="M240 200h130q0 54-40 54h-50q-40 0-40-54z"/><path fill="#c9bfa9" d="M234 194h142v9H234z"/><path stroke="#7a7466" stroke-width="5" fill="none" d="M356 194v-26h-18"/><path fill="#c9bfa9" d="M264 254h8v12h-8zM336 254h8v12h-8z"/>
+      </svg>
+      <div class="quarto-corpo">
+        <h3>Chalé do Sótão</h3><p>A partir de R$ 780 por noite</p>
+        <div class="quarto-mais"><p>Separado da casa principal, com banheira e janela para o céu.</p>
+          <ul><li>Cama de casal, 38 m²</li><li>Banheira de imersão</li><li>Acesso por escada de 12 degraus</li></ul><a class="quarto-reserva" href="#quarto-titulo">Consultar datas</a></div>
+        <button class="quarto-abrir" type="button" hidden aria-haspopup="dialog">Ver detalhes<span class="quarto-leitor"> do Chalé do Sótão</span></button>
+      </div>
+    </article>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function ampliarQuartos(raiz, { duracao = 420 } = {}) {
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  const botoes = [...raiz.querySelectorAll('.quarto-abrir')];
+  const janela = document.createElement('dialog');
+  janela.className = 'quarto-janela';
+  janela.setAttribute('aria-labelledby', 'quarto-janela-titulo');
+  raiz.append(janela);
+  let cartao = null, botao = null, movimento = null, veu = null, fechando = false;
+
+  /* A janela encolhida e recortada até coincidir com o cartão: a foto não se deforma. */
+  const comoCartao = () => {
+    const c = cartao.getBoundingClientRect(), j = janela.getBoundingClientRect();
+    const escala = c.width / j.width;
+    return {
+      transform: `translate(${c.x - j.x}px,${c.y - j.y}px) scale(${escala})`,
+      clipPath: `inset(0px 0px ${Math.max(0, j.height - c.height / escala)}px 0px)`,
+    };
+  };
+  const mover = (de, para, luz) => {
+    const opcoes = { duration: duracao, easing: 'cubic-bezier(.3,.1,.1,1)', fill: 'both' };
+    movimento = janela.animate([de, para], opcoes);
+    veu = janela.animate({ opacity: luz }, { ...opcoes, pseudoElement: '::backdrop' });
+  };
+  const pararMovimento = () => { movimento?.cancel(); veu?.cancel(); movimento = veu = null; };
+
+  const abrir = ({ currentTarget }) => {
+    if (janela.open) return;
+    botao = currentTarget;
+    cartao = botao.closest('.quarto-cartao');
+    fechando = false;
+    const fechar = document.createElement('button');
+    fechar.type = 'button';
+    fechar.className = 'quarto-fechar';
+    fechar.textContent = 'Fechar';
+    const corpo = document.createElement('div');
+    corpo.className = 'quarto-corpo';
+    const titulo = document.createElement('h2');
+    titulo.id = 'quarto-janela-titulo';
+    titulo.textContent = cartao.querySelector('h3').textContent;
+    corpo.append(titulo, cartao.querySelector('h3 + p').cloneNode(true), cartao.querySelector('.quarto-mais').cloneNode(true));
+    janela.replaceChildren(fechar, cartao.querySelector('svg').cloneNode(true), corpo);
+    janela.showModal();
+    janela.scrollTop = 0;
+    if (!reduzido.matches) mover(comoCartao(), { transform: 'none', clipPath: 'inset(0px)' }, [0, 1]);
+    cartao.setAttribute('data-fora', '');
+  };
+  const pedirFecho = () => {
+    if (!janela.open || fechando) return;
+    if (reduzido.matches) return janela.close();
+    fechando = true;
+    janela.scrollTop = 0;
+    /* Parte da pose atual, mesmo no meio da abertura. */
+    const { transform, clipPath } = getComputedStyle(janela);
+    const luz = getComputedStyle(janela, '::backdrop').opacity;
+    pararMovimento();
+    mover({ transform, clipPath: clipPath === 'none' ? 'inset(0px)' : clipPath }, comoCartao(), [luz, 0]);
+    movimento.onfinish = () => janela.close();
+  };
+  /* Tudo volta ao normal aqui, não importa como a janela fechou. */
+  const aoFechar = () => {
+    pararMovimento();
+    cartao?.removeAttribute('data-fora');
+    janela.replaceChildren();
+    botao?.focus({ preventScroll: true });
+    cartao = null;
+    fechando = false;
+  };
+  const aoCancelar = (e) => { e.preventDefault(); pedirFecho(); };
+  const aoClicar = (e) => {
+    /* O segundo clique de um clique duplo pode cair no fundo: não fecha. */
+    const noFundo = e.target === janela && e.detail < 2;
+    if (noFundo || e.target.closest('.quarto-fechar, .quarto-reserva')) pedirFecho();
+  };
+
+  raiz.setAttribute('data-ativo', '');
+  botoes.forEach((b) => { b.hidden = false; b.addEventListener('click', abrir); });
+  janela.addEventListener('cancel', aoCancelar);
+  janela.addEventListener('close', aoFechar);
+  janela.addEventListener('click', aoClicar);
+  return () => {
+    botoes.forEach((b) => { b.hidden = true; b.removeEventListener('click', abrir); });
+    janela.removeEventListener('close', aoFechar);
+    pararMovimento();
+    cartao?.removeAttribute('data-fora');
+    if (janela.open) janela.close();
+    janela.remove();
+    raiz.removeAttribute('data-ativo');
+  };
+}
+</script>
+<script id="uso">
+window.parar = ampliarQuartos(document.querySelector('.quarto'));
+</script>
+</body>
+</html>

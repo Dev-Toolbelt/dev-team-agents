@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molde do conteúdo</title>
+<script type="application/json" id="ficha">
+{
+  "id": "molde",
+  "nome": "Molde do conteúdo",
+  "familia": "espera",
+  "segmentos": ["qualquer segmento", "restaurantes"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, toque",
+  "resumo": "O molde cinza tem a forma exata do conteúdo e se transforma nele quando os dados chegam.",
+  "objetivo": ["evitar saltos de layout", "dar sensação de resposta rápida"],
+  "quando_usar": "Em listas e cartões que buscam dados e têm formato previsível.",
+  "quando_evitar": "Quando a resposta chega em menos de 300ms: o molde só piscaria.",
+  "parametros": {
+    "data-campo": "marca cada texto que vira molde",
+    "--molde-cor": "cor do molde",
+    "--revela": "tempo da passagem do molde ao texto, 350 a 700ms"
+  },
+  "acessibilidade": "A lista usa aria-busy durante a busca e o resultado é anunciado em role=status. O botão mantém o foco. Com movimento reduzido, a troca é instantânea.",
+  "custo": "baixo",
+  "custo_motivo": "Só opacity e tamanho de fundo em textos curtos, por menos de um segundo.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a lista tem a mesma altura antes, durante e depois da busca; cliques repetidos fazem uma busca só."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.molde{--molde-cor:#d8d2c4;box-sizing:border-box;padding:clamp(18px,4vw,38px);background:#fffdf6;color:#2d2a1f;border:2px solid #2f5d3a;outline:2px solid #2f5d3a;outline-offset:-9px}
+.molde *{box-sizing:border-box}
+.molde-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding-bottom:16px;border-bottom:2px dotted #b3a988}
+.molde-topo h2{margin:0;font:700 1.75rem/1.2 Georgia,"Times New Roman",serif;color:#24492d}
+.molde-botao{min-height:44px;padding:8px 18px;border:0;background:#2f5d3a;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.molde-botao:hover{background:#214429}
+.molde-botao:focus-visible{outline:3px solid #b5531d;outline-offset:3px}
+.molde-botao[aria-disabled=true]{background:#6a6f5f;cursor:progress}
+.molde-botao[hidden]{display:none}
+.molde-lista{margin:0;padding:0;list-style:none}
+.molde-item{display:grid;grid-template-columns:clamp(64px,18vw,92px) minmax(0,1fr) auto;gap:2px 18px;align-items:center;padding:18px 0;border-bottom:2px dotted #b3a988}
+.molde-foto{position:relative;grid-row:1/3}
+.molde-foto svg{display:block;width:100%;height:auto}
+.molde-foto::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--molde-cor);opacity:0;transition:opacity var(--revela,.5s) calc(var(--fila)*110ms)}
+.molde-item h3{align-self:end;margin:0;overflow:hidden;font:700 1.2rem/1.4 Georgia,"Times New Roman",serif;white-space:nowrap;text-overflow:ellipsis}
+.molde-item p{margin:0}
+.molde-descricao{grid-column:2/4;align-self:start;height:3em;overflow:hidden;line-height:1.5;color:#575340}
+.molde-preco{min-width:4.6em;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;color:#8f3d10}
+.molde [data-campo]{background:linear-gradient(var(--molde-cor),var(--molde-cor)) 100% 50%/0 78% no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-size var(--revela,.5s) cubic-bezier(.5,0,.2,1) calc(var(--fila)*110ms),color .3s calc(var(--fila)*110ms)}
+.molde[data-molde] [data-campo]{color:#0000;background-size:100% 78%;transition:none;user-select:none}
+.molde[data-molde] .molde-foto::after{opacity:1;transition:none}
+.molde[data-molde] .molde-lista{animation:molde-espera 1.4s ease-in-out infinite alternate}
+.molde-aviso{min-height:1.5em;margin:14px 0 0;line-height:1.5;color:#575340}
+.molde[data-molde] h3{text-overflow:clip}
+@media (max-width:480px){.molde{padding:18px 15px}.molde-item{grid-template-columns:50px minmax(0,1fr);column-gap:12px}.molde-foto{grid-row:1/4;align-self:start}.molde-item h3{font-size:1.03rem}.molde-descricao{grid-column:2;height:4.5em}.molde-preco{text-align:left}}
+@keyframes molde-espera{to{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.molde [data-campo],.molde-foto::after{transition:none}.molde[data-molde] .molde-lista{animation:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Molde do conteúdo</h1><p>O molde cinza tem a forma exata do conteúdo e se transforma nele quando os dados chegam.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="molde" aria-labelledby="molde-titulo">
+  <div class="molde-topo"><h2 id="molde-titulo">Pratos do dia</h2><button class="molde-botao" type="button" hidden>Ver outro dia</button></div>
+  <ul class="molde-lista">
+    <li class="molde-item" style="--fila:0">
+      <div class="molde-foto"><svg viewBox="0 0 90 90" aria-hidden="true"><circle cx="45" cy="45" r="45" fill="#7a3b22"/><circle cx="45" cy="45" r="37" fill="#e58a2b"/><path fill="#f6d9a0" d="M22 40q10-16 26-9 14-8 20 7 6 16-10 22-22 9-32-3-7-8-4-17z"/><path fill="#c8321f" d="M30 52q8-9 15 0-6 9-15 0zM52 36q8-5 11 4-7 6-11-4z"/><path fill="#3f7d3a" d="M42 28q9-7 11 3-7 5-11-3zM58 56q9-4 8 6-8 1-8-6zM24 34q7-5 8 3-6 3-8-3z"/></svg></div>
+      <h3><span data-campo="nome">Moqueca de banana</span></h3><p class="molde-preco"><span data-campo="preco">R$ 34,00</span></p>
+      <p class="molde-descricao"><span data-campo="descricao">Banana-da-terra, leite de coco e arroz branco.</span></p>
+    </li>
+    <li class="molde-item" style="--fila:1">
+      <div class="molde-foto"><svg viewBox="0 0 90 90" aria-hidden="true"><circle cx="45" cy="45" r="45" fill="#dfe6e2"/><circle cx="45" cy="45" r="35" fill="#fff"/><path fill="#4d8f3f" d="M20 46q2-24 22-18 18-12 26 8 8 20-12 26-26 8-36-16z"/><path fill="#86b84f" d="M28 44q6-14 20-8 14-2 13 11-8 14-20 8-12 0-13-11z"/><circle cx="36" cy="42" r="5" fill="#c8321f"/><circle cx="54" cy="50" r="5" fill="#c8321f"/><circle cx="48" cy="37" r="4" fill="#e9c46a"/><circle cx="40" cy="55" r="4" fill="#e9c46a"/><circle cx="59" cy="38" r="4" fill="#e9c46a"/></svg></div>
+      <h3><span data-campo="nome">Salada de feijão</span></h3><p class="molde-preco"><span data-campo="preco">R$ 22,00</span></p>
+      <p class="molde-descricao"><span data-campo="descricao">Feijão-fradinho, tomate, folhas e limão.</span></p>
+    </li>
+    <li class="molde-item" style="--fila:2">
+      <div class="molde-foto"><svg viewBox="0 0 90 90" aria-hidden="true"><circle cx="45" cy="45" r="45" fill="#b9d3dc"/><circle cx="45" cy="45" r="36" fill="#eef5f7"/><circle cx="45" cy="45" r="25" fill="#a4561b"/><circle cx="45" cy="43" r="22" fill="#e9b04a"/><circle cx="45" cy="43" r="8" fill="#eef5f7"/><path fill="none" stroke="#f7d88f" stroke-width="3" stroke-linecap="round" d="M29 38q4-9 12-11"/></svg></div>
+      <h3><span data-campo="nome">Pudim de leite</span></h3><p class="molde-preco"><span data-campo="preco">R$ 14,00</span></p>
+      <p class="molde-descricao"><span data-campo="descricao">Fatia com calda escura, assada em banho-maria.</span></p>
+    </li>
+  </ul>
+  <p class="molde-aviso" role="status"></p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function trocarPeloMolde(secao, { buscar, pronto = 'Conteúdo atualizado.' }) {
+  const lista = secao.querySelector('.molde-lista');
+  const botao = secao.querySelector('.molde-botao');
+  const aviso = secao.querySelector('.molde-aviso');
+  let ocupado = false, ativo = true;
+  const marcar = (sim) => {
+    ocupado = sim;
+    secao.toggleAttribute('data-molde', sim);
+    lista.setAttribute('aria-busy', sim);
+    botao.setAttribute('aria-disabled', sim);
+  };
+  /* buscar() devolve um objeto por item, com as chaves usadas em data-campo. */
+  const carregar = async () => {
+    if (ocupado) return;
+    marcar(true);
+    aviso.textContent = '';
+    let mensagem = pronto;
+    try {
+      const dados = await buscar();
+      if (!ativo) return;
+      if (dados.length < lista.children.length) throw new Error('faltam itens');
+      [...lista.children].forEach((item, i) => {
+        for (const campo of item.querySelectorAll('[data-campo]')) campo.textContent = dados[i][campo.dataset.campo];
+      });
+    } catch {
+      mensagem = 'Não foi possível atualizar. Tente de novo.';
+    }
+    if (!ativo) return;
+    void lista.offsetWidth; /* O molde assume o formato novo antes de virar texto. */
+    marcar(false);
+    aviso.textContent = mensagem;
+  };
+  botao.hidden = false;
+  botao.addEventListener('click', carregar);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) carregar();
+  return () => {
+    ativo = false;
+    botao.removeEventListener('click', carregar);
+    marcar(false);
+    lista.removeAttribute('aria-busy');
+    botao.removeAttribute('aria-disabled');
+    botao.hidden = true;
+  };
+}
+</script>
+<script id="uso">
+{
+  const cardapios = [
+    [
+      { nome: 'Moqueca de banana', preco: 'R$ 34,00', descricao: 'Banana-da-terra, leite de coco e arroz branco.' },
+      { nome: 'Salada de feijão', preco: 'R$ 22,00', descricao: 'Feijão-fradinho, tomate, folhas e limão.' },
+      { nome: 'Pudim de leite', preco: 'R$ 14,00', descricao: 'Fatia com calda escura, assada em banho-maria.' },
+    ],
+    [
+      { nome: 'Moqueca de palmito', preco: 'R$ 38,50', descricao: 'Palmito, dendê, coentro e farofa de coco.' },
+      { nome: 'Salada de lentilha', preco: 'R$ 24,00', descricao: 'Lentilha, tomate, milho e folhas da estação.' },
+      { nome: 'Pudim de coco', preco: 'R$ 15,50', descricao: 'Coco fresco ralado e calda de rapadura.' },
+    ],
+  ];
+  let pedidos = 0;
+  /* No site real, troque por fetch() ao seu endereço de dados. */
+  const buscar = () => new Promise((ok) => { setTimeout(ok, 1100, cardapios[pedidos++ % 2]); });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) pedidos = 1;
+  window.parar = trocarPeloMolde(document.querySelector('.molde'), { buscar, pronto: 'Cardápio atualizado.' });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letreiro de convênios</title>
+<script type="application/json" id="ficha">
+{
+  "id": "letreiro",
+  "nome": "Letreiro de convênios",
+  "familia": "palavra",
+  "segmentos": ["clínicas", "laboratórios"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "contínuo, ponteiro",
+  "resumo": "Os convênios atendidos passam numa faixa sem emenda, que para quando alguém quer ler.",
+  "objetivo": ["mostrar muitos nomes em pouco espaço", "dar ritmo leve à página"],
+  "quando_usar": "Com seis nomes ou mais, em uma única faixa por página.",
+  "quando_evitar": "Quando a pessoa precisa procurar um nome específico: use uma lista com busca.",
+  "parametros": {
+    "velocidade": "pixels por segundo, 25 a 70; padrão 45",
+    "--letreiro-vao": "espaço entre os nomes"
+  },
+  "acessibilidade": "A lista é lida uma vez; as cópias ficam fora da leitura e do teclado. Há botão de pausa, e a faixa para com o ponteiro ou o foco. Com movimento reduzido vira lista comum.",
+  "custo": "baixo",
+  "custo_motivo": "Uma única faixa movida com transform, parada fora da tela.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "não há buraco nem salto na volta, e todo nome recebe foco sempre visível."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.letreiro{--letreiro-vao:44px;box-sizing:border-box;color:#10393f}
+.letreiro *{box-sizing:border-box}
+.letreiro-titulo{margin:0 0 4px;font-size:1.5rem;line-height:1.25}
+.letreiro-nota{margin:0 0 26px;color:#40595d}
+.letreiro-placa{position:relative;padding:12px;background:#0f4a52;border:solid #0a363c;border-width:0 0 6px}
+.letreiro-placa::before{content:"";position:absolute;inset:-14px 12% auto;height:14px;border:solid #7b8c8e;border-width:4px 5px 0}
+.letreiro-janela{overflow:hidden;overflow:clip;background:#f7f3e8}
+.letreiro-lista{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;padding:14px;list-style:none}
+.letreiro-lista a{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 8px;color:inherit;font-size:1.2rem;font-weight:650;white-space:nowrap;text-decoration:none}
+.letreiro-lista a:hover{text-decoration:underline;text-underline-offset:5px}
+.letreiro-lista a:focus-visible{outline:3px solid #b23a24;outline-offset:-1px}
+.letreiro-lista svg{width:30px;height:30px;flex:none}
+.letreiro[data-ativo] .letreiro-fita{display:flex;width:max-content;will-change:transform}
+.letreiro[data-ativo] .letreiro-lista{flex:none;flex-wrap:nowrap;gap:var(--letreiro-vao);padding:14px var(--letreiro-vao) 14px 0}
+.letreiro-pausa{margin-top:18px;min-height:44px;padding:8px 18px;border:2px solid #0f4a52;background:none;color:#0f4a52;font:inherit;font-weight:600;cursor:pointer}
+.letreiro-pausa:hover{background:#0f4a52;color:#fff}
+.letreiro-pausa:focus-visible{outline:3px solid #b23a24;outline-offset:3px}
+.letreiro-pausa[hidden]{display:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Letreiro de convênios</h1><p>Os convênios atendidos passam numa faixa sem emenda, que para quando alguém quer ler.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="letreiro" aria-labelledby="letreiro-titulo">
+  <h2 class="letreiro-titulo" id="letreiro-titulo">Convênios atendidos</h2>
+  <p class="letreiro-nota">Toque em um nome para ver a cobertura. Nomes fictícios.</p>
+  <div class="letreiro-placa"><div class="letreiro-janela"><div class="letreiro-fita">
+    <ul class="letreiro-lista">
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#b23a24" d="M11 2h8v9h9v8h-9v9h-8v-9H2v-8h9z"/></svg>Saúde Ipê-Mirim</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#1e7a86" d="M0 13q7-9 15 0t15 0v5q-7 9-15 0t-15 0z"/></svg>Plano Maré Alta</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#d08a1d" d="M15 1l4 9 10 1-8 7 3 11-9-6-9 6 3-11-8-7 10-1z"/></svg>Vida Girassol</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="11" cy="15" r="9" fill="none" stroke="#6a4a8c" stroke-width="4"/><circle cx="20" cy="15" r="8" fill="none" stroke="#b23a24" stroke-width="4"/></svg>Elo Bem Cuidar</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#3f7d3a" d="M3 27Q1 4 27 3q1 24-20 21z"/></svg>Folha Assistência</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#10393f" d="M2 28V13L15 2l13 11v15h-9V17h-8v11z"/></svg>Casa Sã</a></li>
+      <li><a href="#cobertura"><svg viewBox="0 0 30 30" aria-hidden="true"><path fill="#1e7a86" d="M15 28C-6 13 6-3 15 8c9-11 21 5 0 20z"/></svg>Coração Vizinho</a></li>
+    </ul>
+  </div></div></div>
+  <button class="letreiro-pausa" type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+function rodarLetreiro(secao, { velocidade = 45 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const janela = secao.querySelector('.letreiro-janela');
+  const fita = secao.querySelector('.letreiro-fita');
+  const lista = secao.querySelector('.letreiro-lista');
+  const botao = secao.querySelector('.letreiro-pausa');
+  const copias = [];
+  let volta = 1, x = 0, marcha = 1, ponteiro = false, foco = false;
+
+  const desenhar = () => { fita.style.transform = `translate3d(${-x}px,0,0)`; };
+  const medir = () => {
+    volta = lista.getBoundingClientRect().width || 1;
+    const faltam = Math.ceil(janela.clientWidth / volta);
+    while (copias.length < faltam) {
+      const copia = lista.cloneNode(true);
+      copia.setAttribute('aria-hidden', 'true');
+      /* O clique funciona na cópia; o foco fica só na lista original. */
+      copia.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
+      copia.addEventListener('mousedown', (e) => e.preventDefault());
+      copias.push(copia);
+      fita.append(copia);
+    }
+    while (copias.length > faltam) copias.pop().remove();
+    x %= volta;
+    desenhar();
+  };
+  const quadro = (dt) => {
+    marcha += ((ponteiro || foco ? 0 : 1) - marcha) * Math.min(1, dt * 7);
+    x = (x + velocidade * marcha * dt) % volta;
+    desenhar();
+  };
+  const aoEntrar = (e) => { if (e.pointerType === 'mouse') ponteiro = true; };
+  const aoSair = () => { ponteiro = false; };
+  const aoFocar = (e) => {
+    if (!lista.contains(e.target)) return;
+    foco = true;
+    marcha = 0;
+    const alvo = e.target.getBoundingClientRect(), area = janela.getBoundingClientRect();
+    if (alvo.left < area.left || alvo.right > area.right) {
+      x = Math.max(0, alvo.left - lista.getBoundingClientRect().left - 16);
+      desenhar();
+    }
+  };
+  const aoDesfocar = () => { foco = false; };
+
+  secao.dataset.ativo = '';
+  botao.hidden = false;
+  medir();
+  const tamanho = new ResizeObserver(medir);
+  tamanho.observe(janela);
+  tamanho.observe(lista);
+  janela.addEventListener('pointerenter', aoEntrar);
+  janela.addEventListener('pointerleave', aoSair);
+  janela.addEventListener('focusin', aoFocar);
+  janela.addEventListener('focusout', aoDesfocar);
+  const parar = criarCiclo(janela, quadro, botao);
+  return () => {
+    parar();
+    tamanho.disconnect();
+    janela.removeEventListener('pointerenter', aoEntrar);
+    janela.removeEventListener('pointerleave', aoSair);
+    janela.removeEventListener('focusin', aoFocar);
+    janela.removeEventListener('focusout', aoDesfocar);
+    copias.splice(0).forEach((copia) => copia.remove());
+    fita.removeAttribute('style');
+    delete secao.dataset.ativo;
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+window.parar = rodarLetreiro(document.querySelector('.letreiro'));
+</script>
+</body>
+</html>
