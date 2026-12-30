@@ -582,11 +582,13 @@ Community skills vendored for the design, frontend, writing and security agents,
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Visual direction, palettes, font pairings, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Design critique, audit and polish of existing screens (instructions only) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel |
-| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Strict review of animation and motion code |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel, at build time only; motion review goes to `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Reviewing, speeding up, finding, removing and interrupting motion |
+| `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Several elements moving together: sequence, overlap, interruption and timeline |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Deprecated in 2.63.0: use `improve-animations` (`review` / `performance`). Still shipped unchanged; removed in 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Stress-testing UI with realistic worst-case data |
 | `mobile-native` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Making a web app feel native on a phone |
-| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animations that drop frames |
+| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Deprecated in 2.63.0: use `improve-animations` (`review` / `performance`). Still shipped unchanged; removed in 2.64.0 |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT | Removing AI writing patterns from PR descriptions, review comments, release notes and READMEs |
 | `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | Source-first vulnerability review and full codebase security audits |
 | `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | Web platform guides: native components, CSS, forms, performance, client-side security (guides only) |

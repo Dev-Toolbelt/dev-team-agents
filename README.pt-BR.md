@@ -588,11 +588,13 @@ Skills da comunidade vendorizadas para os agentes de design, de frontend, de esc
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Direção visual, paletas, pares de fontes, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Crítica, auditoria e polimento de telas existentes (só instruções) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes |
-| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisão rigorosa de animação e motion |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes, só em tempo de build; a revisão de motion vai para o `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisar, acelerar, encontrar, remover e interromper motion |
+| `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Vários elementos em movimento juntos: sequência, sobreposição, interrupção e timeline |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Descontinuada na 2.63.0: use o `improve-animations` (`review` / `performance`). Continua entregue sem alterações; removida na 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Teste da UI com dados extremos realistas |
 | `mobile-native` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Web app com cara de nativo no celular |
-| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animações que perdem frames |
+| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Descontinuada na 2.63.0: use o `improve-animations` (`review` / `performance`). Continua entregue sem alterações; removida na 2.64.0 |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT | Remover padrões de escrita de IA de descrições de PR, comentários de review, release notes e READMEs |
 | `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | Revisão de vulnerabilidades a partir do código-fonte e auditorias de segurança completas da base de código |
 | `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | Guias da plataforma web: componentes nativos, CSS, formulários, performance, segurança no cliente (só os guias) |
