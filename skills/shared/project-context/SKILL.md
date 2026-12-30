@@ -92,7 +92,7 @@ Every reply and report is plain: the answer or result first, common words, one i
 | **Structural** | `docs/project.md`, `docs/development/*.md` | Current state: stack, architecture, standards | Rewritten in place — always describes now; a document that no longer does carries the `docs-sync` § Document Lifecycle marker |
 | **Episodic** | `<memory-dir>/session-summary.md` (`.dev-team-agents/memory-dir` pointer → portable memory) | What happened, in order | Decays (rotation policy below) |
 | **Semantic** | `docs/wiki/` | What isn't derivable from the code | Permanent; superseded, never deleted |
-| **Decisional** | ADR directory (`new-adr.sh --dir`) + its `README.md` index | Why a hard-to-reverse choice was made | Permanent and immutable |
+| **Decisional** | ADR directory (`new-adr.sh --dir`) + its `README.md` index | Why a hard-to-reverse or trade-off choice was made | Permanent and immutable |
 | **Mechanical** | `.codegraph/` index (CodeGraph), queried through the `codegraph_explore` MCP tool or `codegraph explore` | Where things are in the code | Machine-built, kept current by the MCP server — never hand-written |
 
 ### Routing — which layer gets this?
@@ -100,7 +100,7 @@ Every reply and report is plain: the answer or result first, common words, one i
 Three questions, in order. The first "yes" wins:
 
 1. **Is it derivable by reading the code?** → None of them. Do not write it down. This is the rule that keeps memory from becoming a second, aging source of truth that contradicts the repository.
-2. **Is it a hard-to-reverse choice with non-obvious reasoning?** → ADR.
+2. **Is it a hard-to-reverse or trade-off choice with non-obvious reasoning?** → ADR.
 3. **Will it still be true after this sprint?** → Wiki if it's knowledge, structural docs if it's current state. If no → session summary, and let it decay.
 
 A single finding lands in **one** primary layer. It may be referenced from another; it is never copied into one.

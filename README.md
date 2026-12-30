@@ -503,7 +503,7 @@ Agents start each session with no memory of previous ones. Five layers minimize 
 | Structural | `docs/project.md`, `docs/development/` | Stack, architecture, standards | Rewritten — always describes now |
 | Episodic | `<memory-dir>/session-summary.md` (pointer in `.dev-team-agents/memory-dir`) | What happened, in order; interactive compactions add bounded six-field checkpoints; Codex remote-v2 uses one isolated public-only model call and records an incomplete occurrence if it fails | Decays after ~30 days; legacy entries remain readable |
 | Semantic | `docs/wiki/` | What isn't derivable from the code | Permanent; superseded, never deleted |
-| Decisional | `docs/development/adrs/` | Why a hard-to-reverse choice was made | Permanent and immutable |
+| Decisional | `docs/development/adrs/` | Why a hard-to-reverse or trade-off choice was made | Permanent and immutable |
 | Mechanical | `.codegraph/` (CodeGraph plugin) | Where things are in the code | Regenerated |
 
 **One question decides where something goes: is it derivable by reading the code?** If yes, it isn't written down at all — that rule is what keeps the memory from becoming a second, aging source of truth that contradicts the repository.

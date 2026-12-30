@@ -213,10 +213,7 @@ Three mechanisms work together to minimize context loss between sessions. All th
 
 ### ADR Trigger Rule
 
-Write an ADR when a decision is:
-- Hard to reverse (database engine, auth strategy, API design)
-- Affects multiple components or agents
-- Has non-obvious reasoning that future agents would question
+Write an ADR when a decision is hard to reverse or settles a real trade-off, and its reasoning is not obvious from the result. The full threshold is `skills/shared/adr/SKILL.md` § When to Write an ADR.
 
 **Create an ADR by running:**
 
