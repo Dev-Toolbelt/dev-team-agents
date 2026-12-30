@@ -76,6 +76,14 @@ constraints:
    refuses a run folder whose `project.json` id is in the registry or whose bind manifest names
    another path, and the run reads the folder's identity once, before any step, and keeps it: a
    `project.json` the provider edits during a step cannot redirect the record or the next bind.
+
+   **Amended 2026-12-28 (resume after a core update).** A bind that runs for a resume moves the run's
+   protected-files baseline with it when the conditions of ADR-0073 § 3 (amendment 2026-12-28) hold, so the
+   first resumed step no longer fails on the provider files the update re-pointed. This lifts the refusal
+   described above for that case only. A run whose protected files already differed from its baseline before
+   the bind stays refused, including a run that failed before this amendment on a project already synced. The
+   way on for such a run is a new run.
+
 4. **Each tool keeps its own record**, `tool-runs/<name>.json` in the folder's machine-local state
    directory, with the same schema as `workflow-run.json`. `tool-runs/` joins
    `paths.MACHINE_LOCAL_RECORDS` and its mirrors. The run lock is the folder's: in a project, a tool
@@ -169,6 +177,10 @@ User decisions (2026-12-04, 2026-12-05):
   the run's protected-files baseline reads as changed: the first resumed step fails and the tool is
   started again in a new folder. Re-taking the baseline after a workspace preparation (those files are the
   CLI's own) would lift this; it is left for a later change.
+  **Amended 2026-12-28.** The change the bullet above left for later is made for a bind of the run's own
+  project: `run_baseline.around_own_bind` moves the baseline when the conditions of ADR-0073 § 3 hold. A
+  run that was already refused before the bind, or whose protected files differed from the baseline before
+  it, is still refused and needs a new run.
 - In a project, the tool's input intake adds `client-inputs/` to `.gitignore`, a visible change in an
   existing project.
 

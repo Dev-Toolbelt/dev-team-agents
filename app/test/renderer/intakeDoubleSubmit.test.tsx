@@ -2,7 +2,7 @@
 /** A fast double click on Start or Add to queue sends one call, not two (spec app-run-center S16, S17). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,8 +11,6 @@ import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import type { WorkflowPreflight, WorkflowStartAnswer } from "../../src/shared/api.js";
 import { detectReport, deferred, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
 import { fillIntake, intakeBridge as siteBridge, ready, render } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

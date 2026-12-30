@@ -14,16 +14,50 @@ prepares, supervises and merges. A child owns one sprint. A session whose brief 
 
 Decide once, before anything else.
 
+Read `devteam autopilot surfaces --json` for the running surface (`enabled`). A disabled surface, or a
+missing verb, counts as disabled.
+
 | Request | Route |
 |---|---|
-| The user is present and did not ask for an unattended or Autopilot run (the default) | The attended flow below, on every provider. Creates no manifest, grant, admission or `sprint-run` record |
-| Unattended or Autopilot orchestration on Codex | Load `references/unattended-codex.md` and follow it instead of the attended flow |
-| Unattended or Autopilot orchestration on any other provider | Forks are not supported: say so and name `/devteam:sprint` on Autopilot as the unattended route |
+| Forks, and the request carries `--attended`, or words saying the user is present and wants forks | The attended flow below, on every provider. No question. Creates no manifest, grant, admission or `sprint-run` record |
+| Forks, with `--orchestrate` and without those words, on a disabled surface | The attended flow below. No question: `--orchestrate` is the user's choice of forks |
+| Forks, with `--orchestrate` and without those words, on an enabled surface | `references/forks-on-autopilot.md`. No question: autopilot is the default |
+| Two or more sprints, without `--attended` and without those words, on an enabled surface | `references/forks-on-autopilot.md`. No question |
+| Forks, without those words, on a disabled surface | Ask the interim question below first, then follow its answer |
+| An explicit request to run without the user, on Codex Desktop while its surface is disabled | `references/unattended-codex.md` |
+| An explicit request to run without the user, on any other disabled surface or on Codex CLI | No fork. Say so in one line, then ask question 6 of autopilot § Next-step Questions. `Prepare it now` continues the command's in-session flow with the named sprints; `Work with me here` follows the attended row above |
+
+An explicit request to run without the user ("overnight", "while I am away") is decided by the last
+two rows on a disabled surface, ahead of the others. On an enabled surface it is the autopilot route.
 
 | Load | When |
 |---|---|
 | `references/fork-providers.md`, the section of the running provider | Attended, before showing the table |
 | `references/child-brief.md` | Attended, before the first fork |
+| `references/forks-on-autopilot.md`, then `references/fork-providers-on-autopilot.md` and `references/child-brief-autopilot.md` | The autopilot route, before § 1 of the parent flow; each child brief before its fork |
+
+## Interim question
+
+On a surface that is not enabled for forks on Autopilot, a request that selects forks without
+`--orchestrate` and without the words above asks once, before § 1. Ask with `AskUserQuestion`
+(interaction-patterns, quiz-first):
+
+| Option | Effect |
+|---|---|
+| **Forks, with me present (Recommended)** | The attended flow below. Each merge waits for a yes. Not offered when the running provider cannot create a fork (below) |
+| **Run them in this session on Autopilot** | The command's normal flow runs the picked sprints here, with its pre-flight and its run. Its Step 2 never puts a sprint and its unfinished predecessor in one run: run those that can start now and list the rest as waiting. The command's "never fall through" rule does not apply to this answer. Recommended when forks are not offered |
+| **Stop** | Nothing starts |
+
+**Fork not available (Codex CLI today).** When the running provider cannot create a fork (its section
+of `references/fork-providers.md` marks it unavailable), this question drops the forks option and
+recommends the in-session Autopilot answer. Ask once: the § 5 "Fork not available" question is then
+not asked again for the same request.
+
+Why the question exists: a fork is another session, and the active run's guard covers only the
+session that started the run. Until the surface is enabled (ADR-0135), no fork runs on Autopilot.
+Once it is enabled, the route table above sends the request to `references/forks-on-autopilot.md`
+and this question is not asked. Do not claim that forks can run on Autopilot on a disabled surface.
+The question is asked once per request.
 
 ## Attended invariants
 
@@ -39,8 +73,13 @@ Decide once, before anything else.
 |---|---|
 | `--orchestrate <scope> --all` | Every unfinished sprint of the scope, in dependency order |
 | `--orchestrate <scope> <n> [<n>…]`, or sprint file paths | The chosen sprints |
-| `<scope> --all` with `sprint_execution_strategy=native-forks` | As the first row; the default strategy is `worktree` |
-| Plain language: orchestrate sprints, or run them in forks of this session | Those the message names |
+| `<scope> --all` with `sprint_execution_strategy=native-forks` (the default) | As the first row, when two or more sprints are unfinished |
+| Several `<scope> <n>` or sprint file paths, same strategy | The chosen sprints |
+| Plain language naming several sprints under `native-forks`, or asking for forks of this session under any strategy | Those the message names |
+
+Without `--orchestrate` and without asking for forks, a single sprint or a stored `worktree` strategy
+never reaches this skill; `devteam workflow run` never does. The command runs them in the session.
+`--orchestrate` with one sprint forks it.
 
 Only sprints with a file in `docs/backlog/sprints/` count. When the request names no sprint and no
 scope and several scopes have unfinished sprints, ask which to run.
@@ -125,7 +164,7 @@ child was created. Ask once and never switch silently.
 
 | Option | Effect |
 |---|---|
-| Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. Sprints that conflict run one after another. A dependent sprint starts only after its predecessor is in the base through § 7, with the user's yes; its worktree is created then, and until that point it is reported as waiting |
+| Run the sprints in this session with worktrees (Recommended) | Load the preamble of `/devteam:sprint` (its loads and spawn prompt rules), then run from Step 3 as `--attended`: no autopilot pre-flight, no run. This is the attended in-session fallback, not the interim question's Autopilot answer. Sprints that conflict run one after another. A dependent sprint starts only after its predecessor is in the base through § 7, with the user's yes; its worktree is created then, and until that point it is reported as waiting |
 | Give me the briefs and commands | Run § 4 for the starting sprints when it has not run yet, then write each filled brief to a file and list the commands of the provider section. A waiting sprint gets neither until it is ready. Record each handed-over sprint in the session summary; on resume, ask the user about it before starting anything for it |
 | Stop | Leave worktrees and commits as they are |
 

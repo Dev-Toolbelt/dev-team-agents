@@ -33,7 +33,9 @@ if _LIB not in sys.path:
     sys.path.append(_LIB)
 
 import docs_root  # noqa: E402
-from devteam import jsonio, project  # noqa: E402
+from devteam import jsonio, nocwd, project  # noqa: E402
+
+nocwd.protect()  # run directly, not through the CLI or python.sh
 
 MAX_FILE_BYTES = 1024 * 1024  # the cap backlog._read applies
 SYMLINK_MODE = "120000"

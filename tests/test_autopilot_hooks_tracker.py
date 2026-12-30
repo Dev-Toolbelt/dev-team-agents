@@ -17,10 +17,6 @@ from devteam import providers
 class ShellGuardTest(support.HookCase):
     GUARD = "pre-tool-use/05b-autopilot-guard.sh"
 
-    #: The test inherited from `AutopilotCase` already runs in this class's other half, in
-    #: test_autopilot_hooks_shell.py.
-    test_a_start_refused_before_the_lock_still_consumes_the_claim = None
-
     TRACKER_DEFERRED = (
         "gh issue create --title x --body y", "gh issue new --title x", "gh issue edit 4 --add-label bug", "gh issue close 4",
         "gh issue reopen 4", "gh issue comment 4 --body ok", "gh label create bug", "gh label edit bug --color fff",

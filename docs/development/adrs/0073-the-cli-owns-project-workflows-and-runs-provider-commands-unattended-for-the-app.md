@@ -2,10 +2,10 @@
 
 **Date:** 2026-11-28  
 **Status:** Accepted  
-**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record), [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) (`workflow clarify` in § 1, validated pre-run questions in the § 2 stream, a read-only launch entry in § 6), [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (`setup.docs_layout` in § 4, the `inside` placeholder, a commit for every step that writes documents)  
+**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record), [ADR-0120](0120-tools-ask-their-questions-before-the-run-a-read-only-pre-run-check.md) (`workflow clarify` in § 1, validated pre-run questions in the § 2 stream, a read-only launch entry in § 6), [ADR-0122](0122-static-site-projects-use-a-site-docs-layout-and-the-workflow-commits-every.md) (`setup.docs_layout` in § 4, the `inside` placeholder, a commit for every step that writes documents), [ADR-0137](0137-codex-sandbox-read-access-to-the-devteam-harness-on-windows-is-probed-before-a.md) (the read stage of the § 6 sandbox check; the § 3 baseline after a bind)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/provider_binary.py`, `scripts/lib/devteam/detect.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/run_baseline.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/provider_binary.py`, `scripts/lib/devteam/detect.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
 
 ## Context
 
@@ -218,6 +218,65 @@ with `repository`, `visibility` and `mode` null; `--workflow <name>` on `status`
 record gain `written`. `export` gains a second form, `export --written`, which writes a tool run's
 `written` list as a zip or into a new folder. A tool run in a project holds this section's run lock;
 a standalone run holds the lock of its own run folder.
+
+**Amended 2026-12-28 (baseline after a bind).** A bind or `sync` that moves a project with an unfinished
+run moves that run's protected-files baseline with it, so a resume is not refused for a version change
+alone (`scripts/lib/devteam/run_baseline.py`, called by `bind.py` before the first write and after the bind).
+The stored baseline is replaced only when all three hold: the project matched it before the bind's first
+write; every protected path that differs afterwards is one the bind's own manifest accounts for; and the
+run locks of every checkout of the project are held. A run lock whose recorded owner is a dead process of
+this host is taken at any age, so a run killed moments earlier does not block the refresh; a lock of another
+host, or one with no readable owner, waits out the usual stale age. A stale lock is broken by first moving
+its folder to a unique name and deleting it only if it is still the lock that was judged; otherwise it is
+put back and counts as held. Two limits are accepted: a third taker arriving while a live lock is moved
+aside wins, and its first holder learns of it from the lock token; a process killed in that window leaves a
+`*.lock.broken-*` folder, which nothing reads. The run's own bind (`around_own_bind`) follows the same
+rule. The instruction files and each provider's shared configuration (`INSTRUCTION_FILES`,
+`SHARED_FILES`, for example `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`) hold content the user owns, so they
+cannot be compared with the core. The bind's own writers are replayed over their earlier content in a
+temporary folder, and the result must equal what is on disk; when it cannot be replayed, the change is not
+accounted for. The opencode and Codex ask rules, the Codex hooks and the delegated providers' `AGENTS.md`
+blocks are produced by the bound core's code in a separate interpreter, because the running release may hold
+other rules; the writers `bind` runs itself are replayed from the running process, and so are two installer
+writes: the opencode `jq` command merge and the upgrade of the old Codex banner. From the bound core the
+replay needs the command lines `codex_hooks_merge.py <target> <hooks-dir>` and `permission_rules.py
+<provider> <file>`, the functions `append_to_file` and `sync_compact_rule` (an older core without one is
+mirrored) and the `AGENTSEOF` heredoc of `install-codex.sh`: a rename of one means a refused resume. A change
+to what an installer writes into one of these files changes the replay with it.
+Still refused, the stored baseline left as it was: drift
+from the stored baseline before the bind, a path the bind does not account for, a lock held by another
+process, a baseline without the current snapshot version, and any error. The refresh never decides whether
+the bind succeeds; an error is a warning. A refused resume is the state before this amendment.
+
+**What the replay trusts.** A step can write project files that no protected path covers, so none of them
+decides what the replay accepts:
+
+- **Plugins.** A plugin counts as enabled when the protected files, as they matched the baseline before the
+  bind, already hold its MCP server or instruction block; a global choice comes from the store. Only the
+  files of the providers in the manifest from before the bind count, so an entry left in another provider's
+  config, such as a teammate's committed `.mcp.json`, vouches for nothing. The project's
+  `plugin-settings/*.json` does not decide it. A plugin turned on or off during the run makes the
+  refresh be refused, and the warning names it. The baseline is the capture, taken before the step's
+  session, so the record gains no field and a record written by an earlier release is judged the same way.
+- **`orchestrator_default`.** Read from the user's global and project preference layers in the store before
+  the bind runs, so a `user-data/preferences.json` that this bind imports is not accepted. The import itself
+  is unchanged: the value still reaches the store.
+- **Providers.** A bind with no `--provider` detects providers from folders in the project. One it adds that
+  way is not accepted.
+
+The cost is a refused resume where the protected files never showed the setting: a plugin enabled in its
+settings file before the run but never synced, or a release that gives a plugin its first MCP server or
+instruction block.
+
+The record keeps the checkout the run started in (`checkout`, internal), and while that folder exists only
+a bind of it moves the baseline, because linked worktrees share the record. When the folder is gone (the
+project was moved, or the worktree removed), any checkout of the project may move it, under the same rule
+that its protected files matched the baseline exactly before the bind. A record without the field matches
+any checkout. A shared file that becomes a link, stops being one or changes its target during the bind is refused.
+
+Accepted without a content check, so a change made to them by something else while the bind runs is not
+seen: the generated `.codex/agents/*.toml`, `.codex/skills/devteam-*/SKILL.md` and `.opencode/agents/*.md`,
+and the `devteam:*` commands in `.opencode/opencode.json`.
 
 ### 4. Step 1 is built in and uses no provider
 
@@ -442,7 +501,7 @@ provider's events into `activity` lines, and reads the outcome from the final me
 - **The child gets the same filtered PATH, and a hit is refused by its real path.** `#!/usr/bin/env node`
   finds `node` through PATH, so the probe, the sign-in check, the sandbox check and the session start with
   `provider_binary.with_filtered_path`: the kept entries of the lookup, in their order, one PATH key on
-  Windows whatever its case. Git (`detect._attempt` without an env) keeps its environment. The accepted
+  Windows whatever its case. It also removes the current-folder setting dev-team-agents made for itself (ADR-0026, amendment 2026-12-27). Git (`detect._attempt` without an env) keeps its environment. The accepted
   consequence: in an unattended session the project's own `node_modules/.bin` is not on PATH, so project
   programs are called with `npx`, `npm run` or a path. Entries and hits are compared by text and by
   identity (`st_dev`, `st_ino` of the entry and each parent), which catches another letter case, Unicode
@@ -474,6 +533,16 @@ though only Codex reaches it on Windows today.
 **Verified on Windows (2026-12-27).** The three standalone tools completed on native Windows with Codex
 0.175.0 and the elevated sandbox. `static-site` is still not verified there and must not be described as
 working until a run has passed.
+
+**Amended 2026-12-28 (read check).** On Windows, the Codex sandbox check of a project that reaches the core
+through a link gets a second stage. After the sandboxed no-op, one core file is read from inside the sandbox
+(`sandbox_check.read` in `headless-run.json`), every 5 seconds for up to 90 seconds. On a pass, every probe's
+Job Object stays open until the session ends; on a failure it is ended at once. A harness the sandbox cannot read ends the step, or the pre-run check,
+before the model session, with the folder and the fix, and no marker. A project that holds real copies of the
+harness is not probed. A command that needs a skill or script it cannot read ends with the reason and no
+marker, and never guesses the file's content (`interaction-patterns` § Unattended run, "Unreadable harness").
+Decision and rejected alternatives: ADR-0137. `devteam store access --repair` restores read access to `core`
+(ADR-0137 decision 6, built 2026-12-29).
 
 ### 7. Unattended Run is a canonical rule with one home
 

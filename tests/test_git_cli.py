@@ -351,7 +351,7 @@ class RepoStateTest(GitCase):
     def test_git_missing(self):
         """No git on PATH is unavailable with `git_missing`."""
         # Arrange
-        with unittest.mock.patch.object(git_read.shutil, "which", return_value=None):
+        with unittest.mock.patch.object(git_read, "_which", return_value=None):
             # Act
             body = self.call("status")
         # Assert
@@ -1392,9 +1392,9 @@ class PrsTest(PrsCase):
         """With no integration and no `gh`, the view is unavailable with `no_source`."""
         # Arrange
         self.origin("https://github.com/acme/widgets.git")
-        real_which = shutil.which
+        real_which = git_read._which
         absent = unittest.mock.patch.object(
-            git_read.shutil, "which", side_effect=lambda n, *a, **k: None if n == "gh" else real_which(n, *a, **k))
+            git_read, "_which", side_effect=lambda n, *a: None if n == "gh" else real_which(n, *a))
         with absent:
             # Act
             body = self.call("prs")

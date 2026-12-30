@@ -145,6 +145,35 @@ class CodexCompactCheckpointTest(unittest.TestCase):
         with mock.patch.object(module.subprocess, "run", return_value=result):
             self.assertIsNone(module.mcp_flags("codex", 1))
 
+    def test_windows_takes_the_resolved_codex_never_a_which_hit_in_the_project(self):
+        node = ["C:\\Program Files\\nodejs\\node.exe", "C:\\npm\\codex.js"]
+        with mock.patch.dict(os.environ), mock.patch.object(module.provider_binary, "is_windows", return_value=True), \
+                mock.patch.object(module.shutil, "which", return_value=".\\codex.EXE"), \
+                mock.patch.object(module.provider_binary, "resolve", return_value=(node, None)) as resolve:
+            os.environ.pop("DEVTEAM_CODEX_BIN", None)
+            self.assertEqual(module.codex_prefix("C:\\project"), node)
+            resolve.assert_called_once_with("codex", avoid=("C:\\project",))
+            resolve.return_value = (None, "not-found")
+            self.assertIsNone(module.codex_prefix("C:\\project"))
+        self.assertEqual(module.command(node, "model", Path("s"), Path("a"), [])[:3], node + ["exec"])
+
+    def test_windows_override_must_be_an_absolute_program(self):
+        real = "C:\\Program Files\\codex\\codex.exe"
+        cases = {real: [real], "codex.exe": None, ".\\codex.exe": None, "\\codex.exe": None, "C:\\x\\codex.cmd": None}
+        with mock.patch.object(module.provider_binary, "is_windows", return_value=True):
+            for override, expected in cases.items():
+                with self.subTest(override), mock.patch.dict(os.environ, {"DEVTEAM_CODEX_BIN": override}):
+                    self.assertEqual(module.codex_prefix("C:\\project"), expected)
+
+    def test_posix_takes_the_which_hit_and_refuses_an_unsafe_name(self):
+        with mock.patch.dict(os.environ), mock.patch.object(module.provider_binary, "is_windows", return_value=False), \
+                mock.patch.object(module.shutil, "which", return_value="/usr/local/bin/codex") as which:
+            os.environ.pop("DEVTEAM_CODEX_BIN", None)
+            self.assertEqual(module.codex_prefix("/project"), ["/usr/local/bin/codex"])
+            which.assert_called_once_with("codex")
+            which.return_value = "/tmp/codex;rm -rf x"
+            self.assertIsNone(module.codex_prefix("/project"))
+
     def test_remaining_never_extends_an_expired_deadline(self):
         with mock.patch.object(module.time, "monotonic", return_value=101.0):
             self.assertLessEqual(module.remaining(100.0), 0)
@@ -161,7 +190,7 @@ class CodexCompactCheckpointTest(unittest.TestCase):
         def fake_exec(argv, **kwargs):
             Path(argv[argv.index("--output-last-message") + 1]).write_text(valid, encoding="utf-8")
             return mock.Mock(returncode=0)
-        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module.shutil, "which", return_value="fake-codex"), mock.patch.object(module.subprocess, "run", side_effect=fake_exec) as run, mock.patch.object(module, "settle", return_value=True) as settle:
+        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module, "codex_prefix", return_value=["fake-codex"]), mock.patch.object(module.subprocess, "run", side_effect=fake_exec) as run, mock.patch.object(module, "settle", return_value=True) as settle:
             module.run()
         self.assertEqual(run.call_count, 1)
         argv = run.call_args.args[0]
@@ -177,7 +206,7 @@ class CodexCompactCheckpointTest(unittest.TestCase):
             Path(argv[argv.index("--output-last-message") + 1]).write_text('{"Objective":"only"}', encoding="utf-8")
             return mock.Mock(returncode=0)
         output = StringIO()
-        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module.shutil, "which", return_value="fake-codex"), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=True) as settle, mock.patch.object(module.sys, "stdout", output): module.run()
+        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module, "codex_prefix", return_value=["fake-codex"]), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=True) as settle, mock.patch.object(module.sys, "stdout", output): module.run()
         settle.assert_not_called(); self.assertIn("invalid-output", json.loads(output.getvalue())["systemMessage"])
 
     def test_expired_budget_does_not_invoke_exec_or_settle(self):
@@ -193,7 +222,7 @@ class CodexCompactCheckpointTest(unittest.TestCase):
             Path(argv[argv.index("--output-last-message") + 1]).write_text(valid, encoding="utf-8")
             return mock.Mock(returncode=0)
         output = StringIO()
-        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module.shutil, "which", return_value="fake-codex"), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=False) as settle, mock.patch.object(module.sys, "stdout", output): module.run()
+        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module, "codex_prefix", return_value=["fake-codex"]), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=False) as settle, mock.patch.object(module.sys, "stdout", output): module.run()
         settle.assert_called_once(); self.assertIn("settle", json.loads(output.getvalue())["systemMessage"])
 
     def test_oversized_output_is_rejected_without_reading_whole_file(self):
@@ -202,7 +231,7 @@ class CodexCompactCheckpointTest(unittest.TestCase):
             Path(argv[argv.index("--output-last-message") + 1]).write_bytes(b"x" * (module.MAX_OUTPUT + 1))
             return mock.Mock(returncode=0)
         output = StringIO()
-        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module.shutil, "which", return_value="fake-codex"), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle") as settle, mock.patch.object(module.Path, "read_text", side_effect=AssertionError("must not read output unbounded")), mock.patch.object(module.sys, "stdout", output):
+        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module, "codex_prefix", return_value=["fake-codex"]), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle") as settle, mock.patch.object(module.Path, "read_text", side_effect=AssertionError("must not read output unbounded")), mock.patch.object(module.sys, "stdout", output):
             module.run()
         settle.assert_not_called()
         self.assertIn("invalid-output", json.loads(output.getvalue())["systemMessage"])
@@ -231,7 +260,7 @@ class CodexCompactCheckpointTest(unittest.TestCase):
             Path(argv[argv.index("--output-last-message") + 1]).write_text(valid, encoding="utf-8")
             return mock.Mock(returncode=0)
         stdout = StringIO()
-        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module.shutil, "which", return_value="fake-codex"), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=True), mock.patch.object(module.sys, "stdout", stdout):
+        with mock.patch.object(module, "payload", return_value=self._run_data(path)), mock.patch.object(module, "pending", return_value=self._cycle(path)), mock.patch.object(module, "mcp_flags", return_value=[]), mock.patch.object(module, "codex_prefix", return_value=["fake-codex"]), mock.patch.object(module.subprocess, "run", side_effect=fake_exec), mock.patch.object(module, "settle", return_value=True), mock.patch.object(module.sys, "stdout", stdout):
             module.run()
         self.assertEqual(stdout.getvalue(), "")
 

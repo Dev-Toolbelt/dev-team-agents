@@ -6,7 +6,6 @@ file, re-render on update/rollback) are checked where they live — in bash.
 """
 
 import json
-import ntpath
 import os
 import shutil
 import subprocess
@@ -358,22 +357,6 @@ class DelegatedInstallerTest(StoreTestCase):
 
 class WindowsBashChoiceTest(unittest.TestCase):
     """Pure choices, so unlike the installer runs above they run on every OS."""
-
-    def test_git_bash_discovery_agrees_with_the_opencode_plugin_on_the_shared_cases(self):
-        # The same file drives `findGitBash` in tests/js/opencode-plugin.test.mjs.
-        cases = json.loads((REPO_ROOT / "tests" / "js" / "git-bash-cases.json").read_text(encoding="utf-8"))
-        self.assertTrue(cases)
-        for case in cases:
-            folders, files = [f for f in case["path"].split(";") if f], set(case["files"])
-
-            def which(name, folders=folders, files=files):
-                # `shutil.which` on Windows, over the case's files: the first folder on PATH that has it.
-                found = (ntpath.join(folder, name + ".exe") for folder in folders)
-                return next((path for path in found if path in files), None)
-
-            with self.subTest(case=case["name"]):
-                found = shells.find_git_bash(which=which, environ=case.get("env", {}), isfile=files.__contains__)
-                self.assertEqual(found, case["expected"])
 
     def test_a_usr_bin_bash_on_path_becomes_the_bin_one_that_sets_the_msys_path(self):
         usr = "C:\\Program Files\\Git\\usr\\bin\\bash.EXE"

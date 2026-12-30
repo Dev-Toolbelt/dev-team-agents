@@ -2,7 +2,7 @@
 /** The approval of a workflow run and the options of its intake (ADR-0086). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
@@ -10,8 +10,6 @@ import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
 import type { WorkflowDefinition, WorkflowSnapshot } from "../../src/shared/api.js";
 import { fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
 import { fillIntake, intakeBridge, ready, render, RunScreen, showDetails } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

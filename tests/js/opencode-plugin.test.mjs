@@ -4,8 +4,12 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, dirname } from "node:path"
+import { join, dirname, win32 } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import childProcess from "node:child_process"
+import fs from "node:fs"
+import { EventEmitter } from "node:events"
+import { syncBuiltinESMExports } from "node:module"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, "..", "..")
@@ -1454,27 +1458,348 @@ test("2.x: a version without experimental.idle keeps every other hook, and clean
   }
 })
 
-const { findGitBash } = plugin2.server
-const filesAre = (...files) => (path) => files.includes(path)
-const WSL_BASH = "C:\\Windows\\System32\\bash.exe"
-const GIT_BIN = "C:\\Program Files\\Git\\bin\\bash.exe"
-const GIT_USR = "C:\\Program Files\\Git\\usr\\bin\\bash.exe"
+// ── Which bash runs the hooks (ADR-0026) ─────────────────────────────────────
+// Windows is simulated: the platform and environment are swapped, `statSync` answers for Windows
+// paths from a list and `spawn` records the command. No plugin seam is needed for any of it.
+const bashTable = JSON.parse(readFileSync(join(repo, "tests", "fixtures", "git_bash_resolution.json"), "utf8"))
+const WINDOWS_PATH_RE = /^[a-z]:|^\\\\|\.(exe|com|bat|cmd)$/i
+const fileKey = (path) => win32.normalize(path).toLowerCase()
 
-test("Git Bash discovery skips WSL's launcher, the Store alias and relative PATH entries", () => {
-  const git = "D:\\Git\\cmd\\git.exe"
-  const beside = "D:\\Git\\bin\\bash.exe"
-  const env = { PATH: "C:\\Windows\\System32;D:\\Git\\cmd", ProgramFiles: "C:\\Program Files" }
-  assert.equal(findGitBash(env, filesAre(WSL_BASH, git, beside, GIT_BIN)), beside)
-  assert.equal(findGitBash(env, filesAre(WSL_BASH, GIT_BIN)), GIT_BIN)
-  const alias = "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps"
-  assert.equal(findGitBash({ PATH: alias }, filesAre(`${alias}\\bash.exe`)), null)
-  assert.equal(findGitBash({ PATH: ".;tools" }, () => true), null)
+const onPlatform = async ({ platform = "win32", env = {}, files = [], links = {}, git = () => "" }, run) => {
+  const real = { statSync: fs.statSync, realpathSync: fs.realpathSync, spawn: childProcess.spawn, execFileSync: childProcess.execFileSync, env: process.env }
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform")
+  const present = new Set(files.map(fileKey))
+  const spawned = []
+  const scripts = []
+  const executed = []
+  const linked = new Map(Object.entries(links).map(([from, to]) => [fileKey(from), to]))
+  fs.statSync = (path, ...rest) => {
+    if (!WINDOWS_PATH_RE.test(String(path))) return real.statSync(path, ...rest)
+    if (present.has(fileKey(String(path)))) return { isFile: () => true }
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+  }
+  fs.realpathSync = (path, ...rest) => {
+    if (!WINDOWS_PATH_RE.test(String(path))) return real.realpathSync(path, ...rest)
+    if (linked.has(fileKey(String(path)))) return linked.get(fileKey(String(path)))
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+  }
+  childProcess.execFileSync = (command, args) => {
+    executed.push(command)
+    return git(args)
+  }
+  childProcess.spawn = (command, args) => {
+    spawned.push(command)
+    scripts.push(args[0])
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() })
+    child.stdin = Object.assign(new EventEmitter(), { end: () => setImmediate(() => child.emit("close", 0)) })
+    return child
+  }
+  syncBuiltinESMExports()
+  Object.defineProperty(process, "platform", { ...descriptor, value: platform })
+  process.env = { ...env }
+  try {
+    await run({ spawned, scripts, executed, add: (path) => present.add(fileKey(path)) })
+    await new Promise((resolve) => setImmediate(resolve))
+  } finally {
+    process.env = real.env
+    Object.defineProperty(process, "platform", descriptor)
+    Object.assign(fs, { statSync: real.statSync, realpathSync: real.realpathSync })
+    childProcess.spawn = real.spawn
+    childProcess.execFileSync = real.execFileSync
+    syncBuiltinESMExports()
+  }
+}
+for (const entry of bashTable) {
+  test(`Windows bash resolution matches shells.py: ${entry.name}`, async () => {
+    const { plugin } = await load(entry.project ?? makeProject())
+    const env = { ...entry.env, Path: entry.path }
+    await onPlatform({ env, files: entry.files }, async ({ spawned }) => {
+      await bashCall(plugin)
+      assert.deepEqual(spawned.map(fileKey), entry.expected ? [fileKey(entry.expected)] : [])
+    })
+  })
+}
+
+test("Windows environment names are matched without regard to case", async () => {
+  const bash = "C:\\Program Files\\Git\\bin\\bash.exe"
+  const { plugin } = await load(makeProject())
+  await onPlatform({ env: { PROGRAMFILES: "C:\\Program Files" }, files: [bash] }, async ({ spawned }) => {
+    await bashCall(plugin)
+    assert.deepEqual(spawned.map(fileKey), [fileKey(bash)])
+  })
 })
 
-test("Git Bash discovery prefers bin\\bash.exe to the usr\\bin one, and keeps usr\\bin without it", () => {
-  const env = { PATH: "C:\\Program Files\\Git\\usr\\bin" }
-  assert.equal(findGitBash(env, filesAre(GIT_USR, GIT_BIN)), GIT_BIN)
-  assert.equal(findGitBash(env, filesAre(GIT_USR)), GIT_USR)
+test("without Git Bash nothing is spawned or blocked, one notice is shown, and a later install is picked up", async () => {
+  const toasts = []
+  const logs = []
+  const client = {
+    app: { log: async ({ body }) => void logs.push(body) },
+    session: { messages: async () => ({ data: [] }), get: async () => ({ data: { title: "t" } }) },
+    tui: { showToast: async ({ body }) => void toasts.push(body) },
+  }
+  const plugin = await DevTeamAgents({ client, directory: makeProject() })
+  const bash = "C:\\Program Files\\Git\\bin\\bash.exe"
+  const env = { ProgramFiles: "C:\\Program Files", Path: "C:\\Windows\\System32" }
+  await onPlatform({ env, files: ["C:\\Windows\\System32\\bash.exe"] }, async ({ spawned, add }) => {
+    await bashCall(plugin)
+    await bashCall(plugin, "c2")
+    await plugin.event({ event: { type: "session.created", properties: { info: { id: "s1" } } } })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(spawned, [])
+    assert.equal(toasts.length, 1)
+    assert.equal(toasts[0].variant, "warning")
+    assert.match(toasts[0].message, /Git Bash was not found.*OFF.*Git for Windows/)
+    assert.equal(toasts[0].duration, 30000)
+    assert.equal(logs.filter((l) => l.level === "warn" && /Git Bash was not found/.test(l.message)).length, 1)
+    add(bash)
+    await bashCall(plugin, "c3")
+    assert.deepEqual(spawned.map(fileKey), [fileKey(bash)])
+  })
+})
+
+test("a notice that cannot be shown never escapes", async () => {
+  for (const tui of [undefined, { showToast: () => { throw new Error("no TUI") } }, { showToast: async () => { throw new Error("no TUI") } }]) {
+    const client = {
+      app: { log: async () => { throw new Error("no log") } },
+      session: { messages: async () => ({ data: [] }), get: async () => ({ data: { title: "t" } }) },
+      tui,
+    }
+    const plugin = await DevTeamAgents({ client, directory: makeProject() })
+    await onPlatform({}, async ({ spawned }) => {
+      await bashCall(plugin)
+      assert.deepEqual(spawned, [])
+    })
+  }
+})
+
+// One PreToolUse call of a plugin opened on `directory`, on a Windows with these files; the commands spawned.
+const spawnedOn = async (setup, directory) => {
+  const { plugin } = await load(directory ?? makeProject())
+  let commands = []
+  await onPlatform(setup, async ({ spawned }) => {
+    await bashCall(plugin)
+    commands = spawned.map(fileKey)
+  })
+  return commands
+}
+const REAL_BASH = "D:\\real\\bash.exe"
+
+for (const [name, entry, decoys] of [
+  ["the current folder", ".", ["bash.exe", "git.exe"]],
+  ["an empty PATH entry", "", ["bash.exe", "git.exe"]],
+  ["a relative PATH entry", "tools", ["tools\\bash.exe", "tools\\git.exe"]],
+]) {
+  test(`a decoy in ${name} does not hide a Git Bash later on PATH`, async () => {
+    assert.deepEqual(await spawnedOn({ env: { Path: `${entry};D:\\real` }, files: [...decoys, REAL_BASH] }), [fileKey(REAL_BASH)])
+    const bash = "D:\\Git\\bin\\bash.exe"
+    const files = [...decoys, "D:\\Git\\cmd\\git.exe", bash]
+    assert.deepEqual(await spawnedOn({ env: { Path: `${entry};D:\\Git\\cmd` }, files }), [fileKey(bash)])
+  })
+}
+
+test("a `bash.cmd` or `bash.bat` on PATH is never spawned", async () => {
+  for (const script of ["D:\\shims\\bash.cmd", "D:\\shims\\bash.bat"]) {
+    assert.deepEqual(await spawnedOn({ env: { Path: "D:\\shims" }, files: [script] }), [])
+    const bash = "D:\\Git\\bin\\bash.exe"
+    const files = [script, "D:\\Git\\cmd\\git.exe", bash]
+    assert.deepEqual(await spawnedOn({ env: { Path: "D:\\shims;D:\\Git\\cmd" }, files }), [fileKey(bash)])
+  }
+})
+
+test("a bash or git inside the project is skipped, by its written or its real path", async () => {
+  const project = "C:\\work\\proj"
+  const planted = ["C:\\Work\\PROJ\\node_modules\\.bin\\bash.exe", "C:\\work\\proj\\venv\\cmd\\git.exe", "C:\\work\\proj\\venv\\bin\\bash.exe"]
+  const Path = "C:\\Work\\PROJ\\node_modules\\.bin;C:\\work\\proj\\venv\\cmd;D:\\real"
+  assert.deepEqual(await spawnedOn({ env: { Path }, files: [...planted, REAL_BASH] }, project), [fileKey(REAL_BASH)])
+  const linked = "D:\\links\\bash.exe"
+  const links = { [linked]: "C:\\work\\proj\\bash.exe" }
+  assert.deepEqual(await spawnedOn({ env: { Path: "D:\\links;D:\\real" }, files: [linked, REAL_BASH], links }, project), [fileKey(REAL_BASH)])
+  // A folder whose name only starts like the project's is not inside it.
+  const sibling = "C:\\work\\proj-tools\\bash.exe"
+  assert.deepEqual(await spawnedOn({ env: { Path: "C:\\work\\proj-tools" }, files: [sibling] }, project), [fileKey(sibling)])
+})
+
+test("opencode opened on a folder that holds the home folder keeps the user's own Git Bash", async () => {
+  const bash = "C:\\Users\\u\\scoop\\apps\\git\\bin\\bash.exe"
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\Users\\u\\scoop\\apps\\git\\bin" }
+  for (const directory of ["C:\\Users\\u", "C:\\Users", "C:\\"]) {
+    assert.deepEqual(await spawnedOn({ env, files: [bash] }, directory), [fileKey(bash)], directory)
+  }
+})
+
+test("a project at the root of a drive without the home folder is skipped like any other", async () => {
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "P:\\node_modules\\.bin;D:\\real" }
+  const files = ["P:\\node_modules\\.bin\\bash.exe", REAL_BASH]
+  assert.deepEqual(await spawnedOn({ env, files }, "P:\\"), [fileKey(REAL_BASH)])
+  assert.deepEqual(await spawnedOn({ env, files }, "p:\\"), [fileKey(REAL_BASH)])
+  assert.deepEqual(await spawnedOn({ env: { ...env, Path: "P:\\node_modules\\.bin" }, files }, "P:\\"), [])
+})
+
+test("opencode opened in a subfolder also skips the rest of its repository", async () => {
+  const planted = "C:\\proj\\node_modules\\.bin\\bash.exe"
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\proj\\node_modules\\.bin;D:\\real" }
+  // `.git` is a folder in a clone and a file in a linked worktree: either one marks it.
+  const files = ["C:\\proj\\.git", planted, REAL_BASH]
+  assert.deepEqual(await spawnedOn({ env, files }, "C:\\proj\\app\\src"), [fileKey(REAL_BASH)])
+})
+
+test("the outer repository of a nested one is skipped too", async () => {
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\repo\\tools;D:\\real" }
+  const files = ["C:\\repo\\.git", "C:\\repo\\sub\\.git", "C:\\repo\\tools\\bash.exe", REAL_BASH]
+  assert.deepEqual(await spawnedOn({ env, files }, "C:\\repo\\sub"), [fileKey(REAL_BASH)])
+})
+
+test("a bin wrapper inside the project is not swapped in for a usr\\bin bash", async () => {
+  const bash = "D:\\Git\\usr\\bin\\bash.exe"
+  const files = [bash, "D:\\Git\\bin\\bash.exe"]
+  assert.deepEqual(await spawnedOn({ env: { Path: "D:\\Git\\usr\\bin" }, files }, "D:\\Git\\bin"), [fileKey(bash)])
+})
+
+test("a PATH entry wrapped in quotes is searched", async () => {
+  const bash = "D:\\my tools\\bash.exe"
+  const env = { USERPROFILE: "C:\\Users\\u", Path: ' "D:\\my tools" ' }
+  assert.deepEqual(await spawnedOn({ env, files: [bash] }, "C:\\Users\\u\\work"), [fileKey(bash)])
+})
+
+test("a home folder that is itself a repository does not hide the user's tools", async () => {
+  const bash = "C:\\Users\\u\\scoop\\apps\\git\\bin\\bash.exe"
+  const env = { USERPROFILE: "C:\\Users\\u", Path: "C:\\Users\\u\\scoop\\apps\\git\\bin" }
+  const files = ["C:\\Users\\u\\.git", bash]
+  assert.deepEqual(await spawnedOn({ env, files }, "C:\\Users\\u\\work"), [fileKey(bash)])
+})
+
+const DIRECTIVE = /^\[DEVTEAM:NO_GIT_BASH\].*off.*Git for Windows.*Do not install it yourself/
+const systemOf = async (plugin, sessionID) => {
+  const output = { system: [] }
+  await plugin["experimental.chat.system.transform"]({ sessionID }, output)
+  return output.system.filter((line) => line.startsWith("[DEVTEAM:NO_GIT_BASH]"))
+}
+
+test("without Git Bash a top session's system prompt says so, a child's does not, and it goes after an install", async () => {
+  const get = async ({ path }) => ({ data: { title: "t", parentID: path.id === "child" ? "s1" : undefined } })
+  const { plugin } = await load(makeProject(), undefined, get)
+  const bash = "C:\\Program Files\\Git\\bin\\bash.exe"
+  await onPlatform({ env: { ProgramFiles: "C:\\Program Files" } }, async ({ add }) => {
+    await bashCall(plugin)
+    const [line] = await systemOf(plugin, "s1")
+    assert.match(line, DIRECTIVE)
+    assert.deepEqual(await systemOf(plugin, "child"), [])
+    add(bash)
+    await bashCall(plugin, "c2")
+    assert.deepEqual(await systemOf(plugin, "s1"), [])
+  })
+})
+
+test("POSIX never gets the Git Bash line", async () => {
+  const { plugin } = await load(makeProject())
+  await onPlatform({ platform: "linux" }, async () => {
+    await bashCall(plugin)
+    assert.deepEqual(await systemOf(plugin, "s1"), [])
+  })
+})
+
+test("2.x: the Git Bash line arrives through the context hook", async () => {
+  const { hooks } = await setupV2()
+  await onPlatform({}, async () => {
+    await hooks["tool.execute.before"](toolEvent("shell", { command: "ls" }))
+    const request = { sessionID: "s1", system: [] }
+    await hooks["session.context"](request)
+    assert.ok(request.system.some((part) => DIRECTIVE.test(part.text)))
+  })
+})
+
+test("POSIX still spawns a bare `bash`", async () => {
+  const { plugin } = await load(makeProject())
+  await onPlatform({ platform: "linux", env: { PATH: "/usr/bin" } }, async ({ spawned }) => {
+    await bashCall(plugin)
+    assert.deepEqual(spawned, ["bash"])
+  })
+})
+
+// ── Which git `root()` runs ─────────────────────────────────────────────────
+// A project whose `.git` is a file, on a simulated Windows: what git ran, and the checkout the hooks came from.
+const PROJECT = "C:\\work\\proj"
+const gitOn = async ({ platform, env = {}, files = [], directory = PROJECT }) => {
+  const main = makeProject()
+  mkdirSync(join(main, ".git"))
+  const common = realpathSync(join(main, ".git"))
+  const { plugin } = await load(directory)
+  let result
+  const setup = { platform, env, files: [join(directory, ".git"), REAL_BASH, ...files], git: () => common }
+  await onPlatform(setup, async ({ executed, scripts }) => {
+    await bashCall(plugin)
+    result = { executed: [...new Set(executed)], swapped: scripts[0].startsWith(dirname(common)), script: scripts[0] }
+  })
+  return result
+}
+const REAL_GIT = "D:\\Git\\cmd\\git.exe"
+
+test("a planted git in the current folder, a relative PATH entry or the project is never run", async () => {
+  const planted = ["git.exe", "tools\\git.exe", `${PROJECT}\\git.exe`, `${PROJECT}\\app\\bin\\git.exe`]
+  const Path = `;.;tools;${PROJECT};${PROJECT}\\app\\bin;D:\\Git\\cmd;D:\\real`
+  const { executed, swapped } = await gitOn({ env: { Path }, files: [...planted, REAL_GIT] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(REAL_GIT)])
+  assert.ok(swapped)
+})
+
+test("a git that cannot be started without a shell does not hide a later one", async () => {
+  const rejected = ["D:\\shims\\git.cmd", "D:\\shims\\git.bat", "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\git.exe"]
+  const Path = "D:\\shims;C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps;D:\\Git\\cmd;D:\\real"
+  const { executed } = await gitOn({ env: { Path }, files: [...rejected, REAL_GIT] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(REAL_GIT)])
+})
+
+test("with no git on PATH the default Git folder's cmd is used", async () => {
+  const git = "C:\\Program Files\\Git\\cmd\\git.exe"
+  const { executed } = await gitOn({ env: { ProgramFiles: "C:\\Program Files", Path: "D:\\real" }, files: [git] })
+  assert.deepEqual(executed.map(fileKey), [fileKey(git)])
+})
+
+test("without a usable git nothing is run, and the hooks come from the opened folder", async () => {
+  const { executed, script } = await gitOn({ env: { Path: `.;${PROJECT};D:\\real` }, files: ["git.exe", `${PROJECT}\\git.exe`] })
+  assert.deepEqual(executed, [])
+  assert.ok(script.startsWith(PROJECT), script)
+})
+
+test("a rejected bash, or a git with no bash beside it, does not hide a later one", async () => {
+  const later = "E:\\tools\\bash.exe"
+  for (const rejected of ["D:\\shims\\bash.cmd", "C:\\Windows\\System32\\bash.exe"]) {
+    const env = { Path: `${win32.dirname(rejected)};E:\\tools` }
+    assert.deepEqual(await spawnedOn({ env, files: [rejected, later] }), [fileKey(later)], rejected)
+  }
+  const bash = "D:\\Git\\bin\\bash.exe"
+  const Path = "D:\\shims;C:\\x\\WindowsApps\\cmd;D:\\Git\\cmd"
+  const files = ["D:\\shims\\git.exe", "C:\\x\\WindowsApps\\cmd\\git.exe", REAL_GIT, bash]
+  assert.deepEqual(await spawnedOn({ env: { Path }, files }), [fileKey(bash)])
+})
+
+test("POSIX still runs a bare `git`", async () => {
+  const main = makeProject()
+  const directory = mkdtempSync(join(tmpdir(), "devteam-worktree-"))
+  writeFileSync(join(directory, ".git"), "gitdir: elsewhere\n")
+  const { plugin } = await load(directory)
+  await onPlatform({ platform: "linux", git: () => join(main, ".git") }, async ({ executed }) => {
+    await bashCall(plugin)
+    assert.deepEqual([...new Set(executed)], ["git"])
+  })
+})
+
+test("a delegation brief reaches the prompt hook with its parentage, unknown failing closed [adr-0135]", async () => {
+  const dir = makeProject()
+  const marker = `[DEVTEAM:DELEGATION ${"a".repeat(43)}]`
+  const get = async ({ path }) => {
+    if (path.id === "broken") throw new Error("server down")
+    return { data: { title: "t", parentID: path.id === "child" ? "s1" : undefined } }
+  }
+  const { plugin } = await load(dir, undefined, get)
+  const sent = async (sessionID, text) => {
+    await plugin["chat.message"]({ sessionID }, { parts: [{ type: "text", text }] })
+    return stdinOf(dir, "user-prompt-submit")
+  }
+  assert.deepEqual(await sent("top", `${marker}\nbrief`), { session_id: "top", prompt: `${marker}\nbrief` })
+  assert.equal((await sent("child", marker)).parent_id, "s1")
+  assert.equal((await sent("broken", marker)).parent_id, "unknown")
+  assert.equal("parent_id" in (await sent("child", "an ordinary prompt")), false)
 })
 
 const onWindowsWith = async (env, run) => {
@@ -1523,29 +1848,18 @@ test("on Windows without Git Bash nothing is spawned or refused, and the user is
   assert.equal(toasts[0].variant, "warning")
   assert.match(toasts[0].message, /hooks and guards are OFF.*Install Git for Windows/)
   assert.equal(stderr.length, 1)
-  assert.equal(logs.filter((message) => /no Git Bash/.test(message)).length, 1)
+  assert.equal(logs.filter((message) => /Git Bash was not found/.test(message)).length, 1)
 })
 
 test("on Windows the dispatchers run from a PATH whose first bash is WSL's", { skip: process.platform !== "win32" }, async () => {
-  const bash = findGitBash()
-  const root = join(bash, "..", "..")
   const dir = makeProject()
+  const root = join(plugin2.server.findGitBash([dir]), "..", "..")
   control(dir, "pre-tool-use", { code: 2, err: "BLOCKED: from PowerShell" })
   const { plugin } = await load(dir)
   await onWindowsWith(
     { PATH: `${process.env.SystemRoot}\\System32;${join(root, "cmd")}`, ProgramFiles: process.env.ProgramFiles },
     () => assert.rejects(bashCall(plugin), /BLOCKED: from PowerShell/),
   )
-})
-
-// The same cases run against `find_git_bash` in tests/test_delegated_installers.py: the two finders stay in step.
-const gitBashCases = JSON.parse(readFileSync(join(here, "git-bash-cases.json"), "utf8"))
-
-test("Git Bash discovery agrees with the Python finder on the shared cases", () => {
-  assert.ok(gitBashCases.length > 0)
-  for (const { name, path, env = {}, files, expected } of gitBashCases) {
-    assert.equal(findGitBash({ ...env, PATH: path }, filesAre(...files)), expected, name)
-  }
 })
 
 test("2.x: on Windows without Git Bash, exactly one stderr line says the hooks are off", async () => {
@@ -1565,7 +1879,7 @@ test("2.x: on Windows without Git Bash, exactly one stderr line says the hooks a
     Object.assign(console, real)
   }
   assert.equal(written.length, 1, written.join("\n"))
-  assert.match(written[0], /no Git Bash.*hooks and guards are OFF/)
+  assert.match(written[0], /Git Bash was not found.*hooks and guards are OFF/)
   assert.equal(written[0].includes("\n"), false)
 })
 

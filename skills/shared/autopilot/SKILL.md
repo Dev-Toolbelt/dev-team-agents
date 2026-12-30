@@ -14,12 +14,13 @@ An autopilot run executes an approved plan while the user is away. Every would-b
 
 A run is active only after `devteam autopilot start` succeeded for this session. `devteam autopilot status --json` (its `runs` lists every live run) is the only answer to "is a run active"; without one, every rule below is off and the attended flow applies as written, except the closing turn of § Next-step Questions 5.
 
-**Activation.** Only the user arms a session, in one of two ways:
+**Activation.** Only the user arms a session, or a grant of its own parent run does (the Delegated row): never start or message a session with a prompt that would arm it (the guard refuses it; add `--attended`). The three ways:
 
 | Source | What arms it | Authorizations recorded |
 |---|---|---|
 | Typed | The user's own prompt starts with `/devteam:sprint`, `/devteam:architect`, `/devteam:fullstack`, or `/devteam:autopilot` followed by anything but `review`, `stop` or `status` (Codex: `$devteam-…`; opencode: the rendered names of the same commands), and does not contain `--attended`. A bare `/devteam:autopilot` does not arm; neither does the read-only `/devteam:sprint status` or `/devteam:sprint status <scope>` (a `<scope>` that is not all digits; `status <n>` is a sprint reference and arms), which still pause an active run | None |
 | Chosen | The user's own answer to a question selects one of the labels below | The label's |
+| Delegated | A fork's first prompt line is the marker of a grant that a parent run issued (`devteam autopilot delegate`, ADR-0135). Only the UserPromptSubmit hook redeems it | None: one `start` on the granted branch and worktree |
 
 | Label | Offered by | Grants |
 |---|---|---|
@@ -77,7 +78,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 | Every provider | Docker is up when the plan needs containers; the machine stays awake for the budget | Rows of one Command Run Plan (interaction-patterns § Command Run Plan), approved now |
 | Every provider, before a push label | The remote has branch protection on the base branch, refuses force-pushes, and the token the run pushes with is scoped to the repository. The guard is best-effort (§ Remote Actions); these server-side controls are what hold against an agent running as the same OS account | Recommend confirming them, or choosing `Autopilot — local commits only`; autopilot does not verify them |
 
-**Start.** On any of the three `Autopilot…` labels of point 7:
+**Start.** On any of the three `Autopilot…` labels of point 7, apply § Codex Desktop first on Codex. Run one direct shell command with the absolute worktree path written literally (no `$PWD`, substitution or `cd` prefix):
 
 ```bash
 devteam autopilot start --path <absolute worktree path> --plan <file> --command <name> [--branch <b> --worktree <path>]… [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
@@ -87,6 +88,37 @@ devteam autopilot start --path <absolute worktree path> --plan <file> --command 
 
 ---
 
+## Codex Desktop
+
+An asynchronous chooser may return `{"accepted":true}` before the user answers.
+Wait for the actual choice. The acknowledgment grants nothing. Never parse a chat
+reply, transcript or tool output to manufacture a hook receipt. A pending
+mode question invalidates prior activation when the hook receives it.
+On `Run attended`, never call `start`.
+
+The linked command form must point at the main checkout's own Codex skill.
+From a linked worktree use the plain command. When the chooser returns only
+an acknowledgment and the local selection arrives later as a chat message,
+use the recovery below before calling `start`. Omitting `--allow` alone cannot
+revoke a previous remote grant.
+
+For that case or a local-only choice followed by `not_armed` without
+`details.unrouted`, this recovery replaces the general retry above.
+Keep the approved plan, original `--command`, branch and worktree pairs,
+remaining budget, ordered steps and the original orchestrator's continuation point.
+Ask the user to send `$devteam-autopilot start` as a
+new message in this conversation. Only their own prompt can activate the hook.
+On that fresh command for the same pending local run, check status and the
+unchanged pre-flight, then retry once without `--allow` or another chooser.
+On success, pass the run ID back to the original command at its execution
+step. Resume the same architect or the sprint's existing waves and claims
+as applicable. Only a standalone Autopilot start continues at its own step 5.
+Do not reuse a stale plan, an expired budget or a remote choice. If the retry
+fails, report the reason and offer attended execution. Check `UserPromptSubmit`
+for missing activation and `PreToolUse` for `not_claimed` in `/hooks`.
+Push and draft PR require a verified answer from `PostToolUse`. Never infer
+either grant from the acknowledgment or silently downgrade a remote choice.
+
 ## Parallel runs
 
 Several runs can be live in one project, one per branch and worktree; a start is refused (`run_active`) only when a live run already holds one of its branches or worktrees.
@@ -94,6 +126,11 @@ Several runs can be live in one project, one per branch and worktree; a start is
 - **Binding.** `start` takes no `--session`: the guard stamps a claim on the armed session's own `start` shell call, and `start` takes the arming whose fresh claim names its own checkout. Run it as that session's own shell call, naming the run's worktree with an absolute `--path <worktree>` (recommended) or by running it from that directory as the session's cwd: not from a sub-agent, a script or a wrapper, and a `cd`, `pushd` or `env -C` in the same shell line is refused. Every call to `start` or a run-owned verb is one plain command with literal arguments: a `$` or a backtick, `;`, `&&`, `||`, a pipe, a newline, `bash -c`, `eval` or a wrapper such as `env -iC dir` is refused. The guard also refuses a `--run` or `--path` given twice, a `--run` that is not a live run of this project and a `--path` outside this project. Otherwise it is refused with `not_claimed` (also when only one session is armed), or with `ambiguous_arming` when two fresh claims name the same checkout.
 - **Naming the run.** Read `run_id` from the `start` result, then pass `--run <id>` on every later `devteam autopilot` call (`status`, `report`, `step`, `defer`, `note`, `park`, `push`, `merge`, `draft-pr`, `wait`, `end`, `resume`); the re-prime line restates it. Without `--run` a call resolves to the run of the worktree at `--path`, else the only live run, else is refused with `ambiguous_run` (its `details.runs` lists the live ones): pass `--run`.
 - **Ownership.** The guard refuses `wait`, `end`, `step`, `defer`, `note`, `park`, `push`, `merge` and `draft-pr` on a run that belongs to another session, from a sub-agent, and from a payload with no session id. A sub-agent reports in its `## Open Decisions`; the main session records.
+- **Parent and child runs (ADR-0135).** A run may delegate branches to forked sprint sessions, each a child run
+  of its own. The parent starts and waits; a child has no `delegate`, `merge`, `push` or `draft-pr`, and ends
+  no later than its parent. The parent's route, the child's brief and the surfaces are in
+  `.dev-team-agents/skills/shared/sprint-orchestration/references/forks-on-autopilot.md`; the surface states
+  come from `devteam autopilot surfaces --json`, never from this file.
 - **Hooks.** Each Stop, re-prime and approval denial applies to the run of its own session, then the run whose worktree contains the call's directory, then the only live run; with none of these it does nothing.
 
 ---
@@ -216,7 +253,7 @@ Per step, in order (every call carries `--run <id>`, § Parallel runs):
 - **Budget check.** Read `status` before each step; past `until`, end with `budget-exhausted`.
 - **Pause.** A prompt the user types during the run sets it `paused-by-user`. From then on the session is attended: questions are asked again with `AskUserQuestion`, open entries stay in the log for the review, and question 2 of § Next-step Questions is asked once the reply's instruction is carried out, if the run is still paused.
 - **Stop.** A typed stop ends the run of the session it was typed in: `devteam autopilot end --run <id> --reason stopped` first. The morning report follows, rendered from the ended record, then question 3 or 4 (§ Morning Report).
-- **Ended by the hook.** The `Stop` hook ends a run on `budget-exhausted`, `expired` or `stalled` and blocks that turn once, with a reason starting `[DEVTEAM:AUTOPILOT]`. That block is the agent's one closing turn: the report, then question 5 of § Next-step Questions. Runs with an `orchestration_id` are not blocked (§ Next-step Questions).
+- **Ended by the hook.** The `Stop` hook ends a run on `budget-exhausted`, `expired` or `stalled` and blocks that turn once, with a reason starting `[DEVTEAM:AUTOPILOT]`. That block is the agent's one closing turn: the report, then question 5 of § Next-step Questions. Runs with an `orchestration_id` are not blocked (§ Next-step Questions). A run with a `parent_run_id` that ends before its deadline (`stalled`) is fenced and gets no closing turn; one that ends at its deadline gets a turn for its report only.
 - **Push and draft PR.** After the last step, `devteam autopilot push` when `push` is granted, then `devteam autopilot draft-pr` when `draft-pr` is, once per run branch with `--branch` (§ Remote Actions).
 
 ---
@@ -227,7 +264,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 | The run ends | Order |
 |---|---|
-| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id`) |
+| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id` or a `parent_run_id`) |
 | By hand (a typed stop) | `end --reason stopped` first (§ Budget and End), then the report, the session parts and question 3 or 4 |
 | Already ended (the Stop hook on budget, hard max or stall; a stop from another session) | The report and the session parts; `end` is skipped. The hook's closing turn asks question 5; another session's end asks question 3 or 4 |
 
@@ -264,7 +301,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 The one home of the questions and texts a run shows the user while it is paused or has ended. Commands, agents and hooks point here and never restate it; the `No run` question of `commands/autopilot.md` § Status is outside it.
 
-- A run with an `orchestration_id` never asks any of these questions, however it ends: its root session reports.
+- A run with an `orchestration_id`, or with a `parent_run_id` (a forked child), never asks any of these questions, however it ends: its root session reports, and the parent's report carries its result.
 - Question text and option labels are in the user's language, except labels that start with `Autopilot`: those stay exact, and no other label may start with `Autopilot`.
 - No user-facing text in these states names a command. The user answers by choosing an option or by writing a message.
 - Without a question tool (Codex without one), show the options as a numbered list. The resume option is then answered by typing `/devteam:autopilot resume` (`$devteam-autopilot resume` on Codex): the only exception to the rule above.

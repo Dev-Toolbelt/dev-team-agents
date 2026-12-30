@@ -4,7 +4,8 @@ The decisions are pure functions over the JSON the GitHub API returns, so they a
 without the network. The workflows themselves can only run on GitHub, so `WorkflowContractTest`
 reads them as text and checks what this change relies on: a tag no longer runs CI, every job of a
 release waits for `ci-passed`, the retry reacts to the right workflows and only for this
-repository, and the provider contracts still cover every provider on both systems.
+repository, the provider contracts still cover every provider, no workflow uses a macOS runner
+at all, and a release requires the `macos-gate` status (ADR-0134).
 """
 
 from __future__ import annotations
@@ -159,6 +160,56 @@ class GhJsonTest(unittest.TestCase):
         self.assertEqual(self.call('[{"a": 1}][{"a": 2}]'), [{"a": 1}, {"a": 2}])
         self.assertEqual(self.call('{"id": 5}'), {"id": 5})
         self.assertIsNone(self.call(""))
+
+
+def status(state, at, status_id=1, context="macos-gate"):
+    return {"id": status_id, "state": state, "context": context, "created_at": at}
+
+
+class RequireStatusTest(unittest.TestCase):
+    def decide(self, *statuses):
+        return ci_runs.required_status(list(statuses), "macos-gate")
+
+    def test_only_a_success_of_the_context_passes(self):
+        self.assertTrue(self.decide(status("success", "2026-01-01T00:00:00Z"))[0])
+        for state in ("failure", "pending", "error"):
+            with self.subTest(state=state):
+                ok, detail = self.decide(status(state, "2026-01-01T00:00:00Z"))
+                self.assertFalse(ok)
+                self.assertIn(state, detail)
+
+    def test_a_missing_status_fails(self):
+        for statuses in ([], None, [status("success", "2026-01-01T00:00:00Z", context="macos-gate-2")]):
+            with self.subTest(statuses=statuses):
+                ok, detail = ci_runs.required_status(statuses, "macos-gate")
+                self.assertFalse(ok)
+                self.assertIn("no `macos-gate` status", detail)
+
+    def test_the_latest_of_the_context_decides_whatever_the_order(self):
+        old_ok = status("success", "2026-01-01T00:00:00Z", 1)
+        new_bad = status("failure", "2026-01-02T00:00:00Z", 2)
+        other = status("success", "2026-01-03T00:00:00Z", 3, context="other")
+        for order in itertools.permutations([old_ok, new_bad, other]):
+            self.assertFalse(self.decide(*order)[0])
+        # Within the same second, the higher id is the newer post.
+        first, second = status("failure", "2026-01-01T00:00:00Z", 1), status("success", "2026-01-01T00:00:00Z", 2)
+        self.assertTrue(self.decide(second, first)[0])
+        self.assertTrue(self.decide(first, second)[0])
+
+    def test_the_command_reads_every_page(self):
+        pages = json.dumps([status("failure", "2026-01-01T00:00:00Z", 1)]) + "\n" \
+            + json.dumps([status("success", "2026-01-02T00:00:00Z", 2)])
+        with mock.patch.object(ci_runs.subprocess, "run", return_value=mock.Mock(stdout=pages)) as called, \
+                mock.patch("builtins.print"):
+            code = ci_runs.main(["require-status", "--repo", "o/r", "--sha", "abc", "--context", "macos-gate"])
+        self.assertEqual(code, 0)
+        self.assertEqual(called.call_args[0][0], ["gh", "api", "--paginate", "repos/o/r/commits/abc/statuses?per_page=100"])
+
+    def test_the_command_fails_with_an_error_line(self):
+        with mock.patch.object(ci_runs, "gh_json", return_value=[]), mock.patch("builtins.print") as printed:
+            code = ci_runs.main(["require-status", "--repo", "o/r", "--sha", "abc", "--context", "macos-gate"])
+        self.assertEqual(code, 1)
+        self.assertTrue(printed.call_args[0][0].startswith("::error::"))
 
 
 class CiRunsOfTest(unittest.TestCase):
@@ -324,21 +375,21 @@ class WorkflowContractTest(unittest.TestCase):
                 if name not in gates:
                     self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
-    def test_python_waits_for_the_linux_app_gate_only(self):
-        """`python` waits for `app-linux`, a pure second stage; the Windows and macOS
-        app legs (`app-cross`) are a branch nothing waits for (ADR-0108)."""
+    def test_python_and_the_app_jobs_wait_for_the_gates_only(self):
+        """No app job is in the Python chain: `python`, `app-linux`, `app-cross` and
+        `provider-contracts` each need exactly the cheap gates (ADR-0133, ADR-0134)."""
         jobs = _jobs(self.ci)
         gates = {name for name, block in jobs.items() if not _needs(block)}
-        self.assertNotIn("provider-contracts", jobs, "the provider contracts run as a macOS step of the python job")
-        self.assertIn("app-linux", _needs(jobs["python"]), "python must need app-linux")
+        self.assertNotIn("app-linux", _needs(jobs["python"]), "python must not wait for app-linux")
         self.assertNotIn("app-cross", _needs(jobs["python"]), "python must not wait for the cross-OS app legs")
-        for name in ("app-linux", "app-cross"):
+        for name in ("python", "app-linux", "app-cross", "provider-contracts"):
             with self.subTest(job=name):
-                self.assertEqual(_needs(jobs[name]), gates,
-                                 "%s must need exactly the gates, so no direct or indirect cycle is possible" % name)
+                self.assertEqual(_needs(jobs[name]), gates, "%s must need exactly the gates" % name)
+        self.assertEqual(_needs(jobs["python-gate"]), gates | {"python"})
         self.assertNotIn("app", jobs, "the app job was split into app-linux and app-cross")
         for name, block in jobs.items():
-            self.assertNotIn("app-cross", _needs(block), "%s must not wait for app-cross" % name)
+            for app in ("app-linux", "app-cross"):
+                self.assertNotIn(app, _needs(block), "%s must not wait for %s" % (name, app))
 
     def test_the_app_legs_split_the_checks_by_operating_system(self):
         jobs = _jobs(self.ci)
@@ -347,7 +398,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertNotIn("strategy:", jobs["app-linux"])
         self.assertIn("APP_CHECKS: tests-only", jobs["app-cross"])
         oses = re.search(r"os:\s*\[([^\]]+)\]", jobs["app-cross"]).group(1)
-        self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest", "macos-latest"})
+        self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest"})
 
     def test_the_retry_reacts_to_ci_and_release_and_only_for_this_repository(self):
         listed = re.search(r"workflows:\s*\[([^\]]+)\]", self.retry).group(1)
@@ -359,23 +410,99 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.retry)
         self.assertIn("ci_runs.py retry-runner-loss", self.retry)
 
-    def test_provider_contracts_cover_every_provider_on_macos(self):
+    def test_no_workflow_uses_a_macos_runner(self):
+        label = re.compile(r"\bmacos-(?:latest|\d)", re.I)
+        found = set()
+        for path in sorted(WORKFLOWS.glob("*.y*ml")):
+            text = re.sub(r"(?m)^\s*#.*$", "", path.read_text(encoding="utf-8"))
+            jobs = _jobs(text)
+            found |= {(path.name, name) for name, block in jobs.items() if label.search(block)}
+            self.assertEqual(len(label.findall(text)), sum(len(label.findall(b)) for b in jobs.values()),
+                             "%s names a macOS runner outside its jobs" % path.name)
+        self.assertEqual(found, set())
+
+    def test_the_app_release_takes_the_mac_files_from_the_draft_and_holds_no_apple_secret(self):
+        jobs = _jobs(self.release)
+        self.assertNotIn("app-build-mac", jobs)
+        self.assertEqual(_needs(jobs["app-publish"]), {"app-prepare", "app-collect-mac", "app-build-win"})
+        self.assertEqual(_needs(jobs["app-collect-mac"]), {"app-prepare"})
+        code = re.sub(r"(?m)^\s*#.*$", "", self.release)
+        self.assertNotRegex(code, r"(?:secrets|vars)\.(?:MAC_|APPLE_|CSC_)")
+        self.assertNotIn("secrets: inherit", code)
+        self.assertNotRegex(code, r"(?m)^\s+(?:MAC_CSC|APPLE_|CSC_)\w*:")
+
+    def test_only_the_download_step_of_the_mac_job_receives_the_token(self):
+        block = _jobs(self.release)["app-collect-mac"]
+        header, *steps = re.split(r"(?m)^      - ", block)
+        self.assertNotIn("github.token", header)
+        holders = [step for step in steps if re.search(r"github\.token|secrets\.|GH_TOKEN", step)]
+        self.assertEqual(len(holders), 1)
+        self.assertTrue(holders[0].startswith("name: Download the Mac files"))
+        for write in ("release create", "release upload", "release edit", "release delete", "--method", " -X "):
+            self.assertNotIn(write, holders[0])
+        self.assertIn("persist-credentials: false", block)
+        order = [block.index(part) for part in
+                 ("release download", "mac_release.py verify", "notarised=true", "actions/upload-artifact@")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_update_key_is_checked_before_anything_is_stamped_or_built(self):
+        block = _jobs(self.release)["app-build-win"]
+        check = block.index("check-cli-update-key.cjs packaging/cli-update-public-key.pem")
+        for later in ("stamp-code-signed.cjs", "stamp-cli-update-key.cjs", "npm ci", "npm run build",
+                      "electron-builder --win"):
+            self.assertLess(check, block.index(later), later)
+        step = block[block.rindex("      - ", 0, check):check]
+        self.assertNotRegex(step, r"(?m)^\s+(?:if|continue-on-error):")
+
+    def test_app_publish_checks_the_assets_around_the_upload(self):
+        block = _jobs(self.release)["app-publish"]
+        order = [block.index(part) for part in (
+            'mac_release check-assets --tag "$TAG" "${names[@]}"',
+            'gh release upload "$TAG"',
+            'gh release delete-asset "$TAG" mac-build.json',
+            'mac_release check-assets --tag "$TAG" --dir . "${names[@]:2}"',
+            "--draft=false 2>&1")]
+        self.assertEqual(order, sorted(order))
+
+    def test_every_action_of_the_release_is_pinned_by_commit(self):
+        used = re.findall(r"(?m)^\s*(?:- )?uses:\s*(\S+)", self.release)
+        self.assertTrue(used)
+        for action in used:
+            if not action.startswith("./"):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
+
+    def test_a_release_requires_the_macos_gate_status_before_waiting_for_ci(self):
+        gate = _jobs(self.release)["ci-passed"]
+        self.assertIn("statuses: read", gate)
+        self.assertRegex(gate, r"ci_runs\.py require-status \\\n\s+--repo \"\$GITHUB_REPOSITORY\" "
+                               r"--sha \"\$GITHUB_SHA\" --context macos-gate\n")
+        self.assertLess(gate.index("ci_runs.py require-status"), gate.index("ci_runs.py wait-green"))
+        self.assertNotIn("continue-on-error", gate)
+        self.assertNotRegex(gate, r"(?m)^\s+(?:- )?if:")
+        hook = (REPO_ROOT / "helpers" / "git-hooks" / "pre-push").read_text(encoding="utf-8")
+        self.assertIn("-f context=macos-gate ", hook, "the hook posts the context the release reads")
+
+    def test_provider_contracts_cover_every_provider(self):
         jobs = _jobs(self.ci)
         python = jobs["python"]
-        oses = re.search(r"os:\s*\[([^\]]+)\]", python).group(1)
-        self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest", "macos-latest"})
+        self.assertEqual(re.search(r"os:\s*\[([^\]]+)\]", python).group(1).strip(), "windows-latest")
         runners = re.findall(r"(?m)^\s*(?:-\s*)?(?:os|runs-on):\s*(.+)$", python)
-        self.assertFalse([v for v in runners if "ubuntu" in v], "CI deliberately has no Linux leg in the python job")
+        self.assertEqual({v for v in runners if "ubuntu" in v}, {"ubuntu-24.04"},
+                         "the only Linux leg is the floor, on the pinned image")
+        self.assertIn("shard: [1, 2, 3]", python)
         floor = re.findall(r"- os:\s*([\w.-]+)\n\s+python:\s*\"3\.9\"\n\s+shard:\s*(\d)", python)
-        self.assertEqual(sorted(floor), [("macos-latest", "1"), ("macos-latest", "2")], "the 3.9 floor runs on macOS")
-        # macOS runs every provider in one step of the first macOS Python shard, with the same script.
-        step = re.search(r"- name: Provider contracts \(all providers, macOS\)\n(.*?)(?=\n      - name:|\Z)",
-                         jobs["python"], re.S)
-        self.assertIsNotNone(step, "the python job must run the provider contracts on macOS")
-        self.assertIn("matrix.os == 'macos-latest' && matrix.python == '3.x' && matrix.shard == 1", step.group(1))
-        self.assertEqual(sorted(re.search(r"PROVIDERS:\s*(.+)", step.group(1)).group(1).split()),
-                         sorted(providers.ALL_PROVIDERS))
-        self.assertIn("provider/run-contracts.sh", step.group(1))
+        self.assertEqual(sorted(floor), [("ubuntu-24.04", n) for n in ("1", "2", "3")], "the 3.9 floor runs on Linux")
+        # Linux runs every provider in one unconditional job; the local Mac gate runs the same list.
+        contracts = jobs["provider-contracts"]
+        self.assertRegex(contracts, r"(?m)^    runs-on: ubuntu-latest$")
+        self.assertNotIn("strategy:", contracts)
+        self.assertNotIn("continue-on-error", contracts)
+        self.assertNotRegex(contracts, r"(?m)^\s+(?:- )?if:")
+        self.assertIn("provider/run-contracts.sh", contracts)
+        mac_gate = (REPO_ROOT / "helpers" / "mac-gate.sh").read_text(encoding="utf-8")
+        for listed in (re.search(r"PROVIDERS:\s*(.+)", contracts).group(1),
+                       re.search(r'PROVIDERS="([^"]+)"', mac_gate).group(1)):
+            self.assertEqual(sorted(listed.split()), sorted(providers.ALL_PROVIDERS))
         # A provider that fails must turn the job red: no empty list, every step chained, the
         # failure recorded and the script ending in exit 1.
         script = (REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / "run-contracts.sh").read_text(encoding="utf-8")

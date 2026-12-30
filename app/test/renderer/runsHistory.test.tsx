@@ -215,7 +215,7 @@ describe('a run left waiting for the user', () => {
     expect(within(row).getByText('Waiting for you')).toBeInTheDocument();
     expect(within(row).getByText(/waiting for your approval of the layout/)).toBeInTheDocument();
     await user.click(within(row).getByRole('button', { name: 'Resume' }));
-    expect(fake.workflowResume).toHaveBeenCalledWith('/work/acme', 'static-site');
+    expect(fake.workflowResume).toHaveBeenCalledWith('/work/acme', 'static-site', 'w1');
   });
 
   it('[spec:app-run-center#S32] is not listed twice when the same run is a live waiting card on the screen', async () => {

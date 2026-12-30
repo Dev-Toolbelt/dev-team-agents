@@ -35,6 +35,8 @@ import re
 import shutil
 import sys
 
+from . import nocwd
+
 NOT_FOUND = "not-found"
 UNSUPPORTED = "unsupported-launcher"
 
@@ -252,13 +254,36 @@ def _path_entries(path, cwd, avoid, fs, win=True, home=None):
     gate = _Filter(cwd, avoid, fs, win, home)
     kept = []
     for raw in (path or "").split(";" if win else ":"):
-        entry = raw.strip().strip('"') if win else raw
+        # Every quote goes before the filter, as in the opencode plugin: `C:\"Program Files"\x` is one folder.
+        entry = raw.strip().replace('"', "") if win else raw
         if not entry or not (_win_absolute(entry) if win else posixpath.isabs(entry)):
             continue
         if gate.entry_blocked(entry):
             continue
         kept.append(entry)
     return kept, gate
+
+
+def exe_search(environ, avoid=(), win=True, cwd=None, fs=None, home=None):
+    """``(hits, blocked)`` for a caller with its own preference among hits, such as ``devteam.shells``.
+
+    ``hits(name)`` yields every ``<name>.com`` or ``<name>.exe`` (what starts without a shell) on
+    ``environ``'s PATH that passes the launch filter, in PATH order; ``blocked(path)`` applies the
+    same refusal to a program found another way. ``win`` False reads the PATH as a POSIX one (an
+    MSYS or Cygwin Python).
+    """
+    platform = "win32" if win else "linux"
+    win, fs, entries, gate = _setup(platform, None, environ, cwd, avoid, fs, home)
+    join = ntpath.join if win else posixpath.join
+
+    def hits(name):
+        for folder in entries:
+            for extension in (".com", ".exe"):  # PATHEXT's own order
+                found = join(folder, name + extension)
+                if fs.isfile(found) and not gate.hit_blocked(found):
+                    yield found
+
+    return hits, gate.hit_blocked
 
 
 def _shim_target(shim_dir, text, entries, fs, gate):
@@ -357,6 +382,7 @@ def with_filtered_path(env, avoid=(), platform=None, cwd=None, fs=None, home=Non
     the case of the name on Windows.
     """
     win = is_windows(platform)
+    env = nocwd.user_env(env)  # a provider runs the user's commands
     keys = [key for key in env if (key.upper() if win else key) == "PATH"]
     result = {key: value for key, value in env.items() if key not in keys}
     if not keys:

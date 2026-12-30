@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 WRITER = HERE / "session-summary-checkpoint.py"
 LIB = HERE.parents[1] / "lib"
 sys.path.insert(0, str(LIB))
-from devteam import tasks  # noqa: E402
+from devteam import nocwd, provider_binary, tasks  # noqa: E402
 FIELDS = ("Objective", "Stopped at", "Files involved", "What changed", "Failures and why", "Next step")
 MAX_MESSAGES, MAX_INPUT, MAX_FIELD, MAX_OUTPUT, TIMEOUT = 8, 24 * 1024, 1200, 8192, 45
 FEATURES = ("apps", "code_mode", "code_mode_only", "context_management", "current_time_reminder", "deferred_executor", "enable_fanout", "goals", "hooks", "image_generation", "memories", "multi_agent", "multi_agent_v2", "plugins", "request_permissions_tool", "shell_snapshot", "shell_tool", "standalone_web_search", "token_budget", "tool_suggest", "unified_exec", "view_image")
@@ -110,9 +110,33 @@ def pending(data, timeout):
     except (OSError, subprocess.SubprocessError, ValueError): return None
 
 
+def _prefix(binary):
+    return [binary] if isinstance(binary, str) else list(binary)
+
+
+def codex_prefix(project):
+    """The argv prefix that launches codex, or None.
+
+    On Windows never a relative one, nor one from the project or the current folder: ``shutil.which``
+    before Python 3.12 returns a ``codex.EXE`` planted there.
+    """
+    override = os.environ.get("DEVTEAM_CODEX_BIN")
+    if provider_binary.is_windows():
+        if override:
+            usable = provider_binary.is_absolute(override, "win32") and override.lower().endswith((".exe", ".com"))
+            return [override] if usable else None
+        prefix, failure = provider_binary.resolve("codex", avoid=(project,))
+        return None if failure else prefix
+    candidate = override or shutil.which("codex")
+    if not isinstance(candidate, str) or not BINARY_RE.fullmatch(candidate): return None
+    # shlex round-trip yields the identical literal argv value and marks the
+    # environment-derived path as safe for the subprocess calls.
+    return [shlex.split(shlex.quote(candidate))[0]]
+
+
 def mcp_flags(binary, timeout):
     try:
-        result = subprocess.run((binary, "mcp", "list", "--json"), text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+        result = subprocess.run((*_prefix(binary), "mcp", "list", "--json"), env=nocwd.user_env(), text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
         entries = json.loads(result.stdout) if result.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError): return None
     if not isinstance(entries, list): return None
@@ -124,7 +148,7 @@ def mcp_flags(binary, timeout):
 
 
 def command(binary, model, schema_path, output_path, mcp):
-    cmd = [binary, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only", "--model", model, "--output-schema", str(schema_path), "--output-last-message", str(output_path)]
+    cmd = _prefix(binary) + ["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only", "--model", model, "--output-schema", str(schema_path), "--output-last-message", str(output_path)]
     for name in FEATURES: cmd += ["-c", "features.{}=false".format(name)]
     return cmd + ["-c", "cloud.skills.enabled=false", "-c", "skills.include_instructions=false", "-c", "tools.update_plan.enabled=false", "-c", "tools.experimental_request_user_input.enabled=false", "-c", "web_search=disabled", "-c", "mcp_servers={}"] + mcp + ["-c", "dynamic_tools=[]", "-c", "selected_capability_roots=[]", "-c", "environments=[]", "-c", "runtime_workspace_roots=[]", "-"]
 
@@ -151,11 +175,9 @@ def run():
     if not cycle: warn("missing-cycle"); return
     messages = public_messages(cycle["transcript"])
     if not messages: warn("public-input"); return
-    candidate = os.environ.get("DEVTEAM_CODEX_BIN") or shutil.which("codex")
-    if not isinstance(candidate, str) or not BINARY_RE.fullmatch(candidate): warn("missing-cli"); return
-    # shlex round-trip yields the identical literal argv value and marks the
-    # environment-derived path as safe for the subprocess call below.
-    binary = shlex.split(shlex.quote(candidate))[0]
+    project = data.get("cwd") if isinstance(data.get("cwd"), str) else None
+    binary = codex_prefix(project or provider_binary.current_folder())
+    if binary is None: warn("missing-cli"); return
     budget = remaining(deadline)
     if budget <= 0: warn("timeout"); return
     mcp = mcp_flags(binary, budget)

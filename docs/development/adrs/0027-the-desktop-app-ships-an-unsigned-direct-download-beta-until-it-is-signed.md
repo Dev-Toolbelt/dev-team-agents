@@ -3,7 +3,7 @@
 **Date:** 2026-10-02
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
-**Amended by:** ADR-0087 (signed packaged builds may update through verified platform metadata; unsigned beta builds remain manual)
+**Amended by:** ADR-0087 (signed packaged builds may update through verified platform metadata; unsigned beta builds remain manual); [ADR-0136](0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md) (the macOS app is built, signed and verified on the maintainer's Mac, not in CI)
 
 This ADR narrows ADR-0011; it does not reverse it. ADR-0011's channel table and its "macOS artifacts
 are signed and notarised; the Windows installer is code-signed" stay the bar for the Homebrew cask and
@@ -153,3 +153,9 @@ is worse, which is acceptable for a beta that is meant to reach few people.
 > release metadata remains gated by Authenticode verification. The macOS in-app warning stays because
 > unsigned and unnotarised bundles also affect app behavior such as native notifications and login
 > item registration.
+
+> **Amended 2026-12-28 by [ADR-0136](0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md) — the macOS half of the release leaves CI.** In the Note of 2026-10-02, an `app-v*`
+> tag now builds only the Windows installers. `helpers/mac-release.sh` builds, signs, notarises and verifies the dmg on the
+> maintainer's Mac before the tag is pushed, and CI checks its commit and digests. The release has no unsigned macOS build any more;
+> the beta conditions still apply to Windows. The "recorded next step", build provenance from a macOS Actions job, no longer applies
+> to the dmg, because no such job builds it. The risk row about a compromised build Mac applies to the dmg again.

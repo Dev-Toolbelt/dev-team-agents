@@ -25,6 +25,8 @@ export interface ClarifyField {
 }
 
 export interface ClarifyFailure {
+  /** The session's own explanation, when the CLI sent one. */
+  readonly answer?: string;
   readonly message: string;
   /** The command that signs in to the AI tool, when sign-in is the cause. */
   readonly signin: string | null;
@@ -199,7 +201,7 @@ export function clarifyReducer(state: ClarifyState, action: ClarifyAction): Clar
       const back = state.previous ?? initialClarifyState(state.key);
       const { outcome } = action;
       if (outcome.status === 'cancelled') return returned(back, state.key);
-      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin }, notice: null, previous: null };
+      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin, ...(outcome.answer !== undefined ? { answer: outcome.answer } : {}) }, notice: null, previous: null };
       const sent = itemsOf(back);
       if (outcome.status === 'clear') return { ...initialClarifyState(state.key), phase: 'clear', round: outcome.round, settled: sent };
       const fields = fieldsOf(outcome.questions, sent);

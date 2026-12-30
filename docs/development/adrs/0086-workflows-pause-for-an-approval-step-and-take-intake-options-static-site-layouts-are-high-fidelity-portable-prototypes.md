@@ -147,6 +147,10 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   whatever a failed step left on disk (a `.git/config` remote, a provider hook). So a protected file that
   changed since the run stopped (an update's `sync` rewriting the hook wiring included) still fails the first
   command step, and the way on is restoring it or a new run.
+  **Amended 2026-12-28.** A bind or `sync` that moves the project with an unfinished run moves that run's
+  baseline with it when the conditions of ADR-0073 § 3 (amendment 2026-12-28) hold, so the update's rewriting of
+  the hook wiring no longer fails the first step. The bullet above still applies to a protected file that
+  changed some other way, or that already differed from the baseline before the bind.
 - **A definition artifact can set `inline: false`**: it is listed with its actions, and `workflow artifact`
   returns its `content` as `null`. The layouts' Markdown summary uses it; the page beside it is the preview.
   The static-site social share image is now shown as its folder (`og-image`), a gallery like the logo kit's;

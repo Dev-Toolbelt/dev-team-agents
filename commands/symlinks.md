@@ -1,5 +1,6 @@
 ---
 description: Diagnose and repair broken dev-team-agents symlinks
+argument-hint: [--dry-run] [--fix]
 model: haiku
 ---
 

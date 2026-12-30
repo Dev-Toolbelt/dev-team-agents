@@ -69,7 +69,7 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
-  "sprint_execution_strategy": "worktree",
+  "sprint_execution_strategy": "native-forks",
   "sprint_max_parallel": 3,
   "sprint_progress_mode": "quiet",
   "qa_browser": null,
@@ -107,7 +107,7 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 | `auto_learn_before_commit` | bool | `true` | Silently run `/devteam:learn` before every commit, its docs committed with the work (`false` = skip by default) |
 | `worktree_path` | string | `".worktrees"` | Directory where worktrees are created |
 | `worktree_docker_isolate` | bool | `true` | Isolated Docker Compose stack per worktree (when Docker present) |
-| `sprint_execution_strategy` | string | `"worktree"` | Default for `/devteam:sprint <scope> --all`: `worktree` or `native-forks`. `native-forks` runs session forks on every provider that can create them and asks how to continue when one cannot. `--orchestrate` and plain-language requests use forks whatever this says |
+| `sprint_execution_strategy` | string | `"native-forks"` | Default for requests that select several sprints (`/devteam:sprint <scope> --all`, several numbers, or plain language). `native-forks` runs one session fork per sprint, and asks once before the first fork while forks cannot yet run on Autopilot. `worktree` keeps the current `--all` behavior. A single sprint runs in the session unless `--orchestrate` asks for a fork. Neither value starts an unattended run or authorizes a merge |
 | `sprint_max_parallel` | number | `3` | Maximum ready, non-conflicting sprints the orchestrator may execute at once (`1`–`16`) |
 | `sprint_progress_mode` | string | `"quiet"` | Native sprint progress only, or `verbose` routine root-chat updates |
 | `qa_browser` | string or null | `null` | Browser used when the in-app browser is unavailable — `qa-specialist` and the Visual Check Gate (`null` = ask on first use) |
@@ -123,7 +123,7 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 
 **Proposing a new value mid-session.** When the user repeatedly corrects the same behavior, `CLAUDE.md` § Correction Pattern Rule governs whether to propose persisting it here. That rule — not this file — owns the trigger (2+ corrections) and the confirmation step; this file only owns the schema the proposal must map to. Never write a field here without the `AskUserQuestion` confirmation that rule requires.
 
-**Sprint orchestration preferences are not consent.** `sprint_execution_strategy` selects how a `--all` scope request runs (default `worktree`); `sprint_max_parallel` sets the concurrency ceiling and `sprint_progress_mode` the chat verbosity. None of them starts an unattended run, grants a child session, approves a merge, pushes a branch or authorizes any other remote action.
+**Sprint orchestration preferences are not consent.** `sprint_execution_strategy` selects how a multi-sprint request runs (default `native-forks`; `worktree` keeps the current `--all` behavior); `sprint_max_parallel` sets the concurrency ceiling and `sprint_progress_mode` the chat verbosity. None of them starts an unattended run, grants a child session, approves a merge, pushes a branch or authorizes any other remote action.
 
 ---
 

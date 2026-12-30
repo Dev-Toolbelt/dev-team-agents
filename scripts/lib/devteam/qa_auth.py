@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import creds, credentials_local, jsonio, paths
+from . import creds, credentials_local, jsonio, nocwd, paths
 from .errors import DevteamError, EnvError, UsageError
 from .lock import store_lock
 
@@ -175,6 +175,7 @@ def _run_login(payload, interactive):
     timeout = _INTERACTIVE_TIMEOUT if interactive else _RECIPE_TIMEOUT
     proc = subprocess.Popen(
         [node, str(LOGIN_SCRIPT)],
+        env=nocwd.user_env(),  # the project's own Playwright and login recipe
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=None if interactive else subprocess.DEVNULL,

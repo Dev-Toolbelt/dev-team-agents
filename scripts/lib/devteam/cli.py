@@ -22,11 +22,13 @@ from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, local_process, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, temp_files, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
-from . import clarify, environment, environment_approval
+from . import clarify, environment, environment_approval, sandbox_access
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
+from . import autopilot_delegation
 from .errors import ConflictError, DevteamError, EnvError, UsageError
+from . import nocwd
 from .console import stdin_is_console as _stdin_is_console
 from .output import ClosedPipe, Emitter
 
@@ -266,6 +268,16 @@ def cmd_store_gc(args, emitter):
             ", ".join(result["would_remove"]) or "(nothing)", ", ".join(result["kept"])
         )
     return result, human
+
+
+def cmd_store_access(args, emitter):
+    if not args.repair:
+        result = sandbox_access.check()
+    else:
+        sandbox_access.refuse_unattended()
+        note = "checking with Codex's sandbox; this can take minutes and Windows may ask for approval"
+        result = sandbox_access.repair(before_probe=None if emitter.as_json else lambda: emitter.warn(note))
+    return result, sandbox_access.human(result)
 
 
 def cmd_bind(args, emitter):
@@ -1610,7 +1622,7 @@ def cmd_autopilot_start(args, emitter):
         raise UsageError("--branch and --worktree come in pairs, one --worktree per --branch",
                          hint="Pass `--branch <b> --worktree <path>` once per integration branch, the primary first.")
     result = autopilot.start(
-        _autopilot_root(args), args.plan, args.command, until=args.until, hours=args.hours,
+        _autopilot_root(args), args.plan, args.run_command, until=args.until, hours=args.hours,
         allow=args.allow or (), steps=args.step or (), branches=list(zip(branches, worktrees)))
     return result, "started {}".format(_run_line(result["run"]))
 
@@ -1698,10 +1710,42 @@ def cmd_autopilot_draft_pr(args, emitter):
     return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
 
 
+def cmd_autopilot_surfaces(args, emitter):
+    result = autopilot_delegation.surfaces()
+    return result, "\n".join("{}  {}  {}".format(
+        s["surface"], "enabled" if s["enabled"] else "disabled" if s["supported"] else "unsupported", s["reason"])
+        for s in result["surfaces"])
+
+
+def cmd_autopilot_delegate(args, emitter):
+    given = [args.branch, args.sprint, args.surface]
+    if args.revoke:
+        if any(given):
+            raise UsageError("--revoke takes no --branch, --sprint or --surface")
+        result = autopilot_delegation.revoke(_autopilot_root(args), args.revoke, **_autopilot_scope(args))
+        return result, "delegation {} is {}".format(result["delegation_id"], result["state"])
+    if not all(given):
+        raise UsageError("delegate takes --branch, --sprint and --surface, or --revoke <delegation-id>")
+    result = autopilot_delegation.delegate(_autopilot_root(args), args.branch, args.sprint, args.surface,
+                                           **_autopilot_scope(args))
+    return result, "delegated {} to sprint {}; the first line of its brief:\n{}".format(
+        result["branch"], result["sprint"], result["marker"])
+
+
+def cmd_autopilot_children(args, emitter):
+    result = autopilot_delegation.children(_autopilot_root(args), wait=args.wait, timeout=args.timeout,
+                                           **_autopilot_scope(args))
+    lines = ["{}  {}  {}  {}".format(c["sprint"], c["branch"], c["state"], c["result"] or "")
+             for c in result["children"]]
+    return result, "\n".join(lines) or "no forked sprints"
+
+
 def cmd_autopilot_report(args, emitter):
     scope = _autopilot_scope(args)
     result = autopilot.report(_autopilot_root(args), args.run_id or scope["run_id"], where=scope["where"])
     body = {"run": result["run"], "summary": result["summary"]}
+    if result.get("children"):
+        body["children"] = result["children"]
     return body, lambda: autopilot.render_report(result)
 
 
@@ -2737,7 +2781,7 @@ def cmd_cred_local_exec(args, emitter):
     values = credentials_local.group_environment(
         root, args.pointer, project_id, allow_production=args.production
     )
-    child_env = dict(os.environ)
+    child_env = nocwd.user_env()
     child_env.update(values)
     import subprocess as _subprocess
 
@@ -3011,6 +3055,9 @@ def build_parser():
     gc = leaf(store, "gc", help="remove versions nothing references")
     gc.add_argument("--apply", action="store_true", help="actually remove (default: preview)")
     gc.set_defaults(func=cmd_store_gc)
+    access = leaf(store, "access", help="Codex Windows sandbox: read access to devteam's core")
+    access.add_argument("--repair", action="store_true", help="grant it (default: check only)")
+    access.set_defaults(func=cmd_store_access)
 
     bind_parser = leaf(sub, "bind", help="bind a project to the store")
     bind_parser.add_argument("path", nargs="?", help="project root (default: current directory)")
@@ -3320,7 +3367,9 @@ def build_parser():
     ap_start = ap_leaf("start", help="start the run for the armed session (after the attended pre-flight)")
     autopilot_path(ap_start)
     ap_start.add_argument("--plan", required=True, metavar="FILE", help="the approved plan or sprint file")
-    ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
+    # Its own dest: `command` is the root subparsers' dest, and overwriting it hides the command path from the gates.
+    ap_start.add_argument("--command", dest="run_command", metavar="{%s}" % ",".join(autopilot.COMMANDS),
+                          required=True, choices=autopilot.COMMANDS)
     ap_start.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: 12 h from now)")
     ap_start.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="budget in hours (default 12, at most 24)")
     ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED,
@@ -3399,6 +3448,22 @@ def build_parser():
     ap_merge.add_argument("--branch", metavar="BRANCH",
                           help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
     ap_merge.set_defaults(func=cmd_autopilot_merge)
+    ap_surfaces = ap_leaf("surfaces", help="where forked sprint runs are enabled (read-only; ADR-0135)")
+    ap_surfaces.set_defaults(func=cmd_autopilot_surfaces)
+    ap_delegate = ap_leaf("delegate", help="issue a one-use grant for one forked sprint session")
+    autopilot_path(ap_delegate)
+    autopilot_run(ap_delegate)
+    ap_delegate.add_argument("--branch", metavar="BRANCH", help="the run branch the fork works on")
+    ap_delegate.add_argument("--sprint", metavar="ID", help="the sprint the fork owns")
+    ap_delegate.add_argument("--surface", metavar="NAME", help="see `devteam autopilot surfaces`")
+    ap_delegate.add_argument("--revoke", metavar="DELEGATION", help="end that one child, or revoke that unused grant")
+    ap_delegate.set_defaults(func=cmd_autopilot_delegate)
+    ap_children = ap_leaf("children", help="the forked sprint runs of a run, optionally waiting for a change")
+    autopilot_path(ap_children)
+    autopilot_run(ap_children)
+    ap_children.add_argument("--wait", action="store_true", help="block until a child changes or the timeout passes")
+    ap_children.add_argument("--timeout", type=int, metavar="SECONDS", help="with --wait (default 540, at most 3600)")
+    ap_children.set_defaults(func=cmd_autopilot_children)
     ap_draft = ap_leaf("draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
     autopilot_path(ap_draft)
     autopilot_run(ap_draft)
@@ -4407,7 +4472,7 @@ def _main(argv, stdout, stderr):
 
     if not getattr(args, "command", None) or not hasattr(args, "func"):
         if getattr(args, "command", None) == "store":
-            return emitter.fail(UsageError("store needs a subcommand: list, install, use, gc"))
+            return emitter.fail(UsageError("store needs a subcommand: list, install, use, gc, access"))
         if getattr(args, "command", None) == "prefs":
             return emitter.fail(UsageError("prefs needs a subcommand: list, get, set, unset"))
         if getattr(args, "command", None) == "plugin":
@@ -4505,6 +4570,10 @@ def _main(argv, stdout, stderr):
         # with no `--client` has `may_write is None` and stays a clean `0`: nothing
         # was asked, so nothing can be incompatible.
         if payload.get("may_write") is False:
+            ok = False
+            exit_code = 1
+    elif args.command == "store" and getattr(args, "store_cmd", None) == "access":
+        if payload.get("state") not in sandbox_access.OK_STATES:
             ok = False
             exit_code = 1
     elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):

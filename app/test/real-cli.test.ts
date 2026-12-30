@@ -12,7 +12,7 @@
  *
  * Skipped, with a reason, when (outside CI; under `CI` a missing CLI or python3 FAILS) `scripts/cli/devteam` or a working python3 is not present —
  * this file must not turn a checkout without python into a red suite. Both halves of that
- * condition are now implemented; see `python3Works` below.
+ * condition are now implemented; see `probePython3` below.
  */
 
 import { existsSync } from 'node:fs';
@@ -57,6 +57,19 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const REAL_CLI = join(REPO_ROOT, 'scripts', 'cli', 'devteam');
 
+type ProbeSpawn = (
+  command: string,
+  args: string[],
+  options: { stdio: 'ignore'; timeout: number },
+) => { error?: Error; status: number | null; signal: NodeJS.Signals | null };
+
+/**
+ * A second, longer attempt because a loaded CI runner is the suspected (unproven) cause
+ * of one-off failures. The sum stays well under a minute: `spawnSync` blocks the vitest
+ * worker while this file is imported.
+ */
+const PROBE_TIMEOUTS_MS = [10_000, 30_000];
+
 /**
  * The CLI is a python script behind a `#!/usr/bin/env python3` line, so a checkout with no
  * working python3 cannot run it — and the header above promises that case is skipped. It
@@ -64,23 +77,41 @@ const REAL_CLI = join(REPO_ROOT, 'scripts', 'cli', 'devteam');
  * failures. The interpreter is proven the way `05-app.sh` proves its node pin: by running
  * it, not by assuming the shebang resolves.
  */
-function python3Works(): boolean {
-  try {
-    const probe = spawnSync('python3', ['-c', 'print(1)'], { stdio: 'ignore', timeout: 10_000 });
-    return probe.error === undefined && probe.status === 0;
-  } catch {
-    return false;
+function probePython3(spawn: ProbeSpawn): { ok: boolean; failures: string[] } {
+  const failures: string[] = [];
+  for (const timeout of PROBE_TIMEOUTS_MS) {
+    let code: string | undefined;
+    let reason: string;
+    try {
+      const probe = spawn('python3', ['-c', 'print(1)'], { stdio: 'ignore', timeout });
+      if (probe.error === undefined && probe.status === 0) return { ok: true, failures };
+      code = (probe.error as NodeJS.ErrnoException | undefined)?.code;
+      reason = probe.error
+        ? `${code ?? 'error'}: ${probe.error.message}`
+        : `exit status ${probe.status}, signal ${probe.signal}`;
+    } catch (error) {
+      reason = `spawn threw: ${String(error)}`;
+    }
+    failures.push(`attempt ${failures.length + 1} (${timeout} ms): ${reason}`);
+    // No interpreter on PATH: waiting longer cannot change that.
+    if (code === 'ENOENT') break;
   }
+  return { ok: false, failures };
 }
 
 const cliPresent = existsSync(REAL_CLI);
-const pythonPresent = python3Works();
+const pythonProbe = probePython3(spawnSync);
+const pythonPresent = pythonProbe.ok;
+// A retry that saved the run still says why the first attempt failed: that is the evidence of the cause.
+if (pythonPresent && pythonProbe.failures.length > 0) {
+  console.warn(`python3 probe: ${pythonProbe.failures.join('; ')}`);
+}
 /**
  * Whether this file's whole approach — spawn `REAL_CLI` directly, `shell: false`, and
  * let the OS resolve its `#!/usr/bin/env python3` shebang — can work on this platform.
  * POSIX honours the shebang; Windows has none, and `REAL_CLI` is an extensionless file
  * (`scripts/cli/devteam`, not `.py`), so there is no PATHEXT or file-association route
- * to it either. `python3Works()` only proves an interpreter exists on `PATH`, not that
+ * to it either. `probePython3()` only proves an interpreter exists on `PATH`, not that
  * this file's `spawnSync(REAL_CLI, …)` can start it — the fixture helper `runCliDirectly`
  * hit exactly that gap, failing with `status: null` (a process that never launched) on
  * every call. A packaged Windows CLI would be a real `.exe`, not this checked-out
@@ -675,8 +706,74 @@ describe.runIf(inCI && (!cliPresent || !pythonPresent))('real CLI required in CI
   it('fails instead of skipping: the CLI contract gate must not pass vacuously', () => {
     expect(
       { cliPresent, pythonPresent },
-      'CI is set, so scripts/cli/devteam and a working python3 are mandatory',
+      [
+        'CI is set, so scripts/cli/devteam and a working python3 are mandatory',
+        ...pythonProbe.failures,
+      ].join('\n'),
     ).toEqual({ cliPresent: true, pythonPresent: true });
+  });
+});
+
+describe('probePython3', () => {
+  const passed = { status: 0, signal: null };
+  const spawnError = (code: string) => ({
+    error: Object.assign(new Error(`spawnSync python3 ${code}`), { code }),
+    status: null,
+    signal: null,
+  });
+
+  /** A spawn that answers with `results` in order and records each timeout it was given. */
+  function fakeSpawn(...results: ReturnType<ProbeSpawn>[]) {
+    const timeouts: number[] = [];
+    const spawn: ProbeSpawn = (_command, _args, { timeout }) => {
+      timeouts.push(timeout);
+      const result = results.shift();
+      if (!result) throw new Error('unexpected extra attempt');
+      return result;
+    };
+    return { spawn, timeouts };
+  }
+
+  it('stops at the first successful attempt', () => {
+    const { spawn, timeouts } = fakeSpawn(passed);
+    expect(probePython3(spawn)).toEqual({ ok: true, failures: [] });
+    expect(timeouts).toEqual([10_000]);
+  });
+
+  it('retries with a longer timeout after a timeout', () => {
+    const { spawn, timeouts } = fakeSpawn(spawnError('ETIMEDOUT'), passed);
+    expect(probePython3(spawn).ok).toBe(true);
+    expect(timeouts).toEqual([10_000, 30_000]);
+  });
+
+  it('reports the reason of both failed attempts', () => {
+    const { spawn } = fakeSpawn(spawnError('ETIMEDOUT'), { status: 9009, signal: null });
+    expect(probePython3(spawn)).toEqual({
+      ok: false,
+      failures: [
+        'attempt 1 (10000 ms): ETIMEDOUT: spawnSync python3 ETIMEDOUT',
+        'attempt 2 (30000 ms): exit status 9009, signal null',
+      ],
+    });
+  });
+
+  it('retries when the spawn itself throws', () => {
+    let calls = 0;
+    const spawn: ProbeSpawn = () => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom');
+      return passed;
+    };
+    expect(probePython3(spawn)).toEqual({
+      ok: true,
+      failures: ['attempt 1 (10000 ms): spawn threw: Error: boom'],
+    });
+  });
+
+  it('does not retry when there is no python3', () => {
+    const { spawn, timeouts } = fakeSpawn(spawnError('ENOENT'));
+    expect(probePython3(spawn).ok).toBe(false);
+    expect(timeouts).toEqual([10_000]);
   });
 });
 

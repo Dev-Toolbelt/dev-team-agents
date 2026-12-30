@@ -3,7 +3,8 @@
 Not a test module (its name does not start with `test`): `test_json_contract.py` pins the
 discovery and the catalog/compat/app-facing surfaces, and one module per store state
 (`test_json_contract_sweep_*.py`) runs the sweep itself. The split exists so a CI shard can run
-the three sweeps, the slowest tests in the suite, in parallel instead of one after another.
+the sweeps, the slowest tests in the suite, in parallel instead of one after another. The
+installed-bound state is the slowest by far, so it is further split into `BOUND_PARTS` modules.
 """
 
 from __future__ import annotations
@@ -99,9 +100,28 @@ def discover_commands(parser=None):
     return walk(parser, ())
 
 
+# The installed-bound state is swept by this many modules (`test_json_contract_sweep_bound_N.py`),
+# each taking every BOUND_PARTS-th command.
+BOUND_PARTS = 3
+
+
+def sweep_commands(part=None):
+    """The commands a sweep invokes: all of them, or one bound part (1..BOUND_PARTS).
+
+    A part is cut from the sorted list, so separate processes agree on who sweeps what.
+    """
+    leaves, _groups = discover_commands()
+    runnable = [path for path in leaves if path not in SKIP_INVOCATION]
+    if part is None:
+        return runnable
+    if not 1 <= part <= BOUND_PARTS:
+        raise ValueError("part {} is outside 1..{}".format(part, BOUND_PARTS))
+    return sorted(runnable)[part - 1::BOUND_PARTS]
+
+
 class ContractSweepBase(StoreTestCase):
     # No test_ methods here: each state of the sweep is a module of its own, so the CI shards
-    # can run the three at once. See test_json_contract_sweep_*.py.
+    # can run them at once. See test_json_contract_sweep_*.py.
     """Sweeps every discovered leaf command against three store states.
 
     Most commands fail validation with no arguments -- that is the point: the
@@ -193,9 +213,9 @@ class ContractSweepBase(StoreTestCase):
                     "{}: payload exit_code does not match the process exit code".format(label),
                 )
 
-    def _sweep(self, state_label, cwd_factory):
+    def _sweep(self, state_label, cwd_factory, part=None):
         leaves, _groups = discover_commands()
-        runnable = [path for path in leaves if path not in SKIP_INVOCATION]
+        runnable = sweep_commands(part)
         self.assertTrue(runnable)
         for path in runnable:
             label = "{} [{}]".format(" ".join(path), state_label)

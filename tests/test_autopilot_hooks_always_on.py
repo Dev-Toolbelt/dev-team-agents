@@ -16,7 +16,7 @@ import unittest
 
 import autopilot_hooks_support as support
 from autopilot_hooks_support import CASES, PUSH, SHELL_SHAPES, _bash, _edit, _shapes, _shell, autopilot_guard
-from test_autopilot_cli import SESSION
+from autopilot_cli_support import SESSION
 from test_hook_dispatchers import LONG_PADS
 
 from devteam import autopilot, providers

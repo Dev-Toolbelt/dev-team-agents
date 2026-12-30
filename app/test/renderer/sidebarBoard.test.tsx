@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SAVE_DELAY_MS } from '../../src/renderer/navigation/navigationStorage.js';
 import type { NavigationState } from '../../src/shared/navigationState.js';
-import { projectState, projectTab, renderProject, sectionButton, Shell } from './projectShell.js';
+import { projectState, projectTabButton, renderProject, sectionButton, Shell } from './projectShell.js';
 import { environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
@@ -37,6 +37,8 @@ async function open(state: NavigationState) {
   installBridge(bridge);
   render(<Shell environment={environment()} />);
   await screen.findByRole('navigation', { name: 'Sections' });
+  // Tabs are named once the project list loads.
+  await screen.findByRole('tab', { name: /^project-1/ });
   return { bridge, user: userEvent.setup() };
 }
 
@@ -86,13 +88,13 @@ describe('the sidebar on the Board', () => {
       tabs: [...state.tabs, { id: 'tab-2', projectId: 'proj-2', section: 'board', boardView: 'board' }],
     });
     sidebarShows(false);
-    await user.click(projectTab('project-2')!);
+    await user.click(projectTabButton('project-2'));
     sidebarShows(true);
     await user.click(toggle());
     sidebarShows(false);
-    await user.click(projectTab('project-1')!);
+    await user.click(projectTabButton('project-1'));
     sidebarShows(false);
-    await user.click(projectTab('project-2')!);
+    await user.click(projectTabButton('project-2'));
     sidebarShows(true);
     await user.click(screen.getByRole('tab', { name: 'All projects' }));
     sidebarShows(false);

@@ -15,6 +15,10 @@ Source of truth for versioning rules: `CLAUDE.md § Versioning`.
 
 Invoke this skill before creating any `vX.Y.Z` git tag. Do not tag directly — always run through this checklist first.
 
+This also applies to an `app-vX.Y.Z` tag for the desktop app. Its Mac files must already be in the draft release
+(`helpers/mac-release.sh`, see `packaging/README.md` § The macOS app, built on the maintainer's Mac). Do not
+push an app tag before that. The skill does not run the Mac script.
+
 ---
 
 ## Step 0 — Present the Release Plan
@@ -161,12 +165,21 @@ After all checks pass:
 # Stage and commit any last-minute fixes
 git add -p   # review what's staged
 
+# Push main first
+git push origin main
+
 # Create the annotated tag
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 
-# Push tag to remote
+# Push the tag, as a second command
 git push origin vX.Y.Z
 ```
+
+Run both pushes on the Mac where the pre-push hook is installed (`bash helpers/mac-gate.sh status`
+says whether it is). Run `bash helpers/mac-gate.sh run <commit>` first, in its own terminal. The measured runs took 21 to 32
+minutes. Then push `main`, which returns at once after a recorded pass. For the tag it also posts the
+`macos-gate` status, which `release.yml` requires. Never use `--no-verify`. Setup and other cases:
+`CLAUDE-md/push-and-ci.md` § Local macOS Gate.
 
 Confirm the tag is visible:
 
@@ -175,7 +188,8 @@ git describe --tags
 ```
 
 Tag a commit of `main`, the one its push ran CI on; tagging right after the merge is fine. The tag
-runs no CI of its own: `release.yml` starts with `ci-passed`, which waits for that `main` run and
+runs no CI of its own: `release.yml` starts with `ci-passed`, which requires the `macos-gate` status,
+then waits for that `main` run and
 builds nothing unless it ends green, and refuses a commit `main` never ran CI for. Jobs that never
 got a hosted runner are re-run by `ci-retry.yml` (up to attempt 4), and `ci-passed` keeps waiting
 through those retries, so a release no longer needs a manual re-run for a runner shortage. A
@@ -186,7 +200,23 @@ never got a runner did not start within 10 minutes — re-run the failed jobs of
 (`gh run rerun <id> --failed`), then re-run the Release run: `ci-passed` checks again and nothing was
 published.
 
+If `ci-passed` stops because the `macos-gate` status is missing, the tag did not go through the hook.
+Install the hook, delete the remote tag (§ Rollback Reference, with the user's confirmation) and push the
+same tag again. Nothing was built.
+
 ---
+
+## Step 10 — The Desktop App Release (`app-vX.Y.Z`)
+
+CI does not build the macOS app. Its order differs from a framework tag:
+
+1. Push `main`, as in Step 9.
+2. Run `bash helpers/mac-release.sh <version> <commit>` on the Mac. It needs green CI and a gate pass
+   for that commit. Run it with `--dry-run` first when the signing setup has changed.
+3. Push the tag `app-v<version>` as a second command.
+
+Setup, the failure table and the limits are in `packaging/README.md` § The macOS app, built on the
+maintainer's Mac. Step 8 still applies: the published app must declare the store shapes this CLI writes.
 
 ## Rollback Reference
 

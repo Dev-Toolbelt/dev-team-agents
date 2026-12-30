@@ -388,6 +388,7 @@ describe('the documents', () => {
           },
         ],
         resumable: false,
+        resumableUnreported: true,
       },
     });
     expect(typeof parseWorkflowStatus({})).toBe('string');

@@ -1,7 +1,7 @@
 # ADR-0087: The desktop app updates only through signed platform metadata and exposes the flow in a custom About window
 
 **Date:** 2026-12-02
-**Status:** Accepted
+**Status:** Accepted; decision 5 amended 2026-12-28 by [ADR-0136](0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md)
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `app/src/main/*update*`, `app/src/main/*about*`, `app/src/preload/*about*`, `app/src/renderer/about/*`, `app/electron-builder.yml`, `.github/workflows/release.yml`
 
@@ -34,6 +34,28 @@ the publisher and an update release that carries verified platform metadata from
    the explicit **Update now** action downloads, installs, and restarts the app.
    A prerelease build may also promote to a newer stable release, so `app-v0.8.0-beta.1` can update
    to `app-v0.8.0`; stable builds never select either kind of prerelease marker.
+
+   > **Amendment (2026-12-27) — a stable signed build reads the GitHub flag together with the
+   > platform metadata.** A tag without a SemVer suffix is eligible when its GitHub pre-release flag
+   > is false, or when the release carries this platform's updater metadata (`latest-mac.yml` or
+   > `latest.yml`). Suffixed tags stay excluded. Unsigned and pre-release builds are unchanged.
+   > [ADR-0028](0028-the-devteam-cli-installs-with-its-dependencies-on-windows-and-macos.md) keeps
+   > `releases/latest` for the CLI, so app releases are published as pre-releases and `release.yml`
+   > drops the flag only when both platforms are signed. With Windows unsigned, excluding flagged
+   > releases meant a signed macOS build was never offered an update. The metadata is attached only
+   > after that platform's signature was verified (item 5), and `electron-updater` still verifies
+   > the download.
+   >
+   > A flagged release without this platform's metadata is not eligible, on purpose. A signed build
+   > can therefore report `current` while such a newer version exists. When no release is eligible,
+   > it reports `unsupported` with reason `release`, as Windows does while every release is flagged
+   > and carries only macOS metadata.
+   >
+   > The flag is therefore no longer a hold. Publishing a flagged release with macOS-signed metadata
+   > delivers it to signed Macs, and installs it unattended where `automaticUpdates` is on.
+   >
+   > To withdraw a release, see the
+   > [integrated updater contract](../integrated-updater-contract.md).
 4. Every packaged build may perform read-only discovery and report a newer signed application
    release. Download and installation are enabled only when the running artifact was itself verified
    signed (`CODE_SIGNED`). Development builds skip network discovery; unsigned beta builds report the
@@ -44,6 +66,7 @@ the publisher and an update release that carries verified platform metadata from
    builds publish the macOS archive and `latest-mac.yml`; Authenticode-valid Windows builds publish
    the NSIS package and `latest.yml`. Missing signing credentials may still produce the ADR-0027
    manual beta artifacts, but never trusted updater metadata.
+   > **Amended 2026-12-28 by [ADR-0136](0136-the-macos-app-is-built-on-the-maintainers-mac-and-ci-only-collects-it.md).** For macOS, the pipeline no longer verifies the signature. `helpers/mac-release.sh` verifies it on the maintainer's Mac before it uploads anything, and CI checks the commit, the digests and `latest-mac.yml` before it publishes them. A manual beta without signing credentials is now possible only for Windows, whose rule does not change.
 6. Application update state and framework update state remain separate in names, types, IPC
    channels, UI copy, and tests.
 

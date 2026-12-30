@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,9 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from auth_support import AuthTestCase  # noqa: E402
 from devteam_support import REPO_ROOT  # noqa: E402
+from test_autopilot_delegation import ONE, SURFACE_OF, DelegationCase, enabled  # noqa: E402
 
-from devteam import auth, cli, entitlement
+from devteam import auth, autopilot, cli, entitlement, providers  # noqa: E402
 from devteam import auth_gate as gate  # noqa: E402
+from devteam.errors import EnvError  # noqa: E402
 from devteam.output import Emitter  # noqa: E402
 
 #: The command roots ADR-0029 never gates. A new subcommand is gated unless added here AND
@@ -24,9 +27,10 @@ from devteam.output import Emitter  # noqa: E402
 EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninstall", "export", "tasks", "tools"}
 #: Single leaves exempt under a gated root: hook plumbing (ADR-0044), and the autopilot leaves a hook or a
 #: running autopilot run calls (ADR-0089), `report` included (read-only, written unattended at the run's end).
-#: `start`, `resume` and the review leaves run attended and stay gated.
+#: `start`, `resume` and the review leaves run attended and stay gated. `delegate` and `children` are exempt;
+#: `surfaces`, the attended pre-flight of the same feature, is not (ADR-0135 point 11).
 AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
-                    "push", "merge", "draft-pr", "report", "wait"}
+                    "push", "merge", "draft-pr", "report", "wait", "delegate", "children"}
 EXEMPT_LEAVES = {("backlog", "prime"), ("machine", "adopt")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
 
 
@@ -60,7 +64,7 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(unknown, set())
 
     def test_the_attended_autopilot_leaves_are_gated(self):
-        for leaf in ("start", "resume", "list", "show", "resolve"):
+        for leaf in ("start", "resume", "list", "show", "resolve", "surfaces"):
             self.assertFalse(gate.is_exempt(("autopilot", leaf)), leaf)
         self.assertEqual(set(gate.AUTOPILOT_IN_RUN), AUTOPILOT_IN_RUN)
 
@@ -195,6 +199,84 @@ class GateBehaviourTest(AuthTestCase):
         self.assertEqual(match.group(1), entitlement.DEFAULT_GATE_MODE)
         shipped = entitlement.gate_mode_of(entitlement.read_config(entitlement._CONFIG_PATH, dev_path=False))
         self.assertEqual(shipped, entitlement.DEFAULT_GATE_MODE, "flip auth-config.json and DEFAULT_GATE_MODE together")
+
+
+class DelegationVerbsGateTest(DelegationCase, AuthTestCase):
+    """ADR-0135 point 11: `delegate` and `children` never ask the account; `start` and `surfaces` do."""
+
+    #: A blocked account state -> (what the check raises, None for the real signed-out one; refusal exit code).
+    BLOCKED = {
+        "signed_out": (None, 1),
+        "needs_online_check": (auth.EntitlementRefusal(
+            3, "an online license check is required", "Connect.",
+            {"entitlement": {"reason": "expired", "status": "needs_online_check"}}), 3),
+        "check_cannot_run": (EnvError("auth-config.json is missing or malformed"), EnvError.exit_code),
+    }
+
+    def call(self, mode, check, *argv):
+        spy = {"wraps": auth.cmd_check} if check is None else {"side_effect": check}
+        with mock.patch.object(gate, "gate_mode", return_value=mode), \
+                mock.patch.object(auth, "cmd_check", **spy) as checked:
+            code, out, err = self.run_inproc(["autopilot", *argv, "--json"])
+        self.assertTrue(out.strip(), err)
+        return code, json.loads(out), checked
+
+    def assert_delegation_verbs_skip_the_check(self, run, surface, mode, check):
+        where = ("--path", str(self.root), "--run", run["run_id"])
+
+        def verb(*argv):
+            code, body, checked = self.call(mode, check, *argv, *where)
+            checked.assert_not_called()
+            self.assertEqual(code, 0, body)
+            return body
+
+        # The CLI reads the real clock and a claim lasts CLAIM_TTL, so the claim is stamped now, not at t0.
+        self.claim_delegate(run, int(time.time()))
+        grant = verb("delegate", "--branch", ONE, "--sprint", "a-1", "--surface", surface)
+        rows = verb("children")["children"]
+        self.assertIn(grant["delegation_id"], [row["delegation_id"] for row in rows])
+        self.claim_delegate(run, int(time.time()))
+        self.assertEqual(verb("delegate", "--revoke", grant["delegation_id"])["state"], "revoked")
+
+    def assert_gated_verbs(self, mode, check, exit_code):
+        start = ("start", "--path", str(self.root), "--plan", "docs/plan.md", "--command", "sprint", "--step", "one")
+        for argv in (("surfaces",), start):
+            with self.subTest(gated=argv[0]):
+                code, body, checked = self.call(mode, check, *argv)
+                checked.assert_called_once()
+                marker = (body.get("details") or {}).get("gate")
+                if mode == "enforce" and exit_code:
+                    self.assertEqual((code, marker), (exit_code, gate.GATE_MARKER), body)
+                    self.assertIn("devteam autopilot {} is blocked".format(argv[0]), body["error"])
+                else:
+                    self.assertIsNone(marker, body)
+
+    def for_each_provider(self, assertions):
+        self.assertEqual(set(SURFACE_OF), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            run = self.parent(provider)
+            for mode in ("warn", "enforce"):
+                with self.subTest(provider=provider, mode=mode), enabled():
+                    assertions(run, SURFACE_OF[provider], mode)
+            autopilot.end(self.root, "done", run_id=run["run_id"], now=self.t0)
+
+    def test_a_blocked_account_keeps_delegate_and_children_and_loses_start_and_surfaces(self):
+        def assertions(run, surface, mode):
+            for state, (check, exit_code) in self.BLOCKED.items():
+                with self.subTest(state=state):
+                    self.assert_delegation_verbs_skip_the_check(run, surface, mode, check)
+                    self.assert_gated_verbs(mode, check, exit_code)
+
+        self.for_each_provider(assertions)
+
+    def test_an_entitled_account_passes_every_delegation_verb(self):
+        self.sign_in()
+
+        def assertions(run, surface, mode):
+            self.assert_delegation_verbs_skip_the_check(run, surface, mode, None)
+            self.assert_gated_verbs(mode, None, 0)
+
+        self.for_each_provider(assertions)
 
 
 class BannerLineTest(AuthTestCase):

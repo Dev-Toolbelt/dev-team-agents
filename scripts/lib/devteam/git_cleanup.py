@@ -114,7 +114,7 @@ def run_git_write(args, cwd, *, timeout=WRITE_TIMEOUT, filters_for=None):
     """
     args = list(args)
     check_write_argv(args)
-    exe = git_read._which("git")
+    exe = git_read._which("git", (cwd,))
     if exe is None:
         return WriteResult(127, missing=True)
     extra = []

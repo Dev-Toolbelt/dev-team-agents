@@ -920,7 +920,7 @@ def _idle_check(root):
     holder = live_run(root)
     if holder is None:
         return _check("idle", True, "No workflow is running in this project.")
-    return _check("idle", False, "A workflow is already running in this project (process {}).".format(holder.get("pid")),
+    return _check("idle", False, "A workflow or a bind is already running in this project (process {}).".format(holder.get("pid")),
                   "Wait for it to finish, or stop it, then run this again.")
 
 
@@ -1412,10 +1412,10 @@ def refuse_while_running(root, action):
     if holder is None:
         return
     raise ConflictError(
-        "a workflow is running in {}, so it cannot be {} now".format(root, action),
-        hint="Wait for the run to finish, or stop it, then run this again. Until then the project's "
-             "bind stays as it is. If no workflow is running there and process {} is "
-             "something else, a run that was killed left its lock behind: remove {}.".format(
+        "a workflow is running in {}, or a bind of it is in progress, so it cannot be {} now".format(root, action),
+        hint="Wait for the run to finish, or stop it, then run this again (a bind in progress ends by itself). "
+             "Until then the project's bind stays as it is. If neither is running there and process {} is "
+             "something else, a run or bind that was killed left its lock behind: remove {}.".format(
                  holder.get("pid"), holder.get("path")),
         details={"reason": WORKFLOW_RUNNING_REASON, "pid": holder.get("pid"), "lock": holder.get("path")},
     )
@@ -1502,13 +1502,13 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
         if workspace and not (resume and tool):
             raise UsageError("{} is the run folder of a run with no project".format(root),
                              hint="Reopen it with `devteam workflow run <tool> --path <run folder> --resume`.")
-    held = lock.store_lock(run_lock_name(root), timeout=0)
+    held = lock.store_lock(run_lock_name(root), timeout=0, break_dead=True)
     try:
         try:
             held.acquire()
         except ConflictError as exc:
             raise ConflictError(
-                "another workflow run is already in progress for {}".format(root),
+                "another workflow run or bind is already in progress for {}".format(root),
                 hint="Wait for it to finish, or stop it, before starting another.",
             ) from exc
         try:
@@ -1703,7 +1703,14 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         emit({"event": "activity", "level": "info",
               "message": "Preparing {} in the run folder".format(data["provider"])})
         try:
+            # A resume after an update rebinds the folder to another version. The bind leaves this
+            # record to the process that holds the run lock, so its baseline is moved here.
+            from . import run_baseline
+
+            rebound = run_baseline.around_own_bind(root, data, emit) if resuming else None
             prepare(root, data["provider"])
+            if rebound is not None:
+                rebound()
         except Exception as exc:  # noqa: BLE001 - whatever the bind raised ends the start, never a traceback
             reason = exc.message if isinstance(exc, DevteamError) else "unexpected {}".format(type(exc).__name__)
             emit({"event": "activity", "level": "error",
@@ -1864,6 +1871,8 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     baseline = data.get("protected_baseline")
     if baseline is None:
         baseline = data["protected_baseline"] = snapshot_protected(root)
+        # Linked worktrees share the record: while this checkout exists, only its binds may move the baseline.
+        data["checkout"] = os.path.realpath(str(root))
         # `.gitignore` is not in the baseline: a step may add a line to it. What must hold is
         # narrower, and recorded here: the client's files were ignored when the run started.
         data["inputs_ignored"] = seams.inputs.still_ignored(root)
@@ -1871,7 +1880,7 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     else:
         drift = changed_protected(baseline, snapshot_protected(root))
         if drift:
-            return "failed", _drift_message(drift, "differ from when this run started")
+            return "failed", _drift_message(drift, "differ from when this run started", after_bind=True)
     if _inputs_exposed(seams, data, root):
         return "failed", _exposed_message(inputs_rel, "is no longer ignored by git")
     tip = seams.project_step.head(root)
@@ -2022,11 +2031,11 @@ def answer(root, step_id, choice, notes=None):
     if notes is not None and (not isinstance(notes, str) or len(notes) > MAX_ANSWER_NOTES
                               or not _plain(notes, allow="\n\t")):
         raise UsageError("the notes must be plain text of at most {} characters".format(MAX_ANSWER_NOTES))
-    held = lock.store_lock(run_lock_name(root), timeout=0)
+    held = lock.store_lock(run_lock_name(root), timeout=0, break_dead=True)
     try:
         held.acquire()
     except ConflictError as exc:
-        raise ConflictError("a workflow run is in progress for {}".format(root),
+        raise ConflictError("a workflow run or a bind is in progress for {}".format(root),
                             hint="Answer once the run has stopped at the approval step.") from exc
     try:
         record, step = _step_of_run(root, step_id)
@@ -2051,10 +2060,15 @@ def answer(root, step_id, choice, notes=None):
     return {"step": step_id, "choice": picked["id"], "label": picked.get("label")}
 
 
-def _drift_message(paths, what):
+def _drift_message(paths, what, after_bind=False):
+    """``after_bind``: a resume, where devteam itself may have moved the files and kept the baseline."""
     shown = ", ".join(paths[:10]) + (" and {} more".format(len(paths) - 10) if len(paths) > 10 else "")
-    return ("Files an unattended run must not change {}: {}. Review them; restoring them lets the run resume."
-            .format(what, shown))
+    message = ("Files an unattended run must not change {}: {}. Review them; restoring them lets the run resume."
+               .format(what, shown))
+    if after_bind:
+        message += (" If a `devteam bind`, `sync` or `update` changed these files, the run cannot be resumed: "
+                    "start a new one.")
+    return message
 
 
 def _inputs_exposed(seams, data, root):
@@ -2173,7 +2187,7 @@ def _record_writes(data, step_id, before, after):
 
 #: Record fields the engine keeps for itself. `--json` output is a public contract (ADR-0014), and
 #: these are bookkeeping no client should come to depend on.
-INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored", "step_writes")
+INTERNAL_RECORD_KEYS = ("protected_baseline", "checkout", "inputs_ignored", "step_writes")
 
 
 def _workspace_record_path(identity, tool):

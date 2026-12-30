@@ -29,7 +29,7 @@
             "type": "command"
           }
         ],
-        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
+        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
       }
     ],
     "PostToolUseFailure": [
@@ -40,7 +40,7 @@
             "type": "command"
           }
         ],
-        "matcher": "Agent|Task|Bash|mcp__.*create_pull_request"
+        "matcher": "Agent|Task|Bash|PowerShell|mcp__.*create_pull_request"
       }
     ],
     "PreCompact": [
@@ -182,7 +182,39 @@
       "Bash(devteam temp clean --apply)",
       "Bash(devteam temp clean --apply *)",
       "Bash(devteam environment record)",
-      "Bash(devteam environment record *)"
+      "Bash(devteam environment record *)",
+      "PowerShell(devteam integration call * POST *)",
+      "PowerShell(devteam integration call * PUT *)",
+      "PowerShell(devteam integration call * PATCH *)",
+      "PowerShell(devteam integration call * DELETE *)",
+      "PowerShell(devteam integration call * --allow-write)",
+      "PowerShell(devteam integration call * --allow-write *)",
+      "PowerShell(devteam workflow run)",
+      "PowerShell(devteam workflow run *)",
+      "PowerShell(devteam docker stop)",
+      "PowerShell(devteam docker stop *)",
+      "PowerShell(devteam docker clean --apply)",
+      "PowerShell(devteam docker clean --apply *)",
+      "PowerShell(devteam docker up --apply)",
+      "PowerShell(devteam docker up --apply *)",
+      "PowerShell(devteam docker down)",
+      "PowerShell(devteam docker down *)",
+      "PowerShell(devteam git cleanup --apply)",
+      "PowerShell(devteam git cleanup --apply *)",
+      "PowerShell(devteam docker map --apply)",
+      "PowerShell(devteam docker map --apply *)",
+      "PowerShell(devteam workflow answer)",
+      "PowerShell(devteam workflow answer *)",
+      "PowerShell(devteam integration prepare)",
+      "PowerShell(devteam integration prepare *)",
+      "PowerShell(devteam workflow clarify)",
+      "PowerShell(devteam workflow clarify *)",
+      "PowerShell(devteam process stop)",
+      "PowerShell(devteam process stop *)",
+      "PowerShell(devteam temp clean --apply)",
+      "PowerShell(devteam temp clean --apply *)",
+      "PowerShell(devteam environment record)",
+      "PowerShell(devteam environment record *)"
     ]
   }
 }

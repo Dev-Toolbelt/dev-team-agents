@@ -81,6 +81,7 @@ devteam_session_id_var() {
     [[ "${1:0:4096}" =~ $re ]] || [[ "$1" =~ $re ]] || return 0
     local id="${BASH_REMATCH[1]}"
     if [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+        # shellcheck disable=SC2034  # the result, read by the sourcing script.
         DT_SESSION="$id"
     fi
 }

@@ -55,6 +55,24 @@ class GitBashOnPathTest(unittest.TestCase):
         disk = git_for_windows(MSYS + "\\bash.exe")
         self.assertEqual(self.path_of(disk, TOOLS, MSYS, SYSTEM32, GIT_CMD), [TOOLS, MSYS, SYSTEM32, GIT_CMD])
 
+    def test_a_wsl_launcher_first_does_not_hide_a_bash_later_on_path(self):
+        usr_bin = "E:\\Git\\usr\\bin"
+        disk = disk_with(SYSTEM32 + "\\bash.exe", usr_bin + "\\bash.exe")
+        self.assertEqual(self.path_of(disk, SYSTEM32, usr_bin), [usr_bin, SYSTEM32])
+
+    def test_a_bash_in_a_repository_around_the_run_folder_is_not_accepted(self):
+        for run, repo, hostile in (("D:\\outer\\vendor\\in", "D:\\outer", "D:\\outer\\bin"),
+                                   ("C:\\repo\\app", "C:\\repo", "C:\\repo\\tools")):
+            with self.subTest(run=run), mock.patch.object(
+                    headless.shells, "_repositories_of",
+                    side_effect=lambda folder, run=run, repo=repo: [repo] if folder == run else []):
+                # The planted git must not veto the reorder either.
+                disk = git_for_windows(hostile + "\\bash.exe", hostile + "\\git.exe")
+                env = {"Path": ";".join([hostile, SYSTEM32, GIT_CMD])}
+                with mock.patch.dict("os.environ", {"ProgramFiles": "C:\\Program Files"}):
+                    result = headless.with_git_bash(env, [run], "win32", fs=disk)
+                self.assertEqual(result["Path"].split(";"), [GIT_BIN, hostile, SYSTEM32, GIT_CMD])
+
     def test_without_git_bash_path_is_unchanged(self):
         self.assertEqual(self.path_of(disk_with(SYSTEM32 + "\\bash.exe"), SYSTEM32), [SYSTEM32])
 

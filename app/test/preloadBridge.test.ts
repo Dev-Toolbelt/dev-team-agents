@@ -294,3 +294,17 @@ describe('preload bridge — project icons and navigation (ADR-0124)', () => {
     expect(normalizeNavigationState(sent(CHANNELS.saveNavigationState)[1])).toEqual(state);
   });
 });
+
+describe('preload bridge — workflowResume', () => {
+  const resumed = () => (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.workflowResume);
+
+  it('sends a run id that is not text as an empty one, never as none', async () => {
+    await exposed!.workflowResume('/tmp/acme-site', 'static-site', 7 as unknown as string);
+    expect(resumed()).toEqual([CHANNELS.workflowResume, '/tmp/acme-site', 'static-site', '']);
+  });
+
+  it('sends null when the run id is omitted', async () => {
+    await exposed!.workflowResume('/tmp/acme-site', 'static-site');
+    expect(resumed()).toEqual([CHANNELS.workflowResume, '/tmp/acme-site', 'static-site', null]);
+  });
+});

@@ -32,11 +32,19 @@ it. Evidence: `docs/development/sprint-fork-provider-probes.md` in the harness r
   file whose first words are `Answer: `, and pass it from that file.
 
 Shell launches load their values first. `$graph_json` is a file holding the graph output;
-`answer` is loaded only when resuming, with `answer="$(cat "$answer_file")"`:
+`answer` is loaded only when resuming, with `answer="$(cat "$answer_file")"`. On Windows a bare
+`python3` may not exist and Python ends lines with `\r\n`, so keep the sourced helper, `-X utf8`
+and the strip of the trailing carriage return. When the block stops, do not fork:
 
 ```sh
+if common="$(git rev-parse --git-common-dir 2>/dev/null)" && [ "${common##*/}" = .git ] && [ -f "$common/../.dev-team-agents/scripts/lib/python.sh" ]; then
+  . "$common/../.dev-team-agents/scripts/lib/python.sh"   # the main checkout's, never another folder's
+fi
 title="$(python3 -I -X utf8 -c 'import json,sys; print(next(n["session_title"] for n in json.load(open(sys.argv[1]))["nodes"] if n["id"] == sys.argv[2]), end="")' "$graph_json" "$stem")"
+title="${title%"$(printf '\r')"}" && [ -n "$title" ] || { echo "no title for $stem: do not fork" >&2; exit 1; }
 brief="$(cat "$brief_file")"
+# The child runs the user's commands, so it must not inherit the setting the helper added on Windows.
+if [ -n "${DEVTEAM_SET_NOCWD:-}" ]; then unset DEVTEAM_SET_NOCWD NoDefaultCurrentDirectoryInExePath; fi
 ```
 
 ## Claude Code (`claude`)
@@ -108,10 +116,16 @@ Only the CLI (2.x) has recorded operations. On any other opencode surface withou
 | Archive the child | `opencode api session.update --param sessionID=<child-id> --data '{"archived":true}'`. `opencode session list` still shows it, so confirm with `time.archived` in `session.get` | Proven |
 | Fall back | When the variable is empty, or the launch fails | Unproven |
 
-`title_json="$(python3 -I -c 'import json,sys; print(json.dumps({"title": sys.argv[1]}))' "$title")"`
-builds the title value. Whether the child's permissions equal the parent's was not compared, so
-say so under the table before the first fork, and read the tool events of the output file after each
-turn.
+The title value is built in a shell that ran the helper lines of the launch block above:
+
+```sh
+title_json="$(python3 -I -c 'import json,sys; print(json.dumps({"title": sys.argv[1]}))' "$title")" &&
+  title_json="${title_json%"$(printf '\r')"}" && [ -n "$title_json" ] || { echo "no title value: do not set the title" >&2; exit 1; }
+if [ -n "${DEVTEAM_SET_NOCWD:-}" ]; then unset DEVTEAM_SET_NOCWD NoDefaultCurrentDirectoryInExePath; fi   # as above
+```
+
+Whether the child's permissions equal the parent's was not compared, so say so under the table before
+the first fork, and read the tool events of the output file after each turn.
 
 - Prefer the background: read `sessionID` from the first event, record it and set the title at once.
 - When only waiting inside the turn is possible, run one fork at a time with an explicit long

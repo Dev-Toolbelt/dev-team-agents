@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -14,12 +15,15 @@ export function SectionProblems({
   onRecheck,
   checking = false,
   onOpenIntegrations,
+  renderDetail,
 }: {
   problems: readonly WorkflowCheck[];
   onRecheck: () => void;
   /** A check is running: the button says so instead of looking as if nothing happened. */
   checking?: boolean;
   onOpenIntegrations: (() => void) | undefined;
+  /** More about one problem, drawn between what is wrong and what fixes it. */
+  renderDetail?: ((check: WorkflowCheck) => ReactNode) | undefined;
 }) {
   const COPY = useCopy();
   if (problems.length === 0) return null;
@@ -29,6 +33,7 @@ export function SectionProblems({
         {problems.map((check) => (
           <li key={check.id} className="space-y-1">
             <p className="text-destructive">{check.message}</p>
+            {renderDetail?.(check)}
             {/* A fix may be numbered steps, one per line. */}
             {check.fix !== null ? <p className="whitespace-pre-line text-muted-foreground">{check.fix}</p> : null}
             {typeof check.command === 'string' ? <CommandBox text={check.command} label={COPY.intake.checks.copyCommand} /> : null}

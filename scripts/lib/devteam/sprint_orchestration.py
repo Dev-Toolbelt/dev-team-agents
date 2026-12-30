@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import jsonio, lock, project
+from . import jsonio, lock, nocwd, project
 from .errors import ConflictError, EnvError, UsageError
 
 SCHEMA = 1
@@ -83,7 +83,8 @@ def _now():
 
 def _git(root, *args):
     return subprocess.run(["git", *args], cwd=str(root), stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, check=False, text=True)
+                          stderr=subprocess.PIPE, check=False, text=True,
+                          env=nocwd.user_env())  # a merge runs the project's hooks
 
 
 def _base_worktree(root, branch):

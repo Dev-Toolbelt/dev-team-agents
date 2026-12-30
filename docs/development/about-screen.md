@@ -60,9 +60,10 @@ starts only from the explicit Update now flow.
 ## Release contract
 
 - Application releases use `app-v<app/package.json version>`.
-- Stable builds discover only releases that are neither GitHub prereleases nor SemVer prerelease tags.
-  A SemVer prerelease build may also discover prerelease releases and a newer stable promotion; either
-  prerelease marker excludes a release from the stable feed.
+- Which releases a build discovers is defined in
+  [ADR-0087 § 3](adrs/0087-the-desktop-app-updates-only-through-signed-platform-metadata-and-exposes-the-flow-in-a-custom-about-window.md)
+  and its amendment. A SemVer prerelease build may also discover prerelease releases and a newer
+  stable promotion, and a stable build never selects a tag with a SemVer suffix.
 - macOS automatic updates require a signed and notarised archive plus `latest-mac.yml`.
 - Windows automatic updates require Authenticode-valid NSIS artifacts plus `latest.yml`.
 - Missing platform credentials produce the existing manual beta release only. The About window says

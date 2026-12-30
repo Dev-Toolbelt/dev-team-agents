@@ -522,7 +522,7 @@ export interface WorkflowHandlers {
   readonly stopClarifyChecks: () => void;
   readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
   readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
-  readonly workflowResume: (projectPath: unknown, workflow?: unknown) => Promise<WorkflowStartAnswer>;
+  readonly workflowResume: (projectPath: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
@@ -571,7 +571,7 @@ export function clarifyOutcome(
   end: { readonly kind: string; readonly stderr?: string; readonly detail?: string },
   refusal: string | null,
 ): ToolClarifyOutcome {
-  const failed = (message: string, signin: string | null = null): ToolClarifyOutcome => ({ status: 'failed', message, signin });
+  const failed = (message: string, signin: string | null = null, answer?: string): ToolClarifyOutcome => ({ status: 'failed', message, signin, ...(answer !== undefined ? { answer } : {}) });
   if (ended !== null) {
     switch (ended.status) {
       case 'clear':
@@ -581,7 +581,7 @@ export function clarifyOutcome(
         // A round that "has questions" and lists none is not a result the intake can show.
         return ended.questions.length > 0 ? { status: ended.status, round: ended.round, questions: ended.questions } : failed(tx('dialog.clarify.unreadable'));
       case 'failed':
-        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin);
+        return failed(ended.message ?? tx('dialog.clarify.failed'), ended.signin, ended.answer);
       case 'stdin-closed':
         return { status: 'cancelled' };
     }
@@ -1608,11 +1608,13 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    workflowResume: async (projectPath, workflowName): Promise<WorkflowStartAnswer> => {
+    workflowResume: async (projectPath, workflowName, runIdRaw): Promise<WorkflowStartAnswer> => {
       const folder = folderOf(projectPath);
       if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
-      const tool = workflowFlagOf(workflowName);
-      if (tool === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
+      const name = workflowFlagOf(workflowName);
+      if (name === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
+      const runId = runIdOf(runIdRaw);
+      if (runId === false) return { started: false, message: tx('dialog.runs.badRun') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
@@ -1622,10 +1624,14 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if ((runFolders.get(folder) ?? historyFolders.get(folder))?.destination === 'standalone') return { started: false, message: tx('dialog.workflow.noEarlierRun') };
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
-      // A tool that ran in a project keeps its own record; without its name the project's own record is read.
-      if (tool !== undefined) {
-        const unlisted = await toolListed(read, tool);
-        if (unlisted !== null) return { started: false, message: unlisted };
+      // The run list and detail name project workflows as well as tools, so the CLI's definitions say which this is.
+      // A tool that ran in a project keeps its own record; otherwise the project's own record is read.
+      let tool: string | undefined;
+      if (name !== undefined) {
+        const definition = await definitionOf(read, name);
+        if (typeof definition === 'string') return { started: false, message: definition };
+        if (definition === null) return { started: false, message: tx('dialog.workflow.notListed') };
+        if (definition.kind === 'tool') tool = name;
       }
       const status = await workflowStatus(read, folder, tool);
       if (!status.ok) return { started: false, message: status.message };
@@ -1635,6 +1641,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
         };
+      // One current record per project and per tool, while the history lists past runs too: an older row must not continue a newer run.
+      if (runId !== undefined && record.run_id !== runId) return { started: false, message: tx('dialog.workflow.runReplaced') };
+      // The project keeps one record: one of another workflow is not the run that was asked for.
+      if (name !== undefined && record.workflow !== name)
+        return {
+          started: false,
+          message: tx('dialog.workflow.noEarlierRun'),
+        };
+      // For a completed run `--resume` starts a new one instead of refusing, so a stale row stops here.
+      if (runId !== undefined && !record.resumable && record.resumableUnreported !== true) return { started: false, message: tx('dialog.workflow.notResumable') };
       if (record.provider === null || (tool === undefined && record.repository === null))
         return {
           started: false,
@@ -1928,7 +1944,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.toolClarifyCancel, (event: IpcMainInvokeEvent, checkId: unknown) => handlers.toolClarifyCancel(checkId, event.sender.id));
   handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
-  handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown) => handlers.workflowResume(path, workflow));
+  handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown, runId: unknown) => handlers.workflowResume(path, workflow, runId));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
   handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>
     handlers.workflowAnswer(path, step, choice, notes),

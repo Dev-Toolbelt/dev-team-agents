@@ -972,6 +972,30 @@ class BindOverV2Test(StoreTestCase):
         messages = [f["message"] for f in report["findings"] if f["level"] != "ok"]
         self.assertFalse(any("v2 vendored install" in m or "tracked by git" in m for m in messages), messages)
 
+    def test_the_trees_of_a_copy_bind_are_its_own_and_nothing_else_is(self):
+        # The delegated providers need their real installers, which the fixture tree lacks.
+        versions.install_from_tree(REPO_ROOT, version="9.9.9", force=True, make_current=True)
+        for provider in providers.ALL_PROVIDERS:
+            missing = [tool for tool in DUAL_LAYOUT_TOOLS[provider] if shutil.which(tool) is None]
+            if missing:
+                self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+            with self.subTest(provider=provider):
+                root = self.new_project("copy-by-choice-" + provider)
+                bind.bind(root, provider_names=[provider], mode="copy")
+                self.assertEqual(migrate.leftover_trees(root), [])
+                # A tree a copy bind never writes is still a v2 leftover, and still refuses a bind.
+                (root / project.PROJECT_DIR / "agents").mkdir()
+                self.assertEqual(migrate.leftover_trees(root), ["agents"])
+                code, out, _ = self.run_cli("--json", "bind", str(root), "--mode", "copy", "--no-tools")
+                self.assertEqual(code, 4, out)
+                self.assertIn("devteam migrate", json.loads(out)["hint"])
+
+    def test_copied_trees_with_no_registration_are_still_reported(self):
+        root = self.new_project("unregistered")
+        for name in ("scripts", "skills"):
+            (root / project.PROJECT_DIR / name).mkdir(parents=True)
+        self.assertEqual(sorted(migrate.leftover_trees(root)), ["scripts", "skills"])
+
     def test_a_clean_link_bind_reports_no_tracked_artifacts(self):
         root = self.new_project("clean")
         bind.bind(root, provider_names=["claude"], mode="link")

@@ -1257,12 +1257,17 @@ class StatusReportTest(PlainProjectCase):
         self.sprint("flow-sprint-1")
         commit_all(self.root)
         self.base_preference("x`y")
-        for branch, shown in (("a|b`<c>", "a|b'<c>"), ("a`c;d&e", "a'c;d&e")):
+        # Windows cannot store a ref holding `|`, `<` or `>`, so the real branch there keeps the backtick only.
+        hostile = ("a`b", "a'b") if os.name == "nt" else ("a|b`<c>", "a|b'<c>")
+        for branch, shown in (hostile, ("a`c;d&e", "a'c;d&e")):
             with self.subTest(branch):
-                if os.name == "nt" and set(branch) & set("|<>"):
-                    self.skipTest("Windows refuses |, < and > in a file name, so no ref file can hold them")
                 self.git("checkout", "-q", "-b", branch)
                 self.assertIn("on `{}`, not `x'y`:".format(shown), self.notes(self.report())[0])
+
+        # The full hostile name, on every OS.
+        self.assertEqual(backlog._code_cell("a|b`<c>"), "a|b'<c>")
+        with mock.patch.object(backlog, "_off_base", return_value=("a|b`<c>", "x`y")):
+            self.assertIn("on `a|b'<c>`, not `x'y`:", self.notes(self.report())[0])
 
     def test_no_branch_line_without_a_pending_sprint_or_a_resolved_base(self):
         self.sprint("flow-sprint-1", "~")
@@ -1594,6 +1599,10 @@ class StatusReportTest(PlainProjectCase):
         self.assertNotIn("After", "\n".join(section(out, "Can run in parallel")))
 
     def test_a_file_name_ending_in_a_newline_is_listed_but_never_suggested(self):
+        # The suggestion rule itself, on every OS, including those that cannot create such a file.
+        entry = {"number": 1, "counts": {"remaining": 1}}
+        self.assertTrue(backlog._startable(dict(entry, sprint="flow-sprint-1")))
+        self.assertFalse(backlog._startable(dict(entry, sprint="flow-sprint-1\n")))
         try:
             self.sprint("flow-sprint-1\n")
             result, out = backlog.status_report(self.root, now=T0)
@@ -2070,6 +2079,7 @@ class StatusLanguageTest(PlainProjectCase):
     def test_a_hostile_file_name_cannot_reach_the_fenced_command(self):
         self.sprint("flow-sprint-1")
         for name in ("```-sprint-1", "a b`x-sprint-1"):
+            self.assertFalse(backlog._startable({"sprint": name, "number": 1, "counts": {"remaining": 1}}), name)
             self.sprint(name)
         out = self.report()
         lines = out.splitlines()
@@ -2092,7 +2102,7 @@ class StatusProviderCliTest(BoundCase):
     def text(self, *args):
         code, out, err = self.run_cli("backlog", "status", *args, "--path", str(self.root))
         self.assertEqual(code, 0, err)
-        return out.replace("\r\n", "\n")  # a text-mode pipe ends lines with CRLF on Windows
+        return out.replace("\r\n", "\n")  # Windows text mode
 
     def test_every_provider_has_a_typed_command(self):
         self.assertEqual(set(TYPED_COMMANDS), set(providers.ALL_PROVIDERS))

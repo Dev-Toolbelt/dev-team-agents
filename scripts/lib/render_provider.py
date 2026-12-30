@@ -46,6 +46,7 @@ from textwrap import dedent
 _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
+from devteam import nocwd  # noqa: E402
 from devteam.model_availability import resolve_priority, warn as warn_model  # noqa: E402
 
 
@@ -1007,6 +1008,7 @@ def resolve_effort(tiers_lib, provider, tier, agent=None):
 
 # ─── main ─────────────────────────────────────────────────────────────
 def main():
+    nocwd.protect()  # a skill runs this directly, and it asks opencode and codex for their models
     ap = argparse.ArgumentParser()
     ap.add_argument("--provider", required=True, choices=VALID_PROVIDERS)
     ap.add_argument("--source-dir", required=True)

@@ -702,7 +702,29 @@ class AnswerExcerptTests(unittest.TestCase):
     def test_an_error_text_and_a_pre_run_check_pass_on_no_answer(self):
         self.assertNotIn("answer", headless.outcome(SENTINEL, SENTINEL, 1))
         self.assertNotIn("answer", headless.clarify_outcome(SENTINEL, "error", 1))
+        for valid in ("x\n<!-- clarify-result: clear -->", "x\n<!-- clarify-result: questions -->"):
+            self.assertNotIn("answer", headless.clarify_outcome(valid, None, 0))
         self.assertNotIn("answer", headless.outcome("  API Error:\n" + SENTINEL, "API Error: " + SENTINEL, 1))
+
+    def test_a_check_with_no_result_line_carries_the_answer_apart_from_the_message(self):
+        self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        token = "sk-ant-api03-" + "a1B2" * 12
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                text = "I cannot read it. token: {} {}".format(token, "word " * 500)
+                run, _ = _parse(provider, [json.dumps(FINAL_ANSWER_LINES[provider](text))], Path("."))
+                result = headless.clarify_outcome(run.final, run.error, 0)
+                self.assertEqual(sorted(result), ["answer", "message", "status"])
+                self.assertEqual(result["message"],
+                                 "The check failed: the session ended without saying whether it has questions.")
+                self.assertTrue(result["answer"].startswith("I cannot read it."))
+                self.assertNotIn(token, result["answer"])
+                self.assertLessEqual(len(result["answer"]), headless.ANSWER_MAX)
+
+    def test_both_contracts_end_a_session_that_cannot_read_what_it_needs(self):
+        for text in (headless.contract(), headless.clarify_contract()):
+            self.assertIn("cannot be read or run", text)
+            self.assertIn("never guess a path", text)
 
     def test_a_sign_in_failure_ends_on_the_resume_steps_with_no_answer(self):
         self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")
@@ -1848,6 +1870,340 @@ class WindowsLaunchTests(unittest.TestCase):
         self.assertIn(".cmd", result["message"])
         self.assertEqual(headless.headless_status("codex", "unsupported-launcher", platform="linux"),
                          (False, "does-not-start"))
+
+
+class HarnessReadCheckTests(unittest.TestCase):
+    """The second stage of the sandbox check: one core file read from inside the sandbox, with fakes."""
+
+    #: A folder name with what cmd.exe and argument quoting would trip over.
+    AWKWARD = "st ore & ^ %TEMP% (x), a=b;c !d!"
+    #: On which platform each provider's sandbox check reads the harness.
+    READS_ON = {"claude": None, "codex": "win32", "opencode": None}
+
+    def setUp(self):
+        self.base = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        headless._SANDBOX_PASSED.clear()
+        self.addCleanup(headless._SANDBOX_PASSED.clear)
+        self.real_spawn = headless._spawn_process
+        rule = _sandbox_rule(headless._load())
+        self.rule = dict(rule, read=dict(rule["read"], wait_seconds=20, retry_seconds=0.05))
+        self.seen, self.cwds, self.procs, self.activity, self.events = [], [], [], [], []
+
+    def _core(self, version="9.9.9", project="pro ject", store=AWKWARD):
+        core = Path(self.base) / store / "versions" / version
+        skill = core.joinpath("skills", *headless._HARNESS_FILE)
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text("---\nname: project-context\n---\n", encoding="utf-8")
+        root = Path(self.base) / project
+        (root / ".dev-team-agents").mkdir(parents=True, exist_ok=True)
+        link = root / ".dev-team-agents" / "skills"
+        headless.paths.make_dir_link(core / "skills", link)
+        # Removed before the tree is, so no cleanup walks through a junction.
+        self.addCleanup(self._unlink, link)
+        return root, core, skill
+
+    def _unlink(self, link):
+        if headless.paths.is_link(link):
+            headless.paths.remove_link(link)
+
+    def _check(self, root, codes=(0, 0), should_stop=lambda: False, platform="win32", checking=False, keep=None, **read):
+        """Run the check; each fake probe exits with the next of ``codes``, the last one repeating."""
+        rule = dict(self.rule, read=dict(self.rule["read"], **read))
+        codes = list(codes)
+
+        def spawn(argv, cwd, env):
+            self.events.append("spawn")
+            self.seen.append(argv)
+            self.cwds.append(cwd)
+            code = codes.pop(0) if len(codes) > 1 else codes[0]
+            proc = self.real_spawn([sys.executable, "-c", "raise SystemExit(%d)" % code], cwd, env)
+            self.procs.append(proc)
+            return proc
+        release = headless._release_job
+
+        def released(proc):
+            self.events.append("release")
+            release(proc)
+        with mock.patch.object(headless, "_release_job", released):
+            return headless._sandbox_ready({"sandbox_check": {"win": rule}}, [WIN_NODE, WIN_SCRIPT], dict(os.environ),
+                                           should_stop, platform, spawn=spawn, activity=self.activity.append,
+                                           project_root=str(root), checking=checking, keep=keep)
+
+    def test_a_readable_core_passes_and_the_read_is_sandboxed_from_the_temporary_folder(self):
+        root, _, skill = self._core()
+        self.assertIsNone(self._check(root))
+        self.assertEqual(len(self.seen), 2)
+        check, read = self.seen
+        end = check.index("--") + 1
+        self.assertEqual(read[:end], check[:end], "the same sandbox settings")
+        program, *arguments = read[end:]
+        self.assertTrue(program.endswith("\\System32\\fc.exe"), program)
+        self.assertEqual(arguments, ["/b", str(skill), str(skill)])
+        self.assertEqual(self.cwds[0], self.cwds[1])
+        self.assertNotIn(os.path.realpath(str(root)), os.path.realpath(self.cwds[1]))
+        self.assertFalse(os.path.exists(self.cwds[1]))
+
+    def test_an_unreadable_core_is_retried_until_the_bound_and_names_the_folder(self):
+        root, core, _ = self._core()
+        began = time.monotonic()
+        outcome = self._check(root, codes=(0, 2), wait_seconds=1.5)
+        self.assertLess(time.monotonic() - began, 12)
+        self.assertGreater(len(self.seen), 2)
+        self.assertEqual(sorted(outcome), ["message", "status"])
+        self.assertEqual(outcome["status"], "failed")
+        self.assertIn("cannot read the devteam harness", outcome["message"])
+        self.assertIn("Folder: %s\n" % core, outcome["message"])
+        message = outcome["message"]
+        self.assertIn("1. Run `devteam store access --repair`", message)
+        self.assertLess(message.index("store access --repair"), message.index("devteam bind --mode copy"))
+        self.assertNotIn("not set up", outcome["message"])
+        self.assertNotIn(SETUP_COMMAND, outcome["message"])
+        self.assertTrue(all(proc.poll() is not None for proc in self.procs))
+        self.assertEqual(headless._SANDBOX_PASSED, set(), "a failure is never kept")
+
+    def test_a_pre_run_check_is_not_told_to_rebind_the_project(self):
+        root, _, _ = self._core()
+        message = self._check(root, codes=(0, 2), checking=True, wait_seconds=0.2)["message"]
+        self.assertIn("The check cannot run", message)
+        self.assertIn("1. Run `devteam store access --repair`", message)
+        self.assertIn("devteam's data folder, which that does not cover", message)
+        self.assertIn("in a project whose folder the sandbox can read, without the check", message)
+        self.assertNotIn("--mode copy", message)
+
+    def test_a_read_that_succeeds_on_a_retry_passes_and_no_job_ends_before_that(self):
+        root, _, _ = self._core()
+        self.assertIsNone(self._check(root, codes=(0, 2, 2, 0)))
+        self.assertEqual(self.events, ["spawn"] * 4 + ["release"] * 4)
+        self.assertEqual(len([line for line in self.activity if "Waiting" in line]), 1)
+
+    def test_a_pass_keeps_the_probes_for_a_caller_that_asks_and_a_failure_never(self):
+        root, _, _ = self._core()
+        kept = []
+        self.assertIsNone(self._check(root, keep=kept))
+        self.assertEqual(self.events, ["spawn", "spawn"])
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(os.path.isdir(self.cwds[0]), "the folder stays while the probes are held")
+        with mock.patch.object(headless, "_release_job", wraps=headless._release_job) as release:
+            kept[0]()
+        self.assertEqual(release.call_args_list, [mock.call(proc) for proc in self.procs])
+        self.assertFalse(os.path.exists(self.cwds[0]))
+        headless._SANDBOX_PASSED.clear()
+        kept = []
+        self.assertEqual(self._check(root, codes=(0, 2), keep=kept, wait_seconds=0.2)["status"], "failed")
+        self.assertEqual(kept, [])
+        self.assertFalse(os.path.exists(self.cwds[-1]))
+
+    def test_the_probes_end_with_the_session_on_every_way_out(self):
+        root, _, _ = self._core()
+        table = headless._load()
+        release = headless._release_job
+        for way in ("ends", "stop", "no-start", "interrupted-start", "interrupted-session"):
+            headless._SANDBOX_PASSED.clear()
+            events, folders = [], []
+
+            def spawn(argv, cwd, env):
+                if "sandbox" in argv:
+                    folders.append(cwd)
+                    events.append("probe")
+                    return self.real_spawn([sys.executable, "-c", "pass"], cwd, env)
+                events.append("session" if os.path.isdir(folders[0]) else "session-without-folder")
+                if way == "no-start":
+                    raise OSError("no")
+                if way == "interrupted-start":
+                    raise KeyboardInterrupt
+                body = "import time; time.sleep(60)" if way == "stop" else "pass"
+                return self.real_spawn([sys.executable, "-c", body], cwd, env)
+
+            def released(proc):
+                events.append("release")
+                release(proc)
+
+            def should_stop():
+                if way == "interrupted-session" and "session" in events:
+                    raise KeyboardInterrupt
+                return way == "stop" and "session" in events
+
+            def run():
+                return headless.run_command("codex", "layout", [], str(root), lambda event: None, should_stop,
+                                            table=table, platform="win32", timeout=30)
+            with self.subTest(way=way), \
+                    mock.patch.object(headless.provider_binary, "resolve",
+                                      return_value=([WIN_NODE, WIN_SCRIPT], None)), \
+                    mock.patch.object(headless.detect, "probe_detail", return_value=(True, "v", None)), \
+                    mock.patch.object(headless, "_release_job", released), \
+                    mock.patch.object(headless, "_spawn_process", spawn):
+                if way.startswith("interrupted"):
+                    self.assertRaises(KeyboardInterrupt, run)
+                else:
+                    self.assertEqual(run()["status"], "failed")
+                self.assertEqual(events[:3], ["probe", "probe", "session"])
+                # Two probes, and the session's own job when it started.
+                self.assertEqual(events[3:], ["release"] * (2 if way in ("no-start", "interrupted-start") else 3))
+                self.assertFalse(os.path.exists(folders[0]))
+
+    def test_stop_ends_the_wait_promptly(self):
+        root, _, _ = self._core()
+        began = time.monotonic()
+        outcome = self._check(root, codes=(0, 2), should_stop=lambda: len(self.seen) >= 2, retry_seconds=15,
+                              wait_seconds=60)
+        self.assertEqual(outcome, {"status": "failed", "message": "stopped"})
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(len(self.seen), 2)
+
+    def test_real_copies_skip_the_read(self):
+        root = Path(self.base) / "copied"
+        (root / ".dev-team-agents" / "skills").mkdir(parents=True)
+        self.assertIsNone(self._check(root))
+        self.assertEqual(len(self.seen), 1)
+        self.assertNotIn("skipped", " ".join(self.activity))
+
+    def test_a_folder_with_no_core_skips_the_read_and_says_so(self):
+        root = Path(self.base) / "unbound"
+        root.mkdir()
+        self.assertIsNone(self._check(root))
+        self.assertEqual(len(self.seen), 1)
+        self.assertIn("skipped", self.activity[-1])
+
+    def test_a_link_that_leads_to_no_harness_ends_the_step(self):
+        root, _, skill = self._core()
+        skill.unlink()
+        outcome = self._check(root)
+        self.assertEqual(len(self.seen), 1)
+        self.assertIn("devteam sync", outcome["message"])
+
+    def test_a_broken_link_in_a_pre_run_check_names_no_step_and_no_resume(self):
+        root, _, skill = self._core()
+        skill.unlink()
+        message = self._check(root, checking=True)["message"]
+        self.assertIn("The check cannot run", message)
+        self.assertNotIn("The step cannot run", message)
+        self.assertNotIn(headless._AFTER_SIGNIN["resume"], message)
+        self.assertNotIn("devteam sync", message)
+
+    def test_a_pass_is_checked_again_for_another_core_version_or_location(self):
+        root, _, _ = self._core()
+        self._check(root)
+        self._check(root)
+        self.assertEqual(len(self.seen), 2, "kept for the same core")
+        for version, project, store in (("9.9.10", "newer", self.AWKWARD), ("9.9.9", "moved", "elsewhere")):
+            other, _, skill = self._core(version, project, store)
+            before = len(self.seen)
+            self._check(other)
+            self.assertEqual(len(self.seen), before + 2)
+            self.assertEqual(self.seen[-1][-1], str(skill))
+
+    def test_the_probe_outside_a_session_tells_the_three_answers_apart(self):
+        _, _, skill = self._core()
+        codex = headless._load()["providers"]["codex"]
+        rule = dict(self.rule, read=dict(self.rule["read"], wait_seconds=0.2, retry_seconds=1))
+        table = {"providers": {"codex": dict(codex, sandbox_check={"win": rule})}}
+        for codes, answer in (((0, 0), "readable"), ((0, 2), "unreadable"), ((1, 0), "not-setup")):
+            left, folders = list(codes), []
+
+            def spawn(argv, cwd, env):
+                folders.append(cwd)
+                code = left.pop(0) if len(left) > 1 else left[0]
+                return self.real_spawn([sys.executable, "-c", "raise SystemExit(%d)" % code], cwd, env)
+            with self.subTest(answer=answer):
+                self.assertEqual(headless.probe_core_read("codex", skill, "win32", table, spawn), answer)
+                self.assertFalse(os.path.exists(folders[0]))
+        with mock.patch.object(headless, "_launch_prefix", return_value=(None, "not found")):
+            self.assertEqual(headless.probe_core_read("codex", skill, "win32", table), "unavailable")
+        for fails_at in (1, 2):
+            calls = []
+
+            def cannot_start(argv, cwd, env):
+                calls.append(argv)
+                if len(calls) == fails_at:
+                    raise OSError("no")
+                return self.real_spawn([sys.executable, "-c", "pass"], cwd, env)
+            with self.subTest(cannot_start=fails_at):
+                self.assertEqual(headless.probe_core_read("codex", skill, "win32", table, cannot_start),
+                                 "unavailable")
+
+    def test_the_jobs_of_a_readable_probe_are_waited_for_within_the_bound(self):
+        held = [(mock.Mock(devteam_job=11), []), (mock.Mock(devteam_job=None), [])]
+        for counts, calls in (([2, 1, 0], 3), ([None], 1), ([0], 1)):
+            with self.subTest(counts=counts), \
+                    mock.patch.object(headless.plugins, "_job_active", side_effect=counts) as active:
+                headless._wait_for_jobs(held, 30)
+                self.assertEqual(active.call_count, calls)
+        began = time.monotonic()
+        with mock.patch.object(headless.plugins, "_job_active", return_value=1):
+            headless._wait_for_jobs(held, 0.3)
+        self.assertLess(time.monotonic() - began, 5)
+        two = [(mock.Mock(devteam_job=11), []), (mock.Mock(devteam_job=12), [])]
+        with mock.patch.object(headless.plugins, "_job_active", side_effect=[None, 1, None, 0]) as active:
+            headless._wait_for_jobs(two, 30)
+            self.assertEqual(active.call_count, 4)
+
+    @unittest.skipUnless(os.name == "nt", "Job Objects")
+    def test_the_job_of_a_running_process_is_counted(self):
+        proc = headless._spawn_process([sys.executable, "-c", "import time; time.sleep(60)"], None, dict(os.environ))
+        self.addCleanup(headless._release_job, proc)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stderr.close)
+        self.assertGreaterEqual(headless.plugins._job_active(proc.devteam_job), 1)
+        headless._terminate(proc)
+        headless._wait_for_jobs([(proc, [])], 10)
+        self.assertEqual(headless.plugins._job_active(proc.devteam_job), 0)
+
+    def test_the_probe_looks_for_the_tool_outside_every_enclosing_project(self):
+        project = Path(self.base) / "outer"
+        inner = project / "a" / "b"
+        inner.mkdir(parents=True)
+        (project / ".dev-team-agents").mkdir()
+        (project / ".dev-team-agents" / "project.json").write_text("{}", encoding="utf-8")
+        (project / "a" / ".git").mkdir()
+        around = headless._around(str(inner))
+        for folder in (project, project / "a", inner):
+            self.assertIn(str(folder), around)
+
+    def test_other_platforms_and_providers_read_nothing(self):
+        root, _, _ = self._core()
+        for platform in ("linux", "darwin"):
+            self.assertIsNone(self._check(root, platform=platform))
+        self.assertEqual(self.seen, [])
+        table = headless._load()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, self.READS_ON, "a provider without a case")
+                for platform in ("linux", "darwin", "win32"):
+                    rule = headless._on_platform(table["providers"][provider].get("sandbox_check"), platform)
+                    self.assertEqual(bool(rule and rule.get("read")), self.READS_ON[provider] == platform)
+
+    def test_an_unreadable_core_starts_no_session_in_a_step_or_a_check(self):
+        root, _, _ = self._core()
+        table = headless._load()
+        table["providers"]["codex"]["sandbox_check"]["win"] = dict(
+            self.rule, read=dict(self.rule["read"], wait_seconds=0.2, retry_seconds=1))
+        for mode in (None, headless.CLARIFY_MODE):
+            started = []
+
+            def spawn(argv, cwd, env):
+                started.append(argv)
+                code = 2 if any(part.endswith("fc.exe") for part in argv) else 0
+                return self.real_spawn([sys.executable, "-c", "raise SystemExit(%d)" % code], cwd, env)
+            with self.subTest(mode=mode), \
+                    mock.patch.object(headless.provider_binary, "resolve",
+                                      return_value=([WIN_NODE, WIN_SCRIPT], None)), \
+                    mock.patch.object(headless.detect, "probe_detail", return_value=(True, "v", None)), \
+                    mock.patch.object(headless, "_spawn_process", spawn):
+                result = headless.run_command("codex", "layout", [], str(root), lambda event: None,
+                                              lambda: False, table=table, platform="win32", timeout=30, mode=mode)
+                self.assertIn("cannot read the devteam harness", result["message"])
+                self.assertEqual(len(started), 2)
+                self.assertTrue(all("sandbox" in argv for argv in started))
+
+    @unittest.skipUnless(os.name == "nt", "fc.exe")
+    def test_the_read_program_takes_an_awkward_path_as_it_is(self):
+        root, _, _ = self._core()
+        self.assertIsNone(self._check(root))
+        read = self.seen[1][self.seen[1].index("--") + 1:]
+        self.assertEqual(subprocess.run(read, capture_output=True).returncode, 0)
+        missing = [part + ".missing" if part.endswith("SKILL.md") else part for part in read]
+        self.assertNotEqual(subprocess.run(missing, capture_output=True).returncode, 0)
 
 
 if __name__ == "__main__":

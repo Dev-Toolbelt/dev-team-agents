@@ -58,7 +58,9 @@ def _windows_pid_alive(pid):
 class Lock:
     """Context manager holding ``<name>.lock`` under the data store."""
 
-    def __init__(self, path, timeout=DEFAULT_TIMEOUT, stale_after=DEFAULT_STALE_AFTER):
+    def __init__(self, path, timeout=DEFAULT_TIMEOUT, stale_after=DEFAULT_STALE_AFTER, break_dead=False):
+        #: Also free, at any age, a lock whose recorded owner is a dead process of this host.
+        self.break_dead = break_dead
         self.path = Path(path)
         self.timeout = timeout
         self.stale_after = stale_after
@@ -110,6 +112,13 @@ class Lock:
                 return json.load(handle).get(name)
         except (OSError, ValueError):
             return None
+
+    def _owner_is_dead(self):
+        """True only for a recorded process of this host that is gone. Another host's lock and one
+        with no readable record are never dead: neither can be asked about."""
+        pid = self._owner_field("pid")
+        return (self._owner_field("host") == socket.gethostname() and type(pid) is int
+                and 0 < pid <= 2 ** 31 - 1 and not self._holder_is_alive())
 
     def holder_age(self):
         """Read-only: seconds since a live, real holder recorded itself, else ``None``.
@@ -168,20 +177,67 @@ class Lock:
         return {"pid": self._owner_field("pid"), "host": self._owner_field("host"), "path": str(self.path),
                 "age": self._owner_age()}
 
+    @staticmethod
+    def _identity(folder):
+        """What tells one taking of the lock from another: its owner record, else the folder's time."""
+        try:
+            return (folder / "owner.json").read_bytes()
+        except OSError:
+            try:
+                return os.stat(str(folder)).st_mtime_ns
+            except OSError:
+                return None
+
     def _break_if_stale(self):
+        judged = self._identity(self.path)  # read before judging: a lock that changes after is kept
         age = self._owner_age()
-        if age is None or age < self.stale_after:
+        if age is None or (age < self.stale_after and not (self.break_dead and self._owner_is_dead())):
             return False
         if self._holder_is_alive():
             return False
+        if judged is None or self._identity(self.path) != judged:
+            return False
+        # Another taker may have judged the same lock, removed it and taken a new one. Only a folder
+        # moved aside can be checked and deleted as one thing.
+        aside = self.path.with_name("{}.broken-{}".format(self.path.name, secrets.token_hex(8)))
         try:
-            if self._owner_file.exists():
-                self._owner_file.unlink()
-            self.path.rmdir()
+            os.rename(str(self.path), str(aside))
         except OSError:
             return False
+        if self._identity(aside) != judged:
+            self._restore(aside)
+            return False
+        self._delete(aside)
         self.stolen_from = age
         return True
+
+    def _restore(self, aside):
+        """Put back a lock that was moved aside and turned out not to be the one judged.
+
+        When a third taker has the path by now, the moved lock is dropped: its holder finds out from
+        the token (:meth:`check_still_held`, :attr:`lost`).
+        """
+        for _attempt in range(40):
+            if os.path.lexists(str(self.path)):
+                break
+            try:
+                os.rename(str(aside), str(self.path))
+                return
+            except PermissionError:
+                time.sleep(0.05)  # Windows: a reader has the owner file open
+            except OSError:
+                break
+        if os.path.lexists(str(self.path)):
+            self._delete(aside)
+
+    @staticmethod
+    def _delete(folder):
+        try:
+            if (folder / "owner.json").exists():
+                (folder / "owner.json").unlink()
+            folder.rmdir()
+        except OSError:
+            pass  # a leftover moved-aside folder is never read and blocks nothing
 
     def acquire(self):
         self._token = secrets.token_hex(16)
@@ -282,8 +338,8 @@ class Lock:
         return False
 
 
-def store_lock(name, timeout=DEFAULT_TIMEOUT):
+def store_lock(name, timeout=DEFAULT_TIMEOUT, break_dead=False):
     """Named lock under the data store's ``locks/`` directory."""
     from . import paths
 
-    return Lock(paths.locks_dir() / "{}.lock".format(name), timeout=timeout)
+    return Lock(paths.locks_dir() / "{}.lock".format(name), timeout=timeout, break_dead=break_dead)

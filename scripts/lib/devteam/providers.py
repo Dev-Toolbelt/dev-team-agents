@@ -192,13 +192,12 @@ def _installer_env():
 def _run_installer(script, version_dir, project_root, extra_args=None):
     if not script.is_file():
         raise EnvError("installer not found in the core version: {}".format(script))
-    bash = shells.bash_path()
+    bash = shells.bash_path(avoid=(project_root,))
     if bash is None:
         if shells.is_windows():
             raise EnvError(
                 "Git Bash is required to run {} but was not found".format(script.name),
-                hint="Looked for {}. Install Git for Windows (or put its cmd or bin folder on PATH) "
-                "and retry.".format(shells.GIT_BASH_SEARCH),
+                hint=shells.GIT_BASH_HINT,
             )
         raise EnvError(
             "bash is required to run {} but was not found on PATH".format(script.name),
@@ -252,20 +251,20 @@ def _run_installer(script, version_dir, project_root, extra_args=None):
 _PYTHON_NAMES = ("python3", "python", "py")
 
 
-def _tool_available(tool):
+def _tool_available(tool, avoid=()):
     if tool == "python3":
         return bool(sys.executable) or any(shutil.which(name) for name in _PYTHON_NAMES)
     if tool == "bash":
-        return shells.bash_path() is not None
+        return shells.bash_path(avoid=avoid) is not None
     return shutil.which(tool) is not None
 
 
-def require_tools(provider):
+def require_tools(provider, project_root=None):
     """Fail early with a readable message instead of deep inside a bash script."""
     needed = {"opencode": ("bash", "python3", "jq"), "codex": ("bash", "python3")}.get(
         provider, ()
     )
-    missing = [tool for tool in needed if not _tool_available(tool)]
+    missing = [tool for tool in needed if not _tool_available(tool, (project_root,))]
     if missing:
         raise EnvError(
             "provider {} needs {} on PATH".format(provider, ", ".join(missing)),
@@ -306,7 +305,7 @@ def _install_delegated(provider, version_dir, project_root, owned):
     ``devteam`` keeps the bookkeeping, so it writes no ledger of its own into the
     project.
     """
-    require_tools(provider)
+    require_tools(provider, project_root)
     script = Path(version_dir) / "scripts" / DELEGATED_INSTALLERS[provider]
     handle, owned_file = tempfile.mkstemp(prefix="devteam-owned-", suffix=".txt")
     try:

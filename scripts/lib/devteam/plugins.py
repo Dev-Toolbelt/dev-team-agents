@@ -683,11 +683,14 @@ def requirements(plugin):
     return results
 
 
-def _interpreter(runtime):
+def _interpreter(runtime, project_root):
     if runtime == "python3":
         return sys.executable or shutil.which("python3") or "python3"
     # Never a bare `bash` on Windows: that is WSL's launcher, whose children a kill does not reach.
-    return shells.bash_path() or "bash"
+    bash = shells.bash_path(avoid=(project_root,))
+    if bash is None and shells.is_windows():
+        raise EnvError("Git Bash is required to run a plugin script but was not found", hint=shells.GIT_BASH_HINT)
+    return bash or "bash"
 
 
 def _script_path(plugin, rel):
@@ -771,6 +774,29 @@ def _windows_job(proc):
             kernel32.CloseHandle(wintypes.HANDLE(job))
             return None
         return job
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None
+
+
+def _job_active(job):
+    """How many processes of the Job Object ``job`` are running, None when it cannot be queried."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Accounting(ctypes.Structure):
+            # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+            _fields_ = [("times", ctypes.c_int64 * 4), ("faults", wintypes.DWORD), ("total", wintypes.DWORD),
+                        ("active", wintypes.DWORD), ("terminated", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel32.QueryInformationJobObject
+        query.restype = wintypes.BOOL
+        query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        found = Accounting()
+        if not query(job, 1, ctypes.byref(found), ctypes.sizeof(found), None):
+            return None
+        return found.active
     except (OSError, AttributeError, ValueError, TypeError):
         return None
 
@@ -965,7 +991,7 @@ def _execute(ctx, plugin, action, config):
     output_kind = action["output"]
     started = time.monotonic()
     code, out, err, timed_out = _spawn(
-        [_interpreter(action["runtime"]), str(script)],
+        [_interpreter(action["runtime"], ctx.root), str(script)],
         ctx.root,
         _env(ctx, plugin, config),
         timeout,
@@ -1009,10 +1035,11 @@ def _read_status(ctx, plugin, config):
         return None
     try:
         script = _script_path(plugin, status["script"])
+        interpreter = _interpreter(status["runtime"], ctx.root)
     except EnvError:
         return None
     code, out, _err, timed_out = _spawn(
-        [_interpreter(status["runtime"]), str(script)],
+        [interpreter, str(script)],
         ctx.root,
         _env(ctx, plugin, config),
         status.get("timeout_seconds", DEFAULT_STATUS_TIMEOUT),

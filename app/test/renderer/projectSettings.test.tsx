@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import type { OperationResult, PreferenceChange, PreferenceUpdateReport } from '../../src/shared/api.js';
 import { DEFAULT_NAVIGATION_STATE } from '../../src/shared/navigationState.js';
-import { projectTab, renderProject, Shell, sectionButton } from './projectShell.js';
+import { projectTab, projectTabButton, renderProject, Shell, sectionButton } from './projectShell.js';
 import { deferred, environment, fakeBridge, installBridge, ok, project, projectPreferences } from './support.js';
 
 afterEach(() => {
@@ -27,7 +27,7 @@ function renderSettings(overrides: Parameters<typeof fakeBridge>[0] = {}, env = 
   const { bridge } = renderProject({ section: 'preferences', overrides, environment: env });
   const setActive = (next: boolean) =>
     act(() => {
-      (next ? projectTab()! : screen.getByRole('tab', { name: 'All projects' })).click();
+      (next ? projectTabButton() : screen.getByRole('tab', { name: 'All projects' })).click();
     });
   return { bridge, setActive };
 }

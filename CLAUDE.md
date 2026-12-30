@@ -236,6 +236,10 @@ Any point where work is about to leave the session's context is a finalization s
 
 When the user corrects the same agent behavior **2 or more times in the same session**, state the pattern in one sentence, check for an existing `preferences.json` field, and ask via `AskUserQuestion` before persisting anything. **Never write `preferences.json` without that confirmation.** Steps: [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
+### Codex Autopilot verification
+
+For changes to Autopilot consent, test prompt submission, the asynchronous question acknowledgment and the shell claim together. Follow `skills/shared/autopilot/SKILL.md` § Codex Desktop for local recovery. Report dispatcher tests and live Desktop checkpoints separately.
+
 ### Stop Hook (Automated Enforcement)
 
 `install.sh` registers `scripts/hooks/stop.sh` as the `Stop` dispatcher, which runs every sub-script in `scripts/hooks/stop/`. Conventions: [`CLAUDE-md/hooks.md`](CLAUDE-md/hooks.md).
@@ -256,7 +260,7 @@ When making a git commit for any task:
 
 ## Push & CI Monitoring Rule
 
-Before any push or merge the user asks for, run the Dirty-Tree Pre-flight (`skills/shared/git-workflow/SKILL.md`). When the user explicitly asks to push and `gh` is configured, load `skills/shared/github-actions/SKILL.md`. If the repo has workflow files, ask first via `AskUserQuestion` whether to watch CI and auto-fix. The fix loop is capped at **3** diagnose → fix → re-push attempts. **Never disable or skip a workflow, and never weaken a test to force green.** Full procedure: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md).
+Before any push or merge the user asks for, run the Dirty-Tree Pre-flight (`skills/shared/git-workflow/SKILL.md`). When the user explicitly asks to push and `gh` is configured, load `skills/shared/github-actions/SKILL.md`. If the repo has workflow files, ask first via `AskUserQuestion` whether to watch CI and auto-fix. The fix loop is capped at **3** diagnose → fix → re-push attempts. **Never disable or skip a workflow, and never weaken a test to force green.** Full procedure, and the local macOS gate that runs before a push to `main` or a release tag: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md).
 
 ---
 

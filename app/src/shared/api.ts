@@ -2383,8 +2383,11 @@ export interface DevteamBridge {
   readonly saveToolResults: (projectPath: string, workflow: string) => Promise<WorkflowSaveAnswer>;
   /** Reveals a run folder `toolStart` answered with in the file manager. */
   readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
-  /** Continues the folder's last run at the first step that is not done. */
-  readonly workflowResume: (projectPath: string, workflow?: string) => Promise<WorkflowStartAnswer>;
+  /**
+   * Continues the folder's last run at the first step that is not done. With `runId`, the run the user
+   * picked: refused when a newer run has replaced it as the folder's last one.
+   */
+  readonly workflowResume: (projectPath: string, workflow?: string, runId?: string) => Promise<WorkflowStartAnswer>;
   /**
    * Closes the run's stream after writing `cancel`; the CLI ends it as `stdin-closed`. On a run paused on an approval it
    * releases the project instead, so the next queued run starts. A no-op otherwise.
@@ -3230,7 +3233,8 @@ export type ToolClarifyRequest = Omit<ToolRequest, 'label' | 'queueIfBusy'> & {
 export type ToolClarifyOutcome =
   | { readonly status: 'clear'; readonly round: number }
   | { readonly status: 'questions' | 'cap-reached'; readonly round: number; readonly questions: readonly ToolClarifyQuestion[] }
-  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null }
+  /** `answer` is the session's own explanation: untrusted, bounded, one line, shown as text. */
+  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string }
   | { readonly status: 'cancelled' };
 
 /** The latest line of work a running check reported; the CLI's own text, shown as text. */
@@ -3491,6 +3495,8 @@ export interface WorkflowRunRecord {
   readonly steps: readonly WorkflowRecordStep[];
   /** Whether `workflow run --resume` continues this run: not finished, or recorded by an older version of the workflow. */
   readonly resumable: boolean;
+  /** Set when the CLI sent no `resumable` (an older one): `resumable` is then `false` without meaning it. */
+  readonly resumableUnreported?: true;
   /** ADR-0094. `label` and `origin` are `null` / absent from a record written before them. */
   readonly label?: string | null;
   readonly origin?: WorkflowOrigin;

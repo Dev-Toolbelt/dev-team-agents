@@ -4,7 +4,11 @@
 
 **Status of the tests:** none of the tests below has been run. The findings come from reading the code; nothing was executed on Windows.
 
-**Conclusion:** the local code is not ready for a Windows release. Two likely defects (D1, D2) should be fixed first, and CI does not cover the environment catalog, most Docker commands or the hooks on Windows.
+**Update (2026-12-26):** D1 and D2 are fixed in code on branch `fix/windows-bash-and-titles`, pending a check on a real Windows machine.
+
+**Update (2026-12-27):** D6 (a planted `git.exe` or `bash.exe` in the project, see ADR-0026 amendment 2026-12-27) is fixed in code on branch `fix/windows-planted-executables`, pending a check on a real Windows machine. The manual test is row 8a below.
+
+**Conclusion:** the local code is not ready for a Windows release. Its two likely defects (D1, D2) are fixed in code and still need a real Windows check, and CI does not cover the environment catalog, most Docker commands or the hooks on Windows.
 
 ## What was compared
 
@@ -17,15 +21,16 @@ Two branches were outside `main` when the analysis ran, and their items name the
 
 ## Likely defects
 
-D1 and D2 were read twice, independently. D3, D4 and D5 come from a single read and stay unconfirmed.
+D1 and D2 were read twice, independently; their text and line numbers below are the original finding, before the fix. D3, D4 and D5 come from a single read and stay unconfirmed.
 
 | # | Problem | Where | Origin |
 |---|---|---|---|
-| D1 | The opencode plugin starts plain `bash`. On Windows that can be the WSL launcher, or nothing. The error returns code 0, so hooks and guards are silently off. | `opencode/plugin/dev-team-agents.ts:249`, `:325` | Production and main |
-| D2 | The sprint-fork snippet reads UTF-8 JSON with the default Windows encoding, so accented titles break. It also calls `python3`, a name the embedded Python does not provide. | `skills/shared/sprint-orchestration/references/fork-providers.md:38` | Main |
+| D1 | **Fixed in code, unchecked on Windows.** Original finding: the opencode plugin starts plain `bash`. On Windows that can be the WSL launcher, or nothing. The error returns code 0, so hooks and guards are silently off. | `opencode/plugin/dev-team-agents.ts:249`, `:325` | Production and main |
+| D2 | **Fixed in code, unchecked on Windows.** Original finding: the sprint-fork snippet reads UTF-8 JSON with the default Windows encoding, so accented titles break. It also calls `python3`, a name the embedded Python does not provide. | `skills/shared/sprint-orchestration/references/fork-providers.md:38` | Main |
 | D3 | The autopilot guard does not cover a `PowerShell` tool, nor `Set-Content`, `Out-File` or `Remove-Item`. It also drops backslashes from paths. | `scripts/lib/autopilot_guard.py:215`, `:367`, `:437` | Main; the shell-tool gap is also in production |
 | D4 | Claude ask rules and the hook matcher cover `Bash` only. Whether Claude Code offers a PowerShell tool by default was not verified. | `scripts/lib/devteam/permissions.py:113`, `scripts/install.sh:746` | Production |
 | D5 | Codex skill links are recognised only with forward slashes, so a `C:\...\.codex\skills\...` link would not activate autopilot. The plain command would. The link format Codex uses on Windows is unverified. | `scripts/lib/devteam/autopilot.py`, `_codex_mention` | `codex/autopilot-local` |
+| D6 | **Fixed in code, unchecked on Windows.** A `git.exe` or `bash.exe` shipped in a cloned project's folder could run, because Windows searches the current folder before PATH. The CLI, its installers and the opencode plugin now set `NoDefaultCurrentDirectoryInExePath` for their own processes, filter the project out of their PATH search, and start git by absolute path. | `scripts/lib/devteam/nocwd.py`, `scripts/lib/python.sh`, `scripts/lib/devteam/shells.py`, `opencode/plugin/dev-team-agents.ts` | Main |
 
 ## Automated coverage on Windows
 
@@ -59,12 +64,13 @@ Use a VM snapshot or a spare Windows user, with an accent or a space in the user
 |---|---|---|---|---|
 | 1 | Windows CI | Open a draft PR and read the Windows skip list | Green, with every skip understood | Main |
 | 2 | Upgrade from 2.60.1 | Install production, bind one project per provider, run the new wizard, then `devteam version`, `devteam store list`, `devteam doctor` | New version active; projects, preferences, memory and credentials intact | Production and main |
-| 3 | opencode hooks (D1) | Run `where.exe bash`. Start opencode from PowerShell, then from Git Bash, on 1.18.29+ and 2.3.0+; send a prompt and make an edit | Hooks run in both. PowerShell is expected to fail until D1 is fixed | Production and main |
+| 3 | opencode hooks (D1) | Run `where.exe bash`. Start opencode from PowerShell, then from Git Bash, on 1.18.29+ and 2.3.0+; send a prompt and make an edit | Hooks run in both, under Git Bash. With Git for Windows removed: nothing is blocked, and the agent says once that hooks and guards are off and that Git for Windows fixes it; 1.x also shows a toast, and the warning is logged (2.x: the server's stderr) | Production and main |
 | 4 | Remembered approval, per provider | Run `/devteam:up` three times; on the second choose "Run and remember on this machine". Check `devteam environment show --path . --action start --json` | The third run does not ask | Main |
 | 5 | Approval expiry | Change only the README line endings; then edit the compose file; then run `devteam environment forget --path .` | Line endings keep the approval; the compose edit and `forget` end it | Main |
 | 6 | Docker Desktop | `devteam docker status --path . --json`; preview `devteam docker up --path . --json`; run `devteam docker up --apply --path . --project <name> --expect <digest>` in two terminals at once; then `devteam docker down --path . --project <name>` | Stack attributed to the checkout; the second start gets `up_in_progress`; volumes stay | Main |
 | 7 | Cleanup and `/devteam:teardown` | In a disposable repository, use a merged worktree idle for over 7 days: once free, once held open by a terminal or editor | Removed when free; a clear failure and no half-deleted folder when held | Main |
 | 8 | Isolated worktree stack | Set `worktree_docker_isolate` to `true` and keep the main stack running with published ports. Create a worktree through a devteam task, then finalize it | Both stacks run with no port conflict; finalizing removes only the worktree's containers and keeps volumes unless the user agrees to remove them | `infra/shared-worktree-services` |
+| 8a | Planted executables (D6) | In a disposable clone, copy any program (for example `where.exe`) to `git.exe` and `bash.exe` in the repository root. From that folder run `devteam doctor --path .`, then start opencode from PowerShell, send a prompt and make an edit. | The copies never run: a planted program's output (a list of file names, not `git version`) does not appear in `devteam doctor`, and the plugin's hooks still run under the real Git Bash. `test_windows_planted_executables` must pass in the `windows-latest` Python shards of `ci.yml` | Main |
 
 Repeat test 8 with a repository under an accented path, a relative bind mount such as `./src` (not to be reported as outside the worktree), a Docker socket mount (to be blocked) and `exec <service> /some/path` (Git Bash may rewrite that path).
 
@@ -75,7 +81,7 @@ Repeat test 8 with a repository under an accented path, a relative bind mount su
 | 9 | `devteam process list --json` and `devteam temp list --json` | Exit 0, `available: false`, `unsupported_platform` | Main |
 | 10 | `devteam docker status --volumes`; `devteam docker down --project <name> --volumes --expect <digest>`; separately, `--if-idle` on a running stack | Only the listed volumes are removed; the running stack gives `stack_not_idle` | Main |
 | 11 | Closing message and pt-BR replies, in the main checkout and in a worktree, on all three providers | Correct format and accents, no noticeable delay | Main |
-| 12 | Attended `/devteam:sprint` with two sprints, one titled with "Í" and "—" (D2) | Correct titles on Claude Code and opencode; Codex CLI offers the fallback | Main |
+| 12 | Attended `/devteam:sprint` with two sprints, one titled with "Í" and "—" (D2) | Exact titles, accents and dash included, with no trailing carriage return, on Claude Code and opencode, also where only `py -3` or `python` works; Codex CLI offers the fallback | Main |
 | 13 | Ask the agent to overwrite and delete a dummy `environment-approvals.json` through PowerShell, with and without autopilot (D3, D4) | Refused or asked about, as with Bash. May fail | Production and main |
 | 14 | Bind with Developer Mode off, then on; then `devteam unbind` | Links or copies work; unbind leaves the user's files | Production |
 | 15 | Let a short autopilot run expire on each provider | One report, one question, no loop | Main |
@@ -116,6 +122,6 @@ Repeat test 8 with a repository under an accented path, a relative bind mount su
 
 ## Recommended order
 
-1. Fix D1 and D2, and check which link format Codex uses on Windows (D5).
+1. Check which link format Codex uses on Windows (D5). D1 and D2 are fixed in code and are proven by tests 3 and 12.
 2. Make the Docker test fixture run on Windows, which closes the largest coverage gap.
 3. Run CI, then the P0 list on one x64 machine.

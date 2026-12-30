@@ -38,7 +38,7 @@ import time
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
-from . import paths, prefs, project, registry, tasks, versions
+from . import nocwd, paths, prefs, project, registry, tasks, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .lock import Lock
 
@@ -143,7 +143,7 @@ def _kill_group(proc):
 
 def _child_env(args, env):
     """The process environment overlaid with ``env`` (``None`` removes a key); a compose call never removes orphans."""
-    child_env = dict(os.environ)
+    child_env = nocwd.user_env()
     for key, value in (env or {}).items():
         if value is None:
             child_env.pop(key, None)

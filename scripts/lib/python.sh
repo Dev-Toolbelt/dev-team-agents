@@ -16,6 +16,18 @@
 # The result is cached in DTA_PYTHON / DTA_PYTHON_FLAG (exported), so children skip
 # the probe. Bash 3.2 compatible.
 
+# Windows: CreateProcess looks in the current folder (the project) before PATH unless this variable
+# exists, so a native child (python) could run a planted git.exe. The marker says it is ours:
+# devteam/nocwd.py takes both out for a command of the user's. No process is started to decide.
+case "${DEVTEAM_PLATFORM:-${OSTYPE:-}}" in
+    win*|msys*|cygwin*)
+        # Python upper-cases names on Windows, so the user's own may arrive that way.
+        if [ -z "${NoDefaultCurrentDirectoryInExePath+set}${NODEFAULTCURRENTDIRECTORYINEXEPATH+set}" ]; then
+            export NoDefaultCurrentDirectoryInExePath=1 DEVTEAM_SET_NOCWD=1
+        fi
+        ;;
+esac
+
 [ -n "${_DTA_PYTHON_SH:-}" ] && return 0
 _DTA_PYTHON_SH=1
 

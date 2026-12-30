@@ -5,14 +5,21 @@ ships ``System32\\bash.exe``, the WSL launcher, which runs the script inside a L
 distribution (or prints that none is installed) rather than in Git Bash, and whose children a
 ``taskkill /T`` of the launcher does not reach. The Microsoft Store alias under
 ``WindowsApps`` is the same kind of stub. So on Windows only an absolute Git Bash is used.
+
+PATH is walked here, not by ``shutil.which``, which on Windows may look in the current folder first
+and stops at one hit: a ``bash.exe`` or ``git.exe`` shipped by a cloned project must be neither run
+nor allowed to hide the real one behind it. The filter is ``provider_binary``'s.
 """
 
 from __future__ import annotations
 
 import ntpath
 import os
+import posixpath
 import shutil
 import sys
+
+from . import provider_binary
 
 _WSL_STUBS = ("\\windows\\system32\\", "\\windowsapps\\")
 _GIT_BASH_DEFAULTS = (
@@ -43,14 +50,13 @@ def _is_wsl_stub(path):
 _GIT_EXE_DIRS = (("cmd",), ("bin",), ("mingw64", "bin"), ("mingw32", "bin"))
 
 
-def _bash_beside_git(which, isfile):
-    """``<root>\\bin\\bash.exe`` for the Git for Windows whose ``git.exe`` is on PATH, or None.
+def _bash_beside_git(git, isfile):
+    """``<root>\\bin\\bash.exe`` of the Git for Windows that ``git`` belongs to, or None.
 
     Any ``git.exe`` in one of these layouts qualifies, so a ``bash.exe`` beside a Cygwin or MSYS2
     ``git`` in a ``bin`` folder is taken too; both run the installers as Git Bash does.
     """
-    git = which("git")
-    if not git or not _is_absolute(git) or _is_wsl_stub(git):
+    if not _is_absolute(git) or _is_wsl_stub(git):
         return None
     folder = ntpath.dirname(git)
     for parts in _GIT_EXE_DIRS:
@@ -62,16 +68,55 @@ def _bash_beside_git(which, isfile):
                 break
             root = ntpath.dirname(root)
         if matched and root:
-            candidate = ntpath.join(root, "bin", "bash.exe")
+            join = posixpath.join if root.startswith("/") else ntpath.join
+            candidate = join(root, "bin", "bash.exe")
             if isfile(candidate) and not _is_wsl_stub(candidate):
                 return candidate
     return None
 
 
+def _repositories_of(folder):
+    """Every folder at or above ``folder`` that holds a ``.git`` entry: a nested clone's outer one too."""
+    current = os.path.abspath(folder)
+    while True:
+        if os.path.exists(os.path.join(current, ".git")):
+            yield current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return
+        current = parent
+
+
+def avoided_folders(avoid):
+    """``avoid`` plus every repository around each of its folders: what a lookup for a project stays out of."""
+    folders = [str(folder) for folder in avoid if folder]
+    return folders + [root for folder in folders for root in _repositories_of(folder)]
+
+
+def _path_search(which, environ, avoid, platform, cwd, fs, home):
+    """``(hits, blocked)`` as ``provider_binary.exe_search``; a ``which`` seam gives one hit, unfiltered."""
+    if which is not None:
+        def hits(name):
+            found = which(name)
+            if found:
+                yield found
+
+        return hits, lambda path: False
+    folders = avoided_folders(avoid)
+    # An MSYS or Cygwin Python sees a ``:``-separated PATH of ``/c/...`` entries.
+    win = not (platform or sys.platform).startswith(("msys", "cygwin"))
+    return provider_binary.exe_search(environ, folders, win, cwd, fs, home)
+
+
 #: Where `find_git_bash` looks, for an error message that says so.
 GIT_BASH_SEARCH = (
     "bash on PATH (not WSL's launcher), bin\\bash.exe beside the git.exe on PATH, and "
-    "Git\\bin\\bash.exe under %ProgramFiles%, %ProgramFiles(x86)%, %ProgramW6432% and %LOCALAPPDATA%\\Programs"
+    "Git\\bin\\bash.exe under %ProgramFiles%, %ProgramFiles(x86)%, %ProgramW6432% and %LOCALAPPDATA%\\Programs; "
+    "PATH entries in the current folder or the project are skipped"
+)
+#: The hint of every "Git Bash is required" error.
+GIT_BASH_HINT = "Looked for {}. Install Git for Windows (or put its cmd or bin folder on PATH) and retry.".format(
+    GIT_BASH_SEARCH
 )
 
 
@@ -86,22 +131,36 @@ def _wrapper_of(bash, isfile):
     names = (ntpath.basename(bash), ntpath.basename(folder), ntpath.basename(usr))
     if tuple(n.lower() for n in names) != ("bash.exe", "bin", "usr"):
         return bash
-    candidate = ntpath.join(ntpath.dirname(usr), "bin", "bash.exe")
+    root = ntpath.dirname(usr)
+    join = posixpath.join if root.startswith("/") else ntpath.join
+    candidate = join(root, "bin", "bash.exe")
     return candidate if isfile(candidate) else bash
 
 
-def find_git_bash(which=None, environ=None, isfile=os.path.isfile):
-    """An absolute Git Bash, or None. Never WSL's launcher or the Store alias."""
-    which = shutil.which if which is None else which
+def find_git_bash(which=None, environ=None, isfile=os.path.isfile, avoid=(), platform=None, cwd=None,
+                  fs=None, home=None):
+    """An absolute Git Bash, or None. Never WSL's launcher or the Store alias.
+
+    ``avoid`` holds the project folder(s): nothing on PATH inside them, or inside their repository,
+    is used. A folder that contains the home folder is not filtered, and the default install folders
+    never are. ``which``, ``platform``, ``cwd``, ``fs`` and ``home`` are test seams.
+
+    ``findGitBash`` in ``opencode/plugin/dev-team-agents.ts`` ports this; ``tests/fixtures/git_bash_resolution.json`` pins both.
+    """
     environ = os.environ if environ is None else environ
-    # Absolute only, at every step: `shutil.which` on Windows also searches the current
-    # folder, and a relative result would run a `bash.exe` a cloned project ships.
-    found = which("bash")
-    if found and _is_absolute(found) and not _is_wsl_stub(found):
-        return _wrapper_of(found, isfile)
-    beside_git = _bash_beside_git(which, isfile)
-    if beside_git:
-        return beside_git
+    hits, blocked = _path_search(which, environ, avoid, platform, cwd, fs, home)
+
+    def is_usable_wrapper(path):
+        return isfile(path) and not blocked(path)
+
+    for found in hits("bash"):
+        # A ``.bat`` or ``.cmd`` (only a ``which`` seam can give one) cannot be started without a shell.
+        if _is_absolute(found) and not _is_wsl_stub(found) and not found.lower().endswith((".bat", ".cmd")):
+            return _wrapper_of(found, is_usable_wrapper)
+    for git in hits("git"):
+        beside_git = _bash_beside_git(git, isfile)
+        if beside_git and not blocked(beside_git):
+            return beside_git
     for parts in _GIT_BASH_DEFAULTS:
         base = environ.get(parts[0])
         if base:
@@ -111,10 +170,10 @@ def find_git_bash(which=None, environ=None, isfile=os.path.isfile):
     return None
 
 
-def bash_path(windows=None, which=None, environ=None, isfile=os.path.isfile):
-    """The ``bash`` to run a script with, or None when there is none to use."""
-    which = shutil.which if which is None else which
+def bash_path(windows=None, which=None, environ=None, isfile=os.path.isfile, avoid=(), **seams):
+    """The ``bash`` to run a script with, or None when there is none to use (``avoid``: Windows only)."""
     windows = is_windows() if windows is None else windows
     if not windows:
+        which = shutil.which if which is None else which
         return which("bash")
-    return find_git_bash(which=which, environ=environ, isfile=isfile)
+    return find_git_bash(which=which, environ=environ, isfile=isfile, avoid=avoid, **seams)

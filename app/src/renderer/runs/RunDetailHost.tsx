@@ -101,7 +101,7 @@ export function RunDetailHost({ target }: { target: RunDetailTarget }) {
       onBack={back}
       onResumed={(next) => runs.adoptRun(next)}
       onRunAgain={ref.runId === '' ? undefined : () => void runs.runAgain(ref)}
-      onResume={() => void runs.resumeRun(snapshot.projectPath, snapshot.workflow ?? undefined)}
+      onResume={() => void runs.resumeRun(snapshot.projectPath, snapshot.workflow ?? undefined, ref.runId === '' ? undefined : ref.runId)}
       onOpenProject={(id) => runs.openProject(id)}
       onOpenLibrary={(id) => runs.openLibrary(id, ref.runId === '' ? null : ref.runId)}
     />

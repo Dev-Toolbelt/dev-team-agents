@@ -2,7 +2,7 @@
 /** A tool's pre-run check on the intake screen: when it runs, what Start does after it, and what the run is handed (ADR-0120, S22 to S30). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,8 +11,6 @@ import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import type { ToolClarifyOutcome, ToolClarifyQuestion, ToolClarifyRequest, ToolRequest, WorkflowDefinition, WorkflowOptionDefinition, WorkflowQueueEntry, WorkflowStartAnswer, WorkflowPreflight, WorkflowRunAgainAnswer } from "../../src/shared/api.js";
 import { detectReport, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
 import { render } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();
@@ -367,7 +365,7 @@ describe("a check that does not finish well", () => {
 
     // Assert
     const section = await screen.findByRole("region", { name: "Tool questions" });
-    expect(within(section).getByText("You are not signed in")).toBeInTheDocument();
+    expect(within(within(section).getByRole("group", { name: "What needs attention in this section" })).getByText("You are not signed in")).toBeInTheDocument();
     expect(within(section).getByText("claude login")).toBeInTheDocument();
     expect(start()).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Run without checking" }));
@@ -381,7 +379,7 @@ describe("a check that does not finish well", () => {
     const { user, bridge, start } = await open({ clarify: (call) => (call === 1 ? Promise.reject(new Error("bridge down")) : Promise.resolve(asked(1))) });
     await user.click(start());
     const section = await screen.findByRole("region", { name: "Tool questions" });
-    expect(await within(section).findByText(/bridge down/)).toBeInTheDocument();
+    expect(within(await within(section).findByRole("group", { name: "What needs attention in this section" })).getByText(/bridge down/)).toBeInTheDocument();
 
     // Act
     await user.click(within(section).getByRole("button", { name: "Check again" }));

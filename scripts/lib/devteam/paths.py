@@ -96,6 +96,11 @@ def data_dir():
     override = devteam_home()
     if override:
         return override / "data"
+    return default_data_dir()
+
+
+def default_data_dir():
+    """Where the data store is without ``$DEVTEAM_HOME``: what a command that changes access must stay out of."""
     key = platform_key()
     if key == "darwin":
         return _home() / "Library" / "Application Support" / APP_NAME / "data"

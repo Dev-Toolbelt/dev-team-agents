@@ -397,6 +397,7 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     answers: recordedAnswers(raw['answers']),
     steps,
     resumable: raw['resumable'] === true,
+    ...(typeof raw['resumable'] === 'boolean' ? {} : { resumableUnreported: true as const }),
     ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : raw['label'] === null ? { label: null } : {}),
     ...(oneOf(ORIGINS, raw['origin']) !== null ? { origin: oneOf(ORIGINS, raw['origin']) as WorkflowOrigin } : {}),
     ...(stopCause(raw['stop_cause']) !== undefined ? { stop_cause: stopCause(raw['stop_cause']) as WorkflowStopCause | null } : {}),
@@ -1198,12 +1199,25 @@ export type ClarifyEvent =
       readonly questions: readonly ToolClarifyQuestion[];
       readonly message: string | null;
       readonly signin: string | null;
+      /** The session's own explanation of a failure. Absent when the CLI sent none. */
+      readonly answer?: string;
     };
 
 const CLARIFY_STATUSES = ['clear', 'questions', 'cap-reached', 'failed', 'stdin-closed'] as const;
 const MAX_CLARIFY_QUESTIONS = 30;
 /** A sign-in command is shown to be copied: one line of printable characters. */
 const SIGNIN_COMMAND = /^[\x20-\x7e]{1,200}$/;
+/** The CLI bounds `answer` too; the app does not rely on it. Counted in code points, as the CLI counts. */
+const MAX_CLARIFY_EXPLANATION = 1000;
+
+/** `answer` as one bounded line of plain text, or nothing. Never a reason to refuse the event it came in. */
+function clarifyExplanation(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  // Twice the cap in UTF-16 units covers the cap in code points without walking an unbounded string.
+  const points = Array.from(raw.slice(0, 2 * MAX_CLARIFY_EXPLANATION + 2).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim());
+  if (points.length === 0) return undefined;
+  return points.length <= MAX_CLARIFY_EXPLANATION ? points.join('') : points.slice(0, MAX_CLARIFY_EXPLANATION - 1).join('') + '…';
+}
 
 /**
  * One line of the check's stream. `null` for an `event` kind this build does not know, or a problem for a known kind with a
@@ -1245,7 +1259,8 @@ export function parseClarifyEvent(raw: Record<string, unknown>): ClarifyEvent | 
         questions.push({ n, id: questionId, step, text: questionText, recommended: typeof recommended === 'string' ? recommended : null });
       }
       const signin = typeof raw['signin'] === 'string' && SIGNIN_COMMAND.test(raw['signin']) ? raw['signin'] : null;
-      return { event: 'clarify-end', status, round, questions, message: streamRefusal({ error: raw['message'] }), signin };
+      const answer = clarifyExplanation(raw['answer']);
+      return { event: 'clarify-end', status, round, questions, message: streamRefusal({ error: raw['message'] }), signin, ...(answer !== undefined ? { answer } : {}) };
     }
     default:
       return null;

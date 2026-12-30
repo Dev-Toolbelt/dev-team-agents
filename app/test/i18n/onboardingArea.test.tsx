@@ -13,7 +13,7 @@ import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, configure, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render as renderScreen, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,8 +26,6 @@ import { en, ptBR } from '../../src/shared/i18n/onboarding.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { fakeBridge, installBridge, workflowDefinition } from '../renderer/support.js';
 import { githubMissing, intakeBridge } from '../renderer/newProjectSupport.js';
-
-configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

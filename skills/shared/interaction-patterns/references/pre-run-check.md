@@ -42,7 +42,9 @@ The last message ends with one fenced `json` block, then one marker line, and no
 | `recommended` | Up to 200 characters, or `null` |
 | Marker | `<!-- clarify-result: questions -->` when the block lists questions; `<!-- clarify-result: clear -->` with `"questions": []` when nothing is left to ask |
 
-A check that cannot run (a file it must read is missing, a tool failed) says why in one paragraph and writes neither the block nor the marker. The engine validates the block before anything reaches the user: a block that breaks a rule above fails the check and is never passed on.
+A check that cannot run (a file it must read is missing, a tool failed, or the case of `SKILL.md` § Unattended Run → Unreadable harness) says why in one paragraph and writes neither the block nor the marker. The engine validates the block before anything reaches the user: a block that breaks a rule above fails the check and is never passed on.
+
+When the session fails without a result, the app shows the session's final message to the user as the tool's own words, not as devteam's. The engine redacts strings shaped like a secret and cuts the text to 1000 characters (`docs/specs/app-tools-contract.md`, `failed`). That redaction is a safety net only: the text must hold no client data and no secrets.
 
 ## In the Real Run
 

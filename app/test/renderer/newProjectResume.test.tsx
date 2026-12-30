@@ -2,7 +2,7 @@
 /** "Resume a workflow…": the picker of registered projects, the run screen's title, and the intake name saved after the bind. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResumePicker } from "../../src/renderer/newProject/ResumePicker.js";
@@ -11,8 +11,6 @@ import { RunsShell } from "./runsSupport.js";
 import type { WorkflowEventMessage, WorkflowRunRow } from "../../src/shared/api.js";
 import { environment, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
 import { fillIntake, intakeBridge, ready, render, RunScreen } from "./newProjectSupport.js";
-
-configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

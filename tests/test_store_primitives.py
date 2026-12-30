@@ -3,6 +3,8 @@
 import json
 import os
 import socket
+import subprocess
+import sys
 import time
 import unittest
 from unittest import mock
@@ -84,6 +86,53 @@ class LockTest(StoreTestCase):
         with taker:
             self.assertIsNotNone(taker.stolen_from)
 
+    def plant_dead_lock(self):
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        held = lock.store_lock("run", timeout=0, break_dead=True)
+        held.path.mkdir(parents=True)
+        (held.path / "owner.json").write_text(json.dumps(
+            {"pid": ended.pid, "host": socket.gethostname(), "acquired_at": time.time(), "token": "dead"}),
+            encoding="utf-8")
+
+    def assert_one_holder(self, first, second):
+        with self.assertRaises(ConflictError):
+            second()
+        first.check_still_held()
+        self.assertTrue(first._held)
+        self.assertEqual([p.name for p in first.path.parent.iterdir()], [first.path.name], "nothing left aside")
+        first.release()
+        self.assertFalse(first.path.exists())
+
+    def test_a_taker_that_judged_the_dead_lock_leaves_the_new_one_alone(self):
+        self.plant_dead_lock()
+        first, late = (lock.store_lock("run", timeout=0, break_dead=True) for _ in range(2))
+        real, asked = late._holder_is_alive, []
+
+        def alive():
+            value = real()
+            asked.append(value)
+            if len(asked) == 2:  # `late` has decided; `first` takes the lock before `late` acts
+                first.acquire()
+            return value
+
+        late._holder_is_alive = alive
+        self.assert_one_holder(first, late.acquire)
+
+    def test_a_lock_taken_while_it_was_being_moved_aside_is_put_back(self):
+        self.plant_dead_lock()
+        first, late = (lock.store_lock("run", timeout=0, break_dead=True) for _ in range(2))
+        real = os.rename
+        moves = []
+
+        def rename(source, target):
+            moves.append(source)
+            if len(moves) == 1:  # after `late`'s last look, before its move
+                first.acquire()
+            real(source, target)
+
+        with mock.patch.object(lock.os, "rename", rename):
+            self.assert_one_holder(first, late.acquire)
 
     def test_release_retries_a_sharing_violation_instead_of_leaving_the_lock(self):
         # Windows refuses to delete a file a waiter has open; release must not give up on it.
