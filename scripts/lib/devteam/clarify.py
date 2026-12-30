@@ -603,6 +603,8 @@ def check(name, provider, path, standalone, inputs, options, answers_file, emit,
                 if result.get("answer"):
                     # The session's own words, redacted and capped: never part of the message.
                     extra["answer"] = result["answer"]
+                if result.get("repair"):
+                    extra["repair"] = result["repair"]
                 return end("failed", result.get("message") or "The check failed.", **extra)
             said_questions = said_questions or result["status"] == "questions"
             for question in result.get("questions") or []:

@@ -1402,6 +1402,37 @@ class ResumeAndRecordTest(StoreTestCase):
         base.update(extra)
         return base
 
+    def test_a_repairable_failure_is_marked_on_the_stream_and_the_record_until_the_step_runs_again(self):
+        failed = {"status": "failed", "message": "cannot read", "repair": "store-access"}
+        seams = self.new_seams(results={"logo-kit": failed})
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+
+        def of(events):
+            return {(e["event"], e.get("step")): e.get("repair") for e in events if "repair" in e}
+
+        self.assertEqual(of(events), {("step", "logo-kit"): "store-access", ("end", None): "store-access"})
+        steps = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}
+        self.assertEqual([i for i, s in steps.items() if "repair" in s], ["logo-kit"])
+
+        # Resumed and failing for another reason: the mark does not outlive the attempt it belongs to.
+        for results in ({"logo-kit": {"status": "failed", "message": "boom"}}, {}):
+            events = []
+            seams = self.new_seams(results=results)
+            seams.has_commits, seams.origin = True, "acme/site"
+            workflow.run(self.root, "static-site", **self.kwargs(seams, events, inputs=None, resume=True))
+            self.assertEqual(of(events), {})
+            self.assertFalse(any("repair" in s for s in workflow.status(self.root)["run"]["steps"]))
+
+    def test_a_failed_resume_carries_the_repair_too(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "boom"}})
+        workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x", "repair": "store-access"}})
+        seams.has_commits, seams.origin = True, "acme/site"
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events, inputs=None, resume=True))
+        self.assertEqual(events[-1]["repair"], "store-access")
+
     def test_record_is_written_machine_local_and_resume_starts_at_first_non_done(self):
         seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
         events = []

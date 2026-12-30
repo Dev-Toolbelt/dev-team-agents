@@ -62,12 +62,15 @@ end-of-run actions differ.
 - Stream (one JSON object per line, additive to ADR-0073 § 2):
   - `clarify-start` `{tool, round, cap}`: first line; `round` is the round this call runs (1 when no answers file is given, otherwise the file's `round` plus 1), `cap` is 3.
   - `activity` lines as in ADR-0073 § 2, with the same content bounds.
-  - `clarify-end` `{status, round, questions, message, signin?, answer?}` last line, with `status` one of:
+  - `clarify-end` `{status, round, questions, message, signin?, answer?, repair?}` last line, with `status` one of:
     - `clear`: no open questions; `questions` is `[]`.
     - `questions`: `questions` is the round's new questions, each `{n, id, step, text, recommended}`, where `n` is the number within the round, `id` is the namespaced `<step-id>.<id>`, `step` is the step id, and `recommended` is a string or `null`.
     - `cap-reached`: the answers file already holds three rounds. No session starts, and the result reports `round: 3`. `questions` lists the questions still open in the file, each with `recommended` as given.
     - `failed`: the session failed, was not signed in, or returned a result that does not validate (a lone surrogate or undecodable output included). `message` says which. `signin` holds the sign-in command when the cause is sign-in, as `provider-auth` does in preflight. `answer` holds the session's final message, redacted and cut to 1000 characters, when the session ended without a result; it is absent otherwise.
     - `stdin-closed`: the caller closed stdin or wrote `cancel`; the session is stopped and the working folder removed.
+- `repair?` (additive): `"store-access"` on a `failed` `clarify-end` when `devteam store access --repair` addresses the failure. The same value is on the failed `step` event, on `end`, and on the failed step entry of the run record. The app reads `repair` only from those four places (ADR-0137).
+- **No-project probe:** the pre-run check and a tool run with no project read a file from inside their working folder (`tool-clarify`, `tool-outputs`) before the session. The stage, its bounds and its failure message are in ADR-0137 decision 7. A working path holding `[` or `]` fails at once with its own message and no `repair`.
+- **App button (IPC):** `devteam:store-access-repair` (`storeAccessRepair`) runs `devteam store access --repair` after the app's confirmation. It takes no arguments, is never run automatically, and times out after 15 minutes.
 - Exit codes follow `CLAUDE-md/cli.md`. A failed check is an event, not a usage error.
 
 **Answers file (`--answers-file <json>`, schema 1)** — covers S23, S24, S29, S30 — new

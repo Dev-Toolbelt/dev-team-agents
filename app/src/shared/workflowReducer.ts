@@ -7,7 +7,7 @@
  * Pure: the snapshot given is never changed.
  */
 
-import type { WorkflowActivityEntry, WorkflowEvent, WorkflowSnapshot, WorkflowStepState } from './api.js';
+import type { RepairKind, WorkflowActivityEntry,WorkflowEvent, WorkflowSnapshot, WorkflowStepState } from './api.js';
 
 /** Findings kept per step; the oldest are dropped past it. */
 export const WORKFLOW_FINDING_LIMIT = 100;
@@ -66,13 +66,19 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
         steps: event.steps.map((step) => ({ ...step, ...BLANK_STEP })),
       };
     case 'step':
-      return withStep(snapshot, event.step, (step) => ({
-        ...step,
-        status: event.status,
-        started_at: event.started_at,
-        finished_at: event.finished_at,
-        message: event.message,
-      }));
+      return withStep(snapshot, event.step, (step) => {
+        const next: Omit<WorkflowStepState, 'repair'> & { repair?: RepairKind } = {
+          ...step,
+          status: event.status,
+          started_at: event.started_at,
+          finished_at: event.finished_at,
+          message: event.message,
+        };
+        // Only the latest line says whether its failure can be repaired.
+        if (event.repair !== undefined) next.repair = event.repair;
+        else delete next.repair;
+        return next;
+      });
     case 'substep':
       return withStep(snapshot, event.step, (step) => {
         const next = { id: event.id, title: event.title, status: event.status, message: event.message };
@@ -104,6 +110,7 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
           failed_step: event.failed_step,
           ...(event.written !== undefined ? { written: [...event.written] } : {}),
           ...(event.stop_cause !== undefined ? { stop_cause: event.stop_cause } : {}),
+          ...(event.repair !== undefined ? { repair: event.repair } : {}),
         },
         problem: event.problem ?? snapshot.problem,
       };

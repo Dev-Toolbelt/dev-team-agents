@@ -471,6 +471,11 @@ class ScratchFolderTest(devteam_support.StoreTestCase):
         self.assertTrue(fresh.exists())
         self.assertTrue(stray.exists(), "a folder the check did not name is never removed")
 
+    def test_sweep_leaves_the_root_and_so_the_access_granted_on_it(self):
+        self.folder_with_age("design-system", "20200101-000000-abcd", clarify.STALE_SECONDS + 60)
+        clarify.sweep()
+        self.assertTrue(paths.tool_clarify_dir().is_dir())
+
     def test_sweep_takes_the_clock_it_is_given(self):
         folder = self.folder_with_age("seo-guide", "20200101-000000-abcd", 60)
         clarify.sweep(now=time.time() + clarify.STALE_SECONDS * 2)
@@ -579,6 +584,16 @@ class CheckRunTest(devteam_support.StoreTestCase):
     def leftovers(self, name="design-system"):
         base = paths.tool_clarify_dir() / name
         return list(base.iterdir()) if base.exists() else []
+
+    def test_a_failure_the_store_repair_addresses_says_so_on_the_end_event(self):
+        for reply, repair in (({"status": "failed", "message": "m", "repair": "store-access"}, "store-access"),
+                              ({"status": "failed", "message": "m"}, None)):
+            with self.subTest(repair=repair):
+                self.reply = reply
+                last = self.run_check("codex")
+                self.assertEqual((last["event"], last["status"], last.get("repair")), ("clarify-end", "failed", repair))
+                self.assertEqual("repair" in last, repair is not None)
+                self.assertEqual(self.events[-1], last)
 
     def test_every_read_only_provider_asks_in_a_throwaway_folder_that_is_removed(self):
         before = self.snapshot()
