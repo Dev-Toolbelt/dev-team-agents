@@ -104,7 +104,7 @@ describe('each renderer caller passes the translator [spec:app-interface-transla
   it('IntakeScreen shows the Portuguese name problem', async () => {
     const user = userEvent.setup();
     installBridge(intakeBridge(githubMissing));
-    inPortuguese(<IntakeScreen definition={workflowDefinition()} onBack={vi.fn()} onStarted={vi.fn()} onOpenIntegrations={vi.fn()} />);
+    inPortuguese(<IntakeScreen definition={workflowDefinition()} onStarted={vi.fn()} onOpenIntegrations={vi.fn()} />);
     const field = screen.getByLabelText(ptOnboarding['onboarding.newProject.intake.name.label']);
     await user.type(field, 'a');
     await user.clear(field);

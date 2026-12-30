@@ -42,6 +42,9 @@ export interface Workspace {
    * decides what the Runs history starts filtered by.
    */
   readonly openSection: (section: GlobalSectionId, fresh?: boolean) => void;
+  /** The tab of an intake or a run. `false` when the tab limit refused it, which the user is told. */
+  readonly openTask: (tabId: string, section: 'projects' | 'runs') => boolean;
+  readonly setTaskSection: (tabId: string, section: 'projects' | 'runs') => void;
   /** The project the Runs history was last asked to show (`all` for every one); `nonce` is new each time. */
   readonly runsFilter: RunsFilter | null;
   readonly focus: (tabId: string | null) => void;
@@ -168,6 +171,8 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
   );
   const duplicate = useCallback((tabId: string) => opened(tabsModel.duplicateTab(current.current, tabId, crypto.randomUUID())), [opened]);
 
+  const openTask = useCallback<Workspace['openTask']>((tabId, section) => opened(tabsModel.openTaskTab(current.current, tabId, section)) !== null, [opened]);
+
   const prune = useCallback<Workspace['prune']>(
     (present) => {
       const { state: next, closed, closedActive } = tabsModel.pruneTabs(current.current, present);
@@ -190,6 +195,7 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
     () => ({
       focus: (tabId: string | null) => apply((previous) => tabsModel.focusTab(previous, tabId)),
       setSection: (tabId: string, section: SectionId) => apply((previous) => tabsModel.setSection(previous, tabId, section)),
+      setTaskSection: (tabId: string, section: 'projects' | 'runs') => apply((previous) => tabsModel.setTaskSection(previous, tabId, section)),
       setPinned: (tabId: string, pinned: boolean) => apply((previous) => tabsModel.setPinned(previous, tabId, pinned)),
       closeOthers: (tabId: string) => apply((previous) => tabsModel.closeOtherTabs(previous, tabId)),
       setBoardView: (tabId: string, view: BoardView) => apply((previous) => tabsModel.setBoardView(previous, tabId, view)),
@@ -214,6 +220,7 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
       openOrFocus,
       openBeside,
       duplicate,
+      openTask,
       openSection,
       runsFilter,
       prune,
@@ -223,7 +230,7 @@ function RestoredWorkspace({ children, initialState }: { children: ReactNode; in
       notePreferencesSaved,
       ...actions,
     }),
-    [state, read, open, openOrFocus, openBeside, duplicate, openSection, runsFilter, prune, dismissedWarnings, dismissWarnings, savedPreferences, notePreferencesSaved, actions],
+    [state, read, open, openOrFocus, openBeside, duplicate, openTask, openSection, runsFilter, prune, dismissedWarnings, dismissWarnings, savedPreferences, notePreferencesSaved, actions],
   );
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

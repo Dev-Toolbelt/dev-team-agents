@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Run links by place (ADR-0124): the Runs tab holds the run detail, Minimize returns to the tab and section it was
+ * Run links by place (ADR-0124): each run has its own tab, Minimize returns to the tab and section it was
  * opened from, a closed tab is never returned to, and a visit may ask for a project's history.
  */
 import './setup.js';
@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunsProvider, useRuns, type RunsContextValue, type ShellPlace } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
 import type { WorkflowHistory, WorkflowSnapshot } from '../../src/shared/api.js';
+import { onTaskTab, TaskPages } from './runsSupport.js';
 import { fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
 
 afterEach(() => {
@@ -38,6 +39,7 @@ const running = (path: string, label: string): WorkflowSnapshot =>
 
 let api: RunsContextValue;
 let go: (place: ShellPlace) => void;
+let shown: ShellPlace;
 function Grab() {
   api = useRuns();
   return null;
@@ -48,16 +50,18 @@ const RUNS = 'section-runs';
 function Shell({ initialProjectId }: { initialProjectId?: string }) {
   const [place, setPlace] = useState<ShellPlace>({ tabId: 'a', section: 'board' });
   go = setPlace;
+  shown = place;
   return (
     <RunsProvider place={place} onNavigate={setPlace}>
       <Grab />
       <p data-testid="place">{`${place.tabId ?? 'all'}:${place.section}`}</p>
-      <div hidden={place.section !== 'runs'}>
+      <div hidden={place.section !== 'runs' || onTaskTab(place)}>
         <RunsScreen
           active={place.section === 'runs'}
           projectRequest={initialProjectId === undefined ? null : { project: initialProjectId, nonce: 1 }}
         />
       </div>
+      <TaskPages place={place} />
     </RunsProvider>
   );
 }
@@ -81,65 +85,80 @@ async function twoRuns() {
   open('/a');
 }
 
-describe('the run detail lives in the Runs tab', () => {
-  it('shows one detail at a time, whichever place opens it', async () => {
+describe('each run has its own tab', () => {
+  it('keeps two runs side by side, and opening an open run shows its tab', async () => {
     await twoRuns();
-    expect(place()).toHaveTextContent(`${RUNS}:runs`);
+    const first = shown.tabId;
+    expect(shown.section).toBe('runs');
     move('b', 'metrics');
     open('/b');
-    expect(api.detail?.path).toBe('/b');
+    expect(shown.tabId).not.toBe(first);
+    expect(screen.getByRole('heading', { level: 2, name: 'Run B' })).toBeInTheDocument();
+    open('/a');
+    expect(shown.tabId).toBe(first);
+    expect(Object.keys(api.pages)).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Minimize' })).toHaveLength(1);
   });
 
-  it('minimizes back to the tab and section it was opened from', async () => {
+  it('leaves the list in the Runs tab, with no detail over it', async () => {
+    await twoRuns();
+    move(RUNS, 'runs');
+    expect(screen.getByRole('heading', { level: 2, name: 'Runs' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Minimize' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Runs' })).not.toBeInTheDocument();
+  });
+
+  it('minimizes back to the tab and section it was opened from, closing the run tab', async () => {
     const user = userEvent.setup();
     await twoRuns();
     await user.click(minimize());
     expect(place()).toHaveTextContent('a:board');
-    expect(api.detail).toBeNull();
+    expect(api.pages).toEqual({});
   });
 
-  it('keeps the first way back when a second detail is opened from the Runs tab, and Back stays there', async () => {
+  it('gives a run opened from another run tab the same way back, and one opened from the list the list', async () => {
     const user = userEvent.setup();
     await twoRuns();
     open('/b');
-    expect(api.detail?.from).toEqual({ tabId: 'a', section: 'board' });
-    act(() => api.closeDetail());
-    expect(api.detail).toBeNull();
-    expect(place()).toHaveTextContent(`${RUNS}:runs`);
-    open('/a');
-    // Opened from the history itself: Minimize goes to All projects.
     await user.click(minimize());
-    expect(place()).toHaveTextContent('all:projects');
+    expect(place()).toHaveTextContent('a:board');
+    move(RUNS, 'runs');
+    open('/b');
+    await user.click(minimize());
+    expect(place()).toHaveTextContent(`${RUNS}:runs`);
   });
 });
 
 describe('a closed tab', () => {
-  it('takes the detail with it when it is the Runs tab, which can be opened again', async () => {
+  it('takes its page with it, and the run can be opened again', async () => {
     await twoRuns();
-    act(() => api.dropTab(RUNS));
-    expect(api.detail).toBeNull();
-    act(() => api.navigate({ tabId: RUNS, section: 'runs' }));
-    expect(place()).toHaveTextContent(`${RUNS}:runs`);
+    const tabId = shown.tabId as string;
+    act(() => api.dropTab(tabId));
+    expect(api.pages).toEqual({});
+    open('/a');
+    expect(shown.tabId).not.toBe(tabId);
+    expect(Object.keys(api.pages)).toHaveLength(1);
   });
 
   it('is never returned to', async () => {
     await twoRuns();
     act(() => api.dropTab('a'));
-    act(() => api.minimize());
+    act(() => api.minimize(shown.tabId as string));
     expect(place()).toHaveTextContent('all:projects');
   });
 
-  it('is not the place an intake returns to', () => {
+  it('is not the place a queued intake returns to', () => {
     bridge();
     render(<Shell />);
     move('b', 'metrics');
     act(() => api.requestIntake({ kind: 'tool-intake', workflow: 'logo-kit' }));
-    expect(place()).toHaveTextContent('all:projects');
-    expect(api.intakeRequest?.returnPlace).toEqual({ tabId: 'b', section: 'metrics' });
+    const tabId = shown.tabId as string;
+    expect(shown.section).toBe('projects');
+    expect(api.pages[tabId]).toMatchObject({ kind: 'intake', returnPlace: { tabId: 'b', section: 'metrics' } });
     act(() => api.dropTab('b'));
-    act(() => api.navigate(api.intakeRequest?.returnPlace as ShellPlace));
+    act(() => api.queuedFromIntake(tabId, 0, { id: 'q1', label: 'Logo Kit' } as never));
     expect(place()).toHaveTextContent('all:projects');
+    expect(api.pages).toEqual({});
   });
 });
 

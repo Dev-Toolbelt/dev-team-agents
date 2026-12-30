@@ -31,7 +31,6 @@ afterEach(() => {
 describe("the intake screen", () => {
   const props = {
     definition: workflowDefinition(),
-    onBack: vi.fn(),
     onStarted: vi.fn(),
   };
 
@@ -211,7 +210,6 @@ describe("a failed look for AI tools", () => {
     render(
       <IntakeScreen
         definition={workflowDefinition()}
-        onBack={vi.fn()}
         onStarted={vi.fn()}
         onOpenIntegrations={undefined}
       />,
@@ -231,7 +229,6 @@ describe("a failed look for AI tools", () => {
 /** What the three describes below render the screen with. */
 const props = {
   definition: workflowDefinition(),
-  onBack: vi.fn(),
   onStarted: vi.fn(),
   onOpenIntegrations: undefined,
 };
@@ -631,7 +628,6 @@ describe("usePreflight", () => {
 describe("the file cards and numbered sections", () => {
   const props = {
     definition: workflowDefinition(),
-    onBack: vi.fn(),
     onStarted: vi.fn(),
     onOpenIntegrations: undefined,
   };
@@ -888,7 +884,6 @@ function manyBridge(count: number, preview: (id: string) => Promise<Preview>) {
 describe("previews, in a line", () => {
   const props = {
     definition: workflowDefinition(),
-    onBack: vi.fn(),
     onStarted: vi.fn(),
     onOpenIntegrations: undefined,
   };
@@ -977,7 +972,6 @@ describe("previews, in a line", () => {
 describe("removing a card", () => {
   const props = {
     definition: workflowDefinition(),
-    onBack: vi.fn(),
     onStarted: vi.fn(),
     onOpenIntegrations: undefined,
   };
@@ -1295,7 +1289,7 @@ describe("the AI tool choice: why a tool cannot be picked", () => {
       ),
     );
     installBridge(bridge);
-    render(<IntakeScreen definition={workflowDefinition()} onBack={vi.fn()} onStarted={vi.fn()} onOpenIntegrations={undefined} />);
+    render(<IntakeScreen definition={workflowDefinition()} onStarted={vi.fn()} onOpenIntegrations={undefined} />);
     await fillIntake(user);
     await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
     expect(screen.getByRole("radio", { name: /claude/i })).toBeDisabled();

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
-import { placeOfSection } from './runsSupport.js';
+import { onTaskTab, placeOfSection, TaskPages } from './runsSupport.js';
 import type { OperationResult, WorkflowHistory, WorkflowHistoryEntry, WorkflowRunRecord } from '../../src/shared/api.js';
 import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
 
@@ -29,12 +29,14 @@ function Grab() {
   return null;
 }
 function Shell() {
-  const [tab, setTab] = useState('runs');
+  const [place, setPlace] = useState(() => placeOfSection('runs'));
+  const tab = place.section;
   return (
-    <RunsProvider place={placeOfSection(tab)} onNavigate={(place) => setTab(place.section)}>
+    <RunsProvider place={place} onNavigate={setPlace}>
       <Grab />
       <p data-testid="tab">{tab}</p>
-      <RunsScreen active={tab === 'runs'} />
+      {onTaskTab(place) ? null : <RunsScreen active={tab === 'runs'} />}
+      <TaskPages place={place} />
     </RunsProvider>
   );
 }
@@ -295,9 +297,10 @@ describe('nothing has run yet', () => {
     expect(within(cards).getByText('Logo Kit')).toBeInTheDocument();
     expect(within(cards).getByText('A full site from the briefing: layouts, prototype and content')).toBeInTheDocument();
     await user.click(within(cards).getByRole('button', { name: 'Start Logo Kit' }));
-    expect(api.intakeRequest).toMatchObject({ view: { kind: 'tool-intake', workflow: 'logo-kit' } });
-    await user.click(within(cards).getByRole('button', { name: 'Start Static site' }));
-    expect(api.intakeRequest).toMatchObject({ view: { kind: 'intake', workflow: 'static-site' } });
+    expect(Object.values(api.pages)).toMatchObject([{ kind: 'intake', view: { kind: 'tool-intake', workflow: 'logo-kit' } }]);
+    act(() => api.navigate(placeOfSection('runs')));
+    await user.click(await screen.findByRole('button', { name: 'Start Static site' }));
+    expect(Object.values(api.pages)).toMatchObject([{ view: { workflow: 'logo-kit' } }, { kind: 'intake', view: { kind: 'intake', workflow: 'static-site' } }]);
   });
 });
 
@@ -349,11 +352,11 @@ describe('a folder that is gone', () => {
     expect(api.saveRunLog).toHaveBeenCalledWith('/runs/r1', 'logo-kit', 'r1');
   });
 
-  it('[spec:app-run-center#S33] offers Open and a More actions menu on every row, and Run again only on a tool run', async () => {
+  it('[spec:app-run-center#S33] offers Details and a More actions menu on every row, and Run again only on a tool run', async () => {
     const user = userEvent.setup();
     bridge(vi.fn(() => Promise.resolve(page([entry('r1'), entry('r2', { workflow: 'static-site', kind: 'project', destination: null, project_id: 'p1', path: '/work/acme', label: 'Site', status: 'failed', resumable: true, workspace: false })]))));
     render(<Shell />);
-    expect(await screen.findByRole('button', { name: 'Open Logo Kit · r1.png' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Details of Logo Kit · r1.png' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'More actions for Logo Kit · r1.png' }));
     expect(await screen.findByRole('menuitem', { name: 'Run again' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
@@ -370,7 +373,7 @@ describe('a past run with no failed step', () => {
     const fake = bridge(vi.fn(() => Promise.resolve(page([entry('r1', { status })]))));
     vi.mocked(fake.workflowStatus).mockResolvedValue(ok({ run: pending }));
     render(<Shell />);
-    await user.click(await screen.findByRole('button', { name: 'Open Logo Kit · r1.png' }));
+    await user.click(await screen.findByRole('button', { name: 'Details of Logo Kit · r1.png' }));
   };
 
   it('reads as failed when the history says it failed before any step', async () => {

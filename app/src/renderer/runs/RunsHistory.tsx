@@ -131,8 +131,8 @@ function RowActions({ row }: { row: HistoryRow }) {
           {t('runs.table.resume')}
         </Button>
       ) : null}
-      <Button type="button" size="sm" variant="outline" aria-label={t('runs.table.openLabel', { label })} onClick={() => runs.openDetail({ ...ref, entry })}>
-        {t('runs.table.open')}
+      <Button type="button" size="sm" variant="outline" aria-label={t('runs.table.detailsLabel', { label })} onClick={() => runs.openDetail({ ...ref, entry })}>
+        {t('runs.table.details')}
       </Button>
       {/* The menu closes on select, and a large zip takes a while: the row says it is still being written. */}
       {/* Mounted while empty so the change is announced, and out of the flow then, so it adds no gap. */}

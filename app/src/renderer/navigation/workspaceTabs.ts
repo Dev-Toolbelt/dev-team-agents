@@ -42,9 +42,12 @@ export function activeTab(state: NavigationState): NavigationTab | null {
 
 const pinnedCount = (tabs: readonly NavigationTab[]) => tabs.filter((tab) => tab.pinned === true).length;
 
+/** Project and task tabs share the limit; section tabs are bounded by the sections. */
+const atLimit = (state: NavigationState) => state.tabs.filter((each) => each.projectId !== null || each.task === true).length >= MAX_NAVIGATION_TABS;
+
 /** Puts a project tab at `index`, never among the pinned ones, and shows it. */
 function insert(state: NavigationState, tab: ProjectNavigationTab, index: number): OpenTabResult {
-  if (state.tabs.filter((each) => each.projectId !== null).length >= MAX_NAVIGATION_TABS) return { ok: false, reason: 'tab-limit' };
+  if (atLimit(state)) return { ok: false, reason: 'tab-limit' };
   const at = Math.max(pinnedCount(state.tabs), Math.min(state.tabs.length, index));
   const tabs = [...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)];
   return { ok: true, state: { ...state, tabs, activeTabId: tab.id }, tabId: tab.id };
@@ -77,6 +80,19 @@ export function openSectionTab(state: NavigationState, section: GlobalSectionId)
   const id = sectionTabId(section);
   if (state.tabs.some((tab) => tab.id === id)) return focusTab(state, id);
   return { ...state, tabs: [...state.tabs, { id, projectId: null, section, boardView: 'board' }], activeTabId: id };
+}
+
+/** Appends the tab of an intake or a run and shows it. */
+export function openTaskTab(state: NavigationState, id: string, section: 'projects' | 'runs'): OpenTabResult {
+  if (atLimit(state)) return { ok: false, reason: 'tab-limit' };
+  return { ok: true, state: { ...state, tabs: [...state.tabs, { id, projectId: null, section, boardView: 'board', task: true }], activeTabId: id }, tabId: id };
+}
+
+/** An intake's tab turns into its run's tab, in the same position. */
+export function setTaskSection(state: NavigationState, tabId: string, section: 'projects' | 'runs'): NavigationState {
+  const current = state.tabs.find((tab) => tab.id === tabId);
+  if (current?.task !== true || current.section === section) return state;
+  return { ...state, tabs: state.tabs.map((tab) => (tab === current ? { ...current, section } : tab)) };
 }
 
 /**

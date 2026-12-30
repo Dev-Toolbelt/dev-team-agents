@@ -50,7 +50,7 @@ function approvalBridge() {
   });
 }
 
-const props = { definition, projectName: 'Acme site', onBack: vi.fn(), onResumed: vi.fn() };
+const props = { definition, projectName: 'Acme site', onResumed: vi.fn() };
 
 describe("the approval panel", () => {
   it("offers each layout as text, never as markup, and keeps Approve off until one is picked", async () => {
@@ -232,7 +232,7 @@ describe("the intake options", () => {
       },
     ],
   });
-  const intakeProps = { definition: withCms, onBack: vi.fn(), onStarted: vi.fn(), onOpenIntegrations: undefined };
+  const intakeProps = { definition: withCms, onStarted: vi.fn(), onOpenIntegrations: undefined };
 
   it("draws each option with the CLI's labels and its default, and renumbers the sections", async () => {
     installBridge(intakeBridge(ready));

@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RunDock, RunLiveRegion, RunSegment } from '../../src/renderer/runs/RunSurface.js';
 import { RunsProvider, useRunDrafts, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
-import { placeOfSection } from './runsSupport.js';
+import { onTaskTab, placeOfSection, TaskPages } from './runsSupport.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
 import { ProducedFiles } from '../../src/renderer/runs/ProducedFiles.js';
 import type { OperationResult, WorkflowEventMessage, WorkflowHistory, WorkflowHistoryEntry, WorkflowSnapshot } from '../../src/shared/api.js';
@@ -62,12 +62,13 @@ const adopt = (snapshot: WorkflowSnapshot) =>
   });
 
 function Shell({ children }: { children?: React.ReactNode }) {
-  const [tab, setTab] = useState('runs');
+  const [place, setPlace] = useState(() => placeOfSection('runs'));
   return (
-    <RunsProvider place={placeOfSection(tab)} onNavigate={(place) => setTab(place.section)}>
+    <RunsProvider place={place} onNavigate={setPlace}>
       <Grab />
       {children}
-      <RunsScreen active={tab === 'runs'} />
+      {onTaskTab(place) ? null : <RunsScreen active={place.section === 'runs'} />}
+      <TaskPages place={place} />
     </RunsProvider>
   );
 }

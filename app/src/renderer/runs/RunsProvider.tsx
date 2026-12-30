@@ -29,6 +29,8 @@ import {
   type RunCardModel,
   type UnseenRun,
 } from './runsModel.js';
+import { NO_TABS, runStatusOf, sameRun, useTaskPages, type IntakePage, type RunPage, type RunSummary, type TaskPage, type TaskTabs } from './useTaskPages.js';
+import type { FlowView } from '../newProject/flowView.js';
 
 /** A position in the shell (ADR-0124): a tab, `null` being All projects, and its section. */
 export interface ShellPlace {
@@ -41,34 +43,11 @@ export interface ShellPlace {
 /** Where the shell starts, and where a way back to a closed tab leads. */
 export const HOME_PLACE: ShellPlace = { tabId: null, section: 'projects' };
 
-/** The Runs tab, which holds every run detail. */
+/** The Runs tab: the list of every run. A run's detail has a tab of its own. */
 export const RUNS_PLACE: ShellPlace = { tabId: sectionTabId('runs'), section: 'runs' };
-
-/** A run's detail: a live one by folder, a past one by its reference. */
-export interface RunDetailTarget {
-  readonly path: string;
-  readonly workflow: string | null;
-  readonly runId: string | null;
-  /** The history row the detail was opened from, when there was one: it knows the folder, the project and whether the run is resumable. */
-  readonly entry: WorkflowHistoryEntry | null;
-  /** Where the user came from, so Minimize can return there. */
-  readonly from: ShellPlace;
-}
-
-/** What opens an intake: a tool's or the Static site's, optionally prefilled from an earlier run. */
-export type IntakeView =
-  | { readonly kind: 'tool-intake'; readonly workflow: string; readonly projectId?: string | undefined; readonly provider?: Provider | undefined }
-  | { readonly kind: 'intake'; readonly workflow: string };
 
 export interface IntakePrefill {
   readonly answer: Extract<WorkflowRunAgainAnswer, { ok: true }>;
-}
-
-export interface IntakeRequest {
-  readonly view: IntakeView;
-  /** Where to go back to when the intake closes; `null` stays on Projects. */
-  readonly returnPlace: ShellPlace | null;
-  readonly prefill: IntakePrefill | null;
 }
 
 export interface DirectoryEntry {
@@ -95,20 +74,30 @@ export interface RunsContextValue {
   readonly dismiss: (card: RunCardModel) => void;
   readonly removeFromQueue: (id: string) => Promise<void>;
   readonly retryQueued: (id: string) => Promise<void>;
-  /** The detail the Runs tab holds. */
-  readonly detail: RunDetailTarget | null;
-  /** Shows the run in the Runs tab. */
+  /** The intakes and runs open in tabs of their own, by tab id. */
+  readonly pages: Readonly<Record<string, TaskPage>>;
+  /** Shows the run in its own tab, opening one when it has none. */
   readonly openDetail: (target: { readonly path: string; readonly workflow?: string | null; readonly runId?: string | null; readonly entry?: WorkflowHistoryEntry | null }) => void;
-  readonly closeDetail: () => void;
-  readonly minimize: () => void;
-  /** The shell closed this tab: the Runs tab takes its detail; a way back to another leads to All projects. */
+  /** Keeps what a run's tab shows about it, and ties the tab to the run id once there is one. */
+  readonly describeRun: (tabId: string, summary: RunSummary, runId: string | null) => void;
+  /** Closes the run's tab, shows the panel and returns to where the run was opened from; the run keeps going. */
+  readonly minimize: (tabId: string) => void;
+  /** The shell closed this tab: its page goes; a way back to it leads to All projects. */
   readonly dropTab: (tabId: string) => void;
   readonly resumeRun: (path: string, workflow?: string, runId?: string) => Promise<void>;
   readonly runAgain: (ref: WorkflowRunRef) => Promise<void>;
-  readonly intakeRequest: IntakeRequest | null;
-  readonly requestIntake: (view: IntakeView, prefill?: IntakePrefill) => void;
-  /** The Projects screen took the request; mounting it later must not replay it. */
-  readonly clearIntakeRequest: () => void;
+  /** Opens the intake's tab, or shows the one already open for it. */
+  readonly requestIntake: (view: FlowView, prefill?: IntakePrefill) => void;
+  /** The intake's tab turns into the tab of the run it started, unless it was filled again since (`revision`). */
+  readonly startFromIntake: (tabId: string, revision: number, snapshot: WorkflowSnapshot, provider?: Provider) => void;
+  /** The intake's run joined a busy project's queue: its tab closes and the panel shows the card. */
+  readonly queuedFromIntake: (tabId: string, revision: number, entry: WorkflowQueueEntry) => void;
+  /** Whether the intake holds work that filling it again would discard. */
+  readonly holdIntake: (tabId: string, held: boolean) => void;
+  /** Run again reached an open intake that holds work: the shell asks before replacing it. */
+  readonly replaceRequest: { readonly tabId: string; readonly view: FlowView } | null;
+  readonly confirmReplace: () => void;
+  readonly cancelReplace: () => void;
   /** Navigation of the shell. */
   readonly navigate: (place: ShellPlace) => void;
   readonly place: ShellPlace;
@@ -196,11 +185,13 @@ export function RunsProvider({
   place = HOME_PLACE,
   onNavigate = NOOP,
   onOpenProject = NOOP,
+  taskTabs = NO_TABS,
 }: {
   children: ReactNode;
   place?: ShellPlace;
   onNavigate?: (place: ShellPlace) => void;
   onOpenProject?: (projectId: string) => void;
+  taskTabs?: TaskTabs;
 }) {
   const t = useT();
   // By its fields: the shell may build a new object each render.
@@ -253,18 +244,37 @@ export function RunsProvider({
   const [released, setReleased] = useState<ReadonlySet<string>>(new Set());
   const [seenAt, setSeenAt] = useState<Readonly<Record<string, number>>>({});
   const [providers, setProviders] = useState<Readonly<Record<string, string>>>({});
-  const [detail, setDetail] = useState<RunDetailTarget | null>(null);
-  const [intakeRequest, setIntakeRequest] = useState<IntakeRequest | null>(null);
+  const [replaceRequest, setReplaceState] = useState<RunsContextValue['replaceRequest']>(null);
+  // Also read by a start that resolves later, through a callback from before the request.
+  const replaceRef = useRef<RunsContextValue['replaceRequest']>(null);
+  const setReplaceRequest = useCallback((next: RunsContextValue['replaceRequest']) => {
+    replaceRef.current = next;
+    setReplaceState(next);
+  }, []);
   const [drafts, setDrafts] = useState<Readonly<Record<string, unknown>>>({});
   const [directory, setDirectory] = useState<readonly DirectoryEntry[]>([]);
   const [dockOpen, setDockOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<RunAnnouncement>([]);
-  const detailRef = useRef(detail);
+  const tabsRef = useRef(taskTabs);
+  const { pages, pagesRef, put, remove, add } = useTaskPages(tabsRef);
+  // Intakes holding work, by tab id.
+  const held = useRef(new Set<string>());
   const definitionsRef = useRef(definitions);
   useLayoutEffect(() => {
-    detailRef.current = detail;
+    tabsRef.current = taskTabs;
     definitionsRef.current = definitions;
   });
+  const setDraft = useCallback((key: string, value: unknown) => setDrafts((previous) => ({ ...previous, [key]: value })), []);
+  const clearDraft = useCallback(
+    (key: string) =>
+      setDrafts((previous) => {
+        if (!Object.hasOwn(previous, key)) return previous;
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      }),
+    [],
+  );
   const fallbackLabel = t('runs.unnamed');
 
   const say = useCallback((text: string) => setAnnouncement((previous) => [...previous.slice(-19), { text, nonce: (previous.at(-1)?.nonce ?? 0) + 1 }]), []);
@@ -328,42 +338,93 @@ export function RunsProvider({
     [adopt],
   );
 
+  /** Where the user is, as a way back: a run's or an intake's own tab stands for the place it was opened from. */
+  const wayBack = useCallback(
+    (at: ShellPlace): ShellPlace => {
+      const page = at.tabId === null ? undefined : pagesRef.current[at.tabId];
+      if (page === undefined) return { tabId: at.tabId, section: at.section };
+      return page.kind === 'run' ? page.target.from : page.returnPlace;
+    },
+    [pagesRef],
+  );
+
+  /** A run on show is no longer news: its finished-unseen card goes. */
+  const markSeen = useCallback((path: string, runId: string | null) => {
+    setUnseen((previous) => {
+      const left = previous.filter((entry) => entry.snapshot.projectPath !== path || (runId !== null && entry.key !== runId && entry.snapshot.run_id !== runId));
+      return left.length === previous.length ? previous : left;
+    });
+  }, []);
+
   const openDetailAt = useCallback(
     (origin: ShellPlace, target: Parameters<RunsContextValue['openDetail']>[0]) => {
       const at = reachable(origin);
-      const from = at.section === 'runs' ? (detailRef.current?.from ?? HOME_PLACE) : { tabId: at.tabId, section: at.section };
+      const session = runsRef.current[target.path];
       const runId = target.runId ?? null;
-      setDetail({ path: target.path, workflow: target.workflow ?? null, runId, entry: target.entry ?? null, from });
-      setUnseen((previous) => previous.filter((entry) => entry.snapshot.projectPath !== target.path || (runId !== null && entry.key !== runId && entry.snapshot.run_id !== runId)));
-      // Not `opening`: showing a run is no visit to the list, so the history keeps its filter.
-      navigate(RUNS_PLACE);
+      const wanted = runId ?? session?.run_id ?? null;
+      const live = session !== undefined && (wanted === null || session.run_id === null || session.run_id === wanted) ? session : undefined;
+      const entry = target.entry ?? null;
+      const found = Object.entries(pagesRef.current).find(([, page]) => page.kind === 'run' && sameRun(page.target, target.path, wanted));
+      let tabId: string | null;
+      if (found !== undefined) {
+        const [id, page] = found as [string, RunPage];
+        tabId = id;
+        const fromRunTab = at.tabId !== null && pagesRef.current[at.tabId]?.kind === 'run';
+        put(id, { ...page, target: { ...page.target, entry: entry ?? page.target.entry, from: fromRunTab ? page.target.from : wayBack(at) } });
+      } else {
+        const workflow = live?.workflow ?? target.workflow ?? entry?.workflow ?? null;
+        tabId = add({
+          kind: 'run',
+          target: { path: target.path, workflow: target.workflow ?? null, runId, entry, from: wayBack(at) },
+          label: live !== undefined ? labelOf(live, definitionsRef.current, fallbackLabel) : (entry?.label ?? null),
+          workflow,
+          status: live !== undefined ? runStatusOf(live) : null,
+        });
+      }
+      if (tabId === null) return;
+      markSeen(target.path, runId);
+      navigate({ tabId, section: 'runs' });
     },
-    [navigate, reachable],
+    [add, fallbackLabel, markSeen, navigate, pagesRef, put, reachable, wayBack],
   );
   const openDetail = useCallback<RunsContextValue['openDetail']>((target) => openDetailAt(placeRef.current, target), [openDetailAt]);
 
-  const closeDetail = useCallback(() => setDetail(null), []);
-  const dropTab = useCallback((tabId: string) => {
-    // A section tab's id comes back when the section is opened again, so it is never remembered as closed.
-    if (tabId === RUNS_PLACE.tabId) setDetail(null);
-    else if (!tabId.startsWith('section-')) closedTabs.current.add(tabId);
-  }, []);
+  const describeRun = useCallback<RunsContextValue['describeRun']>(
+    (tabId, summary, runId) => {
+      const page = pagesRef.current[tabId];
+      if (page?.kind !== 'run') return;
+      const pinned = page.target.runId ?? runId;
+      if (page.label === summary.label && page.workflow === summary.workflow && page.status === summary.status && page.target.runId === pinned) return;
+      put(tabId, { ...page, ...summary, target: pinned === page.target.runId ? page.target : { ...page.target, runId: pinned } });
+    },
+    [pagesRef, put],
+  );
+
+  // A run's tab brought on show, by the strip as much as by a button.
+  const shownPage = shownPlace.tabId === null ? undefined : pages[shownPlace.tabId];
+  const shownRun = shownPage?.kind === 'run' ? shownPage.target : undefined;
+  useEffect(() => {
+    if (shownRun !== undefined) markSeen(shownRun.path, shownRun.runId);
+  }, [shownPlace.tabId, shownRun?.path, shownRun?.runId, markSeen]);
+
+  const dropTab = useCallback(
+    (tabId: string) => {
+      const page = pagesRef.current[tabId];
+      if (page?.kind === 'intake') clearDraft(page.view.workflow);
+      held.current.delete(tabId);
+      if (replaceRef.current?.tabId === tabId) setReplaceRequest(null);
+      remove(tabId);
+      // A section tab's id comes back when the section is opened again, so it is never remembered as closed.
+      if (!tabId.startsWith('section-')) closedTabs.current.add(tabId);
+    },
+    [clearDraft, pagesRef, remove, setReplaceRequest],
+  );
   const autoOpened = useRef(new Set<string>());
   const autoOpenDock = useCallback((key: string) => {
     if (autoOpened.current.has(key)) return;
     autoOpened.current.add(key);
     setDockOpen(true);
   }, []);
-
-  const minimize = useCallback(() => {
-    const target = detailRef.current;
-    setDetail(null);
-    navigate(target?.from ?? HOME_PLACE);
-    if (target !== null) {
-      const snapshot = runsRef.current[target.path];
-      autoOpenDock(snapshot === undefined ? target.path : runKey(snapshot));
-    }
-  }, [autoOpenDock, navigate]);
 
   // Ends and waits: one toast and one announcement each, an unseen card when its detail was not on screen.
   useEffect(() => {
@@ -374,8 +435,9 @@ export function RunsProvider({
       if (handled.current.has(id)) continue;
       handled.current.add(id);
       const label = labelOf(snapshot, definitionsRef.current, fallbackLabel);
-      // Only the detail on show counts as seen: one held by another tab or section does not.
-      const shown = placeRef.current.section === 'runs' && detailRef.current?.path === snapshot.projectPath;
+      // Only the run on show counts as seen: one held by a tab in the background does not.
+      const page = placeRef.current.tabId === null ? undefined : pagesRef.current[placeRef.current.tabId];
+      const shown = page?.kind === 'run' && sameRun(page.target, snapshot.projectPath, snapshot.run_id);
       const tr = tRef.current;
       const open = () => openDetail({ path: snapshot.projectPath, workflow: snapshot.workflow, runId: snapshot.run_id });
       if (waiting) {
@@ -499,16 +561,125 @@ export function RunsProvider({
     [adoptRun, openDetailAt],
   );
 
-  const requestIntake = useCallback<RunsContextValue['requestIntake']>(
-    (view, prefill) => {
-      const from = placeRef.current;
-      const atHome = from.tabId === HOME_PLACE.tabId && from.section === HOME_PLACE.section;
-      setIntakeRequest({ view, returnPlace: atHome ? null : from, prefill: prefill ?? null });
-      navigate(HOME_PLACE);
+  /** Fills an open intake with another view; it starts over from it. */
+  const refill = useCallback(
+    (tabId: string, view: FlowView) => {
+      const page = pagesRef.current[tabId];
+      if (page?.kind !== 'intake') return;
+      clearDraft(view.workflow);
+      held.current.delete(tabId);
+      put(tabId, { ...page, view, revision: page.revision + 1 });
     },
-    [navigate],
+    [clearDraft, pagesRef, put],
   );
-  const clearIntakeRequest = useCallback(() => setIntakeRequest(null), []);
+
+  const openIntake = useCallback(
+    (view: FlowView, returnPlace: ShellPlace) => {
+      const tabId = add({ kind: 'intake', view, returnPlace, revision: 0 });
+      if (tabId !== null) navigate({ tabId, section: 'projects' });
+    },
+    [add, navigate],
+  );
+
+  /** The intake asked about stopped being a form: nothing is left to lose, so Run again gets a new one. */
+  const settleReplace = useCallback(
+    (request: RunsContextValue['replaceRequest'], tabId: string, returnPlace: ShellPlace) => {
+      if (request?.tabId !== tabId) return;
+      setReplaceRequest(null);
+      clearDraft(request.view.workflow);
+      openIntake(request.view, returnPlace);
+    },
+    [clearDraft, openIntake, setReplaceRequest],
+  );
+
+  const requestIntake = useCallback<RunsContextValue['requestIntake']>(
+    (requested, prefill) => {
+      const view = prefill !== undefined && requested.kind === 'tool-intake' ? { ...requested, prefill } : requested;
+      const found = Object.entries(pagesRef.current).find(([, page]) => page.kind === 'intake' && page.view.kind === view.kind && page.view.workflow === view.workflow);
+      if (found === undefined) {
+        openIntake(view, wayBack(reachable(placeRef.current)));
+        return;
+      }
+      const [tabId, page] = found as [string, IntakePage];
+      navigate({ tabId, section: 'projects' });
+      const changes =
+        prefill !== undefined ||
+        (view.kind === 'tool-intake' && view.projectId !== undefined && !(page.view.kind === 'tool-intake' && page.view.projectId === view.projectId));
+      if (!changes) return;
+      if (held.current.has(tabId)) setReplaceRequest({ tabId, view });
+      else refill(tabId, view);
+    },
+    [add, navigate, pagesRef, reachable, refill, wayBack],
+  );
+
+  const holdIntake = useCallback((tabId: string, holds: boolean) => {
+    if (holds) held.current.add(tabId);
+    else held.current.delete(tabId);
+  }, []);
+  const confirmReplace = useCallback(() => {
+    if (replaceRequest !== null) refill(replaceRequest.tabId, replaceRequest.view);
+    setReplaceRequest(null);
+  }, [refill, replaceRequest]);
+  const cancelReplace = useCallback(() => setReplaceRequest(null), []);
+
+  const startFromIntake = useCallback<RunsContextValue['startFromIntake']>(
+    (tabId, revision, snapshot, provider) => {
+      adoptRun(snapshot, provider);
+      const page = pagesRef.current[tabId];
+      // The tab was closed, or its form filled again, while the run was starting: it runs, and the panel shows it.
+      if (page?.kind !== 'intake' || page.revision !== revision) return;
+      held.current.delete(tabId);
+      put(tabId, {
+        kind: 'run',
+        target: { path: snapshot.projectPath, workflow: snapshot.workflow, runId: snapshot.run_id, entry: null, from: page.returnPlace },
+        label: labelOf(snapshot, definitionsRef.current, fallbackLabel),
+        workflow: snapshot.workflow,
+        status: runStatusOf(snapshot),
+      });
+      tabsRef.current.setSection(tabId, 'runs');
+      if (placeRef.current.tabId === tabId) navigate({ tabId, section: 'runs' });
+      settleReplace(replaceRef.current, tabId, page.returnPlace);
+    },
+    [adoptRun, fallbackLabel, navigate, pagesRef, put, settleReplace],
+  );
+
+  const closeTask = useCallback(
+    (tabId: string) => {
+      dropTab(tabId);
+      tabsRef.current.close(tabId);
+    },
+    [dropTab],
+  );
+
+  const queuedFromIntake = useCallback<RunsContextValue['queuedFromIntake']>(
+    (tabId, revision, entry) => {
+      const page = pagesRef.current[tabId];
+      // A form filled again while this start was in flight stays open.
+      if (page?.kind === 'intake' && page.revision === revision) {
+        const onShow = placeRef.current.tabId === tabId;
+        const asked = replaceRef.current;
+        closeTask(tabId);
+        if (onShow) navigate(page.returnPlace);
+        settleReplace(asked, tabId, page.returnPlace);
+      }
+      const tr = tRef.current;
+      toastInfo(tr('runs.toast.queued', { label: entry.label }), ['run-queued', entry.id].join('-'), { label: tr('runs.toast.see'), onClick: () => setDockOpen(true) });
+      autoOpenDock(entry.id);
+    },
+    [autoOpenDock, closeTask, navigate, pagesRef, settleReplace],
+  );
+
+  const minimize = useCallback(
+    (tabId: string) => {
+      const page = pagesRef.current[tabId];
+      if (page?.kind !== 'run') return;
+      closeTask(tabId);
+      navigate(page.target.from);
+      const snapshot = runsRef.current[page.target.path];
+      autoOpenDock(snapshot === undefined ? page.target.path : runKey(snapshot));
+    },
+    [autoOpenDock, closeTask, navigate, pagesRef],
+  );
 
   const runAgain = useCallback(
     async (ref: WorkflowRunRef) => {
@@ -528,18 +699,6 @@ export function RunsProvider({
       }
     },
     [requestIntake],
-  );
-
-  const setDraft = useCallback((key: string, value: unknown) => setDrafts((previous) => ({ ...previous, [key]: value })), []);
-  const clearDraft = useCallback(
-    (key: string) =>
-      setDrafts((previous) => {
-        if (!Object.hasOwn(previous, key)) return previous;
-        const next = { ...previous };
-        delete next[key];
-        return next;
-      }),
-    [],
   );
 
   const publishDirectory = useCallback((entries: readonly DirectoryEntry[]) => {
@@ -573,16 +732,20 @@ export function RunsProvider({
       dismiss,
       removeFromQueue,
       retryQueued,
-      detail,
+      pages,
       openDetail,
-      closeDetail,
+      describeRun,
       minimize,
       dropTab,
       resumeRun,
       runAgain,
-      intakeRequest,
       requestIntake,
-      clearIntakeRequest,
+      startFromIntake,
+      queuedFromIntake,
+      holdIntake,
+      replaceRequest,
+      confirmReplace,
+      cancelReplace,
       navigate,
       place: shownPlace,
       openProject: (projectId: string) => openProjectRef.current(projectId),
@@ -594,7 +757,7 @@ export function RunsProvider({
       setDockOpen,
       autoOpenDock,
     }),
-    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, detail, openDetail, closeDetail, minimize, dropTab, resumeRun, runAgain, intakeRequest, requestIntake, clearIntakeRequest, navigate,shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
+    [workflows, tools, definitions, features, reloadDefinitions, runs, queue, cards, adoptRun, stopWaiting, dismiss, removeFromQueue, retryQueued, pages, openDetail, describeRun, minimize, dropTab, resumeRun, runAgain, requestIntake, startFromIntake, queuedFromIntake, holdIntake, replaceRequest, confirmReplace, cancelReplace, navigate, shownPlace, unique, openLibrary, libraryRequest, clearLibraryRequest, dockOpen, autoOpenDock],
   );
 
   const draftsValue = useMemo(() => ({ drafts, setDraft, clearDraft }), [drafts, setDraft, clearDraft]);

@@ -239,6 +239,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-17 | software-architect | S6: the When names the pre-run check of S22 as a step before the run starts, where the tool has one; no other change to S1–S21 | ADR-0120 (contradiction check against S22)
 - 2026-12-17 | frontend-developer | S26 states the shipped behavior: every failure, an unreadable result included, offers **Check again** in the section and **Run without checking**, not a separate **Try again**; S29 says an unchecked prefill survives re-adding a missing file; S30 says **Run without checking** is disabled while the intake itself is not ready, since the run could not start; S23 counts an answer of only spaces or line breaks as empty | scoped review of the pre-run check (spec drift against the code)
 - 2026-12-30 | frontend-developer | the destination **In a project** is now labelled **Dev Team Agents project** (earlier entries keep the old name); S3's project choice is a searchable, alphabetical list of names alone | the user asked for it
+- 2026-12-30 | frontend-developer | S1, S6: each tool's intake and each run open in tabs of their own, with no way back inside them (ADR-0124 amendment) | the user asked for it
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

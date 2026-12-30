@@ -98,8 +98,8 @@ export const RunCard = memo(function RunCard({ card, variant = 'dock' }: { card:
       case 'waiting':
         return (
           <>
-            <Button type="button" size="sm" variant="outline" onClick={open}>
-              {t('runs.card.restore')}
+            <Button type="button" size="sm" variant="outline" aria-label={t('runs.card.detailsLabel', { label: card.label })} onClick={open}>
+              {t('runs.card.details')}
             </Button>
             <Button type="button" size="sm" variant="ghost" className={destructive} onClick={() => setConfirm(card.state === 'running' ? 'stop' : 'release')}>
               {t('runs.card.cancel')}

@@ -102,7 +102,7 @@ describe("the tool intake's project picker", () => {
     const user = userEvent.setup();
     const bridge = intakeBridge(passing, extra);
     installBridge(bridge);
-    render(<ToolIntakeScreen definition={tool()} bound={projects} onBack={vi.fn()} onStarted={vi.fn()} />);
+    render(<ToolIntakeScreen definition={tool()} bound={projects} onStarted={vi.fn()} />);
     await openSettings(user);
     await user.click(screen.getByRole("radio", { name: "Dev Team Agents project" }));
     return { user, bridge };
@@ -170,7 +170,7 @@ describe("the tool intake's project picker", () => {
 });
 
 describe("the tool intake", () => {
-  const props = { definition: tool(), bound, onBack: vi.fn() };
+  const props = { definition: tool(), bound };
 
   it("[spec:app-run-center#S12][spec:app-run-center#S20] defaults to no project, asks no folder, and starts a standalone run once a file is added and the checks pass", async () => {
     const user = userEvent.setup();
@@ -402,7 +402,7 @@ describe("the end of a tool run", () => {
   const finished = { state: "ended" as const, end: { reason: "completed" as const, failed_step: null, written: ["brand/logo.svg", "brand/palette.md"] } };
   const standalone = workflowSnapshot({ projectPath: "/runs/1", workflow: "logo-kit", destination: "standalone", ...finished });
   const view = (snapshot = standalone, extra: Partial<Parameters<typeof RunScreen>[0]> = {}) => (
-    <RunScreen snapshot={snapshot} definition={tool()} projectName="1" onBack={vi.fn()} onResumed={vi.fn()} {...extra} />
+    <RunScreen snapshot={snapshot} definition={tool()} projectName="1" onResumed={vi.fn()} {...extra} />
   );
   const bridge = (save = { saved: true as const }) =>
     fakeBridge({
@@ -496,7 +496,7 @@ describe("Portuguese", () => {
       }),
     );
     const user = userEvent.setup();
-    inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);
+    inPt(<ToolIntakeScreen definition={tool()} bound={bound} onStarted={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: /Mais configurações/ });
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
     expect(trigger).toHaveTextContent(/Sem projeto/);
@@ -511,7 +511,7 @@ describe("Portuguese", () => {
   it("[spec:app-tools#S13] [spec:app-run-center#S60] words the intake destination and the run end in Portuguese", async () => {
     const user = userEvent.setup();
     installBridge(intakeBridge(passing));
-    inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);
+    inPt(<ToolIntakeScreen definition={tool()} bound={bound} onStarted={vi.fn()} />);
     expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveTextContent(/Sem projeto/);
     await waitFor(() => expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveTextContent(/Claude/));
@@ -526,7 +526,6 @@ describe("Portuguese", () => {
         snapshot={workflowSnapshot({ projectPath: "/runs/1", workflow: "logo-kit", destination: "standalone", state: "ended", end: { reason: "completed", failed_step: null, written: ["a.svg"] } })}
         definition={tool()}
         projectName="1"
-        onBack={vi.fn()}
         onResumed={vi.fn()}
       />,
     );

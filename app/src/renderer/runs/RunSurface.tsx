@@ -99,7 +99,7 @@ export function RunDock() {
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element | null>(null);
-  const { dockOpen, setDockOpen, cards, navigate, closeDetail } = runs;
+  const { dockOpen, setDockOpen, cards, navigate } = runs;
 
   // Cmd/Ctrl+J, from anywhere but a text field.
   useEffect(() => {
@@ -189,7 +189,6 @@ export function RunDock() {
           size="sm"
           className="h-auto p-0"
           onClick={() => {
-            closeDetail();
             navigate({ ...RUNS_PLACE, opening: true });
             setDockOpen(false);
           }}
