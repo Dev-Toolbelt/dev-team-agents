@@ -175,6 +175,7 @@ main conversation or the outermost command, never by a spawned reviewer.
 | Point | Rule |
 |-------|------|
 | **Round** | One round = the reviewers run, the findings are applied. Round 1 is the original review |
+| **Prompt** | A review prompt gives the scope, the requirements and the checks already run. It never states the expected verdict, plays down a risk or names a finding to leave out |
 | **Re-review** | After applying, re-spawn only the reviewers whose last report had a `BLOCKING` or `SUGGESTION` row, on the same target. Each prompt carries that reviewer's previous Findings Table and asks it to confirm each row is fixed and to report regressions the fixes introduced |
 | **Cap** | 3 rounds in total |
 | **Checks** | A fix round reruns checks only for its own fix (`scoped-test-execution` § Checks Handoff); unaffected `Checks` rows carry over |
