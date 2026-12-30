@@ -746,9 +746,9 @@ if [ "${#FILES[@]}" -gt 0 ]; then
         current=$cursor
         cursor=$((cursor + 1))
         ;;
-      L*) FRONTMATTERS[$current]="${FRONTMATTERS[$current]:-}${value}"$'\n' ;;
-      T*) TIER_LINES[$current]="$value" ;;
-      P*) PIN_LINES[$current]="$value" ;;
+      L*) FRONTMATTERS[current]="${FRONTMATTERS[$current]:-}${value}"$'\n' ;;
+      T*) TIER_LINES[current]="$value" ;;
+      P*) PIN_LINES[current]="$value" ;;
     esac
   done <<< "$records"
 fi

@@ -43,6 +43,7 @@ _devteam_edit_collapse_var() {
 # <path>, still holding its JSON `\\` pairs, in the one Windows spelling, in DT_EDIT_PATH; 1 for a UNC or
 # drive-relative one. Pure bash: a fork costs far more on Windows, and there is one call per path.
 _devteam_edit_win_path_var() {
+    # shellcheck disable=SC1003 # a literal backslash pair, not an escaped quote
     local p="$1" pair='\\' sl=/ drive rest before lower=abcdefghijklmnopqrstuvwxyz upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
     DT_EDIT_PATH=""
     p="${p//"$pair"/$sl}"

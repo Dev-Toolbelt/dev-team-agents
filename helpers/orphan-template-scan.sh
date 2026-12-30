@@ -81,15 +81,15 @@ collect_hits() {
             # hit = <path>:<line-no>:<content>
             hit_path="${hit%%:*}"
             rest="${hit#*:}"
-            HIT_CONTEXT[$hits]="$context"
-            HIT_REL[$hits]="${hit_path#"$REPO_ROOT"/}"
-            HIT_LINE[$hits]="${rest%%:*}"
-            HIT_CONTENT[$hits]="${rest#*:}"
+            HIT_CONTEXT[hits]="$context"
+            HIT_REL[hits]="${hit_path#"$REPO_ROOT"/}"
+            HIT_LINE[hits]="${rest%%:*}"
+            HIT_CONTENT[hits]="${rest#*:}"
             # The whole matched line, without grep's prefixes.
             if [ "$target" = "$hit_path" ] || [[ "$hit_path" == "$target"/* ]]; then
-                HIT_TEXT[$hits]="${rest#*:}"
+                HIT_TEXT[hits]="${rest#*:}"
             else
-                HIT_TEXT[$hits]="$rest"
+                HIT_TEXT[hits]="$rest"
             fi
             hits=$((hits + 1))
         done
