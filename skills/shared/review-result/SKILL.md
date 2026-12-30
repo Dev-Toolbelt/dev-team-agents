@@ -178,6 +178,7 @@ main conversation or the outermost command, never by a spawned reviewer.
 | **Re-review** | After applying, re-spawn only the reviewers whose last report had a `BLOCKING` or `SUGGESTION` row, on the same target. Each prompt carries that reviewer's previous Findings Table and asks it to confirm each row is fixed and to report regressions the fixes introduced |
 | **Cap** | 3 rounds in total |
 | **Checks** | A fix round reruns checks only for its own fix (`scoped-test-execution` § Checks Handoff); unaffected `Checks` rows carry over |
+| **Check first** | Before applying a finding, confirm it against the current code. If it is wrong, leave the code alone and send the finding back in the re-review with the file, line or command output that contradicts it. Without such evidence, apply it. The reviewer withdraws it or answers with evidence. If they still disagree, it goes to the user as a decision (`blocked`). The final summary lists each finding that was not applied, with the reason |
 | **Apply** | "Apply all" applies `BLOCKING` and `SUGGESTION` rows of later rounds without asking; `NITPICK` rows are listed; `QUESTION` rows go to the user. "Apply selected" asks again each round. A fix that needs a new file, a behavior change or anything outside the reviewed scope is asked about, never applied silently |
 
 The loop ends in exactly one terminal state, reported in one line (`Review loop: clean after 2 rounds`):

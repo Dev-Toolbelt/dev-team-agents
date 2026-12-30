@@ -534,14 +534,14 @@ def apply_codex_command_specialization(name, body):
                     Then use `AskUserQuestion` (single-select) to ask:
 
                     > "Apply the review findings?"
-                    - **Apply all findings** — automatically apply every suggested change to the codebase
+                    - **Apply all findings** — apply every finding that holds up (`review-result` § Review Loop)
                     - **Apply selected findings** — ask which findings to apply and apply only those
                     - **Skip, just show the summary** — do not modify any files; print the full review report
                     """
                 ).strip(),
                 dedent(
                     """\
-                    Then, on Codex, default to **Apply all findings** unless the user explicitly asks to apply only selected findings or to skip. Apply every suggested change to the codebase directly.
+                    Then, on Codex, default to **Apply all findings** unless the user explicitly asks to apply only selected findings or to skip. Apply every finding that holds up (`review-result` § Review Loop) directly.
                     """
                 ).strip(),
             ),
