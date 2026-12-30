@@ -9,23 +9,16 @@ disable-model-invocation: true
 ## HARD-GATE
 
 <HARD-GATE>
-Do NOT produce any backlog, architecture document, implementation plan, or take any implementation action until you have presented the design or scope and the user has explicitly approved it. This applies to every project regardless of perceived simplicity.
+Do NOT produce any backlog, architecture document, implementation plan, or take any implementation action until you have presented the design or scope and the user has explicitly approved it.
 </HARD-GATE>
 
-**Anti-pattern: "This Is Too Simple To Need Discovery"**
-Every project goes through this process. A single endpoint, a config change, a utility function — all of them. The simpler the project, the shorter the spec. But the gate must be passed.
+Size the discovery to the request. A change that meets every condition of `.dev-team-agents/skills/shared/plan-mode/SKILL.md` § Plan Size for a small change needs only its compact plan, which the user still approves. Anything else, or any doubt, passes this gate, with a document as short as the subject allows.
 
 ---
 
-## One Question at a Time
+## Asking Questions
 
-When clarifying interactively with the user (not generating a client-facing document):
-
-- Ask **one question per message**
-- **Prefer multiple-choice** over open-ended — it is faster to answer
-- If a topic requires multiple questions, break them across separate messages
-- Focus each question on: purpose, constraints, or success criteria
-- Only one question per message — if more exploration is needed, sequence them
+Follow `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Question Rounds.
 
 ---
 
@@ -90,21 +83,11 @@ Only flag issues that would cause real problems during implementation planning. 
 
 ---
 
-## Max Iterations
+## Assumptions
 
-**Never run more than 3 clarification rounds** without producing a spec or document:
-
-| Round | Purpose |
-|-------|---------|
-| 1 | Initial questions — goals, constraints, success criteria |
-| 2 | Clarification of ambiguous answers |
-| 3 | Final confirmation of open items |
-
-After Round 3, produce the best possible spec with **explicit assumptions** noted for every unresolved question. Mark them clearly:
+After the last question round, write the best spec you can and mark every open point that is not blocking:
 
 > **Assumption [A1]:** [what was assumed]. Flagged for user confirmation.
-
-Do not ask a 4th round of questions — produce the output and let the user correct the assumptions.
 
 ---
 
@@ -153,3 +136,7 @@ After the spec self-review passes, **always** ask the user to review the written
 > "Document written to `<path>`. Please review it and let me know if you want any changes before we move on."
 
 Wait for explicit approval. If changes are requested, apply them and re-run the self-review. Only proceed once the user approves.
+
+---
+
+Parts adapted from obra/superpowers, `skills/brainstorming` (MIT, see `LICENSE`).

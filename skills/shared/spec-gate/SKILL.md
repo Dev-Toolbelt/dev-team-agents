@@ -58,6 +58,13 @@ Rule). A contract is complete only when its `### Open Points` holds zero points.
 **False** (single layer, no new integration surface) → skip the contract; the sprint task links the
 spec alone.
 
+## Spec Check
+
+Before asking for approval, the spec's author checks two things and fixes them in place:
+
+- **Nothing was dropped.** Go through the request and the scope overview sentence by sentence. Each requirement ends in a scenario, in Out of Scope, or in an open question.
+- **Each scenario can be tested as written.** It covers one behavior, and its `Then` names a value, message or state. If it can be read two ways, ask.
+
 ## Spec Status
 
 | Status | Set by | When |

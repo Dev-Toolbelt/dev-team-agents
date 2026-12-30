@@ -41,10 +41,10 @@ Read the text and, for each part, ask yourself:
 - **Objective** — does this serve the stated purpose? Is the "what for" clear?
 - **Completeness** — is any information missing that blocks building it? (e.g., where X is configured, who receives Y, what happens on error Z)
 - **Ambiguity** — is there a term/state/flow with more than one interpretation that **changes the implementation** depending on the answer?
-- **Consistency** — do two rules contradict? Does one concept appear under two names/states?
+- **Consistency** — do two rules contradict? Does one concept appear under two names/states? Does what the request says about how the system works today match the code? Raise a mismatch as a question. Check current behavior only, never design.
 - **Feasibility** — is the request achievable as described? Is there a false premise (e.g., "this validates X" when it technically does not)?
 - **User data** — is there PII, money, credentials, or anything sensitive whose handling/security/privacy is left open?
-- **Obvious edge cases** — what happens on empty, on error, on cancel, on unauthorized access, on concurrency?
+- **Obvious edge cases** — what happens on empty, on error, on cancel, on unauthorized access, on concurrency, on a repeated request, on an external service that does not answer?
 - **Platform rules** (each named skill holds its rules) — *public indexable surface*: when the project matches a Detection Signal in `.dev-team-agents/skills/design/seo-optimization/SKILL.md`, record as open scope decisions the AI-crawler policy by purpose (search, training, user fetch), the product-feed destinations, and how AI visibility is measured; *store-reviewed app*: when the project ships an iOS or Android app, record as requirements the items `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md` § Build It Right attaches to the feature
 
 ## Step 2 — Anti-Overengineering Limit (central rule)
@@ -83,7 +83,7 @@ For each finding: be specific, explain **why it matters** in 1–2 sentences, an
 - Ask **grouped, answerable** questions via `AskUserQuestion` — each with options or a recommended default so the user decides fast. Spawned as a sub-agent without that tool, return them per the `interaction-patterns` skill § Sub-agent Question Relay — that includes the Step 5 review gate.
 - Prioritize by impact: **blocking decisions first**.
 - When the user **delegates** a decision to you, **adopt a sensible default and state it** so they can veto it later.
-- **Do not drip questions.** Consolidate into one round; open a new round only if the answers create genuinely new points.
+- **Ask in rounds** per `interaction-patterns` § Question Rounds.
 - When the request hits a **real technical limitation** (something doesn't work the way the user imagines), say so **immediately**, with the honest alternative.
 
 **Tone:** direct and collaborative. No flattery, no wall of caveats. Better to raise the 3 things that truly matter than 15 generic notes.
@@ -118,7 +118,7 @@ approved scope, using `.dev-team-agents/templates/spec-template.md`. Format, the
 scenario IDs, and the auto-contract gate are defined in `.dev-team-agents/skills/shared/spec-gate/SKILL.md` — load it here, not before.
 In the `gated` layout (doc-flow stage 4) every spec fills `### Links` — the `PRD-<section>-R<n>` rules it serves, its
 contract and design flow, each or `none — <reason>` — and sets `ai: true` when the feature runs an AI task.
-Every spec is written `status: draft`; present the specs together for one approval gate (relayed as an Open
+Every spec is written `status: draft`; run `spec-gate` § Spec Check, then present the specs together for one approval gate (relayed as an Open
 Decision when you run as a sub-agent) and set `status: approved` only on the specs the user approved.
 
 For a feature that already exists (`/devteam:spec`), follow `spec-gate` § Retroactive Spec instead: describe the behavior as built, never a new scope.

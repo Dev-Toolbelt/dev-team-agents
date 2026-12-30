@@ -25,6 +25,18 @@ This applies to:
 
 ---
 
+## Question Rounds
+
+When planning needs answers from the user:
+
+- **Look up facts, ask for decisions.** Find in the code or the docs whatever they can answer. Ask when the answer changes what gets built, what a user sees, or a business rule. When unsure whether it does, ask.
+- **When the goal itself is unclear, settle it first**: purpose, constraints and what success looks like.
+- **Then one round holds every open question that does not depend on another open question.** A question that depends on an unanswered one waits for the next round. This saves the user from answering one message at a time, and from answering something an earlier answer would have removed.
+- Put blocking decisions first. Give each question options and a recommended default. Use as many question calls as the round needs; never drop a question to fit one call.
+- **Stop after three rounds**, and write each open point that is not blocking as a stated assumption. A blocking decision is never assumed: the document stays a draft until the user answers it or delegates it.
+
+---
+
 ## Documented Answer First
 
 During approved work, a question the project's documents already answer is a defect of the flow. Before a question reaches the user, or an `## Open Decisions` block leaves a sub-agent, look for the answer.
