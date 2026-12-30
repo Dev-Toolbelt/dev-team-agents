@@ -125,13 +125,18 @@ In the gated layout the `backlog-index` doc (`docs/backlog.md`) replaces it.
 <!-- last-updated: YYYY-MM-DD -->
 # Design System
 ## UI Library / Color Tokens / Typography Scale / Component Inventory / Spacing Scale / Visual Direction
+## Motion                        (optional)
 ```
 
 **Visual Direction** (optional, at most 5 lines): what the product should feel like and why, its one memorable element, and what it avoids. Written from an approved layout direction or a brand guide; never invented to fill the section.
 
+`Motion` exists only when the project has motion: its absence is never a gap. It counts toward the cap; its content is defined by
+`.dev-team-agents/skills/design/design-system-audit/SKILL.md` § Motion.
+
 In the **gated** layout the same file holds usage rules that reference token **names** plus the
 component inventory: values live only in the `design-tokens` doc (`docs/design/tokens.json`), and
-user flows in the `design-flows` doc (`docs/design/flows/<feature>.md`). In the development layout
+user flows in the `design-flows` doc (`docs/design/flows/<feature>.md`). Duration and easing values are tokens too:
+`design-system.md` keeps reduced-motion behavior and timelines by token name. In the development layout
 values stay in `design-system.md` as above.
 
 **`design-system` and `brand-guide`.** When the project has a `brand-guide` doc (written from a brand reference image by

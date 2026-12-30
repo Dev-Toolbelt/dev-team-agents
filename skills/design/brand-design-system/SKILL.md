@@ -64,7 +64,10 @@ Required minimum set:
 | `--shadow-sm`, `--shadow-md` | Elevation levels the doc defines |
 | `--gradient-*` | Each gradient the doc defines; none when the brand uses none, and the report says so |
 | `--ease-out`, `--ease-in-out` | Easing curves for motion |
+| `--duration-fast`, `--duration-base`, `--duration-slow` | Motion durations |
 | `--header-height` | Height of the site header |
+
+Easing and duration values are interface defaults, not read from the image: take them from `.dev-team-agents/skills/design/design-system-audit/SKILL.md` § Motion and write them into the source doc first.
 
 Every value in the file appears in its source doc with the same value. The file is committed with the `design-system-full` doc; it holds no client asset.
 

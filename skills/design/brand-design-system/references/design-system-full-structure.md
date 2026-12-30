@@ -52,4 +52,7 @@ image_style: [style signature]
 image_avoid: [...]
 default_ratios: [...]
 voice: [...]
+motion: { duration_fast: ...ms, duration_base: ...ms, duration_slow: ...ms, ease_out: cubic-bezier(...), ease_in_out: cubic-bezier(...) }
 ```
+
+The `motion` line holds the motion token values of `tokens.css`. Below the block, add an optional **Motion** note only when the product has motion to specify: reduced-motion behavior and any coordinated timeline, in the form of `.dev-team-agents/skills/design/design-system-audit/SKILL.md` § Motion.
