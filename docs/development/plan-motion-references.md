@@ -1,6 +1,6 @@
 # Plan — Motion creation references
 
-**Status:** Approved — the user approved the plan and its extension on 2026-12-29, to run on autopilot with local commits only.
+**Status:** Implemented — on branch `feat/motion-references`, commits `99df8e7` to `a458e50`, not merged yet. The user approved the plan and its extension on 2026-12-29, to run on autopilot with local commits only.
 
 ## Context
 
@@ -71,15 +71,15 @@ Group B starts after A, and C after B.
 
 ## Definition of Done
 
-- [ ] `choreograph` and `improve-animations` are pinned and pass `helpers/third-party-skills.py verify`
-- [ ] Both old skills ship unchanged and appear only as deprecated; no active routing row names them
-- [ ] `../choreograph/SKILL.md` resolves in a bind of all three providers
-- [ ] A designer can specify durations, easing and a timeline from the templates; Motion is optional and the `design-system` schema fits 80 lines
-- [ ] GSAP and rendered-motion guidance is reachable by path from both agents
-- [ ] `agent-lint.sh`, `size-limits.sh`, `orphan-skill-scan.sh`, `canonical-facts.py`, `skill-listing.py` pass
-- [ ] `test_third_party_skills`, `test_skill_path_resolution`, `test_skill_listing_exposure`, `test_orphan_skill_scan` and `test_shipped_path_budget` pass
-- [ ] Both READMEs and the changelog are updated
-- [ ] The scoped review returned and its fixes landed
+- [x] `choreograph` and `improve-animations` are pinned and pass `helpers/third-party-skills.py verify`
+- [x] Both old skills ship unchanged and appear only as deprecated; no active routing row names them
+- [x] `../choreograph/SKILL.md` resolves in a bind of all three providers
+- [x] A designer can specify durations, easing and a timeline from the templates; Motion is optional and the `design-system` schema fits 80 lines
+- [x] GSAP and rendered-motion guidance is reachable by path from both agents
+- [x] `agent-lint.sh`, `size-limits.sh`, `orphan-skill-scan.sh`, `canonical-facts.py`, `skill-listing.py` pass
+- [x] `test_third_party_skills`, `test_skill_path_resolution`, `test_skill_listing_exposure`, `test_orphan_skill_scan` and `test_shipped_path_budget` pass
+- [x] Both READMEs and the changelog are updated
+- [x] The scoped review returned and its fixes landed
 
 ## Follow-up
 
