@@ -77,7 +77,7 @@ dev-team-agents/
 │   │   │                            (update.sh, rollback.sh, the auto-update hook path)
 │   │   ├── telemetry-guard.sh     ← single fail-closed definition of _telemetry_enabled
 │   │   ├── python.sh              ← resolves `python3` to a working Python 3.9+ (Windows Git Bash: python / py -3)
-│   │   ├── docs_root.py · docs-root.sh ← single resolver of the docs write root (context_paths[0])
+│   │   ├── docs_root.py · docs_root.awk · docs-root.sh ← single resolver of the docs write root (context_paths[0]); the awk copy answers where no Python runs
 │   │   ├── doc-layouts.json ← docs layout map: one owning doc per fact category, per layout (ADR-0045)
 │   │   ├── provider-ownership.sh  ← which paths the opencode/Codex installers may write (ADR-0022)
 │   │   ├── autopilot_guard.py     ← the autopilot hooks' guard: active-run test and the shell-command SHAPES a run refuses (ADR-0089); `devteam/autopilot.py` owns the run record and the `devteam autopilot` commands

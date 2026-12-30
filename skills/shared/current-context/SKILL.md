@@ -9,6 +9,8 @@ Before executing any devteam command, identify the working context so that analy
 
 ## Steps
 
+**Outside a git repository** (no `.git` file or folder in this folder or any parent: a tool's run folder, or a project without git) is normal and never a failure. The scope is the folder: report `branch=none`, skip every git step here (commands, Staged Changes, Freshness Check, Cache) and continue. `git init` is only for a command whose own step creates the repository. With a `.git` there, a git command that fails is a real failure (refused or broken repository, git missing): report its error, never skip the checks as if there were no repository. When the launch line says whether this folder is a git repository, that statement wins over the search for `.git`.
+
 Run these commands in order:
 
 | Command | Purpose |

@@ -214,7 +214,7 @@ Where each project document lives depends on `docs_layout` in `.dev-team-agents/
 
 | Rule | Detail |
 |------|--------|
-| Resolution | Every mention of a `docs/development/<x>` path — or of any doc the map owns — in an agent, skill or command means the path the map resolves for that key: `bash .dev-team-agents/scripts/doc-path.sh <key>`. Empty output means the layout has no such doc. In the `development` layout this is the hardcoded path itself |
+| Resolution | Every mention of a `docs/development/<x>` path — or of any doc the map owns — in an agent, skill or command means the path the map resolves for that key: `bash .dev-team-agents/scripts/doc-path.sh <key>`. Empty output means the layout has no such doc; exit 3 means it cannot tell: stop, that is not an empty answer. In the `development` layout this is the hardcoded path itself |
 | Read-only | Paths of keys flagged `readonly` (`doc-path.sh --readonly`) accept new files only — never edit, rename or delete one (doc-flow § Read-only Inputs) |
 | Gated flow | When the layout is `gated`, documents are produced and changed per doc-flow § Stages and § Owner Rule |
 
