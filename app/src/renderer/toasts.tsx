@@ -105,18 +105,23 @@ export function toastAnswer(
 
 /** A request the main process declined, kept until closed like every failure. */
 export function toastRefusal(title: string, message: ReactNode, id?: string, action?: ToastAction): void {
-  toast.error(title, { ...idOf(id), ...(action !== undefined ? { action } : {}), description: <p>{message}</p>, duration: Infinity, closeButton: true });
+  // Sonner merges into the live toast of the same id: a key left out keeps its old value, so `action` is always said.
+  const button = action?.keep === true ? keptAction(action) : { action };
+  toast.error(title, { ...idOf(id), ...button, description: <p>{message}</p>, duration: Infinity, closeButton: true });
 }
 
 /** A button on a toast, such as View result. */
 export interface ToastAction {
   readonly label: string;
   readonly onClick: () => void;
+  /** A refusal's toast stays up after the button is pressed; other toasts keep their own rule. */
+  readonly keep?: boolean;
 }
 
 /** A fact the user asked for that is not an error, such as a folder with nothing to resume. */
 export function toastInfo(message: string, id?: string, action?: ToastAction): void {
-  toast.message(message, { ...idOf(id), ...(action !== undefined ? { action } : {}), duration: NOTICE_MS, closeButton: true });
+  // Said even when empty, for the same reason as in `toastRefusal`: a success may replace a refusal under one id.
+  toast.message(message, { ...idOf(id), action, description: undefined, duration: NOTICE_MS, closeButton: true });
 }
 
 /** Sonner's options are exact: an `id` key set to `undefined` is not the same as no key. */

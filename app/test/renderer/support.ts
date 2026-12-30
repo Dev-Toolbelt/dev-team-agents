@@ -650,6 +650,8 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     toolClarify: vi.fn(() => Promise.resolve({ status: 'clear', round: 1 } as const)),
     toolClarifyCancel: vi.fn(() => Promise.resolve()),
     onToolClarifyActivity: vi.fn(() => () => undefined),
+    saveRunLog: vi.fn(() => Promise.resolve({ saved: true } as const)),
+    saveCheckLog: vi.fn(() => Promise.resolve({ saved: true } as const)),
     saveToolResults: vi.fn(() => Promise.resolve({ saved: false, cancelled: true } as const)),
     revealToolFolder: vi.fn(() => Promise.resolve({ ok: true } as const)),
     workflowResume: vi.fn(() => Promise.resolve({ started: false, message: 'not stubbed' } as const)),

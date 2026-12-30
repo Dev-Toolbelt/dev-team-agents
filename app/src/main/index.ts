@@ -993,6 +993,10 @@ function onReady(): void {
       };
       return parent !== null && !parent.isDestroyed() ? dialog.showOpenDialog(parent, request) : dialog.showOpenDialog(request);
     },
+    logVersions: async () => {
+      const identity = await ipc.cliIdentity();
+      return { app: app.getVersion(), cli: identity?.cliVersion ?? null, core: identity?.storeVersion ?? null };
+    },
     showSaveDialog: (options) => {
       const parent = BrowserWindow.getFocusedWindow();
       const request = {

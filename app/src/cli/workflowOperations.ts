@@ -283,6 +283,7 @@ export function parseWorkflowPreflight(body: Record<string, unknown>): WorkflowP
       message: entry['message'],
       fix: text(entry['fix']),
       ...(typeof entry['command'] === 'string' && COPYABLE_COMMAND.test(entry['command']) ? { command: entry['command'] } : {}),
+      ...(typeof entry['reason'] === 'string' ? { reason: entry['reason'] } : {}),
     });
   }
   return { ready: body['ready'], checks };
@@ -803,6 +804,17 @@ export function workflowStatus(context: CliContext, path: string, workflow?: str
   );
 }
 
+/** `workflow status` as the CLI wrote it, unparsed: the run log shows fields a newer CLI adds. Never sent to the renderer. */
+export function workflowStatusDocument(context: CliContext, path: string, workflow?: string, runId?: string): Promise<OperationResult<Record<string, unknown>>> {
+  const problem = folderProblem(path) ?? workflowFlagProblem(workflow) ?? runFlagProblem(runId);
+  if (problem !== null) return refused('workflow status', problem);
+  return run(
+    context,
+    ['workflow', 'status', '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : []), ...(runId !== undefined ? ['--run', runId] : [])],
+    (body) => body,
+  );
+}
+
 /** Why a run id may not reach an argv, or null when it is absent or a run id. */
 function runFlagProblem(runId: string | undefined): string | null {
   return runId === undefined || WORKFLOW_RUN_ID.test(runId) ? null : 'that is not a run id';
@@ -1200,7 +1212,8 @@ export function startWorkflowRun(
 /** One line of `workflow clarify`'s stream (ADR-0120), after the app has bounded it. */
 export type ClarifyEvent =
   | { readonly event: 'clarify-start'; readonly tool: string; readonly round: number; readonly cap: number }
-  | { readonly event: 'activity'; readonly message: string }
+  /** `level` and `detail` are kept for the check's downloadable log; the screen shows the message. */
+  | { readonly event: 'activity'; readonly message: string; readonly level?: (typeof ACTIVITY_LEVELS)[number]; readonly detail?: string }
   | {
       readonly event: 'clarify-end';
       readonly status: 'clear' | 'questions' | 'cap-reached' | 'failed' | 'stdin-closed';
@@ -1246,7 +1259,15 @@ export function parseClarifyEvent(raw: Record<string, unknown>): ClarifyEvent | 
     }
     case 'activity': {
       const message = raw['message'];
-      return typeof message === 'string' ? { event: 'activity', message: message.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 300) } : '`activity` has no string `message`';
+      if (typeof message !== 'string') return '`activity` has no string `message`';
+      const level = oneOf(ACTIVITY_LEVELS, raw['level']);
+      const detail = typeof raw['detail'] === 'string' ? raw['detail'].slice(0, 2000) : '';
+      return {
+        event: 'activity',
+        message: message.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 300),
+        ...(level !== null ? { level } : {}),
+        ...(detail !== '' ? { detail } : {}),
+      };
     }
     case 'clarify-end': {
       const status = oneOf(CLARIFY_STATUSES, raw['status']);

@@ -2386,6 +2386,10 @@ export interface DevteamBridge {
    * `projectPath` must be a run folder `toolStart` answered with; the chosen path never comes back.
    */
   readonly saveToolResults: (projectPath: string, workflow: string) => Promise<WorkflowSaveAnswer>;
+  /** One text file of a run's whole log, composed by main. `runId` is absent for a run that never started. */
+  readonly saveRunLog: (projectPath: string, workflow?: string, runId?: string) => Promise<WorkflowSaveAnswer>;
+  /** The same for a pre-run check, or a start that never named a run, that main still holds: the `logId` it answered. */
+  readonly saveCheckLog: (checkId: string) => Promise<WorkflowSaveAnswer>;
   /** Reveals a run folder `toolStart` answered with in the file manager. */
   readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
   /**
@@ -3127,6 +3131,8 @@ export interface WorkflowCheck {
   readonly fix: string | null;
   /** A command the person runs in a terminal as part of that fix, offered with a copy button. Absent or `null` for most checks. */
   readonly command?: string | null;
+  /** A stable code for why a check failed (`unbound`, `no-git`, `provider-unbound`). Absent from an older CLI. */
+  readonly reason?: string;
 }
 
 /** `workflow preflight`. Start is enabled only when `ready`. */
@@ -3239,7 +3245,7 @@ export type ToolClarifyOutcome =
   | { readonly status: 'clear'; readonly round: number }
   | { readonly status: 'questions' | 'cap-reached'; readonly round: number; readonly questions: readonly ToolClarifyQuestion[] }
   /** `answer` is the session's own explanation: untrusted, bounded, one line, shown as text. */
-  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string; readonly repair?: RepairKind }
+  | { readonly status: 'failed'; readonly message: string; readonly signin: string | null; readonly answer?: string; readonly repair?: RepairKind; readonly logId?: string }
   | { readonly status: 'cancelled' };
 
 /** The latest line of work a running check reported; the CLI's own text, shown as text. */
@@ -3499,7 +3505,8 @@ export type WorkflowStartAnswer =
   | { readonly started: true; readonly snapshot: WorkflowSnapshot }
   /** The project was busy and the request asked to wait: nothing ran, the entry is in the queue (ADR-0094). */
   | { readonly started: false; readonly queued: true; readonly entry: WorkflowQueueEntry }
-  | { readonly started: false; readonly queued?: undefined; readonly message: string };
+  /** `logId` names the log main kept of a start that never named a run (`saveCheckLog`). */
+  | { readonly started: false; readonly queued?: undefined; readonly message: string; readonly logId?: string };
 
 export type WorkflowActionAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
@@ -3958,6 +3965,8 @@ export const CHANNELS = {
   workflowAnswer: 'devteam:workflow-answer',
   workflowSnapshot: 'devteam:workflow-snapshot',
   workflowStatus: 'devteam:workflow-status',
+  saveRunLog: 'devteam:save-run-log',
+  saveCheckLog: 'devteam:save-check-log',
   workflowRuns: 'devteam:workflow-runs',
   workflowHistory: 'devteam:workflow-history',
   workflowOutputs: 'devteam:workflow-outputs',

@@ -21,6 +21,7 @@ import { STATUS_TONES, type RunStatus } from './runTones.js';
 import { useRunNames, useRuns } from './RunsProvider.js';
 import { dayRelation, groupByDay, type HistoryFilters, type HistoryTone, type PeriodFilter } from './runsModel.js';
 import { clockTime, shortDate } from './runsText.js';
+import { saveRunLog } from './saveLog.js';
 import type { HistoryRow, useRunHistory } from './useRunHistory.js';
 
 type History = ReturnType<typeof useRunHistory>;
@@ -161,6 +162,9 @@ function RowActions({ row }: { row: HistoryRow }) {
             </DropdownMenuItem>
           ) : null}
           {resumable && tone !== 'waiting' ? <DropdownMenuItem onSelect={() => void runs.resumeRun(entry.path, entry.workflow, entry.run_id)}>{t('runs.table.resume')}</DropdownMenuItem> : null}
+          <DropdownMenuItem disabled={folderGone} onSelect={() => void saveRunLog(t, entry.path, entry.workflow, entry.run_id)}>
+            {t('runs.log.download')}
+          </DropdownMenuItem>
           {standalone ? (
             <>
               <DropdownMenuItem disabled={folderGone || zipping} title={folderGone ? t('runs.table.folderGone') : undefined} onSelect={() => void download()}>

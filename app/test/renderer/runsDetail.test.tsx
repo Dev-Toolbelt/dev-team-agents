@@ -345,3 +345,41 @@ describe('Answers before the run', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Answers before the run' })).toBeInTheDocument();
   });
 });
+
+describe('a run that never started', () => {
+  const dead = workflowSnapshot({ projectPath: '/work/site', workflow: null, run_id: null, state: 'ended', steps: [], end: { reason: 'failed', failed_step: null }, problem: 'the workflow cannot start', label: 'Logo Kit · a.png' });
+
+  it('offers no Resume and claims no work, even with an earlier record kept for the folder', () => {
+    bridge();
+    render(<RunScreen {...common} definition={undefined} snapshot={dead} record={{ ...record(), resumable: true }} onResume={vi.fn()} onOpenLibrary={vi.fn()} />);
+    expect(screen.getByText('The run did not start.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run again|Library/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/It worked in/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'What was done' })).not.toBeInTheDocument();
+  });
+
+  it('offers its log, naming the run by its folder alone', async () => {
+    const api = fakeBridge();
+    installBridge(api);
+    render(<RunScreen {...common} definition={undefined} snapshot={dead} record={null} onResume={vi.fn()} />);
+    expect(screen.getByText('The log can contain client data. Review it before sharing.')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download log' }));
+    expect(api.saveRunLog).toHaveBeenCalledWith('/work/site', undefined, undefined);
+  });
+
+  it.each(['running', 'ended'] as const)('offers the log of a %s run by its workflow and run id', async (state) => {
+    const api = fakeBridge();
+    installBridge(api);
+    const snapshot = workflowSnapshot({ projectPath: '/work/site', workflow: 'static-site', run_id: 'r1', state, steps: [], end: state === 'ended' ? { reason: 'completed', failed_step: null } : null });
+    render(<RunScreen {...common} definition={site} snapshot={snapshot} record={null} onResume={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download log' }));
+    expect(api.saveRunLog).toHaveBeenCalledWith('/work/site', 'static-site', 'r1');
+  });
+
+  it('keeps Resume for a resumed run that died before its first line: it has its run id', () => {
+    bridge();
+    render(<RunScreen {...common} definition={site} snapshot={{ ...dead, workflow: 'static-site', run_id: 'r1' }} record={{ ...record(), resumable: true }} onResume={vi.fn()} />);
+    expect(screen.getAllByRole('button', { name: 'Resume' }).length).toBeGreaterThan(0);
+  });
+});

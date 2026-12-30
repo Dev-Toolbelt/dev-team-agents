@@ -340,6 +340,15 @@ describe('a folder that is gone', () => {
     }
   });
 
+  it('offers each run its log from the row menu', async () => {
+    const user = userEvent.setup();
+    const api = bridge(vi.fn(() => Promise.resolve(page([entry('r1')]))));
+    render(<Shell />);
+    await user.click(await screen.findByRole('button', { name: 'More actions for Logo Kit · r1.png' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download log' }));
+    expect(api.saveRunLog).toHaveBeenCalledWith('/runs/r1', 'logo-kit', 'r1');
+  });
+
   it('[spec:app-run-center#S33] offers Open and a More actions menu on every row, and Run again only on a tool run', async () => {
     const user = userEvent.setup();
     bridge(vi.fn(() => Promise.resolve(page([entry('r1'), entry('r2', { workflow: 'static-site', kind: 'project', destination: null, project_id: 'p1', path: '/work/acme', label: 'Site', status: 'failed', resumable: true, workspace: false })]))));

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Loader2, Play, RefreshCw, X } from 'lucide-react';
+import { FileDown, Loader2, Play, RefreshCw, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { WorkflowCheck } from '../../shared/api.js';
 import { CLARIFY_ANSWER_MAX, CLARIFY_ROUND_CAP, hasMarker } from '../../shared/clarify.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import type { SectionState } from '../newProject/intakeModel.js';
 import { SectionProblems } from '../newProject/SectionProblems.js';
 import { SectionTitle } from '../newProject/SectionTitle.js';
@@ -20,6 +21,10 @@ export interface PreRunQuestionsProps {
   readonly activity: string | null;
   /** The run is being started: nothing here changes meanwhile. */
   readonly disabled: boolean;
+  /** The destination cannot take a run now: nothing here starts a check or a run, the fields stay editable. */
+  readonly notReady: boolean;
+  /** Saves the failed check's log; absent when there is none to save. */
+  readonly onDownloadLog?: (() => void) | undefined;
   readonly onEdit: (id: string, text: string) => void;
   readonly onUseRecommendation: (id: string) => void;
   readonly onCheckAgain: () => void;
@@ -43,15 +48,14 @@ function sectionState(state: ClarifyState): SectionState {
  * The tool's pre-run check on the intake (ADR-0120, S22 to S30): what it is doing, the numbered
  * questions with one field each, and the choices that come with them. The model owns every
  * transition; this only draws the state and says what the user pressed.
- *
- * **Run without checking** is the screen's footer button, beside Start, so it is offered in every state.
  */
-export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecommendation, onCheckAgain, onRunAnyway, onCancel, onDismiss, onRetry }: PreRunQuestionsProps) {
+export function PreRunQuestions({ state, activity, disabled, notReady, onDownloadLog, onEdit, onUseRecommendation, onCheckAgain, onRunAnyway, onCancel, onDismiss, onRetry }: PreRunQuestionsProps) {
   const COPY = useToolsCopy().intake.clarify;
   // The problem box's own button asks again after a failure: what a repair points at.
   const recheckLabel = useCopy().intake.checks.recheck;
   const [repairing, setRepairing] = useState(false);
   const headingId = useId();
+  const t = useT();
   const checking = isChecking(state);
   const showFields = state.fields.length > 0;
   const firstField = useRef<HTMLTextAreaElement | null>(null);
@@ -159,24 +163,33 @@ export function PreRunQuestions({ state, activity, disabled, onEdit, onUseRecomm
       <SectionProblems
         problems={failure}
         onRecheck={onRetry}
-        recheckDisabled={repairing}
+        recheckDisabled={repairing || notReady}
         checking={false}
         onOpenIntegrations={undefined}
         renderDetail={explanation !== undefined ? () => <Explanation text={explanation} /> : undefined}
       />
+      {state.phase === 'failed' && onDownloadLog !== undefined ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="xs" onClick={onDownloadLog}>
+            <FileDown aria-hidden="true" />
+            {t('runs.log.download')}
+          </Button>
+          <p className="text-xs text-muted-foreground">{t('runs.log.privacy')}</p>
+        </div>
+      ) : null}
       {state.phase === 'failed' && state.failure?.repair === 'store-access' ? <RepairAccess nextAction={recheckLabel} onRunningChange={setRepairing} /> : null}
 
       {state.phase === 'questions' || state.phase === 'cap-reached' ? (
         <div className="flex flex-wrap items-center gap-2">
           {canCheckAgain(state) ? (
-            <Button type="button" variant="outline" size="sm" disabled={lock || blocked} onClick={onCheckAgain}>
+            <Button type="button" variant="outline" size="sm" disabled={lock || blocked || notReady} onClick={onCheckAgain}>
               <RefreshCw aria-hidden="true" />
               {COPY.checkAgain}
             </Button>
           ) : null}
           {state.phase === 'cap-reached' ? (
             <>
-              <Button type="button" size="sm" disabled={lock || blocked} onClick={onRunAnyway}>
+              <Button type="button" size="sm" disabled={lock || blocked || notReady} onClick={onRunAnyway}>
                 <Play aria-hidden="true" />
                 {COPY.runAnyway}
               </Button>

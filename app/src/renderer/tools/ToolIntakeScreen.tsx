@@ -9,15 +9,17 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { MAIN_AREA_STICKY_BOTTOM } from '../mainAreaClass.js';
-import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
+import type { ToolClarifyAnswers, ToolClarifyOutcome, WorkflowBusy, WorkflowCheck, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import type { Provider } from '../../shared/providers.js';
+import { localizeToolCheck, type CheckedDestination } from '../../shared/toolChecks.js';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
 import { InputPicker } from '../newProject/InputPicker.js';
 import { ProviderChoice, type DetectState } from '../newProject/ProviderChoice.js';
 import { SectionProblems } from '../newProject/SectionProblems.js';
 import { SectionTitle } from '../newProject/SectionTitle.js';
 import { useCopy } from '../newProject/copy.js';
-import { inputSection, preselectProvider, runnableProviders, sectionsWaiting, type ChecksView } from '../newProject/intakeModel.js';
+import { inputSection, preselectProvider, runnableProviders, requestSignature, sectionsWaiting, type ChecksView } from '../newProject/intakeModel.js';
 import {
   EMPTY_TOOL_DRAFT,
   toToolRequest,
@@ -42,6 +44,7 @@ import { PageLayout } from '../PageLayout.js';
 import { toastRefusal } from '../toasts.js';
 import { checkAnswers, clarifyKey, clarifyReducer, initialClarifyState, isChecking, onStart, runAnswers } from './clarifyModel.js';
 import { useToolsCopy } from './copy.js';
+import { saveCheckLog } from '../runs/saveLog.js';
 import { PreRunQuestions } from './PreRunQuestions.js';
 import { toolIcon } from './toolIcons.js';
 
@@ -133,7 +136,12 @@ function ToolIntake({
   const preflight = usePreflight(shape, askTool);
   const checks: ChecksView = {
     checking: preflight.checking,
-    checks: preflight.last !== null && preflight.last.result.ok ? preflight.last.result.data.checks : null,
+    // The folder's own failures are said in the app's language (the CLI writes them in English).
+    checks: localizedChecks(
+      preflight.last !== null && preflight.last.result.ok ? preflight.last.result.data.checks : null,
+      { folder: draft.path ?? '', provider: preflight.last?.request.provider ?? null },
+      t,
+    ),
     asked: preflight.last?.request ?? null,
     current: shape,
   };
@@ -327,9 +335,23 @@ function ToolIntake({
     [],
   );
 
+  // The one gate every launch and every check asks: the destination can take a run now (a busy project queues it).
+  const startable = request !== null && (preflight.ready || queueable) && missing.length === 0;
+
+  const failedLog = clarify.failure?.logId;
+  // A clear check that answered while the destination was still being checked: it starts when that answers ready.
+  const pending = useRef<{ readonly key: string; readonly signature: string; readonly answers: ToolClarifyAnswers } | null>(null);
+  const signature = requestSignature(shape);
+
   async function launch(answers?: ToolClarifyAnswers) {
     // A ref, not the state: a second click lands before React has re-rendered with `starting`.
     if (request === null || inFlight.current) return;
+    if (!startable) {
+      // Said where it can be fixed; the check's result stays, so Start runs once it is.
+      if (blocking) setSettingsOpen(true);
+      return;
+    }
+    pending.current = null;
     inFlight.current = true;
     setStarting(true);
     try {
@@ -347,7 +369,17 @@ function ToolIntake({
         dropDraft.current = true;
         drafts.clearDraft(definition.name);
         onQueued?.(answer.entry);
-      } else toastRefusal(TOOLS.intake.startRefused, answer.message, 'tool-start');
+      } else {
+        const { logId } = answer;
+        toastRefusal(
+          TOOLS.intake.startRefused,
+          answer.message,
+          'tool-start',
+          logId === undefined ? undefined : { label: t('runs.log.download'), onClick: () => void saveCheckLog(t, logId), keep: true },
+        );
+        // Main may know something the last check did not (the folder was unbound since): ask again, so the section says it.
+        preflight.recheck();
+      }
     } catch (error) {
       toastRefusal(TOOLS.intake.startRefused, String(error), 'tool-start');
     } finally {
@@ -356,9 +388,29 @@ function ToolIntake({
     }
   }
 
+  // Read after an await: the destination may have changed while the check ran.
+  const launchRef = useRef(launch);
+  launchRef.current = launch;
+  const latest = useRef({ signature, checking: preflight.checking });
+  latest.current = { signature, checking: preflight.checking };
+
+  useEffect(() => {
+    const waiting = pending.current;
+    if (waiting === null) return;
+    // Another destination, other files or another check: what was cleared no longer starts anything.
+    if (waiting.signature !== signature || waiting.key !== clarifyKeyNow) {
+      pending.current = null;
+      return;
+    }
+    if (preflight.checking) return;
+    pending.current = null;
+    if (startable) void launchRef.current(waiting.answers);
+  }, [signature, clarifyKeyNow, preflight.checking, startable]);
+
   async function runCheck() {
-    if (request === null || starting || inFlight.current || checkRunning.current || isChecking(clarify)) return;
+    if (request === null || !startable || starting || inFlight.current || checkRunning.current || isChecking(clarify)) return;
     checkRunning.current = true;
+    pending.current = null;
     const sent = checkAnswers(clarify);
     const askedFor = keyRef.current;
     const mine = ++checkSeq.current;
@@ -379,7 +431,10 @@ function ToolIntake({
     setActivity(null);
     clarifyDispatch({ type: 'outcome', outcome });
     // The inputs changed while the check ran: its result is out of date and does not start anything.
-    if (outcome.status === 'clear' && keyRef.current === askedFor) await launch({ round: outcome.round, items: sent?.items ?? [] });
+    if (outcome.status !== 'clear' || keyRef.current !== askedFor) return;
+    const answers = { round: outcome.round, items: sent?.items ?? [] };
+    if (latest.current.checking) pending.current = { key: askedFor, signature: latest.current.signature, answers };
+    else await launchRef.current(answers);
   }
 
   function cancelCheck() {
@@ -401,12 +456,6 @@ function ToolIntake({
     const next = onStart(clarify, keyRef.current);
     if (next === 'run') void launch(runAnswers(clarify));
     else if (next === 'check') void runCheck();
-  }
-
-  /** Run without checking: no answers, and a check that is still running is stopped first. */
-  function startWithoutChecking() {
-    if (isChecking(clarify)) cancelCheck();
-    void launch();
   }
 
   /** Run anyway, at the cap: each open question the user left empty goes as `null`, and the CLI applies the recommendation and records the cap. */
@@ -486,6 +535,8 @@ function ToolIntake({
           state={clarify}
           activity={activity}
           disabled={starting}
+          notReady={!startable}
+          onDownloadLog={failedLog === undefined ? undefined : () => void saveCheckLog(t, failedLog)}
           onEdit={(id, text) => clarifyDispatch({ type: 'edit', id, text })}
           onUseRecommendation={(id) => clarifyDispatch({ type: 'useRecommendation', id })}
           onCheckAgain={() => void runCheck()}
@@ -676,14 +727,9 @@ function ToolIntake({
                 : ''
               : COPY.intake.checks.summary(waiting) + (blocking && !settingsOpen ? ' ' + TOOLS.intake.openSettingsHint : '')}
         </p>
-        {offersCheck ? (
-          <Button type="button" variant="outline" disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0} onClick={startWithoutChecking}>
-            {TOOLS.intake.clarify.runWithoutChecking}
-          </Button>
-        ) : null}
         <Button
           type="button"
-          disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0 || (offersCheck && onStart(clarify, clarifyKeyNow) === 'wait')}
+          disabled={!startable || starting || (offersCheck && onStart(clarify, clarifyKeyNow) === 'wait')}
           onClick={start}
         >
           {starting || checkingNow ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : queueable ? <ListPlus aria-hidden="true" /> : <Play aria-hidden="true" />}
@@ -692,6 +738,10 @@ function ToolIntake({
       </div>
     </PageLayout>
   );
+}
+
+function localizedChecks(checks: readonly WorkflowCheck[] | null, destination: CheckedDestination, t: Translate): readonly WorkflowCheck[] | null {
+  return checks === null ? null : checks.map((check) => localizeToolCheck(check, checks, destination, t));
 }
 
 /** What this session keeps of an intake that was minimized: its choices and the run name. */

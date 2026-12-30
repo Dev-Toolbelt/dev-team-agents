@@ -893,6 +893,126 @@ describe.skipIf(skip)('kit images and saves', () => {
   });
 });
 
+describe('a tool start on a project that is not ready (ADR-0092)', () => {
+  const unbound = (ids: readonly string[]) =>
+    JSON.stringify({
+      ready: false,
+      checks: [
+        { id: 'folder', ok: false, reason: 'unbound', message: '/p/site is not a project bound on this machine', fix: 'Bind it first: `devteam bind /p/site`' },
+        ...ids.map((id) => ({ id, ok: false, reason: 'no-git', message: '/p/site is not a git work tree.', fix: 'Run `git init` in the project folder.' })),
+      ],
+    });
+
+  it.each([{}, { queueIfBusy: true }])('refuses with what to do, asks preflight once and starts no run (%j)', async (extra) => {
+    const { handlers, argvs } = harness({ env: { FAKE_WORKFLOW_TOOL_PREFLIGHT: unbound(['git']) } });
+    await handlers.chooseWorkflowFolder();
+
+    const answer = await handlers.toolStart(toolRequest(extra));
+
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining(`is not set up with devteam on this computer. The folder is not a git repository: run git init in it first.`) });
+    expect(answer).toMatchObject({ message: expect.stringContaining(`devteam bind "${project}"`) });
+    const calls = await argvs();
+    expect(calls.filter((argv) => argv[1] === 'preflight')).toHaveLength(1);
+    expect(calls.some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('starts after one preflight when every check passes', async () => {
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    expect((await argvs()).filter((argv) => argv[1] === 'preflight')).toHaveLength(1);
+  });
+});
+
+describe('the downloadable log', () => {
+  it('refuses a run it does not know, a folder it never offered and a check it did not run, asking nowhere', async () => {
+    const { handlers, calls } = harness({ saveTo: join(root, 'log.txt') });
+    expect(await handlers.saveRunLog(project)).toMatchObject({ saved: false, cancelled: false });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.saveRunLog(project)).toEqual({ saved: false, cancelled: false, message: 'There is no log of that run to save.' });
+    expect(await handlers.saveRunLog(project, 'logo-kit', 'fedcba9876543210')).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveRunLog(project, 'logo-kit', '../x')).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveCheckLog('nope')).toMatchObject({ saved: false, cancelled: false });
+    expect(calls.saves).toHaveLength(0);
+  });
+
+  it('writes the run it supervised to the chosen file', async () => {
+    const target = join(root, 'log.txt');
+    const { handlers, calls, supervisor } = harness({ mode: 'complete', saveTo: target, env: { FAKE_WORKFLOW_TOOL_RUN_ID: '0123456789abcdef' } });
+    await handlers.chooseWorkflowFolder();
+    await handlers.toolStart(toolRequest());
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    const runId = supervisor.snapshot(project)?.run_id ?? undefined;
+    expect(await handlers.saveRunLog(project, 'logo-kit', runId)).toEqual({ saved: true });
+    expect(calls.saves[0]?.defaultName).toMatch(/^devteam-log-logo-kit-\d{8}-\d{6}\.txt$/);
+    const log = await readFile(target, 'utf8');
+    expect(log).toContain('devteam run log');
+    expect(log).toContain('Workflow: logo-kit');
+  });
+
+  it('writes a run it only knows from the stored record', async () => {
+    const target = join(root, 'log.txt');
+    const { handlers } = harness({ record: true, saveTo: target, env: { FAKE_WORKFLOW_RECORD_RUN_ID: '0123456789abcdef' } });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.saveRunLog(project, 'static-site', '0123456789abcdef')).toEqual({ saved: true });
+    expect(await readFile(target, 'utf8')).toContain('Run id: 0123456789abcdef');
+  });
+});
+
+describe('a resumed tool run and a start that dies, checked in main', () => {
+  const CURRENT = '0123456789abcdef';
+  const failing = (...ids: readonly string[]) => JSON.stringify({ ready: false, checks: ids.map((id) => ({ id, ok: false, message: `${id} is not right`, fix: null })) });
+
+  async function resume(preflight: string) {
+    const h = harness({ record: true, mode: 'complete', env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT, FAKE_WORKFLOW_TOOL_PREFLIGHT: preflight } });
+    await h.handlers.chooseWorkflowFolder();
+    const answer = await h.handlers.workflowResume(project, 'logo-kit', CURRENT);
+    return { ...h, answer };
+  }
+
+  it('refuses when the destination is not ready, leaving the snapshot as it was', async () => {
+    const { answer, supervisor, argvs } = await resume(failing('input:logo-reference', 'provider-auth'));
+    expect(answer).toEqual({ started: false, message: 'provider-auth is not right' });
+    expect(supervisor.snapshot(project)).toBeNull();
+    expect((await argvs()).some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('does not ask again for the files the run already holds', async () => {
+    const { answer, supervisor } = await resume(failing('input:logo-reference'));
+    expect(answer).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+  });
+
+  it('refuses a standalone start on a failing check before spawning a run', async () => {
+    const h = harness({ env: { FAKE_WORKFLOW_TOOL_PREFLIGHT: failing('provider-auth') } });
+    expect(await h.handlers.toolStart(toolRequest({ destination: 'standalone' }))).toEqual({ started: false, message: 'provider-auth is not right' });
+    expect((await h.argvs()).some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('keeps the log of a standalone run that died before naming itself, with its exit code', async () => {
+    const target = join(root, 'start.txt');
+    const h = harness({ mode: 'refuse', saveTo: target });
+    const answer = await h.handlers.toolStart(toolRequest({ destination: 'standalone' }), 1);
+    const logId = !answer.started && answer.queued !== true ? answer.logId : undefined;
+    expect(logId).toBeDefined();
+    expect(await h.handlers.saveCheckLog(logId, 2)).toMatchObject({ saved: false });
+    await vi.waitFor(async () => {
+      expect(await h.handlers.saveCheckLog(logId, 1)).toEqual({ saved: true });
+      expect(await readFile(target, 'utf8')).toContain('Exit code: 2');
+    });
+    expect(await readFile(target, 'utf8')).toContain('did not start');
+  });
+
+  it('opens one save dialog at a time', async () => {
+    const h = harness({ mode: 'refuse' });
+    const answer = await h.handlers.toolStart(toolRequest({ destination: 'standalone' }), 1);
+    const logId = !answer.started && answer.queued !== true ? answer.logId : undefined;
+    await Promise.all([h.handlers.saveCheckLog(logId, 1), h.handlers.saveCheckLog(logId, 1)]);
+    expect(h.calls.saves).toHaveLength(1);
+  });
+});
+
 describe('resume by workflow name', () => {
   const CURRENT = '0123456789abcdef';
   const OLDER = 'fedcba9876543210';
@@ -911,6 +1031,12 @@ describe('resume by workflow name', () => {
     const { answer, run } = await resumed(name, CURRENT);
     expect(answer).toMatchObject({ started: true });
     expect(run).toContain('--resume');
+  });
+
+  // Resume stays offered for it: a snapshot with no run id reads as a run that never started.
+  it.each(['static-site', 'logo-kit'])('names the resumed run of %s on the snapshot before the CLI does', async (name) => {
+    const { answer } = await resumed(name, CURRENT);
+    expect(answer).toMatchObject({ started: true, snapshot: { run_id: CURRENT, workflow: name } });
   });
 
   it.each(['static-site', 'logo-kit'])('refuses an older run of %s that a newer one replaced, before starting anything', async (name) => {
@@ -1871,6 +1997,18 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
     expect(await readdir(answersDir)).toEqual([]);
   });
 
+  it('keeps what a check said for its downloadable log, for the renderer that ran it', async () => {
+    const target = join(root, 'check.txt');
+    const { handlers } = harness({ answersDir: join(root, 'clarify-answers'), env: checkEnv('questions'), saveTo: target });
+    await handlers.toolClarify(asked(FIRST, { answers: answers() }), 1);
+    expect(await handlers.saveCheckLog(FIRST, 2)).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveCheckLog(FIRST, 1)).toEqual({ saved: true });
+    const log = await readFile(target, 'utf8');
+    expect(log).toContain('devteam pre-run check log');
+    expect(log).toContain('Status: questions');
+    expect(log).toContain('Q: Which blue?');
+  });
+
   // [spec:app-tools#S22]
   it('S22 a check starts no run: no run folder is recorded and the supervisor holds nothing', async () => {
     // Arrange
@@ -1975,7 +2113,7 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
   });
 
   // [spec:app-tools#S26] [spec:app-tools#S30]
-  it('S26 a check the compatibility gate withholds fails with a message that points at running without checking, and spawns nothing', async () => {
+  it('S26 a check the compatibility gate withholds fails with a message that says to check again, and spawns nothing', async () => {
     // Arrange
     const answersDir = join(root, 'clarify-answers');
     const { handlers, argvs, gated } = harness({ answersDir, env: checkEnv('questions') });
@@ -1986,7 +2124,7 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
 
     // Assert
     expect(gated).toHaveBeenCalledWith('workflow clarify');
-    expect(outcome).toMatchObject({ status: 'failed', signin: null, message: expect.stringMatching(/withheld.*without checking/) });
+    expect(outcome).toMatchObject({ status: 'failed', signin: null, message: expect.stringMatching(/withheld.*check again/) });
     expect(await spawnedChecks(argvs)).toBe(0);
     expect(existsSync(answersDir) ? await readdir(answersDir) : []).toEqual([]);
   });
