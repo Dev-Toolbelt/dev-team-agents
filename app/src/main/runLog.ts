@@ -4,7 +4,7 @@
  * from text the renderer sends; the home folder reads `~` and secret-shaped strings are redacted.
  */
 
-import { basename } from 'node:path';
+import { win32 } from 'node:path';
 
 import type { WorkflowSnapshot } from '../shared/api.js';
 import { redact, stripInvisible } from './redact.js';
@@ -214,7 +214,7 @@ function questionLines(clarification: unknown): string[] {
   ];
 }
 
-const inputNames = (inputs: unknown): string[] => (isRaw(inputs) ? Object.entries(inputs).flatMap(([key, files]) => texts(files).map((file) => `- ${key}: ${basename(file)}`)) : []);
+const inputNames = (inputs: unknown): string[] => (isRaw(inputs) ? Object.entries(inputs).flatMap(([key, files]) => texts(files).map((file) => `- ${key}: ${win32.basename(file)}`)) : []);
 
 const exitLine = (journal: RunJournal | null): string[] =>
   journal?.exit == null ? [] : [`Exit code: ${journal.exit.code ?? 'none'}${journal.exit.signal !== null ? ` (signal ${journal.exit.signal})` : ''}`];

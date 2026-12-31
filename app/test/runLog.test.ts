@@ -73,7 +73,7 @@ describe('the run log', () => {
     const record = {
       run_id: 'run-1',
       environment: { devteam_cli: '9.9.9', devteam_core: '9.9.8', os: 'Windows-11', provider_version: '3.1.0' },
-      inputs: { logo: ['C:\\Users\\maria\\Downloads\\client.png'] },
+      inputs: { logo: ['C:\\Users\\maria\\Downloads\\client.png'], mark: ['/home/maria/Downloads/mark.svg'] },
       clarification: { rounds: 1, outcome: 'answered', items: [{ question: 'Which colour?', answer: 'Blue' }] },
       steps: [{ id: 'trace', status: 'failed', events }],
     };
@@ -87,6 +87,7 @@ describe('the run log', () => {
     expect(log).toContain('AI tool version: 3.1.0');
     expect(log).toContain('Q: Which colour?\nA: Blue');
     expect(log).toContain('- logo: client.png');
+    expect(log).toContain('- mark: mark.svg');
     expect(log).not.toContain('Downloads');
   });
 
