@@ -1,6 +1,6 @@
 /**
  * The one strip of workspace tabs (ADR-0124): the fixed All projects tab, then the pinned project
- * tabs, the other project and section tabs, "+" and the bell. Presentational: the tab model stays
+ * tabs, the other project, section, intake and run tabs, "+" and the bell. Presentational: the tab model stays
  * with the caller. A project tab has a context menu (right click, Shift+F10 or the menu key).
  *
  * Activation is manual, so passing over a tab starts nothing: arrows, Home and End move focus,
@@ -9,13 +9,15 @@
  * The window-wide shortcuts are in `useTabShortcuts`.
  */
 import { Fragment, useId, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { Folders, Plus, X } from 'lucide-react';
+import { Folders, Globe, Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Hint, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { NavigationTab } from '../../shared/navigationState.js';
 import { useT } from '../i18n/LanguageProvider.js';
+import { STATUS_TONES, type RunStatus } from '../runs/runTones.js';
+import { toolIcon } from '../tools/toolIcons.js';
 import { ProjectIcon } from './ProjectIcon.js';
 import { ProjectPicker, useProjectEntries } from './ProjectPicker.js';
 import { useProjectsDirectory, useUnnamedProject } from './ProjectsDirectory.js';
@@ -41,12 +43,23 @@ type PendingFocus =
   | { readonly kind: 'move'; readonly id: string }
   | { readonly kind: 'close'; readonly id: string; readonly index: number; readonly wasActive: boolean };
 
+/** What the tab of an intake or a run shows. */
+export interface TaskTabInfo {
+  readonly label: string;
+  /** The standalone tool it is about; `null` for a Static site. */
+  readonly tool: string | null;
+  /** `null` for an intake, and for a run not read yet. */
+  readonly status: RunStatus | null;
+}
+
 export interface TabStripProps {
   readonly tabs: readonly NavigationTab[];
   /** `null` is the All projects tab. */
   readonly activeTabId: string | null;
   /** Ids of the tabs that hold unsaved edits. */
   readonly unsavedTabIds?: ReadonlySet<string>;
+  /** The intake and run tabs, by tab id. */
+  readonly tasks?: Readonly<Record<string, TaskTabInfo>>;
   /** The panel a tab controls; `undefined` while that panel is not mounted. */
   readonly panelId: (tabId: string | null) => string | undefined;
   readonly onSelect: (tabId: string | null) => void;
@@ -71,6 +84,7 @@ export function TabStrip({
   tabs,
   activeTabId,
   unsavedTabIds,
+  tasks,
   panelId,
   onSelect,
   onClose,
@@ -102,6 +116,20 @@ export function TabStrip({
 
   const ids: (string | null)[] = [null, ...tabs.map((tab) => tab.id)];
   const named = tabs.map((tab) => {
+    const task = tasks?.[tab.id];
+    if (task !== undefined) {
+      const Icon = task.tool === null ? Globe : toolIcon(task.tool);
+      const state = task.status === null ? null : STATUS_TONES[task.status];
+      // The status has its own icon and is part of the name, so it never rests on colour.
+      const title = task.status === null ? task.label : t('nav.tabs.title', { name: task.label, section: t(`runs.status.${task.status}`) });
+      const mark = (
+        <span className="flex shrink-0 items-center gap-1">
+          <Icon className="size-4" aria-hidden="true" />
+          {state === null ? null : <state.icon data-run-status={task.status} className={cn('size-3.5', state.spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />}
+        </span>
+      );
+      return { tab, name: task.label, title, mark };
+    }
     if (tab.projectId === null) {
       const { icon: Icon, labelKey } = sectionById(tab.section);
       const label = t(labelKey);

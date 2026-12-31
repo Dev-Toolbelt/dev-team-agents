@@ -208,6 +208,8 @@ to the CLI, and never anything else. That path has fixed properties:
 
 `cred get` stays uncalled; nothing here reads a value out of the secret store.
 
+**Amended 2026-12-30.** Main also writes one text file, a run's or a check's log, at the path a save dialog of its own returned. It composes the text from the events and stderr it already holds and from `workflow status`; the renderer sends ids only. The file is written only when the user asks, shows the home folder as `~`, redacts secret-shaped text and warns that it can hold client data. It is a user-requested export, not the blanket subprocess log this section forbids.
+
 ### 8. The first slice is read-only, and no mutating command is wired
 
 The first app slice wires **nothing** from `compat.MUTATING`. Not `bind`, not `prefs set`, not

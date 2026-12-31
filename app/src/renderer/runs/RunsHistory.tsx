@@ -21,6 +21,7 @@ import { STATUS_TONES, type RunStatus } from './runTones.js';
 import { useRunNames, useRuns } from './RunsProvider.js';
 import { dayRelation, groupByDay, type HistoryFilters, type HistoryTone, type PeriodFilter } from './runsModel.js';
 import { clockTime, shortDate } from './runsText.js';
+import { saveRunLog } from './saveLog.js';
 import type { HistoryRow, useRunHistory } from './useRunHistory.js';
 
 type History = ReturnType<typeof useRunHistory>;
@@ -130,8 +131,8 @@ function RowActions({ row }: { row: HistoryRow }) {
           {t('runs.table.resume')}
         </Button>
       ) : null}
-      <Button type="button" size="sm" variant="outline" aria-label={t('runs.table.openLabel', { label })} onClick={() => runs.openDetail({ ...ref, entry })}>
-        {t('runs.table.open')}
+      <Button type="button" size="sm" variant="outline" aria-label={t('runs.table.detailsLabel', { label })} onClick={() => runs.openDetail({ ...ref, entry })}>
+        {t('runs.table.details')}
       </Button>
       {/* The menu closes on select, and a large zip takes a while: the row says it is still being written. */}
       {/* Mounted while empty so the change is announced, and out of the flow then, so it adds no gap. */}
@@ -161,6 +162,9 @@ function RowActions({ row }: { row: HistoryRow }) {
             </DropdownMenuItem>
           ) : null}
           {resumable && tone !== 'waiting' ? <DropdownMenuItem onSelect={() => void runs.resumeRun(entry.path, entry.workflow, entry.run_id)}>{t('runs.table.resume')}</DropdownMenuItem> : null}
+          <DropdownMenuItem disabled={folderGone} onSelect={() => void saveRunLog(t, entry.path, entry.workflow, entry.run_id)}>
+            {t('runs.log.download')}
+          </DropdownMenuItem>
           {standalone ? (
             <>
               <DropdownMenuItem disabled={folderGone || zipping} title={folderGone ? t('runs.table.folderGone') : undefined} onSelect={() => void download()}>

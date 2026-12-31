@@ -242,6 +242,24 @@ class ToolPreflightTest(ToolFixture):
             report = self.preflight()
         self.assertFalse(next(c for c in report["checks"] if c["id"] == "git")["ok"])
 
+    def test_a_failed_check_names_its_reason_and_a_passed_one_has_none(self):
+        """The app maps a check by id and reason: the codes are part of the ``--json`` contract."""
+        def reasons(report):
+            return {c["id"]: c["reason"] for c in report["checks"] if "reason" in c}
+
+        self.set_bound_providers(providers.ALL_PROVIDERS)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertEqual(reasons(self.preflight(provider=provider)), {})
+                self.set_bound_providers([p for p in providers.ALL_PROVIDERS if p != provider])
+                with mock.patch.object(subprocess, "run",
+                                       return_value=subprocess.CompletedProcess([], 128, "", "no")):
+                    found = reasons(self.preflight(provider=provider))
+                self.assertEqual(found, {"provider-bound": "provider-unbound", "git": "no-git"})
+                self.set_bound_providers(providers.ALL_PROVIDERS)
+        jsonio.write_json_atomic(bind.manifest_file(self.bound["project_id"]), {})
+        self.assertEqual(self.preflight()["checks"][0]["reason"], "unbound")
+
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(BIND_COMMAND), set(providers.ALL_PROVIDERS))
 

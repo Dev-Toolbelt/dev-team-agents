@@ -1,0 +1,247 @@
+[
+  {
+    "name": "authorization basic json",
+    "input": "{\"Authorization\":\"Basic ZmFrZTpmYWtlZmFrZQ==\"}",
+    "expected": "{\"Authorization\":\"Basic [redacted]\"}"
+  },
+  {
+    "name": "authorization token quoted",
+    "input": "\"Authorization\": \"token madeup123\"",
+    "expected": "\"Authorization\": \"token [redacted]\""
+  },
+  {
+    "name": "authorization apikey",
+    "input": "Authorization: ApiKey madeupvalue",
+    "expected": "Authorization: [redacted]"
+  },
+  {
+    "name": "authorization bare",
+    "input": "Authorization: madeupvalue",
+    "expected": "Authorization: [redacted]"
+  },
+  {
+    "name": "authorization bearer curl",
+    "input": "curl -H \"Authorization: Bearer madeup.value\" https://api.example.com/v1",
+    "expected": "curl -H \"Authorization: Bearer [redacted]\" https://api.example.com/v1"
+  },
+  {
+    "name": "authorization digest",
+    "input": "Authorization: Digest username=\"someone\", response=\"madeupvalue\"",
+    "expected": "Authorization: [redacted]"
+  },
+  {
+    "name": "escaped json password",
+    "input": "{\\\"password\\\": \\\"fake horse battery\\\", \\\"name\\\": \\\"site\\\"}",
+    "expected": "{\\\"password\\\": \\\"[redacted]\\\", \\\"name\\\": \\\"site\\\"}"
+  },
+  {
+    "name": "escaped authorization digest",
+    "input": "{\\\"header\\\": \\\"Authorization: Digest username=\\\"someone\\\", response=\\\"madeupvalue\\\"\\\"}",
+    "expected": "{\\\"header\\\": \\\"Authorization: [redacted]\\\"}"
+  },
+  {
+    "name": "escaped authorization json",
+    "input": "{\\\"Authorization\\\": \\\"Basic bWFkZXVw\\\"}",
+    "expected": "{\\\"Authorization\\\": \\\"Basic [redacted]\\\"}"
+  },
+  {
+    "name": "escaped env value",
+    "input": "run \\\"DB_TOKEN=\\\"fake horse\\\" now",
+    "expected": "run \\\"DB_TOKEN=\\\"[redacted]\\\" now"
+  },
+  {
+    "name": "camel quoted",
+    "input": "accessToken: \"made up value\"",
+    "expected": "accessToken: \"[redacted]\""
+  },
+  {
+    "name": "camel unquoted",
+    "input": "dbPassword=madeupvalue",
+    "expected": "dbPassword=[redacted]"
+  },
+  {
+    "name": "camel json",
+    "input": "{\"clientSecret\": \"made up value\", \"name\": \"site\"}",
+    "expected": "{\"clientSecret\": \"[redacted]\", \"name\": \"site\"}"
+  },
+  {
+    "name": "camel escaped json",
+    "input": "{\\\"refreshToken\\\": \\\"made up value\\\", \\\"name\\\": \\\"site\\\"}",
+    "expected": "{\\\"refreshToken\\\": \\\"[redacted]\\\", \\\"name\\\": \\\"site\\\"}"
+  },
+  {
+    "name": "camel single quoted",
+    "input": "const apiToken = 'madeupvalue'",
+    "expected": "const apiToken = '[redacted]'"
+  },
+  {
+    "name": "camel api key",
+    "input": "myApiKey=madeupvalue",
+    "expected": "myApiKey=[redacted]"
+  },
+  {
+    "name": "camel pwd",
+    "input": "dbPwd=madeupvalue",
+    "expected": "dbPwd=[redacted]"
+  },
+  {
+    "name": "camel quote never closed",
+    "input": "dbPassword=\"made up value",
+    "expected": "dbPassword=\"[redacted]\""
+  },
+  {
+    "name": "plain camel lookalikes",
+    "input": "maxTokens=4096 tokenCount: 12",
+    "expected": "maxTokens=4096 tokenCount: 12"
+  },
+  {
+    "name": "plain token list",
+    "input": "const tokens = 5",
+    "expected": "const tokens = 5"
+  },
+  {
+    "name": "plain passwordless",
+    "input": "passwordless: true",
+    "expected": "passwordless: true"
+  },
+  {
+    "name": "plain secretary",
+    "input": "secretary: Ana",
+    "expected": "secretary: Ana"
+  },
+  {
+    "name": "url token only",
+    "input": "git clone https://madeuptoken123@git.example.com/org/repo.git",
+    "expected": "git clone https://[redacted]@git.example.com/org/repo.git"
+  },
+  {
+    "name": "url password only",
+    "input": "redis://:madeuppass@cache.example.com:6379/0",
+    "expected": "redis://[redacted]@cache.example.com:6379/0"
+  },
+  {
+    "name": "url password with at",
+    "input": "postgres://admin:ab@cd@db.example.com/app",
+    "expected": "postgres://[redacted]@db.example.com/app"
+  },
+  {
+    "name": "url password with slash",
+    "input": "postgres://admin:ab/cd@db.example.com/app",
+    "expected": "postgres://[redacted]@db.example.com/app"
+  },
+  {
+    "name": "quoted env double",
+    "input": "DB_PASSWORD=\"three word pass\" next",
+    "expected": "DB_PASSWORD=\"[redacted]\" next"
+  },
+  {
+    "name": "quoted yaml single",
+    "input": "password: 'three word pass'",
+    "expected": "password: '[redacted]'"
+  },
+  {
+    "name": "quoted powershell",
+    "input": "$env:MY_TOKEN = 'made up value'",
+    "expected": "$env:MY_TOKEN = '[redacted]'"
+  },
+  {
+    "name": "quoted json",
+    "input": "{\"client_secret\": \"made \\\"up\\\" value\", \"name\": \"site\"}",
+    "expected": "{\"client_secret\": \"[redacted]\", \"name\": \"site\"}"
+  },
+  {
+    "name": "quote never closed",
+    "input": "password=\"three word pass",
+    "expected": "password=\"[redacted]\""
+  },
+  {
+    "name": "npm auth token",
+    "input": "//registry.npmjs.org/:_authToken=npm_madeupvalue",
+    "expected": "//registry.npmjs.org/:_authToken=[redacted]"
+  },
+  {
+    "name": "azure account key",
+    "note": "made-up value, gitleaks:allow", "input": "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=bWFkZXVw+dmFs/dWU=;",
+    "expected": "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=[redacted];"
+  },
+  {
+    "name": "passphrase",
+    "input": "gpg --batch passphrase=madeupvalue file",
+    "expected": "gpg --batch passphrase=[redacted] file"
+  },
+  {
+    "name": "passphrase quoted",
+    "input": "passphrase: \"made up value\"",
+    "expected": "passphrase: \"[redacted]\""
+  },
+  {
+    "name": "sas signature",
+    "input": "https://acme.blob.example.com/c/f.txt?sv=2024&sig=bWFkZXVw%3D&se=2030",
+    "expected": "https://acme.blob.example.com/c/f.txt?sv=2024&sig=[redacted]&se=2030"
+  },
+  {
+    "name": "slack webhook",
+    "input": "posting to https://hooks.slack.com/services/T0FAKE/B0FAKE/notarealvalue",
+    "expected": "posting to https://hooks.slack.com/services/[redacted]"
+  },
+  {
+    "name": "secure string",
+    "input": "ConvertTo-SecureString \"made up value\" -AsPlainText -Force",
+    "expected": "ConvertTo-SecureString [redacted] -AsPlainText -Force"
+  },
+  {
+    "name": "secure string flags first",
+    "input": "ConvertTo-SecureString -AsPlainText -Force 'madeupvalue'",
+    "expected": "ConvertTo-SecureString -AsPlainText -Force [redacted]"
+  },
+  {
+    "name": "pgp block",
+    "note": "made-up value, gitleaks:allow", "input": "key:\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nbWFkZXVw\n-----END PGP PRIVATE KEY BLOCK-----\ndone",
+    "expected": "key:\n[redacted]\ndone"
+  },
+  {
+    "name": "pem never closed",
+    "input": "loaded\n-----BEGIN RSA PRIVATE KEY-----\nbWFkZXVw\n",
+    "expected": "loaded\n[redacted]"
+  },
+  {
+    "name": "pem tail without begin",
+    "input": "bWFkZXVw\nbWFkZXVw\n-----END RSA PRIVATE KEY-----\ndone",
+    "expected": "[redacted]\ndone"
+  },
+  {
+    "name": "invisible split",
+    "input": "token=made\u200bup\ufe0fva\udb40\udc41lue",
+    "expected": "token=[redacted]"
+  },
+  {
+    "name": "plain scoped package urls",
+    "input": "GET https://registry.npmjs.org/@types/node and https://unpkg.com/react@18.2.0/index.js",
+    "expected": "GET https://registry.npmjs.org/@types/node and https://unpkg.com/react@18.2.0/index.js"
+  },
+  {
+    "name": "plain port and scope",
+    "input": "open http://localhost:5173/@vite/client and http://[::1]:3000/@vite/client",
+    "expected": "open http://localhost:5173/@vite/client and http://[::1]:3000/@vite/client"
+  },
+  {
+    "name": "plain query email",
+    "input": "https://example.com/unsubscribe?email=someone@example.com",
+    "expected": "https://example.com/unsubscribe?email=someone@example.com"
+  },
+  {
+    "name": "plain prose",
+    "input": "Authorization failed: check the password policy, then pass the token to the tool.",
+    "expected": "Authorization failed: check the password policy, then pass the token to the tool."
+  },
+  {
+    "name": "plain commit and path",
+    "input": "commit 0123456789012345678901234567890123456789 touched src/components/LogoKit.tsx",
+    "expected": "commit 0123456789012345678901234567890123456789 touched src/components/LogoKit.tsx"
+  },
+  {
+    "name": "plain command",
+    "input": "git log --oneline -10 && npm run build -- --mode production",
+    "expected": "git log --oneline -10 && npm run build -- --mode production"
+  }
+]

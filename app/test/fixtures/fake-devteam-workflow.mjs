@@ -121,6 +121,11 @@ switch (args[1]) {
     out({ ok: true, ...JSON.parse(process.env.FAKE_WORKFLOW_OUTPUTS ?? '{"groups":[],"count":0}') });
     break;
   case 'preflight':
+    // A tool's preflight passes unless a test says otherwise; the project workflow's keeps its failing GitHub check.
+    if (args[2] === 'logo-kit') {
+      out({ ok: true, ...JSON.parse(process.env.FAKE_WORKFLOW_TOOL_PREFLIGHT ?? '{"ready":true,"checks":[]}') });
+      break;
+    }
     out({ ok: true, ready: false, checks: [{ id: 'github', ok: false, message: 'GitHub is not connected', fix: 'Connect it in Integrations' }, { id: 'git', ok: true, message: 'git is ready', fix: null }] });
     break;
   case 'status':
@@ -257,7 +262,7 @@ switch (args[1]) {
       // A tool run: no project step, and the end line names what it left uncommitted.
       const standalone = args.includes('--standalone');
       const folder = standalone ? process.env.FAKE_WORKFLOW_RUN_FOLDER : args[args.indexOf('--path') + 1];
-      out({ event: 'run', kind: 'tool', destination: process.env.FAKE_WORKFLOW_RUN_DESTINATION ?? (standalone ? 'standalone' : 'project'), path: folder, workflow: 'logo-kit', run_id: 't1', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, status: 'pending' }] });
+      out({ event: 'run', kind: 'tool', destination: process.env.FAKE_WORKFLOW_RUN_DESTINATION ?? (standalone ? 'standalone' : 'project'), path: folder, workflow: 'logo-kit', run_id: process.env.FAKE_WORKFLOW_TOOL_RUN_ID ?? 't1', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, status: 'pending' }] });
       if (mode === 'wait') {
         process.stdin.resume();
         process.stdin.on('end', () => {

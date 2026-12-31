@@ -52,7 +52,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S6: Card actions per state**
 - Given a card in the run panel
 - When the user looks at its actions
-- Then a running card offers **Restaurar** (opens its run detail) and **Cancelar** (stops the run after the same confirmation the run screen asks today); a waiting card also shows "Aguardando sua aprovação" with a button that opens the approval step (for the Static site layout choice, **Revisar layout**); a queued card offers the actions of S18; a not-started card those of S23; an ended card offers **Ver resultado** (opens its run detail) and **Dispensar** (removes the card); opening a run's detail also removes its ended card
+- Then a running card offers **Detalhes** (en **Details**; opens the run's own tab) and **Cancelar** (stops the run after the same confirmation the run screen asks today); a waiting card also shows "Aguardando sua aprovação" with a button that opens the approval step (for the Static site layout choice, **Revisar layout**); a queued card offers the actions of S18; a not-started card those of S23; an ended card offers **Ver resultado** (opens the run's tab) and **Dispensar** (removes the card); opening a run's detail also removes its ended card
 
 **Scenario S7: Two runs of the same tool with no project**
 - Given a Design System run with no project is running
@@ -68,18 +68,18 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 
 **Scenario S9: Minimizing a run**
 - Given a run's detail is on screen, running or waiting
-- When the user presses **Minimizar** (en **Minimize**) or opens another section or tab
-- Then the app returns to the screen the user came from (or shows the chosen tab), the run continues, its card is in the run panel, and on **Minimizar** the panel opens on its own
+- When the user presses **Minimizar** (en **Minimize**), closes the run's tab or opens another section or tab
+- Then the run continues and its card is in the run panel; **Minimizar** closes the run's tab, returns to the screen the user came from and opens the panel
 
 **Scenario S10: Starting a run**
 - Given a tool intake or the Static site intake with every check passing and the project free
 - When the user presses **Iniciar** (en **Start**)
-- Then the run starts and its detail opens on the Execuções screen
+- Then the run starts and the intake's tab becomes the run's tab, in the same position
 
-**Scenario S11: Minimizing an intake keeps its draft**
+**Scenario S11: An intake keeps what it holds until its tab closes**
 - Given a tool intake or the Static site intake with files, a label, a destination, an AI tool or options already set, and nothing started
-- When the user presses **Minimizar** and later opens the same tool (or Static site) again in the same app session
-- Then the intake shows the same draft; starting or queueing the run clears the draft, quitting the app discards it, and each tool and Static site keep their own draft
+- When the user shows another tab and later opens the same tool (or Static site) again
+- Then its tab is shown with the same content; closing the tab asks first and discards it, an untouched intake closes at once, starting or queueing the run ends it, quitting the app discards it, and each tool and Static site have their own tab
 
 #### Run labels
 
@@ -195,7 +195,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S33: Row actions**
 - Given a Histórico row
 - When the user looks at its actions
-- Then it offers **Abrir** (opens the run detail) and, for a tool run, **Executar novamente** (S43); a Static site run offers **Retomar** (en **Resume**) instead, only while it can be resumed, and never **Executar novamente**; an **Aguardando você** row of a run in a project offers **Retomar** when the run can be resumed, which continues it in the app at the step that waits for the user; a run with no project never offers **Retomar**, in any status, and offers **Executar novamente** (S43) instead, as app-tools S20 defines; a run with no project also offers **Baixar .zip** and **Mostrar na pasta**, with the same rules as app-tools S16 and S21
+- Then it offers **Detalhes** (en **Details**; opens the run's tab) and, for a tool run, **Executar novamente** (S43); a Static site run offers **Retomar** (en **Resume**) instead, only while it can be resumed, and never **Executar novamente**; an **Aguardando você** row of a run in a project offers **Retomar** when the run can be resumed, which continues it in the app at the step that waits for the user; a run with no project never offers **Retomar**, in any status, and offers **Executar novamente** (S43) instead, as app-tools S20 defines; a run with no project also offers **Baixar .zip** and **Mostrar na pasta**, with the same rules as app-tools S16 and S21; every row's menu also offers **Baixar log** (S40)
 
 **Scenario S34: Searching and filtering**
 - Given the Histórico
@@ -222,17 +222,19 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 **Scenario S38: Opening a run's detail**
 - Given a run in any state
 - When the user opens it from a panel card, an Em andamento card, a Histórico row, a toast's **Ver resultado**, or **Resume a workflow…**
-- Then its detail opens on the Execuções screen, with a link back to **Execuções**
+- Then its detail opens in the run's own tab, one per run, while the Execuções tab keeps showing the list
 
 **Scenario S39: Detail header**
 - Given a run's detail
 - When the user reads its header
-- Then it shows the tool icon, the label, the status, **via app** or **via CLI**, the tool, the project as a link that opens it (or **Sem projeto**), start, end and duration (start and elapsed time while running), and the actions **Executar de novo com os mesmos arquivos** (S43, for an ended tool run; an ended Static site run shows **Retomar** instead, only while it can be resumed) and **Ver na Biblioteca do projeto** (S49, when the run has a project)
+- Then it shows the tool icon, the label, the status, **via app** or **via CLI**, the tool, the project as a link that opens it (or **Sem projeto**), start, end and duration (start and elapsed time while running), and the actions **Executar de novo com os mesmos arquivos** (S43, for an ended tool run; an ended Static site run shows **Retomar** instead, only while it can be resumed) and **Ver na Biblioteca do projeto** (S49, when the run has a project), and **Baixar log** (S40)
 
 **Scenario S40: Detail sections**
 - Given an ended run's detail
 - When the user reads it
 - Then it shows, in this order, **O que foi feito** (a plain summary of what the run did), **Arquivos produzidos** with their count as a gallery of previews, each file with **Abrir** and **Mostrar na pasta**, and **Atividade** folded behind **Ver detalhes** / **Ocultar detalhes**; beside them, **Etapas** (each step with its state and time, and the total) and **Entradas usadas** (input file names, the project, the run's name and the AI tool)
+- And **Baixar log** (an ended or failed run, and a start that died before it named a run) writes one text file of the run: its events and stderr as the app holds them, with `workflow status`. The home folder reads `~`, secret-shaped text is redacted, other user names read `<user>`, and lines dropped for the size limit are stated. A warning says the file can still hold client data. The app keeps up to 5,000 lines and 1,000,000 characters per run while it is open; after that only what the CLI recorded (300 events per step) is in the file. Check logs are lost when the app closes.
+- And the file is written only when the user asks, to a path the user picks; nothing is sent anywhere
 
 **Scenario S41: A live run's detail**
 - Given a running or waiting run's detail
@@ -253,6 +255,7 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - Given a run that **Falhou**
 - When the user opens its detail
 - Then the top says, in plain words, why it failed and at which step; that step shows as failed with an alert icon and the later steps as **Não executada**; the main action is **Executar novamente** with the same inputs (S43) for a tool run, or **Retomar** for a Static site run that can be resumed; a run that is **Aguardando você** in the Histórico opens with what it waits for at the top and, for a run in a project that can be resumed, **Retomar** as its main action with no **Executar novamente**; a run with no project never shows **Retomar** and shows **Executar novamente** (S43) instead, and when such a run is **Aguardando você** its waiting alert at the top carries the text "Esta execução parou para pedir a sua aprovação, e uma execução de ferramenta não pode ser retomada. Execute de novo para recomeçar." (or, when it stopped on a decision, "Esta execução parou porque uma etapa pediu uma decisão, e uma execução de ferramenta não pode ser retomada. Execute de novo para recomeçar.") and **Executar novamente** (S43) as the alert's action, disabled with the S46 line when the run folder is gone; **Arquivos produzidos** lists only what was written before the failure and may be empty; **Atividade** shows open below
+- And a run that never started (its start died before it named a run) shows no **Retomar** and does not say that work was done; **Baixar log** is offered for it when a log exists
 
 **Scenario S45: Entradas usadas shows names only**
 - Given any run's detail
@@ -377,6 +380,9 @@ Run states used below: **running**, **waiting** (paused on an approval), **queue
 - 2026-12-17 | frontend-developer | run detail shows the pre-run answers (ADR-0120) | approved plan plan-tool-pre-run-clarification.md step 13
 
 - 2026-12-24 | frontend-developer | S27, S29: Runs opens in its own tab, filtered by the project it was opened from; the start cards are always shown (ADR-0124 amendment) | user-approved navigation adjustments
+- 2026-12-30 | technical-writer | S33, S39, S40 (log and privacy line), S44 (never-started run, no Retomar) updated for Download log | What changed in branch fix/tool-runs-without-git
+
+- 2026-12-30 | frontend-developer | S6, S9, S10, S11, S33, S38: intakes and runs open in tabs of their own; both run buttons read **Detalhes** (ADR-0124 amendment) | the user asked for it
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

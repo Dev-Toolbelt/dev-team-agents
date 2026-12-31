@@ -6,9 +6,9 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewProjectMenu } from "../../src/renderer/newProject/NewProjectMenu.js";
-import { Projects } from "../../src/renderer/screens/Projects.js";
 import { environment, fail, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
 import { render } from "./newProjectSupport.js";
+import { RunsShell } from "./runsSupport.js";
 
 afterEach(() => {
   cleanup();
@@ -69,7 +69,7 @@ describe("the New project menu", () => {
         ),
       }),
     );
-    render(<Projects environment={environment()} />);
+    render(<RunsShell environment={environment()} />);
 
     const buttons = await screen.findAllByRole("button", {
       name: "New project",

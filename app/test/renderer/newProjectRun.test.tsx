@@ -55,7 +55,6 @@ describe("the run screen", () => {
   const props = {
     definition: workflowDefinition(),
     projectName: 'Acme site',
-    onBack: vi.fn(),
     onResumed: vi.fn(),
   };
 
@@ -348,7 +347,6 @@ describe("the documents of a finished step", () => {
   const props = {
     definition: workflowDefinition(),
     projectName: 'Acme site',
-    onBack: vi.fn(),
     onResumed: vi.fn(),
   };
   const done = (id: string, title: string) =>
@@ -514,7 +512,6 @@ describe("the images of a directory artifact", () => {
   const props = {
     definition: workflowDefinition(),
     projectName: 'Acme site',
-    onBack: vi.fn(),
     onResumed: vi.fn(),
   };
   // The gallery is drawn in Files produced and again in the folded Atividade: these tests read the first.
@@ -1195,7 +1192,7 @@ describe("the activity log", () => {
 });
 
 describe('messages about the run as a whole', () => {
-  const props = { definition: workflowDefinition(), projectName: 'Acme site', onBack: vi.fn(), onResumed: vi.fn(), onMinimize: undefined, projectId: null, record: null, provider: null };
+  const props = { definition: workflowDefinition(), projectName: 'Acme site', onResumed: vi.fn(), onMinimize: undefined, projectId: null, record: null, provider: null };
   const line = (seq: number, level: WorkflowActivityEntry['level'], message: string): WorkflowActivityEntry => ({ seq, step: null, level, message });
 
   it('shows them outside the steps while the run prepares, with their level, as text', () => {
@@ -1217,7 +1214,7 @@ describe('messages about the run as a whole', () => {
 
 it('does not say a failed run stopped before its first step when a step is done', () => {
   installBridge(runBridge());
-  render(<RunScreen definition={workflowDefinition()} projectName="Acme site" onBack={vi.fn()} onResumed={vi.fn()} onMinimize={undefined} projectId={null} record={null} provider={null} snapshot={workflowSnapshot({ state: 'ended', end: { reason: 'failed', failed_step: null }, steps: [workflowStep({ id: 'brief', status: 'done', started_at: 1, finished_at: 2 })] })} />);
+  render(<RunScreen definition={workflowDefinition()} projectName="Acme site" onResumed={vi.fn()} onMinimize={undefined} projectId={null} record={null} provider={null} snapshot={workflowSnapshot({ state: 'ended', end: { reason: 'failed', failed_step: null }, steps: [workflowStep({ id: 'brief', status: 'done', started_at: 1, finished_at: 2 })] })} />);
   expect(screen.getByText('The run failed.')).toBeInTheDocument();
   expect(screen.queryByText('The run failed before its first step finished.')).not.toBeInTheDocument();
 });

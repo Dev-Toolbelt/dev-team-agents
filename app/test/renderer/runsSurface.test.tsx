@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from '../../src/renderer/runs/RunSurface.js';
 import { RunsProvider, useRuns, type RunsContextValue } from '../../src/renderer/runs/RunsProvider.js';
 import { RunsScreen } from '../../src/renderer/runs/RunsScreen.js';
-import { placeOfSection } from './runsSupport.js';
+import { onTaskTab, placeOfSection, TaskPages } from './runsSupport.js';
 import { toastInfo } from '../../src/renderer/toasts.js';
 import type { WorkflowEventMessage, WorkflowQueueEntry, WorkflowSnapshot } from '../../src/shared/api.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
@@ -33,9 +33,10 @@ function Grab() {
 }
 
 function Shell({ initialTab = 'projects' }: { initialTab?: string }) {
-  const [tab, setTab] = useState(initialTab);
+  const [place, setPlace] = useState(() => placeOfSection(initialTab));
+  const tab = place.section;
   return (
-    <RunsProvider place={placeOfSection(tab)} onNavigate={(place) => setTab(place.section)}>
+    <RunsProvider place={place} onNavigate={setPlace}>
       <Grab />
       <p data-testid="tab">{tab}</p>
       <input aria-label="a field" />
@@ -43,7 +44,8 @@ function Shell({ initialTab = 'projects' }: { initialTab?: string }) {
       <RunDock />
       <RunLiveRegion />
       <RunsToaster />
-      {tab === 'runs' ? <RunsScreen active /> : null}
+      {tab === 'runs' && !onTaskTab(place) ? <RunsScreen active /> : null}
+      <TaskPages place={place} />
     </RunsProvider>
   );
 }
@@ -382,13 +384,14 @@ describe('what a card says and offers', () => {
     expect(card).not.toHaveTextContent('/runs/1');
   });
 
-  it('[spec:app-run-center#S6] offers Restore and Cancel on a running card, a review button on a waiting one, and View result and Dismiss on an ended one', async () => {
+  it('[spec:app-run-center#S6] offers Details and Cancel on a running card, a review button on a waiting one, and View result and Dismiss on an ended one', async () => {
     const { event } = bridge();
     render(<Shell initialTab="runs" />);
     await adopt(running('/a', 'Running A'));
     await adopt(waiting('/b', 'Waiting B'));
     const run = (await screen.findByText('Running A')).closest('li') as HTMLElement;
-    expect(within(run).getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+    expect(within(run).getByRole('button', { name: 'Details of Running A' })).toBeInTheDocument();
+    expect(within(run).getByRole('button', { name: 'Details of Running A' })).toHaveTextContent('Details');
     expect(within(run).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     const wait = screen.getByText('Waiting B').closest('li') as HTMLElement;
     expect(within(wait).getAllByText('Waiting for your approval').length).toBeGreaterThan(0);
@@ -422,11 +425,11 @@ describe('several runs of the same tool', () => {
     render(<Shell initialTab="runs" />);
     await adopt(running('/runs/1', 'Design System · a.png', { destination: 'standalone', workflow: 'logo-kit' }));
     await adopt(running('/runs/2', 'Design System · a.png (2)', { destination: 'standalone', workflow: 'logo-kit' }));
-    expect(await screen.findAllByRole('button', { name: 'Restore' })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /^Details of / })).toHaveLength(2);
     const second = screen.getByText('Design System · a.png (2)').closest('li') as HTMLElement;
-    await user.click(within(second).getByRole('button', { name: 'Restore' }));
+    await user.click(within(second).getByRole('button', { name: 'Details of Design System · a.png (2)' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Design System · a.png (2)' })).toBeInTheDocument();
-    expect(api.detail?.path).toBe('/runs/2');
+    expect(Object.values(api.pages)).toMatchObject([{ kind: 'run', target: { path: '/runs/2' } }]);
   });
 });
 
@@ -490,7 +493,7 @@ describe('the interface language', () => {
     await user.click(segment);
     expect(await screen.findByRole('region', { name: /Execuções · 1 no total/ })).toBeInTheDocument();
     expect(screen.getAllByText(/^Projeto: acme/).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: 'Restaurar' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Detalhes de Logo Kit · a.png' }).length).toBeGreaterThan(0);
   });
 });
 
@@ -509,7 +512,7 @@ describe('an intake that is minimized', () => {
           <button type="button" onClick={() => setOpen((value) => !value)}>
             toggle
           </button>
-          {open ? <ToolIntakeScreen definition={{ ...tool, inputs: [{ key: 'logo-reference', label: 'Logo references', min: 1, extensions: ['png'] }] }} bound={[]} onBack={vi.fn()} onStarted={vi.fn()} /> : null}
+          {open ? <ToolIntakeScreen definition={{ ...tool, inputs: [{ key: 'logo-reference', label: 'Logo references', min: 1, extensions: ['png'] }] }} bound={[]} onStarted={vi.fn()} /> : null}
         </>
       );
     }

@@ -26,7 +26,10 @@ DOCS_ROOT="docs"
 DOCS_ROOT_SH="$(dirname "${BASH_SOURCE[0]}")/lib/docs-root.sh"
 # shellcheck source=scripts/lib/docs-root.sh
 if [ -f "$DOCS_ROOT_SH" ] && . "$DOCS_ROOT_SH"; then
-    DOCS_ROOT="$(devteam_docs_root "$PWD")"
+    DOCS_ROOT="$(devteam_docs_root "$PWD")" || {
+        echo "Error: cannot tell where this project keeps its docs: .dev-team-agents/project.json cannot be read or parsed." >&2
+        exit 1
+    }
 fi
 real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
 NEW_SERIES_PREFIX=""

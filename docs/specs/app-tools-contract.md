@@ -31,7 +31,7 @@ end-of-run actions differ.
 
 **Run folder (standalone workspace)** — covers S14, S18, S19, S21 — new
 - Root: `paths.tool_outputs_dir()` = `data/machines/<machine-id>/tool-outputs/`. Machine-local by location: `machines/` is a `MACHINE_LOCAL_STORE_ENTRIES` entry, so store export never carries it. `tool-outputs` does **not** join `MACHINE_LOCAL_RECORDS`: it is not a per-project record, and that basename matcher works at any depth, where it would classify a user's own `tool-outputs/` folder.
-- One folder per run: `<root>/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/` (local time; created with an exclusive `mkdir`, owner-only permissions). The CLI alone chooses and creates it. No CLI flag and no app call accepts a path for it.
+- One folder per run: `<root>/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/` (local time; created with an exclusive `mkdir`; mode 0700 on POSIX, the parent's inherited access list on Windows). The CLI alone chooses and creates it. No CLI flag and no app call accepts a path for it.
 - **Workspace:** a folder is a standalone workspace when its real path is exactly two levels below the real `tool_outputs_dir()` and it holds `.dev-team-agents/project.json`; `workflow.is_workspace(root)` is the one answer and every check below asks it.
 - **Preparation (workspace bind):** `bind.prepare_workspace(root, provider)` runs the same code as `devteam bind` for the chosen provider only (`auto` mode, Claude artifacts or the opencode or Codex installer, runtime root links, hook wiring, plugin MCP and instruction reconcile). It writes `project.json`, the bind manifest and machine-local state as any bind does. It **never writes the registry** (`registry.upsert` / `add_worktree`), writes no `.gitignore` block, no `.git/info/exclude`, no `credentials.local.json` starter and installs no helper tool. Nothing is written under the portable `data/projects/`. It runs at every start and every resume, before the first step, reported by `activity` lines; a failure ends the run as a failed start, never as a failed step.
 - **Identity guard:** a workspace bind refuses a run folder whose `project.json` id is in the registry, or whose existing bind manifest names another path. The run reads the folder's identity once, before any step, and keeps it for the record and every later preparation, so a `project.json` the provider edits during a step cannot redirect the record or the bind.
@@ -48,7 +48,7 @@ end-of-run actions differ.
   - `provider-bound` (new id): ok when the provider is in the bind manifest's `providers`; `command` = `devteam bind <dir> --provider <p>`.
   - `git`: `<dir>` is a git work tree (intake checks `.gitignore` coverage through git).
 - **Standalone** (`--standalone`), in order: `workspace`, `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `core`.
-  - `workspace` (new id): ok when `tool_outputs_dir()` exists or can be created and is writable; on Windows it also fails when that path is longer than 150 characters, the margin a kit's deepest file needs under MAX_PATH, with `fix` = "Set `DEVTEAM_HOME` to a shorter folder".
+  - `workspace` (new id): ok when `tool_outputs_dir()` exists or can be created and is writable; on Windows it also fails when that path is longer than 150 characters, the margin a kit's deepest file needs under MAX_PATH, with `fix` = "Set `DEVTEAM_HOME` to a shorter folder inside your user profile, or one only you can open".
   - `core` reads the active core version (no registry pin applies).
   - Dropped, with what replaces them: `folder` (the CLI creates a new folder), `idle` (a new folder has no run), `provider-bound` (preparation binds the chosen provider), `git` (no repository; intake skips `.gitignore`).
   - Writes nothing: no folder is created by a preflight.
@@ -102,6 +102,7 @@ end-of-run actions differ.
 - Adds the optional placeholder `{answers}` to the argument expansion. It expands to `answers=<path>` when the file exists, or to nothing when there are no answers.
 - Record field `clarification`: `{rounds, outcome, items: [{id, question, recommended, answer, source}]}`, where `rounds` is the file's `round`, `outcome` is one of `clear` (a check cleared), `cap-reached` (the user chose **Run anyway**), or `skipped` (no check: **Run without checking**, or no `--answers-file`). Each item's `answer` is the user's text or `null`. `source` is `answered` (the user's text), `recommendation` (left empty, or open at the cap, with a recommendation; the item takes that recommendation), or `none` (left empty, or open at the cap, with no recommendation; the command uses its unattended default or stops as today). Cap-reached items keep `answer: null`. `recommended` is the question's recommendation string, or `null` when it has none (additive).
 - History index (`run-history.jsonl`, ADR-0094 § 2): `clarified_questions: N`, a count only, with no text.
+- `outcome: skipped` is still written by a CLI run, by older records and by a CLI without the feature; the app writes no `skipped` outcome (ADR-0120 § 9, § 10).
 - The engine passes `answers=` only when the run has answers. Otherwise it clears the `pre-run-answers` folder, so a stale `answers.md` never reaches a run without answers. `--resume` keeps the folder.
 - Absent `--answers-file`, `workflow run` behaves as before.
 
@@ -109,6 +110,7 @@ end-of-run actions differ.
 - The array gains `"clarify"` when this CLI offers `workflow clarify`, `--answers-file` and the `clarification` record field.
 - Each step of a tool with a pre-run check carries `clarify: true` in `workflow list --kind tool` (additive). The app runs the check only for a tool with such a step and `clarify` in `features`.
 - Fallback for an app that finds no `clarify` in `features`: no check, and Start runs the tool as today. The app never calls `workflow clarify` against a CLI without the feature.
+- A client the compatibility gate marks incompatible gets a refused check, with the advice to update; the app never calls `workflow clarify` against it (ADR-0120 § 11).
 
 **`devteam workflow run <tool> (--path <dir> | --standalone) --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11, S14, S19, S20
 - Same event stream as ADR-0073 § 2. The `run` line of a tool run gains `kind: "tool"`, `destination: "project" | "standalone"` and `path` (the absolute real path of the folder the run writes in) — additive.
@@ -151,9 +153,16 @@ end-of-run actions differ.
 
 **Renderer** — covers S1, S2, S3, S13, S15
 - `app/src/renderer/tools/ToolsMenu.tsx` (left of `NewProjectMenu` in `Projects.tsx`), `ToolIntakeScreen.tsx`, `toolIcons.ts` (`logo-kit` → `Shapes`, `seo-guide` → `SearchCheck`, `design-system` → `Palette`, else and button → `Wrench`).
-- Intake Project block: a two-option choice, **No project, just download** (default) and **In a project** (the existing project picker). Preflight is asked for the chosen destination.
+- Intake Project block: a two-option choice, **No project, just download** (default) and **Dev Team Agents project** (the project switcher's searchable list, over the bound projects alone: names only, no paths, sorted and filtered ignoring case and accents, equal names told apart by their parent folder; **Choose folder…** stays beside it). Preflight is asked for the chosen destination.
 - `FlowView` gains `{kind: 'tool-intake', workflow}`; a tool run opens the existing `{kind: 'run', path}` view, which passes `snapshot.workflow` down to artifact calls. At the end of a standalone run (`snapshot.destination === 'standalone'`) it lists `end.written` with **Download .zip** and **Reveal**; a project tool run keeps the "written, not committed" list.
 - Strings: catalog keys `onboarding.tools.*` in `app/src/shared/i18n/onboarding.ts`, `en` and `ptBR`.
+
+### Download log, preflight and launch line (amended 2026-12-30)
+- `saveRunLog(projectPath, workflow?, runId?)` and `saveCheckLog(checkId)` (IPC, `workflowIpc.ts`): main composes one text file from the events and stderr it holds and from `workflow status`; the renderer sends ids only. The file is written only at the path a save dialog of main returned.
+- `logId`: the handle of a check's log, sent with a failed check and with a start that died before it named a run. `saveCheckLog` takes it. Check logs are kept in main until the app closes.
+- Optional `reason` on a failed preflight check: `unbound` (the folder is not bound), `provider-unbound` (the provider is not bound in the project), `no-git` (a bound project outside a git work tree). The CLI sets it on those checks; an absent value is a generic failure. A run with no project never gets `no-git`.
+- Preflight before start: main asks the preflight right before every start, and before a tool resume without its `input:` checks; a failing check refuses the start before any child is spawned (ADR-0092 § 2).
+- Launch line: a step's launch line lists the project-relative paths the engine checks the step at (at most 40, plain paths only); those paths win over a script's answer (ADR-0073 § 7).
 
 ### Schema
 - New machine-local record directory `tool-runs/` (one JSON file per tool, schema 1 = `workflow-run.json`). Added to `paths.MACHINE_LOCAL_RECORDS` and mirrored in `CLAUDE-md/cli.md`, `CLAUDE-md/user-data.md`, the `paths.py` docstring and the `CLAUDE.md` Machine-Local Records list.
@@ -181,3 +190,6 @@ CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-m
 - 2026-12-05 | frontend-developer | `saveToolResults(projectPath, workflow)` always saves a zip; the app has no save-to-folder and never calls `export --written --to-dir` (kept for CLI users); results screen offers **Download .zip** and **Reveal** | user request to drop Save to folder from the app (S15, S17)
 - 2026-12-17 | software-architect | added: `workflow clarify` (stream `clarify-start` / `activity` / `clarify-end`), the answers file (schema 1), `workflow run --answers-file` with the `{answers}` placeholder, the `clarification` record field with `source` per item, the `clarified_questions` index count, the `clarify` feature and the fallback without it; empty answers take their recommendation or none; record items gain `recommended`, `workflow list` steps gain `clarify: true`, the `scratch` preflight check, newlines allowed in answers (CRLF normalized to LF), `answer: null` only at round 3 with `cap-reached` and a `cap-reached` result reporting `round: 3`; all additive | ADR-0120 (decisions 7, 9, 10); approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
 - 2026-12-28 | software-architect | `clarify-end` gains the optional `answer`; a workspace resume after a core update moves the protected-files baseline with the run's own bind | ADR-0120 and ADR-0073 § 3 (amendments of 2026-12-28)
+- 2026-12-30 | technical-writer | `saveRunLog`, `saveCheckLog` and `logId` documented; `outcome: skipped` kept for CLI runs; incompatible client refused; check `reason` and the checked paths on the launch line added | What changed in branch fix/tool-runs-without-git
+- 2026-12-30 | frontend-developer | the Intake Project block's second choice is labelled **Dev Team Agents project** and its project picker is the searchable names-only list | the user asked for it
+- 2026-12-30 | backend-developer | a run folder is mode 0700 on POSIX and inherits its parent's access list on Windows: with 0700, the Python the installer ships left the user without access to what Codex's sandbox wrote | ADR-0092, amendment of 2026-12-30

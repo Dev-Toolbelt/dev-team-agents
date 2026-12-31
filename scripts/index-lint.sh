@@ -18,7 +18,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 DOCS_ROOT="docs"
 # shellcheck source=scripts/lib/docs-root.sh
 if [ -f "$LIB_DIR/docs-root.sh" ] && . "$LIB_DIR/docs-root.sh"; then
-    DOCS_ROOT="$(devteam_docs_root "$REPO_ROOT")"
+    DOCS_ROOT="$(devteam_docs_root "$REPO_ROOT")" || exit 0
 fi
 [ -d "$REPO_ROOT/$DOCS_ROOT" ] || exit 0
 

@@ -28,13 +28,11 @@ import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
 import { ToolsMenu } from '../tools/ToolsMenu.js';
-import type { Provider } from '../../shared/providers.js';
 import { useCopy } from '../newProject/copy.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import { runAt } from '../newProject/findRun.js';
-import type { FlowView } from '../newProject/flowView.js';
-import { EnsureRuns, useRuns, type ShellPlace } from '../runs/RunsProvider.js';
+import { EnsureRuns, useRuns } from '../runs/RunsProvider.js';
 import { PageLayout } from '../PageLayout.js';
 import { EnsureProjectsDirectory, useProjectsDirectory } from '../navigation/ProjectsDirectory.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
@@ -51,15 +49,13 @@ import type {
   MigrationPlan,
   MigrationReport,
   OperationResult,
-  WorkflowQueueEntry,
-  WorkflowSnapshot,
   PreferencesImport,
   SyncAllReport,
   ProjectRecord,
 } from '../../shared/api.js';
 
-// Split into its own chunk: the new-project flow loads only when it is opened.
-const NewProjectFlow = lazyScreen(() => import('../newProject/NewProjectFlow.js').then((module) => module.NewProjectFlow));
+// Split into its own chunk: the list of runs to resume loads only when it is opened.
+const ResumePicker = lazyScreen(() => import('../newProject/ResumePicker.js').then((module) => module.ResumePicker));
 
 /** A bound project as the bind dialog needs it: where it is, and what the list calls it. */
 interface BoundDirectory {
@@ -93,8 +89,6 @@ interface ProjectsProps {
   /** The project picker asked for New project or Bind project; a new `nonce` asks again. */
   command?: ProjectsCommand | null | undefined;
   onCommandTaken?: (() => void) | undefined;
-  /** The new-project flow's "connect" hint. */
-  onOpenIntegrations?: (() => void) | undefined;
 }
 
 export interface ProjectsCommand {
@@ -122,7 +116,6 @@ function ProjectsScreen({
   onOpenProject,
   command = null,
   onCommandTaken,
-  onOpenIntegrations,
 }: ProjectsProps) {
   const t = useT();
   const COPY = useCopy();
@@ -134,76 +127,30 @@ function ProjectsScreen({
     copyRef.current = COPY;
   });
   const directory = useProjectsDirectory();
-  const { list: state, refreshing, projectNames, nameOf, keepPendingName, iconOf } = directory;
+  const { list: state, refreshing, projectNames, nameOf, iconOf } = directory;
   const listed = directory.projects;
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());
-  // The New project flow (ADR-0073). The runs live in the app-level provider (ADR-0094), not in this tab, so a
-  // run keeps updating on any tab; this screen holds only the intakes and hands each started run to it.
+  // The runs live in the app-level provider (ADR-0094), not in this tab; an intake opens in a tab of its own.
   const runsCtx = useRuns();
   const { workflows, tools } = runsCtx;
-  const [flow, setFlow] = useState<FlowView | null>(null);
-  // Where the intake was opened from (the Runs start cards): closing it goes back there.
-  const flowReturnPlace = useRef<ShellPlace | null>(null);
+  // The list of runs to resume (ADR-0073), shown in place of the projects.
+  const [resuming, setResuming] = useState(false);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
 
-  // An intake another tab asked for: the Runs start cards, or Run again.
-  // Taken once, so it may be asked before this screen first mounts and is never replayed.
-  useEffect(() => {
-    const request = runsCtx.intakeRequest;
-    if (request === null) return;
-    runsCtx.clearIntakeRequest();
-    flowReturnPlace.current = request.returnPlace;
-    setFlow(request.view.kind === 'intake' ? request.view : { ...request.view, prefill: request.prefill });
-  }, [runsCtx.intakeRequest]);
-
-  // Leaving the flow puts the list back; focus goes to the button the flow was opened from
-  // instead of dropping to the top of the page.
+  // Leaving the list of runs to resume puts focus back on the button it was opened from.
   const returnFocus = useRef(false);
-  const returnFocusSelector = useRef('[data-new-project-trigger]');
   useEffect(() => {
-    if (flow !== null || !returnFocus.current) return;
+    if (resuming || !returnFocus.current) return;
     returnFocus.current = false;
-    document.querySelector<HTMLElement>(returnFocusSelector.current)?.focus();
-  }, [flow]);
-
-  /**
-   * Follow a run and show it. `name` is what intake gave: a name to keep for the folder, or `''`
-   * for none (a name left from an earlier run there is dropped). A resumed run passes nothing and
-   * keeps whatever is pending, since its project step may still have to bind the folder.
-   */
-  function openRun(snapshot: WorkflowSnapshot, name?: string, provider?: Provider) {
-    runsCtx.adoptRun(snapshot, provider);
-    const path = snapshot.projectPath;
-    if (name !== undefined) keepPendingName(path, name);
-    flowReturnPlace.current = null;
-    setFlow(null);
-    runsCtx.openDetail({ path, workflow: snapshot.workflow, runId: snapshot.run_id });
-  }
-
-  function openToolRun(snapshot: WorkflowSnapshot, provider: Provider) {
-    openRun(snapshot, undefined, provider);
-  }
-
-  // A tool run that joined a busy project's queue: back to where the user was, and the dock shows the queued card.
-  function queuedToolRun(entry: WorkflowQueueEntry) {
-    const back = flowReturnPlace.current;
-    flowReturnPlace.current = null;
-    setFlow(null);
-    returnFocus.current = true;
-    if (back !== null) runsCtx.navigate(back);
-    toastInfo(tRef.current('runs.toast.queued', { label: entry.label }), ['run-queued', entry.id].join('-'), {
-      label: tRef.current('runs.toast.see'),
-      onClick: () => runsCtx.setDockOpen(true),
-    });
-    runsCtx.autoOpenDock(entry.id);
-  }
+    document.querySelector<HTMLElement>('[data-new-project-trigger]')?.focus();
+  }, [resuming]);
 
   async function openResumable(path: string) {
     const found = await runAt(path, definitions);
     if (found.found === 'run') {
-      setFlow(null);
+      setResuming(false);
       if (found.live) runsCtx.adoptRun(found.snapshot);
       runsCtx.openDetail({ path, workflow: found.snapshot.workflow, runId: found.snapshot.run_id });
     } else if (found.found === 'none') toastInfo(copyRef.current.resume.none(found.path), 'workflow-resume-none');
@@ -232,7 +179,7 @@ function ProjectsScreen({
   useEffect(() => {
     if (command === null || !ready) return;
     if (command.kind === 'bind') setBindOpen(true);
-    else if (flow === null) setNewProjectAsked(command.nonce);
+    else if (!resuming) setNewProjectAsked(command.nonce);
     onCommandTaken?.();
   }, [command?.nonce, ready]);
 
@@ -256,38 +203,22 @@ function ProjectsScreen({
     />
   );
 
-  if (flow !== null) {
+  if (resuming) {
     return (
-      // Its own boundary: a flow chunk that fails to load must not unmount Projects and
-      // drop the runs it is tracking.
+      // Its own boundary: a chunk that fails to load must not unmount Projects.
       <ErrorBoundary label={t('projects.page.flowBoundary')}>
         {bindDialog}
         <Suspense fallback={<LoadingScreen what="the new-project flow" />}>
-          <NewProjectFlow
-            view={flow}
-            list={workflows}
-            tools={tools}
-            bound={(listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }))}
-            onClose={() => {
-              setFlow(null);
-              if (flowReturnPlace.current !== null) runsCtx.navigate(flowReturnPlace.current);
-              flowReturnPlace.current = null;
+          <ResumePicker
+            definitions={definitions}
+            toolNames={new Set(tools !== null && tools.ok ? tools.data.workflows.map((tool) => tool.name) : [])}
+            nameOf={nameOf}
+            onBack={() => {
+              setResuming(false);
               returnFocus.current = true;
               reload();
             }}
-            onStarted={openRun}
-            onToolStarted={openToolRun}
-            onToolQueued={queuedToolRun}
-            onOpenResumable={openResumable}
-            nameOf={nameOf}
-            onOpenIntegrations={
-              onOpenIntegrations === undefined
-                ? undefined
-                : () => {
-                    setFlow(null);
-                    onOpenIntegrations();
-                  }
-            }
+            onOpen={openResumable}
           />
         </Suspense>
       </ErrorBoundary>
@@ -362,23 +293,16 @@ function ProjectsScreen({
           {projects.length === 0 ? refreshButton : null}
           <ToolsMenu
             list={tools}
-            onPick={(workflow) => {
-              returnFocusSelector.current = '[data-tools-trigger]';
-              // The one project selected in the list starts the tool on "In a project".
-              setFlow({ kind: 'tool-intake', workflow, ...(selectedIds.length === 1 ? { projectId: selectedIds[0] } : {}) });
-            }}
+            onPick={(workflow) =>
+              // The one project selected in the list starts the tool on that project.
+              runsCtx.requestIntake({ kind: 'tool-intake', workflow, ...(selectedIds.length === 1 ? { projectId: selectedIds[0] } : {}) })
+            }
           />
           <NewProjectMenu
             list={workflows}
             openRequest={newProjectAsked}
-            onPick={(workflow) => {
-              returnFocusSelector.current = '[data-new-project-trigger]';
-              setFlow({ kind: 'intake', workflow });
-            }}
-            onResume={() => {
-              returnFocusSelector.current = '[data-new-project-trigger]';
-              setFlow({ kind: 'resume' });
-            }}
+            onPick={(workflow) => runsCtx.requestIntake({ kind: 'intake', workflow })}
+            onResume={() => setResuming(true)}
           />
           <WriteButton
             command="bind"

@@ -109,6 +109,7 @@ import { CONSENT_KEYS, PREFERENCE_RULES, valueProblem } from '../shared/preferen
 import { trustedHandler, type RendererTarget } from './security.js';
 import { clearProjectName, readSettings, writeOnboardingCompleted, writeProjectFolders, writeProjectName, type AppSettings } from './settings.js';
 import { launchArgvProblem } from './firstTaskLauncher.js';
+import { settle } from './accessDenied.js';
 import { projectFolderFor } from './projectDirectory.js';
 import { projectFoldersProblem, sanitizeProjectFolders, type ProjectFolders, type ProjectFoldersAnswer } from '../shared/projectFolders.js';
 import { PROVIDERS } from '../shared/providers.js';
@@ -1763,8 +1764,8 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     if (!('path' in resolved)) {
       return { picked: false, refused: resolved.ok ? tx('dialog.app.projectUnresolved') : resolved.message };
     }
-    const root = await realpath(resolved.path).catch(() => null);
-    if (root === null) return { picked: false, refused: tx('dialog.folderNotOnDisk') };
+    const { value: root, denied } = await settle(realpath(resolved.path));
+    if (root === null) return { picked: false, refused: tx(denied ? 'dialog.folderDenied' : 'dialog.folderNotOnDisk') };
     const dir = picker === 'directory';
     const chosen = await dialog.showOpenDialog({
       title: dir ? tx('dialog.app.chooseDirectory') : tx('dialog.app.chooseFile'),

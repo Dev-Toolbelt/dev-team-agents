@@ -68,6 +68,7 @@ export interface ProjectNavigationTab {
   readonly boardView: BoardView;
   /** Pinned tabs sit first in the strip. Absent when not pinned. */
   readonly pinned?: true;
+  readonly task?: never;
 }
 
 /** The tab of one global section. Its id is {@link sectionTabId}. */
@@ -77,9 +78,21 @@ export interface SectionNavigationTab {
   readonly section: GlobalSectionId;
   readonly boardView: 'board';
   readonly pinned?: never;
+  readonly task?: never;
 }
 
-export type NavigationTab = ProjectNavigationTab | SectionNavigationTab;
+/** The tab of one intake or one run. It lives in memory only: it is never saved. */
+export interface TaskNavigationTab {
+  readonly id: string;
+  readonly projectId: null;
+  /** What the sidebar marks: `projects` while the tab holds an intake, `runs` once it holds a run. */
+  readonly section: 'projects' | 'runs';
+  readonly boardView: 'board';
+  readonly pinned?: never;
+  readonly task: true;
+}
+
+export type NavigationTab = ProjectNavigationTab | SectionNavigationTab | TaskNavigationTab;
 
 /** The canvas outline panel, one value for the whole app; only what differs from the defaults is held. */
 export interface OutlineView {
@@ -153,7 +166,8 @@ function sectionTab(section: GlobalSectionId): SectionNavigationTab {
 
 function normalizeTab(value: unknown): NavigationTab | null {
   if (!isRecord(value)) return null;
-  const { id, projectId, section, boardView, pinned } = value;
+  const { id, projectId, section, boardView, pinned, task } = value;
+  if (task === true) return null;
   if (projectId === null) return isGlobalSection(section) ? sectionTab(section) : null;
   if (typeof id !== 'string' || !TAB_ID_PATTERN.test(id)) return null;
   if (typeof projectId !== 'string' || projectId === '' || projectId.length > PROJECT_ID_MAX_LENGTH) return null;

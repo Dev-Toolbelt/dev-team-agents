@@ -3,23 +3,20 @@ import { useT } from '../i18n/LanguageProvider.js';
 import { useScopedId } from '../navigation/tabScope.js';
 import { PageLayout } from '../PageLayout.js';
 import { RunCard } from './RunCard.js';
-import { RunDetailHost } from './RunDetailHost.js';
 import { RunsHistory } from './RunsHistory.js';
 import { RunsStartCards } from './RunsStartCards.js';
 import { useRuns } from './RunsProvider.js';
 import { useRunHistory, type ProjectFilterRequest } from './useRunHistory.js';
 
 /**
- * The Execuções screen: what is running now, then everything that ran on this computer. A run's detail replaces
- * the lists; Minimize or the way back returns to them or to the screen the user came from. The screen stays mounted, so
- * the history is read when it becomes the visible one. A new `projectRequest` sets the history's project filter.
+ * The Execuções screen: what is running now, then everything that ran on this computer. A run's detail opens in a
+ * tab of its own. The screen stays mounted, so the history is read when it becomes the visible one. A new `projectRequest` sets the history's project filter.
  */
 export function RunsScreen({ active, projectRequest = null }: { active: boolean; projectRequest?: ProjectFilterRequest | null }) {
   const t = useT();
   const runs = useRuns();
   const scopedId = useScopedId();
   const history = useRunHistory(active, projectRequest);
-  if (runs.detail !== null) return <RunDetailHost target={runs.detail} />;
   const inProgress = runs.cards.filter((card) => card.state !== 'unseen');
   return (
     <PageLayout

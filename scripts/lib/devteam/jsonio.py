@@ -24,21 +24,37 @@ _READ_ATTEMPTS = 40
 _READ_DELAY = 0.025
 
 
+class SharingRetry:
+    """Run a call again while Windows refuses it with ``PermissionError``, as it does while another
+    program holds the file. One instance is one budget of ``attempts - 1`` waits, shared by every
+    call made through it. On POSIX a ``PermissionError`` is a real denial and raises at once.
+    """
+
+    def __init__(self, attempts=_READ_ATTEMPTS):
+        self._left = attempts - 1 if _is_windows() else 0
+
+    def __call__(self, call):
+        while True:
+            try:
+                return call()
+            except PermissionError:
+                if not self._left:
+                    raise
+                self._left -= 1
+                time.sleep(_READ_DELAY)
+
+
 def _load_with_retry(p):
     """Parse ``p``, retrying a Windows sharing violation (a writer replacing the file as we open it).
 
     On POSIX a ``PermissionError`` is a real denial and raises at once.
     """
     # On Windows any PermissionError (a real denial, or opening a directory) waits out the retry budget before EnvError.
-    attempts = _READ_ATTEMPTS if _is_windows() else 1
-    for attempt in range(attempts):
-        try:
-            with p.open("r", encoding="utf-8") as handle:
-                return json.load(handle)
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(_READ_DELAY)
+    def load():
+        with p.open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+
+    return SharingRetry()(load)
 
 
 def read_json(path, default=None):
@@ -69,6 +85,22 @@ def read_json(path, default=None):
 STORE_FILE_MODE = 0o600
 PROJECT_FILE_MODE = 0o644
 STORE_DIR_MODE = 0o700
+
+
+def mkdir_run_folder(path):
+    """An exclusive ``mkdir`` of a run folder, a pre-run check folder or the folder probe of
+    ``store access``; ``FileExistsError`` when it exists.
+
+    POSIX: mode 0700, for its owner alone. Windows: no mode, so the folder inherits its parent's
+    access list and is as private as that parent, not owner-only. Python 3.12.15 and 3.14.8 turn
+    0700 into a protected list naming no user account, and what Codex's sandbox account then creates
+    inside is closed to this user. ``paths._mkdir_owner_only`` is another thing: it makes the store's
+    own folders, with their parents.
+    """
+    if _is_windows():
+        os.mkdir(str(path))
+    else:
+        os.mkdir(str(path), STORE_DIR_MODE)
 
 
 def ensure_dir(path, mode=STORE_DIR_MODE):

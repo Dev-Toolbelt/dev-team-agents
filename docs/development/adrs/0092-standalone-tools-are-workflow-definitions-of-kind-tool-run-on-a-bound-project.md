@@ -61,6 +61,10 @@ constraints:
      created and written; a Windows path-length margin), the inputs, `options`, `provider`,
      `provider-auth` and `core`; `folder`, `idle`, `provider-bound` and `git` do not apply.
    - `--repo`, `--visibility` and `--mode` are refused for a tool in both.
+**Amended 2026-12-30.** Main asks the tool's preflight right before every start, and before a tool resume without its `input:` checks; a failing check refuses the start before any child is spawned. A busy project still queues when the request asks for it (ADR-0094).
+
+**Amended 2026-12-30 (run folder permissions).** The run folder is made with mode 0700 on POSIX. On Windows it is made with no mode and inherits its parent's access list, the user's profile by default, so it is as private as that parent, and Codex's sandbox group can read there where Codex or `store access --repair` granted it. Python 3.12.15 and 3.14.8 turn mode 0700 into a protected list that names no user account, and the files a provider's sandbox account wrote there were then closed to the user. `jsonio.mkdir_run_folder` makes every run and check folder. Folders already made that way are not repaired. See `docs/wiki/windows/python-mkdir-0700-locks-out-the-user.md`.
+
 3. **A run folder is prepared by a registry-free bind.** `bind.prepare_workspace(root, provider)` runs
    the bind code for the chosen provider (Claude artifacts, the opencode or Codex installer, runtime
    links, hooks, plugin MCP and instructions), so provider parity comes from the code that already
@@ -120,7 +124,7 @@ constraints:
    `New project`, one item per `workflow list --kind tool` entry with an icon the app maps by tool
    name (`Shapes` logo kit, `SearchCheck` SEO guide, `Palette` design system, `Wrench` for an
    unknown tool and the button). A tool intake composes `SectionTitle`, a destination choice
-   (**No project** by default, **In a project** with the project picker), `ProviderChoice`,
+   (**No project** by default, **Dev Team Agents project** with the project picker; the second choice was labelled **In a project** until 2026-12-30, and the rest of this record keeps that name), `ProviderChoice`,
    `InputPicker` and `SectionProblems`; the run screen is `RunScreen` with `StepCard`,
    `ArtifactPanel` and `ArtifactGallery`, reading through `--workflow`, and ends a standalone run
    with **Download .zip**, **Save to folder…** and **Reveal**. A standalone start answers once the

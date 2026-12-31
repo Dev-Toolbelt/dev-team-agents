@@ -26,7 +26,7 @@ const failedCheck = (repair: boolean): ClarifyState =>
   ].reduce(clarifyReducer, initialClarifyState('k'));
 
 const noop = () => undefined;
-const screenOf = (state: ClarifyState) => <PreRunQuestions state={state} activity={null} disabled={false} onEdit={noop} onUseRecommendation={noop} onCheckAgain={noop} onRunAnyway={noop} onCancel={noop} onDismiss={noop} onRetry={noop} />;
+const screenOf = (state: ClarifyState) => <PreRunQuestions state={state} activity={null} disabled={false} notReady={false} onEdit={noop} onUseRecommendation={noop} onCheckAgain={noop} onRunAnyway={noop} onCancel={noop} onDismiss={noop} onRetry={noop} />;
 const check = (state: ClarifyState) => plainRender(screenOf(state));
 
 const report = (state: StoreAccessReport['state'], extra: Partial<StoreAccessReport> = {}): StoreAccessReport => ({ state, changed: false, detail: null, fix: null, problems: [], problemCount: 0, ...extra });
@@ -178,7 +178,7 @@ describe('a failed run', () => {
   const show = (repair: boolean) => {
     bridge(() => Promise.resolve(ok(report('repaired'))));
     render(
-      <RunScreen snapshot={snapshot(repair)} definition={definition} projectName="acme" projectId="p1" record={null} provider={null} onMinimize={undefined} onBack={noop} onResumed={noop} onRunAgain={noop} />,
+      <RunScreen snapshot={snapshot(repair)} definition={definition} projectName="acme" projectId="p1" record={null} provider={null} onMinimize={undefined} onResumed={noop} onRunAgain={noop} />,
     );
   };
 

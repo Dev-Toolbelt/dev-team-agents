@@ -57,7 +57,7 @@ function intakeBridge(preflight: WorkflowPreflight, extra: Parameters<typeof fak
 
 const bound = [{ id: "p1", path: "/work/acme", name: "Acme" }];
 const intake = (definition: WorkflowDefinition, props: Partial<Parameters<typeof ToolIntakeScreen>[0]> = {}) => (
-  <ToolIntakeScreen definition={definition} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} {...props} />
+  <ToolIntakeScreen definition={definition} bound={bound} onStarted={vi.fn()} {...props} />
 );
 const addFile = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
   const region = screen.getByRole("region", { name: new RegExp(label) });
@@ -167,7 +167,7 @@ describe("the intake checks", () => {
     installBridge(bridge);
     render(intake(tool()));
     await user.click(screen.getByRole("button", { name: /More settings/ }));
-    await user.click(screen.getByRole("radio", { name: "In a project" }));
+    await user.click(screen.getByRole("radio", { name: "Dev Team Agents project" }));
     await user.click(screen.getByRole("button", { name: /Choose folder|Choose a folder/ }));
     expect(await screen.findByText("This folder is not a bound project.")).toBeInTheDocument();
     expect(screen.getByText(/Bind it first/)).toBeInTheDocument();
@@ -337,7 +337,7 @@ describe("the run screen of a tool", () => {
       steps: [workflowStep({ id: "logo-kit", title: "Logo kit", status: "running", started_at: 100 })],
       ...overrides,
     });
-  const view = (snapshot: WorkflowSnapshot) => <RunScreen snapshot={snapshot} definition={definition} projectName="1" onBack={vi.fn()} onResumed={vi.fn()} />;
+  const view = (snapshot: WorkflowSnapshot) => <RunScreen snapshot={snapshot} definition={definition} projectName="1" onResumed={vi.fn()} />;
 
   // [spec:app-tools#S6]
   it("shows the running step and stops the tool only after the confirmation", async () => {
@@ -385,7 +385,6 @@ describe("the run screen of a tool", () => {
         snapshot={running({ state: "ended", end: { reason: "failed", failed_step: "logo-kit" } })}
         definition={definition}
         projectName="1"
-        onBack={vi.fn()}
         onResumed={vi.fn()}
         onRunAgain={vi.fn()}
       />,

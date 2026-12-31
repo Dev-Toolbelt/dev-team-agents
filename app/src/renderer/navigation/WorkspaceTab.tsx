@@ -1,10 +1,10 @@
 /**
- * The pages of the tabs (ADR-0124): All projects, a global section's own tab, and a project tab. A
- * project section mounts on its first visit and stays mounted until the tab closes, reloads or
+ * The pages of the tabs (ADR-0124): All projects, a global section's own tab, a project tab, and the
+ * tab of an intake or a run. A project section mounts on its first visit and stays mounted until the tab closes, reloads or
  * changes project; hidden ones get `active={false}`. Settings, Account, Catalog and Global Skills
  * mount only while shown.
  */
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -25,7 +25,9 @@ import { Projects, type ProjectsCommand } from '../screens/Projects.js';
 import { Settings } from '../screens/Settings.js';
 import { useProjectsDirectory } from './ProjectsDirectory.js';
 import { sectionById } from './sections.js';
+import { TaskPage } from './TaskPage.js';
 import { TabScope } from './tabScope.js';
+import type { IntakeHold } from '../tools/ToolIntakeScreen.js';
 import { stripTabId } from './TabStrip.js';
 import { useWorkspace } from './WorkspaceProvider.js';
 
@@ -120,7 +122,6 @@ export function AllProjectsTab({
         <Projects
           environment={shared.environment}
           active={active}
-          onOpenIntegrations={shared.onOpenIntegrations}
           onOpenProject={onOpenProject}
           command={command}
           onCommandTaken={onCommandTaken}
@@ -131,7 +132,34 @@ export function AllProjectsTab({
 }
 
 /** What a tab reports about work that closing or reloading it would lose. */
-export type TabStatus = Pick<WorkspaceStatus, 'unsavedTotal' | 'runningTotal'> & Partial<Pick<WorkspaceStatus, 'unsaved'>>;
+export type TabStatus = Pick<WorkspaceStatus, 'unsavedTotal' | 'runningTotal'> & Partial<Pick<WorkspaceStatus, 'unsaved'>> & {
+    /** Set by an intake's tab: what it holds is a form, and this is what is in flight there. */
+    readonly intake?: { readonly busy: 'check' | 'start' | null } | undefined;
+  };
+
+export function TaskTab({
+  tabId,
+  active,
+  shared,
+  onStatusChange,
+}: {
+  tabId: string;
+  active: boolean;
+  shared: WorkspaceShared;
+  onStatusChange: (tabId: string, status: TabStatus) => void;
+}) {
+  const held = useCallback(
+    (id: string, { dirty, busy }: IntakeHold) => onStatusChange(id, { unsavedTotal: dirty ? 1 : 0, runningTotal: busy === null ? 0 : 1, intake: { busy } }),
+    [onStatusChange],
+  );
+  return (
+    <Panel tabId={tabId} active={active}>
+      <TabScope tabId={tabId}>
+        <TaskPage tabId={tabId} onHeldChange={held} onOpenIntegrations={shared.onOpenIntegrations} />
+      </TabScope>
+    </Panel>
+  );
+}
 
 export function SectionTab({
   tab,

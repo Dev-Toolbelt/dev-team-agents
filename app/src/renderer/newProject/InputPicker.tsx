@@ -8,6 +8,7 @@ import { FileCard } from '../files/FileCard.js';
 import { FileGrid } from '../files/FileGrid.js';
 import { sectionIconKind } from '../files/fileKind.js';
 import { useFileOpener } from '../files/useFileOpener.js';
+import { useScopedId } from '../navigation/tabScope.js';
 import { toastRefusal } from '../toasts.js';
 import { useCopy } from './copy.js';
 import { SectionTitle } from './SectionTitle.js';
@@ -73,7 +74,7 @@ export function InputPicker({
     setAnnouncement(COPY.intake.inputs.removed(removed.name));
     now.onChange(removeFile(now.files, id));
   }, []);
-  const headingId = `input-${input.key}`;
+  const headingId = useScopedId()(`input-${input.key}`);
   const need = input.min > 0 ? COPY.intake.inputs.atLeast(input.min) : COPY.intake.inputs.optional;
 
   async function choose() {

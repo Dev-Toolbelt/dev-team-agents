@@ -93,6 +93,7 @@ export function streamDevteam(options: StreamOptions): StreamHandle {
 
   let buffered = '';
   let stderr = '';
+  let stderrCut = false;
   let protocolError: string | null = null;
   const timers: NodeJS.Timeout[] = [];
 
@@ -147,6 +148,7 @@ export function streamDevteam(options: StreamOptions): StreamHandle {
   child.stderr?.setEncoding('utf8');
   child.stderr?.on('data', (chunk: string) => {
     // A tail is enough to explain an exit; the stream itself never needs stderr.
+    stderrCut ||= stderr.length + chunk.length > 8192;
     stderr = (stderr + chunk).slice(-8192);
   });
   // A write to a closed stdin after the child exits is expected, not an error.
@@ -163,7 +165,8 @@ export function streamDevteam(options: StreamOptions): StreamHandle {
     // we sent ends `watch` with 0, so this cannot mask a protocol error we reacted to.
     const exitedWithReason = code !== null && code !== 0 && signal === null;
     if (protocolError !== null && !exitedWithReason) finish({ kind: 'protocol', detail: protocolError });
-    else finish({ kind: 'exited', code, signal, stderr });
+    // A cut tail starts mid-line, where no pattern can tell a secret's second half: that line is dropped.
+    else finish({ kind: 'exited', code, signal, stderr: stderrCut ? stderr.slice(stderr.indexOf('\n') === -1 ? stderr.length : stderr.indexOf('\n') + 1) : stderr });
   };
   child.on('close', conclude);
   // A descendant that inherited the pipes keeps `close` from ever firing after the CLI is

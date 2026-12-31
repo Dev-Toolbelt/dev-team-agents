@@ -10,6 +10,7 @@ import { RunsProvider } from "../../src/renderer/runs/RunsProvider.js";
 import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import type { ToolClarifyOutcome, ToolClarifyQuestion, ToolClarifyRequest, ToolRequest, WorkflowDefinition, WorkflowOptionDefinition, WorkflowQueueEntry, WorkflowStartAnswer, WorkflowPreflight, WorkflowRunAgainAnswer } from "../../src/shared/api.js";
 import { detectReport, fakeBridge, installBridge, ok, workflowDefinition } from "./support.js";
+import { Toaster } from "../../src/components/ui/sonner.js";
 import { render } from "./newProjectSupport.js";
 
 afterEach(() => {
@@ -70,9 +71,14 @@ interface Options {
   readonly busy?: boolean;
   readonly toolStart?: () => Promise<WorkflowStartAnswer>;
   readonly onQueued?: (entry: WorkflowQueueEntry) => void;
+  /** The tool starts in this project; absent, standalone (or the busy project). */
+  readonly initialPath?: string;
+  readonly toolPreflight?: (request: { readonly destination: string; readonly path?: string }) => WorkflowPreflight | Promise<WorkflowPreflight>;
+  /** What the folder dialog answers. */
+  readonly chooseFolder?: () => Promise<{ readonly chosen: true; readonly path: string }>;
 }
 
-async function open({ features = ["clarify"], checked = true, clarify, prefill, prefillMissing = false, options = [], twoProviders = false, busy = false, toolStart: starts, onQueued }: Options = {}) {
+async function open({ features = ["clarify"], checked = true, clarify, prefill, prefillMissing = false, options = [], twoProviders = false, busy = false, toolStart: starts, onQueued, initialPath, toolPreflight, chooseFolder }: Options = {}) {
   const user = userEvent.setup();
   const definition = tool(checked, options);
   let calls = 0;
@@ -107,7 +113,8 @@ async function open({ features = ["clarify"], checked = true, clarify, prefill, 
       counter += 1;
       return Promise.resolve({ chosen: true as const, files: [{ id: `f${counter}`, name: `file${counter}.png`, size: 10 }], refused: [] });
     }),
-    toolPreflight: vi.fn(() => Promise.resolve(ok(busy ? busyProject : passing))),
+    toolPreflight: vi.fn((request: { readonly destination: string; readonly path?: string }) => Promise.resolve(toolPreflight?.(request) ?? (busy ? busyProject : passing)).then(ok)),
+    ...(chooseFolder === undefined ? {} : { chooseWorkflowFolder: vi.fn(chooseFolder) }),
     toolStart,
     toolClarify,
     toolClarifyCancel,
@@ -123,7 +130,7 @@ async function open({ features = ["clarify"], checked = true, clarify, prefill, 
         };
   render(
     <RunsProvider>
-      <ToolIntakeScreen definition={definition} bound={[]} onBack={vi.fn()} onStarted={vi.fn()} onQueued={onQueued} {...(busy ? { initialPath: "/work/acme" } : {})} {...prefillProp} />
+      <ToolIntakeScreen definition={definition} bound={[]} onStarted={vi.fn()} onQueued={onQueued} {...(busy ? { initialPath: "/work/acme" } : initialPath !== undefined ? { initialPath } : {})} {...prefillProp} />
     </RunsProvider>,
   );
   const addFile = async () => {
@@ -136,8 +143,8 @@ async function open({ features = ["clarify"], checked = true, clarify, prefill, 
     await screen.findByText("file1.png");
   }
   if (!prefillMissing) await waitFor(() => expect(start()).toBeEnabled());
-  if (features.includes("clarify") && checked && !prefillMissing) await screen.findByRole("button", { name: "Run without checking" });
-  return { user, bridge: { toolStart, toolClarify, toolClarifyCancel }, addFile, start };
+  if (features.includes("clarify") && checked && !prefillMissing) await waitFor(() => expect(screen.queryByRole("region", { name: "Tool questions" }) ?? screen.queryByText(/first checks whether it has questions/)).not.toBeNull());
+  return { user, bridge: { toolStart, toolClarify, toolClarifyCancel, saveCheckLog: vi.mocked(bridge.saveCheckLog) }, addFile, start };
 }
 const toolStartArg = (bridge: Awaited<ReturnType<typeof open>>["bridge"], call = 0): ToolRequest => bridge.toolStart.mock.calls[call]![0];
 
@@ -161,7 +168,7 @@ describe("when Start checks the tool", () => {
   });
 
   // [spec:app-tools#S22]
-  it("S22 without the clarify feature Start runs as it always did: no check, no section, no Run without checking", async () => {
+  it("S22 without the clarify feature Start runs as it always did: no check, no section", async () => {
     // Arrange
     const { user, bridge, start } = await open({ features: [] });
 
@@ -172,7 +179,6 @@ describe("when Start checks the tool", () => {
     await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
     expect(bridge.toolClarify).not.toHaveBeenCalled();
     expect(toolStartArg(bridge)).not.toHaveProperty("answers");
-    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Tool questions" })).not.toBeInTheDocument();
   });
 
@@ -188,7 +194,6 @@ describe("when Start checks the tool", () => {
     await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
     expect(bridge.toolClarify).not.toHaveBeenCalled();
     expect(toolStartArg(bridge)).not.toHaveProperty("answers");
-    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Tool questions" })).not.toBeInTheDocument();
   });
 
@@ -356,9 +361,9 @@ describe("the cap", () => {
 
 describe("a check that does not finish well", () => {
   // [spec:app-tools#S26]
-  it("S26 a failed check shows its message and sign-in command in the section, holds Start, and Run without checking still runs", async () => {
+  it("S26 a failed check shows its message and sign-in command in the section, and holds Start", async () => {
     // Arrange
-    const { user, bridge, start } = await open({ clarify: () => Promise.resolve({ status: "failed", message: "You are not signed in", signin: "claude login" }) });
+    const { user, bridge, start } = await open({ clarify: () => Promise.resolve({ status: "failed", message: "You are not signed in", signin: "claude login", logId: "kept-1" }) });
 
     // Act
     await user.click(start());
@@ -368,9 +373,10 @@ describe("a check that does not finish well", () => {
     expect(within(within(section).getByRole("group", { name: "What needs attention in this section" })).getByText("You are not signed in")).toBeInTheDocument();
     expect(within(section).getByText("claude login")).toBeInTheDocument();
     expect(start()).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Run without checking" }));
-    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
-    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+    expect(within(section).getByRole("button", { name: "Check again" })).toBeEnabled();
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+    await user.click(within(section).getByRole("button", { name: "Download log" }));
+    expect(bridge.saveCheckLog).toHaveBeenCalledWith("kept-1");
   });
 
   // [spec:app-tools#S26]
@@ -408,22 +414,41 @@ describe("a check that does not finish well", () => {
     expect(start()).toBeEnabled();
   });
 
-  // [spec:app-tools#S30]
-  it("S30 Run without checking is offered at all times; while a check runs it stops the check and runs with no answers", async () => {
-    // Arrange
-    const { user, bridge, start } = await open({ clarify: () => new Promise<ToolClarifyOutcome>(() => undefined) });
-    expect(screen.getByRole("button", { name: "Run without checking" })).toBeEnabled();
+  it("offers no log of a check main kept none of", async () => {
+    const { user, start } = await open({ clarify: () => Promise.resolve({ status: "failed", message: "Refused", signin: null }) });
     await user.click(start());
-    await waitFor(() => expect(screen.getByRole("region", { name: "Tool questions" })).toHaveAttribute("aria-busy", "true"));
-    const { checkId } = bridge.toolClarify.mock.calls[0]![0];
+    await screen.findByText("Refused", { selector: "p:not(.sr-only)" });
+    expect(screen.queryByRole("button", { name: "Download log" })).not.toBeInTheDocument();
+  });
+
+  it("names the failed check's log, not a later one that was cancelled", async () => {
+    const failed: ToolClarifyOutcome = { status: "failed", message: "Broke", signin: null, logId: "first" };
+    const { user, bridge, start } = await open({ clarify: (call) => (call === 1 ? Promise.resolve(failed) : new Promise<ToolClarifyOutcome>(() => undefined)) });
+    await user.click(start());
+    await user.click(await screen.findByRole("button", { name: "Check again" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await user.click(await screen.findByRole("button", { name: "Download log" }));
+    expect(bridge.saveCheckLog).toHaveBeenCalledWith("first");
+  });
+
+  // [spec:app-tools#S30]
+  it("S30 there is no Run without checking, before, during or after a check", async () => {
+    // Arrange
+    const check = deferred<ToolClarifyOutcome>();
+    const { user, start } = await open({ clarify: () => check.promise });
+    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
 
     // Act
-    await user.click(screen.getByRole("button", { name: "Run without checking" }));
+    await user.click(start());
+
+    // Assert: while the check runs
+    await screen.findByRole("button", { name: "Cancel" });
+    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
+    await act(() => Promise.resolve(check.resolve({ status: "failed", message: "Broke", signin: null })));
 
     // Assert
-    expect(bridge.toolClarifyCancel).toHaveBeenCalledWith(checkId);
-    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
-    expect(toolStartArg(bridge)).not.toHaveProperty("answers");
+    await screen.findByText("Broke", { selector: "p:not(.sr-only)" });
+    expect(screen.queryByRole("button", { name: "Run without checking" })).not.toBeInTheDocument();
   });
 
   // [spec:app-tools#S27]
@@ -579,5 +604,161 @@ describe("running a tool again", () => {
     await user.click(start());
     await waitFor(() => expect(bridge.toolClarify).toHaveBeenCalledTimes(1));
     expect(bridge.toolClarify.mock.calls[0]![0]).toMatchObject({ answers: { round: 0, items: [earlier[0]] } });
+  });
+});
+
+const unbound = (path: string): WorkflowPreflight => ({
+  ready: false,
+  checks: [
+    { id: "folder", ok: false, reason: "unbound", message: `${path} is not a project bound on this machine`, fix: `Bind it first: \`devteam bind ${path}\`` },
+    { id: "git", ok: false, reason: "no-git", message: `${path} is not a git work tree.`, fix: "Run `git init` in the project folder." },
+  ],
+});
+
+/** "/work/acme" is ready; any other project folder was never set up. */
+const onlyAcme = (request: { readonly destination: string; readonly path?: string }): WorkflowPreflight =>
+  request.destination === "project" && request.path !== "/work/acme" ? unbound(request.path ?? "") : passing;
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("a destination that is not ready", () => {
+  const chooseOther = () => Promise.resolve({ chosen: true as const, path: "/work/other" });
+  const moveToOther = async (user: ReturnType<typeof userEvent.setup>) => {
+    const settings = screen.getByRole("button", { name: /More settings/ });
+    if (settings.getAttribute("aria-expanded") !== "true") await user.click(settings);
+    await user.click(screen.getByRole("button", { name: /Choose folder/ }));
+  };
+
+  it("says in the app's words that the folder must be bound, after git init, and holds Start", async () => {
+    // Arrange
+    const { user, bridge, start } = await open({ initialPath: "/work/acme", toolPreflight: onlyAcme, chooseFolder: chooseOther });
+
+    // Act
+    await moveToOther(user);
+
+    // Assert
+    expect(await screen.findByText("/work/other is not set up with devteam on this computer.")).toBeInTheDocument();
+    expect(screen.getByText(/run git init in it first/)).toBeInTheDocument();
+    expect(screen.getByText('devteam bind "/work/other"')).toBeInTheDocument();
+    expect(start()).toBeDisabled();
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Check again, after a failed check", { status: "failed", message: "Broke", signin: null }, "Check again"],
+    ["Check again, with questions on screen", asked(1), "Check again"],
+    ["Run anyway, at the cap", asked(3, 1, "cap-reached"), "Run anyway"],
+  ] as [string, ToolClarifyOutcome, string][])("turns off %s when the destination changes to one that is not ready", async (_name, outcome, button) => {
+    // Arrange
+    const { user, bridge, start } = await open({ initialPath: "/work/acme", toolPreflight: onlyAcme, chooseFolder: chooseOther, clarify: () => Promise.resolve(outcome) });
+    await user.click(start());
+    const section = await screen.findByRole("region", { name: "Tool questions" });
+    await waitFor(() => expect(within(section).getByRole("button", { name: button })).toBeEnabled());
+
+    // Act
+    await moveToOther(user);
+    await screen.findByText("/work/other is not set up with devteam on this computer.");
+
+    // Assert
+    expect(within(section).getByRole("button", { name: button })).toBeDisabled();
+    expect(start()).toBeDisabled();
+    expect(bridge.toolClarify).toHaveBeenCalledTimes(1);
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+  });
+
+  it("does not launch after a clear check when the destination turned unready meanwhile, keeps the result, and Start runs once fixed", async () => {
+    // Arrange: the folder dialog answers only after the check has started
+    const folder = deferred<{ readonly chosen: true; readonly path: string }>();
+    const check = deferred<ToolClarifyOutcome>();
+    let fixed = false;
+    const { user, bridge, start } = await open({
+      initialPath: "/work/acme",
+      toolPreflight: (request) => (fixed ? passing : onlyAcme(request)),
+      chooseFolder: () => folder.promise,
+      clarify: () => check.promise,
+    });
+    await moveToOther(user);
+    await user.click(start());
+    await act(() => Promise.resolve(folder.resolve({ chosen: true, path: "/work/other" })));
+    await screen.findByText("/work/other is not set up with devteam on this computer.");
+
+    // Act
+    await act(() => Promise.resolve(check.resolve({ status: "clear", round: 1 })));
+
+    // Assert
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /More settings/ })).toHaveAttribute("aria-expanded", "true");
+    expect(start()).toBeDisabled();
+
+    // Act: the folder is set up, and the section asks again
+    fixed = true;
+    await user.click(screen.getAllByRole("button", { name: "Check again" })[0]!);
+    await waitFor(() => expect(start()).toBeEnabled());
+    await user.click(start());
+
+    // Assert: the clear result is still there
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledTimes(1));
+    expect(toolStartArg(bridge)).toMatchObject({ path: "/work/other", answers: { round: 1, items: [] } });
+    expect(bridge.toolClarify).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["starts once when the preflight still in flight answers ready", false],
+    ["does not start when the destination changed again before it answered", true],
+  ])("a clear check %s", async (_name, movesAgain) => {
+    const folder = deferred<{ readonly chosen: true; readonly path: string }>();
+    const check = deferred<ToolClarifyOutcome>();
+    const answer = deferred<WorkflowPreflight>();
+    const folders = [folder.promise, Promise.resolve({ chosen: true as const, path: "/work/third" })];
+    const { user, bridge, start } = await open({
+      initialPath: "/work/acme",
+      toolPreflight: (request) => (request.path === "/work/other" ? answer.promise : passing),
+      chooseFolder: () => folders.shift()!,
+      clarify: () => check.promise,
+    });
+    await moveToOther(user);
+    await user.click(start());
+    await act(() => Promise.resolve(folder.resolve({ chosen: true, path: "/work/other" })));
+    // The preflight of the new folder is asked after its debounce.
+    await act(() => new Promise((done) => setTimeout(done, 600)));
+    await act(() => Promise.resolve(check.resolve({ status: "clear", round: 1 })));
+    expect(bridge.toolStart).not.toHaveBeenCalled();
+
+    if (movesAgain) await moveToOther(user);
+    await act(() => Promise.resolve(answer.resolve(passing)));
+    await act(() => new Promise((done) => setTimeout(done, 600)));
+
+    expect(bridge.toolStart).toHaveBeenCalledTimes(movesAgain ? 0 : 1);
+  });
+
+  it("offers the log of a start that never named a run on its refusal", async () => {
+    render(<Toaster />);
+    const { user, bridge, start } = await open({ features: [], toolStart: () => Promise.resolve({ started: false, message: "The CLI ended at once", logId: "start-1" }) });
+    await user.click(start());
+    await screen.findAllByText("The CLI ended at once");
+    await user.click(screen.getAllByRole("button", { name: "Download log" })[0]!);
+    expect(bridge.saveCheckLog).toHaveBeenCalledWith("start-1");
+  });
+
+  it("drops the earlier refusal's log button when the next refusal has no log", async () => {
+    render(<Toaster />);
+    const answers = [
+      { started: false as const, message: "First refusal", logId: "start-1" },
+      { started: false as const, message: "Second refusal" },
+    ];
+    const { user, start } = await open({ features: [], toolStart: () => Promise.resolve(answers.shift()!) });
+    await user.click(start());
+    await screen.findAllByText("First refusal");
+    expect(screen.getAllByRole("button", { name: "Download log" })).not.toHaveLength(0);
+    await waitFor(() => expect(start()).toBeEnabled());
+    await user.click(start());
+    await screen.findAllByText("Second refusal");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Download log" })).not.toBeInTheDocument());
   });
 });

@@ -51,6 +51,11 @@ export function useProjectsDirectory(): ProjectsDirectoryValue {
   return value;
 }
 
+/** The directory, or `null` for a screen that can do without it. */
+export function useOptionalProjectsDirectory(): ProjectsDirectoryValue | null {
+  return useContext(DirectoryContext);
+}
+
 /** What to call a project nothing names yet: the list is on its way, or could not be read. */
 export function useUnnamedProject(): string {
   const t = useT();

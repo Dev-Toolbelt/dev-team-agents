@@ -135,13 +135,7 @@ def cmd_version(args, emitter):
 
 
 def _cli_version():
-    """The installer stamps this file beside the Python package; source trees do not."""
-    stamp = Path(__file__).resolve().parent.parent / "cli-version.json"
-    try:
-        value = json.loads(stamp.read_text(encoding="utf-8")).get("version")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return value if isinstance(value, str) and versions.parse_semver(value) is not None else None
+    return versions.cli_version()
 
 
 def cmd_compat(args, emitter):

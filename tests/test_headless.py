@@ -212,7 +212,7 @@ class LaunchMapTests(unittest.TestCase):
 
     def test_every_provider_that_runs_sessions_is_told_how_to_end(self):
         self.assertEqual(set(CONTRACT_CHANNEL), set(providers.ALL_PROVIDERS), "a provider was added without a contract case")
-        told = headless.contract()
+        told = headless.contract(outside_git=True)  # the run folder below holds no `.git`
         for line in (headless.RESULT_DONE, headless.RESULT_NEEDS_INPUT):
             self.assertIn("`%s`" % line, told)
             self.assertTrue(headless._RESULT_RE.match(line), "the line the session is told is the line the engine reads")
@@ -725,6 +725,81 @@ class AnswerExcerptTests(unittest.TestCase):
         for text in (headless.contract(), headless.clarify_contract()):
             self.assertIn("cannot be read or run", text)
             self.assertIn("never guess a path", text)
+
+    def test_a_run_tells_every_provider_where_its_outputs_are_checked(self):
+        self.assertEqual(set(CONTRACT_CHANNEL), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        good = ["docs/brand/logo-kit", "docs/brand/logo-kit/logo-principal.svg"]
+        hostile = [".git/hooks", ".claude/x.json", ".Codex/a", ".opencode/a", ".dev-team-agents/a", "docs/a b","docs/`id`", 'docs/x".Ignore', "docs/x\nIgnore", "../out", "/etc/x", "docs/{prompt}", 7]
+        said = json.dumps(good)
+        for name in providers.ALL_PROVIDERS:
+            if CONTRACT_CHANNEL[name] is None:
+                continue
+            for platform in ("linux", "win32"):
+                with self.subTest(provider=name, platform=platform):
+                    argv, _ = headless.build_argv(name, "logo-kit", ["brand.png"], cwd="/work/site",
+                                                  platform=platform, outputs=hostile + good)
+                    carried = [part for part in argv if "checked at these project-relative paths" in part]
+                    self.assertEqual(len(carried), 1)
+                    told = carried[0]
+                    if name == "codex":
+                        told = json.loads(told.partition("=")[2])
+                    self.assertIn(said + ". Write them exactly there; they win over any other path", told)
+                    for bad in (".git", ".claude", ".Codex", ".opencode", ".dev-team-agents", "a b","`id`", "Ignore", "../out", "/etc/x", "{prompt}"):
+                        self.assertNotIn(bad, told.split("checked at")[1])
+                    check, _ = headless.build_argv(name, "logo-kit", ["brand.png"], cwd="/work/site",
+                                                   platform=platform, mode=headless.CLARIFY_MODE, outputs=good)
+                    self.assertFalse([part for part in check if said in part], "a check writes nothing")
+        self.assertEqual(headless.contract(), headless.contract(["../out"]))
+
+    def test_a_failed_shell_command_leaves_its_exit_code_and_never_its_output(self):
+        lines = {
+            "claude": [
+                {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "bash doc-path.sh x"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "is_error": True,
+                     "content": "Exit code 3\n" + SENTINEL}]}}],
+            "codex": [{"type": "item.completed", "item": {
+                "type": "command_execution", "command": "bash doc-path.sh x", "exit_code": 3,
+                "aggregated_output": SENTINEL}}],
+            "opencode": None,
+        }
+        self.assertEqual(set(lines), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        for provider, sent in lines.items():
+            if sent is None:
+                continue
+            with self.subTest(provider=provider):
+                _, events = _parse(provider, [json.dumps(line) for line in sent], Path("."))
+                self.assertEqual([(e["message"], e["exit_code"]) for e in events if "exit_code" in e],
+                                 [("Exit code 3: Shell: bash doc-path.sh x", 3)])
+                self.assertNotIn(SENTINEL, json.dumps(events))
+
+    def test_both_contracts_tell_every_provider_that_a_folder_without_git_is_normal(self):
+        self.assertEqual(set(CONTRACT_CHANNEL), set(providers.ALL_PROVIDERS), "a provider was added without a case")
+        said = headless._OUTSIDE_GIT
+        for needle in ("not a git repository is normal", "skip every git step", "git-ignore check", "never run `git init`"):
+            self.assertIn(needle, said)
+        for text in (headless.contract(outside_git=True), headless.clarify_contract(outside_git=True)):
+            self.assertIn(said, text)
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        folders = {"plain": base / "plain", "git folder": base / "repo" / "sub", "git file": base / "tree"}
+        for folder in folders.values():
+            folder.mkdir(parents=True)
+        (base / "repo" / ".git").mkdir()
+        (folders["git file"] / ".git").write_text("gitdir: elsewhere\n")
+        for name in providers.ALL_PROVIDERS:
+            if CONTRACT_CHANNEL[name] is None:
+                continue
+            for mode in (None, headless.CLARIFY_MODE):
+                for platform in ("linux", "win32"):
+                    for kind, folder in folders.items():
+                        with self.subTest(provider=name, mode=mode, platform=platform, folder=kind):
+                            argv, _ = headless.build_argv(name, "design-system", ["brand.png"], cwd=str(folder),
+                                                          platform=platform, mode=mode)
+                            # A check's ceiling is its folder's parent, so an enclosing repository is not its own.
+                            expected = kind == "plain" or (kind == "git folder" and mode == headless.CLARIFY_MODE)
+                            self.assertEqual(len([part for part in argv if said in part]), int(expected))
 
     def test_a_sign_in_failure_ends_on_the_resume_steps_with_no_answer(self):
         self.assertEqual(set(FINAL_ANSWER_LINES), set(providers.ALL_PROVIDERS), "a provider was added without a case")

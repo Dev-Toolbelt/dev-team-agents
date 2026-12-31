@@ -38,7 +38,7 @@ const handlers = () => ({
 });
 const view = (state: ClarifyState, props: Partial<PreRunQuestionsProps> = {}) => {
   const given = handlers();
-  const result = render(<PreRunQuestions state={state} activity={null} disabled={false} {...given} {...props} />);
+  const result = render(<PreRunQuestions state={state} activity={null} disabled={false} notReady={false} {...given} {...props} />);
   return { ...given, ...result };
 };
 
@@ -107,9 +107,9 @@ describe("the questions", () => {
 
     // Assert
     expect(region()).toHaveTextContent(/checks whether it has questions/);
-    rerender(<PreRunQuestions state={asked(2)} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={asked(2)} activity={null} disabled={false} notReady={false} {...given} />);
     expect(region()).toHaveTextContent("2 questions to answer.");
-    rerender(<PreRunQuestions state={reach(begin, outcome({ status: "clear", round: 1 }))} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={reach(begin, outcome({ status: "clear", round: 1 }))} activity={null} disabled={false} notReady={false} {...given} />);
     expect(region()).toHaveTextContent(/No questions/);
   });
 
@@ -118,11 +118,11 @@ describe("the questions", () => {
     // Arrange
     const given = handlers();
     const checking = reach(begin);
-    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} notReady={false} {...given} />);
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
 
     // Act
-    rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "questions", round: 1, questions: [question(1), question(2)] }))} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "questions", round: 1, questions: [question(1), question(2)] }))} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Assert
     expect(screen.getByRole("textbox", { name: /1\./ })).toHaveFocus();
@@ -146,7 +146,7 @@ describe("the questions", () => {
 
     // Act
     await user.click(screen.getByRole("button", { name: "Check again" }));
-    rerender(<PreRunQuestions state={clarifyReducer(asked(1), { type: "edit", id: "logo-kit.q1", text: "<!-- x" })} activity={null} disabled={false} onCheckAgain={onCheckAgain} {...given} />);
+    rerender(<PreRunQuestions state={clarifyReducer(asked(1), { type: "edit", id: "logo-kit.q1", text: "<!-- x" })} activity={null} disabled={false} notReady={false} onCheckAgain={onCheckAgain} {...given} />);
 
     // Assert
     expect(onCheckAgain).toHaveBeenCalledTimes(1);
@@ -222,10 +222,10 @@ describe("where focus goes as a check starts and ends", () => {
   it("S22 moves focus to Cancel when a check starts, so the keyboard is not left on a control that went away", () => {
     // Arrange
     const given = handlers();
-    const { rerender } = render(<PreRunQuestions state={asked(1)} activity={null} disabled={false} {...given} />);
+    const { rerender } = render(<PreRunQuestions state={asked(1)} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Act
-    rerender(<PreRunQuestions state={clarifyReducer(asked(1), begin)} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={clarifyReducer(asked(1), begin)} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Assert
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -236,10 +236,10 @@ describe("where focus goes as a check starts and ends", () => {
     // Arrange
     const given = handlers();
     const checking = reach(begin);
-    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Act
-    rerender(<PreRunQuestions state={clarifyReducer(checking, { type: "cancel" })} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={clarifyReducer(checking, { type: "cancel" })} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Assert
     expect(heading()).toHaveFocus();
@@ -251,10 +251,10 @@ describe("where focus goes as a check starts and ends", () => {
     // Arrange
     const given = handlers();
     const checking = reach(begin);
-    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Act
-    rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "failed", message: "Not signed in", signin: null }))} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={clarifyReducer(checking, outcome({ status: "failed", message: "Not signed in", signin: null }))} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Assert
     expect(heading()).toHaveFocus();
@@ -294,11 +294,11 @@ describe("the tool's own words on a failed check", () => {
     // Arrange
     const given = handlers();
     const checking = reach(begin);
-    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} {...given} />);
+    const { rerender } = render(<PreRunQuestions state={checking} activity={null} disabled={false} notReady={false} {...given} />);
     const live = document.querySelector("[aria-live='polite']")!;
 
     // Act
-    rerender(<PreRunQuestions state={failedWith("A long explanation")} activity={null} disabled={false} {...given} />);
+    rerender(<PreRunQuestions state={failedWith("A long explanation")} activity={null} disabled={false} notReady={false} {...given} />);
 
     // Assert
     expect(document.querySelector("[aria-live='polite']")).toBe(live);
@@ -374,7 +374,36 @@ describe("at the cap", () => {
   });
 });
 
+describe("when the destination cannot take a run", () => {
+  // [spec:app-tools#S26]
+  it("S26 turns off Check again, Retry and Run anyway, and leaves the fields editable", () => {
+    // Act
+    const { unmount } = view(asked(1, 1, "cap-reached"), { notReady: true });
+
+    // Assert
+    expect(screen.getByRole("button", { name: "Run anyway" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: /1\./ })).toBeEnabled();
+    unmount();
+    const second = view(asked(1), { notReady: true });
+    expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
+    second.unmount();
+    view(reach(begin, outcome({ status: "failed", message: "Broke", signin: null })), { notReady: true });
+    expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
+  });
+});
+
 describe("when the check fails", () => {
+  it("offers the check's log beside Check again, and only when there is one", async () => {
+    const onDownloadLog = vi.fn();
+    const failed = reach(begin, outcome({ status: "failed", message: "Broke", signin: null }));
+    const without = view(failed);
+    expect(screen.queryByRole("button", { name: "Download log" })).not.toBeInTheDocument();
+    without.unmount();
+    view(failed, { onDownloadLog });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Download log" }));
+    expect(onDownloadLog).toHaveBeenCalledTimes(1);
+  });
+
   // [spec:app-tools#S26]
   it("S26 shows the CLI's message in the section's problems with a Retry that asks again", async () => {
     // Arrange
@@ -384,7 +413,7 @@ describe("when the check fails", () => {
     // Assert
     const problems = screen.getByRole("group", { name: "What needs attention in this section" });
     expect(within(problems).getByText("The provider exited with code 2")).toBeInTheDocument();
-    expect(within(problems).getByText("Check again, or run without checking.")).toBeInTheDocument();
+    expect(within(problems).getByText("Fix what the message says, then check again.")).toBeInTheDocument();
     await user.click(within(problems).getByRole("button", { name: "Check again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -431,7 +460,7 @@ describe("a question's text in the state of the screen", () => {
     const user = userEvent.setup();
     function Harness() {
       const [state, dispatch] = useReducer(clarifyReducer, asked(1));
-      return <PreRunQuestions state={state} activity={null} disabled={false} {...handlers()} onEdit={(id, text) => dispatch({ type: "edit", id, text })} />;
+      return <PreRunQuestions state={state} activity={null} disabled={false} notReady={false} {...handlers()} onEdit={(id, text) => dispatch({ type: "edit", id, text })} />;
     }
     render(<Harness />);
 

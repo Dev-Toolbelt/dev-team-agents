@@ -30,6 +30,8 @@ export interface ClarifyFailure {
   readonly message: string;
   /** The command that signs in to the AI tool, when sign-in is the cause. */
   readonly signin: string | null;
+  /** Names the log main kept of this very check; absent when it kept none. */
+  readonly logId?: string;
   /** Set when the app can repair what made the check fail. */
   readonly repair?: RepairKind;
 }
@@ -164,7 +166,7 @@ export function markerField(state: ClarifyState): ClarifyField | null {
 
 /**
  * What pressing Start does here: run with the cleared result, check, or nothing. It waits while a check runs, at the cap (which
- * asks for a choice), and after a failure, which stays until it is cleared or the user runs without checking (S26).
+ * asks for a choice), and after a failure, which stays until a check succeeds or the inputs change (S26).
  */
 export function onStart(state: ClarifyState, key: string): 'run' | 'check' | 'wait' {
   if (isChecking(state) || state.phase === 'cap-reached' || state.phase === 'failed') return 'wait';
@@ -203,7 +205,7 @@ export function clarifyReducer(state: ClarifyState, action: ClarifyAction): Clar
       const back = state.previous ?? initialClarifyState(state.key);
       const { outcome } = action;
       if (outcome.status === 'cancelled') return returned(back, state.key);
-      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin, ...(outcome.answer !== undefined ? { answer: outcome.answer } : {}), ...(outcome.repair !== undefined ? { repair: outcome.repair } : {}) }, notice: null, previous: null };
+      if (outcome.status === 'failed') return { ...back, key: state.key, phase: 'failed', failure: { message: outcome.message, signin: outcome.signin, ...(outcome.answer !== undefined ? { answer: outcome.answer } : {}), ...(outcome.repair !== undefined ? { repair: outcome.repair } : {}), ...(outcome.logId !== undefined ? { logId: outcome.logId } : {}) }, notice: null, previous: null };
       const sent = itemsOf(back);
       if (outcome.status === 'clear') return { ...initialClarifyState(state.key), phase: 'clear', round: outcome.round, settled: sent };
       const fields = fieldsOf(outcome.questions, sent);

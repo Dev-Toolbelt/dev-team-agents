@@ -11,7 +11,7 @@ ai: false
 As an agency user of the desktop app, I want to run the logo kit, the SEO guide or the design system on its own, either to get the files and download them or into a project I already have, without creating a new site project, so that a client who needs only one of these gets it in minutes.
 
 ### Context
-The three activities exist today only as steps of the Static site workflow. This spec offers each one alone from a **Tools** button left of **New project**, reusing the workflow screens. A tool runs in one of two destinations: **No project** (the default), where devteam makes a run folder on this machine and the user downloads or saves the results, or **In a project**, where the results land in a project already bound on this machine, in the same places a Static site run would put them. Decision record: ADR-0092. Interface: `docs/specs/app-tools-contract.md`.
+The three activities exist today only as steps of the Static site workflow. This spec offers each one alone from a **Tools** button left of **New project**, reusing the workflow screens. A tool runs in one of two destinations: **No project** (the default), where devteam makes a run folder on this machine and the user downloads or saves the results, or **Dev Team Agents project**, where the results land in a project already bound on this machine, in the same places a Static site run would put them. Decision record: ADR-0092. Interface: `docs/specs/app-tools-contract.md`.
 
 ### Links
 - **PRD rules**: none — no PRD
@@ -34,12 +34,12 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S3: Choosing where the results go**
 - Given the user picked a tool
 - When the tool screen opens
-- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **In a project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **In a project**; choosing **In a project** asks for one of the projects this app has bound (the project selected in the list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
+- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **Dev Team Agents project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **Dev Team Agents project**; choosing **Dev Team Agents project** asks for one of the projects this app has bound, picked from a searchable list of their names alone in alphabetical order (the project selected in the Projects list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
 
 **Scenario S4: Choosing the AI tool**
 - Given a destination is chosen
 - When the user picks the AI tool that runs the activity
-- Then a tool that cannot run unattended or is not signed in is shown as a problem with its fix, and Start stays disabled; **In a project**, a tool not set up in that project is shown the same way
+- Then a tool that cannot run unattended or is not signed in is shown as a problem with its fix, and Start stays disabled; with **Dev Team Agents project**, a tool not set up in that project is shown the same way
 
 **Scenario S5: Client files per tool**
 - Given the tool screen
@@ -52,23 +52,23 @@ The three activities exist today only as steps of the Static site workflow. This
 - Then the run screen shows each step's state, elapsed time and activity as the Static site run does, and the user may stop it or minimize it with **Minimize** (it has no **Back** link); a minimized run keeps running and is followed from the run surfaces of `app-run-center` (S1–S9)
 
 **Scenario S7: Results in a project**
-- Given a tool run **In a project** finished
+- Given a tool run with **Dev Team Agents project** finished
 - When the user opens its step
 - Then the files it produced are shown with the same preview, copy, reveal, open and save actions as the Static site run, they are in the same locations a Static site run would put them in that project, and the run's end lists them as written and not committed
 
 **Scenario S8: The project's site run is untouched**
 - Given a project that holds a Static site run, finished or stopped
-- When a tool runs **In a project** there
+- When a tool runs with **Dev Team Agents project** there
 - Then the Static site run can still be resumed, and its results are still shown, as before the tool ran
 
 **Scenario S9: One run at a time per project, the next one queued**
 - Given a workflow or a tool is running in a project, or waiting there on an approval
-- When the user starts a tool **In a project** on the same project and every other check passes
+- When the user starts a tool with **Dev Team Agents project** on the same project and every other check passes
 - Then the run is not refused: the intake says the project is busy and offers **Add to queue** instead of Start, and the queued run starts on its own when the project is free, as `app-run-center` S16–S26 define; the two runs never run in the project at the same time
 
 **Scenario S10: A second run of the same tool in a project**
 - Given the project already has the output of that tool
-- When the tool runs again **In a project** there
+- When the tool runs again with **Dev Team Agents project** there
 - Then the earlier output is kept as a numbered earlier version and the new one takes its place; nothing is deleted
 
 **Scenario S11: The SEO guide needs a briefing**
@@ -108,7 +108,7 @@ The three activities exist today only as steps of the Static site workflow. This
 
 **Scenario S18: A run with no project is not a project**
 - Given one or more runs with no project, finished or not
-- When the user looks at the Projects list, the **In a project** picker, or the projects devteam lists on this machine
+- When the user looks at the Projects list, the **Dev Team Agents project** picker, or the projects devteam lists on this machine
 - Then none of the run folders appears in any of them, and no project's bind, settings or run history changes
 
 **Scenario S19: Two runs with no project at once**
@@ -132,6 +132,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - Then the app first shows that the tool is checking for questions, with **Cancel** offered; the check reads the client files and asks what the tool would otherwise stop on; when it returns no questions the run starts as in S6 with no pause; when it returns questions they are shown as in S23
 - And the check writes nothing in a project, under either destination; it takes no project run lock, creates no run folder and is not listed as a run in `app-run-center`
 - And a run that is started can still stop and wait for the user as it does today, on an Open Decisions block or an approval; the app does not answer that from the intake (S24–S27 cover the check only)
+- And a check that fails offers **Download log** (S26)
 
 **Scenario S23: Numbered questions**
 - Given the check returned questions
@@ -157,8 +158,8 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S26: Provider failure or sign-in**
 - Given the AI tool that runs the check fails, is not signed in, or returns questions the app cannot read
 - When the check stops
-- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists) and **Check again**; the same holds for every kind of failure, an unreadable result included, and **Run without checking** (S30) stays offered beside Start
-- And Start stays disabled until the problem is cleared (**Check again** that succeeds) or **Run without checking** is pressed
+- Then the intake shows the problem in the same place and form as S4, with its fix (the sign-in command where one exists) and **Check again**; the same holds for every kind of failure, an unreadable result included, and **Download log** is offered beside it (ADR-0120 § 10)
+- And Start stays disabled until the problem is cleared (**Check again** that succeeds); the intake offers no way to start the run without its check
 
 **Scenario S27: Cancel during a check**
 - Given a check is running
@@ -178,10 +179,8 @@ The three activities exist today only as steps of the Static site workflow. This
 - And Start runs the check again with those answers as the starting point
 - And the prefilled questions are not a result of any check, so they are not discarded by S28 while no check has run on them: when the user removes a missing file and adds it again, they stay
 
-**Scenario S30: Run without checking**
-- Given a tool with a pre-run check
-- When the intake is shown, at any time before the run starts, whether or not questions, a problem or a cleared check are shown
-- Then **Run without checking** is always shown; it is enabled whenever the run could start, and disabled only while the intake itself is not ready (a check of S4 that fails, a required client file not added, or an earlier run's missing file not yet removed) or a run is starting; pressing it starts the run as it does today, with no answers, and the run record marks the check as skipped
+**Scenario S30: Run without checking (removed)**
+- Removed 2026-12-30 at the user's request: the app offers no way to start a run without its check. A check that keeps failing blocks the tool in the app; **Run anyway** at the cap (S25) is the only way past it
 - And a tool whose CLI does not offer the check (an older CLI) shows no check and starts as today
 
 **Scenario S31: Design system questions**
@@ -201,18 +200,33 @@ The three activities exist today only as steps of the Static site workflow. This
 - And then it asks about the decisions the guide would otherwise leave open: AI-crawler policy, target search engines, the production domain when the briefing has none, and the Facebook app id when the client wants Facebook Insights
 - And both groups appear on the same screen, numbered in that order, and their answers reach the run
 
+**Scenario S34: Start only on a ready destination**
+- Given a tool's intake with a destination, a check that cleared or none, and any control that starts the run (**Start**, **Check again** when it clears the check, **Run anyway** at the cap, the automatic start after a clear check, **Resume**)
+- When the user starts the run
+- Then the app asks the tool's preflight right before the start, and before a resume without its inputs; a check that fails refuses the start before any child process is spawned, and the intake shows the check's message and its fix
+- And the unbound-folder and no-git messages are shown in the interface language (S13)
+- And a run with no project (S14) runs the same preflight in the main process before it starts
+
+**Scenario S35: A folder without git**
+- Given a run with no project, or a pre-run check in its throwaway folder, and no `.git` in that folder or in any parent
+- When it runs
+- Then the run does not fail for that reason: its git steps are skipped, the session is told so (ADR-0073 § 7), and no repository is created
+- And a bound project outside a git work tree is refused by the preflight with `reason: no-git` and the fix `git init`; this is by design, because a project's commits need git
+- And where a `.git` is present but git cannot read the repository, the engine warns once per step, when the client inputs folder exists, that ignore protection could not be verified, and the step goes on
+
 ### Out of Scope
 - Other steps of the Static site workflow as tools (social share image, content map, layouts, prototype)
 - Committing or pushing what a tool writes, in either destination
 - Listing earlier tool runs, in a project or with no project, after the app restarts: owned by `app-run-center` (the Execuções screen and its Histórico), not by this spec
 - Deleting a run folder from the app or the CLI
-- Running a tool **In a project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
+- Running a tool with **Dev Team Agents project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
 
 ### Dependencies
 - **Depends on**: none
 - **Blocks**: none
 
 ### Amendment Log
+- 2026-12-30 | technical-writer | S22: a failed check offers **Download log**; S26: no skip control, **Download log** instead; S30 marked removed (ID kept, older-CLI line kept); S34 readiness gate and S35 folder without git added; S1–S33 otherwise unchanged | user decision: **Run without checking** removed (ADR-0120 § 10 amendment)
 - 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
 - 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
 - 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design
@@ -224,6 +238,8 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-17 | software-architect | S22–S33 added: tools ask their questions before the run (pre-run check), per ADR-0120; S23 and S25 state that an empty answer takes its recommendation or none, S28 adds options as a key (ADR-0120 decisions 7, 9, 10) | approved plan plan-tool-pre-run-clarification.md (D1–D5, pre-flight sweep)
 - 2026-12-17 | software-architect | S6: the When names the pre-run check of S22 as a step before the run starts, where the tool has one; no other change to S1–S21 | ADR-0120 (contradiction check against S22)
 - 2026-12-17 | frontend-developer | S26 states the shipped behavior: every failure, an unreadable result included, offers **Check again** in the section and **Run without checking**, not a separate **Try again**; S29 says an unchecked prefill survives re-adding a missing file; S30 says **Run without checking** is disabled while the intake itself is not ready, since the run could not start; S23 counts an answer of only spaces or line breaks as empty | scoped review of the pre-run check (spec drift against the code)
+- 2026-12-30 | frontend-developer | the destination **In a project** is now labelled **Dev Team Agents project** (earlier entries keep the old name); S3's project choice is a searchable, alphabetical list of names alone | the user asked for it
+- 2026-12-30 | frontend-developer | S1, S6: each tool's intake and each run open in tabs of their own, with no way back inside them (ADR-0124 amendment) | the user asked for it
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

@@ -97,6 +97,8 @@ app acts only on run-folder paths the CLI vouched for (ADR-0092 § 6); quitting 
    > of its results (`saveToolResults`, `export --written`), still accept only a run folder of this
    > session or a history entry with `destination: "standalone"` and `workspace: true` (`runFolderOf`).
 
+**Amended 2026-12-30.** Saving a run's log joins the calls that hand the folder back to the CLI: main reads `status --run` for the folder and writes only its own text.
+
 7. **Label and origin.** `workflow run --label <text>` (at most 80 characters, no control characters)
    or the `DEVTEAM_RUN_LABEL` environment variable set the run's label; the flag wins. Absent, the CLI
    stores the default `<workflow title> · <first input file name>` (or `· <folder name>` without

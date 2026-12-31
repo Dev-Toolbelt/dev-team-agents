@@ -6,6 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createProjectFolderHandler, registerProjectFolderIpc } from '../src/main/projectFolderIpc.js';
 import { CHANNELS } from '../src/shared/api.js';
+import type * as FsModule from 'node:fs/promises';
+
+// Stands for a folder the account may not open: `realpath` of this path is refused, on every OS.
+const { refusedPaths } = vi.hoisted(() => ({ refusedPaths: new Set<string>() }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof FsModule>();
+  return {
+    ...original,
+    realpath: (path: string) => (refusedPaths.has(path) ? Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' })) : original.realpath(path)),
+  };
+});
 
 let dir = '';
 beforeEach(async () => {
@@ -41,6 +52,14 @@ describe('openProjectFolder', () => {
     const { open, openPath } = handler(join(dir, 'missing'));
     expect(await open('p1')).toMatchObject({ ok: false });
     expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it('says access was denied, not that the folder is missing', async () => {
+    refusedPaths.add(dir);
+    const { open, openPath } = handler(dir);
+    expect(await open('p1')).toEqual({ ok: false, message: expect.stringContaining('denied') });
+    expect(openPath).not.toHaveBeenCalled();
+    refusedPaths.clear();
   });
 
   it('refuses a path that is a file, and a link to one', async () => {

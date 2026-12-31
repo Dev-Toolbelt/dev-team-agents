@@ -415,7 +415,7 @@ def sweep(now=None):
 
 
 def create_folder(tool):
-    """A new ``tool-clarify/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, an exclusive ``mkdir`` with owner-only permissions."""
+    """A new ``tool-clarify/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with :func:`jsonio.mkdir_run_folder`."""
     if not workflow._NAME.match(tool):
         raise UsageError("not a tool name: {!r}".format(tool))
     base = paths.tool_clarify_dir() / tool
@@ -423,7 +423,7 @@ def create_folder(tool):
     for _ in range(16):
         folder = base / "{}-{}".format(time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
         try:
-            os.mkdir(str(folder), 0o700)
+            jsonio.mkdir_run_folder(folder)
         except FileExistsError:
             continue
         except FileNotFoundError:
@@ -444,13 +444,15 @@ def _scratch_check():
         return workflow._check("scratch", False,
                                "{} is longer than {} characters, too long for the check's working folder".format(
                                    base, workflow.WINDOWS_ROOT_MARGIN),
-                               "Set `DEVTEAM_HOME` to a shorter folder")
+                               "Set `DEVTEAM_HOME` to a shorter folder inside your user profile, "
+                               "or one only you can open")
     probe = base
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     if not probe.is_dir() or not os.access(str(probe), os.W_OK):
         return workflow._check("scratch", False, "{} cannot be created or written".format(base),
-                               "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to.".format(probe))
+                               "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to, inside your "
+                               "user profile or one only you can open.".format(probe))
     return workflow._check("scratch", True, "{} can hold the check's working folder.".format(base))
 
 

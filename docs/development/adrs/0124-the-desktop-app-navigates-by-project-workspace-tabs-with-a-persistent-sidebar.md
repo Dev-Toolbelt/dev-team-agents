@@ -107,6 +107,29 @@ newest cleared session hide another's activity that was not yet drawn. Older sta
 malformed entries are dropped; the last written 100 projects and 500 sessions per project are kept.
 The cost is about 60 bytes per session, about 3 MB at the cap, rewritten with each navigation save.
 
+**Amended 2026-12-30 (intake and run tabs).** This amendment replaces the sentence "One Runs tab
+holds the run detail" of the first 2026-12-24 amendment.
+
+- A tool's intake, the Static site intake and every run open in a tab of their own: one intake tab
+  per tool and one tab per run. Opening one that is already open shows its tab. The Runs tab always
+  shows the list.
+- Starting turns the intake's tab into the run's tab, in place. A run queued for a busy project
+  closes the intake's tab, returns to where it was opened from and shows the queue card.
+- These tabs are held in memory only: the saved `navigation` never carries them, and a saved active
+  tab that was one of them falls back to All projects. The persisted format is unchanged.
+- They count in the tab limit with the project tabs, move and close like section tabs, and have no
+  context menu (no pin, duplicate or reload).
+- They have no way back of their own: closing the tab is the way out, and it never stops a run.
+  **Minimize** closes the run's tab, returns to where the run was opened from and opens the run panel.
+- Closing an intake tab that holds files, options or answers, or whose check or start is in flight,
+  asks first; closing discards the intake. **Run again** reaching an open intake that holds work asks
+  before filling it again.
+- A run's tab shows the run's label, the tool's icon and a status icon, with the status also in the
+  accessible name.
+- Known limits, accepted for now: **Run again** is dropped without a message when another question is
+  open, and at the tab limit (50) it is dropped with only the limit message; a run folder from an
+  older run is not repaired, so a new run is the way out.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |

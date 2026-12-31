@@ -33,6 +33,7 @@ import contextlib
 import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -185,33 +186,69 @@ def _scratch_is_tracked(root):
     return res.returncode == 0 and bool((res.stdout or "").strip("\0").strip())
 
 
-def clear_scratch(root):
+#: Waits between tries on Windows, where a program the ended session left behind can hold a file for a
+#: moment. 3.5 seconds at most.
+SCRATCH_RETRY_DELAYS = (0.2, 0.4, 0.9, 2.0)
+
+
+def _scratch_problem(root, error):
+    """``<first path>: <the system's reason>`` for the warning."""
+    from . import tasks
+
+    name = getattr(error, "filename", None)
+    try:
+        where = Path(os.path.relpath(str(name), str(root))).as_posix() if name else SCRATCH_DIR
+    except ValueError:
+        where = SCRATCH_DIR
+    reason = getattr(error, "strerror", None) or getattr(error, "message", None) or type(error).__name__
+    return tasks.clean_line("{}: {}".format(where, reason), 300)
+
+
+def clear_scratch(root, problem=None, should_stop=None):
     """Remove the project's scratch directory before and after each step, whatever its outcome, and
     when the run ends. A symlink or a junction in its place is removed itself, never followed.
 
     Returns ``"cleared"`` when nothing is left, ``"tracked"`` when git tracks content there (the
-    project's own files, left alone), ``"failed"`` when something could not be removed."""
+    project's own files, left alone), ``"failed"`` when something could not be removed; ``problem``
+    (a list) then receives the first such path and the reason. A run told to stop does not wait."""
     from .bind import require_inside
 
     path = Path(root) / SCRATCH_DIR
-    try:
-        if not os.path.lexists(str(path)):
-            return "cleared"
-        if _scratch_is_tracked(root):
-            return "tracked"
-        require_inside(path, Path(root), "scratch directory")
-        if paths.is_link(path):
-            paths.remove_link(path)
-        elif path.is_dir():
-            if sys.version_info >= (3, 12):
-                shutil.rmtree(path, onexc=_writable_and_retry)
+    delays = list(SCRATCH_RETRY_DELAYS) if _is_windows() else []
+    while True:
+        try:
+            if not os.path.lexists(str(path)):
+                return "cleared"
+            if _scratch_is_tracked(root):
+                return "tracked"
+            # Asked again on every try: what stands there may have changed while waiting.
+            require_inside(path, Path(root), "scratch directory")
+            if paths.is_link(path):
+                paths.remove_link(path)
+            elif path.is_dir():
+                if sys.version_info >= (3, 12):
+                    shutil.rmtree(path, onexc=_writable_and_retry)
+                else:
+                    shutil.rmtree(path, onerror=_writable_and_retry)
             else:
-                shutil.rmtree(path, onerror=_writable_and_retry)
-        else:
-            path.unlink()
-    except (DevteamError, OSError):
-        return "failed"
-    return "cleared"
+                path.unlink()
+            return "cleared"
+        except (DevteamError, OSError) as error:
+            if isinstance(error, OSError) and delays and not (should_stop and should_stop()):
+                time.sleep(delays.pop(0))
+                continue
+            if problem is not None:
+                problem.append(_scratch_problem(root, error))
+            return "failed"
+
+
+def _environment(seams, provider, root):
+    """What a run ran on, for reading its log later: no path, name or setting of the user's."""
+    from . import versions
+
+    probe = getattr(seams.headless, "tool_version", None)
+    return {"devteam_cli": versions.cli_version(), "devteam_core": versions.current(),
+            "os": platform.platform(), "provider_version": probe(provider, root) if probe else None}
 
 
 def default_seams():
@@ -633,7 +670,7 @@ def _is_windows():
 
 
 def create_run_folder(tool):
-    """A new ``tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with an exclusive ``mkdir`` (owner only).
+    """A new ``tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with :func:`jsonio.mkdir_run_folder`.
 
     The only place a run folder's name is chosen; nothing a client passes reaches it. ``tool`` is a
     definition name (``_NAME``), so it is one path segment.
@@ -645,7 +682,7 @@ def create_run_folder(tool):
     for _ in range(16):
         folder = base / "{}-{}".format(time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
         try:
-            os.mkdir(str(folder), 0o700)
+            jsonio.mkdir_run_folder(folder)
         except FileExistsError:
             continue
         return Path(os.path.realpath(str(folder)))
@@ -840,8 +877,12 @@ def _watch_stdin(stop, stream=None):
 # ── preflight ───────────────────────────────────────────────────────────────
 
 
-def _check(check_id, ok, message, fix=None):
-    return {"id": check_id, "ok": bool(ok), "message": message, "fix": fix}
+def _check(check_id, ok, message, fix=None, reason=None):
+    """``reason`` is a stable code a client maps with the id; absent where the id says it all."""
+    check = {"id": check_id, "ok": bool(ok), "message": message, "fix": fix}
+    if reason:
+        check["reason"] = reason
+    return check
 
 
 def _content_names(root):
@@ -895,7 +936,7 @@ def _tool_folder_check(root):
     if is_workspace(root):
         return _workspace_refusal(root)
     if not _is_bound(root):
-        return _check("folder", False, "{} is not a project bound on this machine".format(root), fix)
+        return _check("folder", False, "{} is not a project bound on this machine".format(root), fix, "unbound")
     return _check("folder", True, "{} is a bound project".format(root))
 
 
@@ -906,13 +947,14 @@ def _workspace_check():
         return _check("workspace", False,
                       "{} is longer than {} characters, too long for a kit's deepest file".format(
                           base, WINDOWS_ROOT_MARGIN),
-                      "Set `DEVTEAM_HOME` to a shorter folder")
+                      "Set `DEVTEAM_HOME` to a shorter folder inside your user profile, or one only you can open")
     probe = base
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     if not probe.is_dir() or not os.access(str(probe), os.W_OK):
         return _check("workspace", False, "{} cannot be created or written".format(base),
-                      "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to.".format(probe))
+                      "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to, inside your user "
+                      "profile or one only you can open.".format(probe))
     return _check("workspace", True, "{} can hold the run folders.".format(base))
 
 
@@ -937,7 +979,7 @@ def _provider_bound_check(root, provider):
         return _check("provider-bound", True, "{} is bound in this project.".format(provider))
     command = "devteam bind {} --provider {}".format(root, provider)
     check = _check("provider-bound", False, "{} is not bound in this project.".format(provider),
-                   "Bind it first: `{}`".format(command))
+                   "Bind it first: `{}`".format(command), "provider-unbound")
     check["command"] = command
     return check
 
@@ -951,7 +993,8 @@ def _git_check(root):
         inside = False
     if inside:
         return _check("git", True, "{} is a git work tree.".format(root))
-    return _check("git", False, "{} is not a git work tree.".format(root), "Run `git init` in the project folder.")
+    return _check("git", False, "{} is not a git work tree.".format(root), "Run `git init` in the project folder.",
+                  "no-git")
 
 
 def preflight(root, name, provider=None, repository=None, visibility=None, inputs=None, seams=None,
@@ -1077,9 +1120,9 @@ EVENT_SAVE_INTERVAL = 2.0
 
 #: The keys each kept event keeps (without ``event`` and ``step``); anything else is dropped.
 KEPT_KEYS = {
-    "activity": ("level", "message", "detail"),
-    "substep": ("id", "title", "status", "message"),
-    "finding": ("finding", "fixed"),
+    "activity": ("level", "message", "detail", "at", "exit_code"),
+    "substep": ("id", "title", "status", "message", "at"),
+    "finding": ("finding", "fixed", "at"),
 }
 #: Strings other than an activity's ``message`` and ``detail`` (ids, titles, a finding's fields).
 KEPT_SHORT_CHARS = 500
@@ -1626,6 +1669,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             if not (pre_answers and pre_answers["items"]):
                 # The folder is the CLI's own scratch: what an earlier run left there is not this run's.
                 clarify.remove_answers(seams, root)
+    data["environment"] = _environment(seams, data["provider"], root)
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
     steps_by_id = {s["id"]: s for s in definition["steps"]}
@@ -1635,6 +1679,8 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
 
     def record_and_emit(event):
         """The stream, plus the copy the record keeps of a step's activity, parts and findings."""
+        if event.get("event") in KEPT_EVENTS:
+            event = dict(event, at=_now())
         kept = _kept_event(event)
         entry = entries_by_id.get(event.get("step")) if kept is not None else None
         if entry is not None:
@@ -1692,7 +1738,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             waiting_on = {"approval": "approval", "command": "decision"}.get(steps_by_id[failed_step]["kind"])
         _index_end(record, data, reason, failed_step, waiting_on, emit)
         # A run stopped between steps skipped the step-end clear; nothing is left behind either way.
-        clear_scratch(root)
+        clear_scratch(root, should_stop=should_stop)
         if tool and written:
             last = next((e["id"] for e in reversed(data["steps"]) if e.get("status") == "done"), None)
             emit({"event": "activity", "step": last, "level": "info",
@@ -1725,10 +1771,12 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
 
     def tidy(tagged):
         """Clear the scratch directory and say so on the step when it could not be done."""
-        outcome = clear_scratch(root)
+        problem = []
+        outcome = clear_scratch(root, problem, should_stop)
         if outcome == "failed":
+            named = " ({})".format(problem[0]) if problem else ""
             tagged({"event": "activity", "level": "warn",
-                    "message": "The working files in {}/ could not be removed.".format(SCRATCH_DIR)})
+                    "message": "The working files in {}/ could not be removed{}.".format(SCRATCH_DIR, named)})
         elif outcome == "tracked" and not scratch_tracked_warned:
             scratch_tracked_warned.append(True)
             tagged({"event": "activity", "level": "warn",
@@ -1877,6 +1925,10 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key),
                        data.get("options"), data.get("answers"), given)
     options = {"profile": step["profile"]} if step.get("profile") else {}
+    # The paths this step is checked at, from the function that checks them, so the session is told.
+    outputs = [rel for rel in (_artifact_path(root, item) for item in step.get("artifacts") or []) if rel]
+    if outputs:
+        options["outputs"] = outputs
     baseline = data.get("protected_baseline")
     if baseline is None:
         baseline = data["protected_baseline"] = snapshot_protected(root)
@@ -1890,7 +1942,8 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
         drift = changed_protected(baseline, snapshot_protected(root))
         if drift:
             return "failed", _drift_message(drift, "differ from when this run started", after_bind=True)
-    if _inputs_exposed(seams, data, root):
+    unverified = []
+    if _inputs_exposed(seams, data, root, inputs_rel, emit, unverified):
         return "failed", _exposed_message(inputs_rel, "is no longer ignored by git")
     tip = seams.project_step.head(root)
     written_paths = None
@@ -1913,7 +1966,7 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
     changed = changed_protected(baseline, snapshot_protected(root))
     if changed:
         return "failed", _drift_message(changed, "were changed by the step")
-    if _inputs_exposed(seams, data, root):
+    if _inputs_exposed(seams, data, root, inputs_rel, emit, unverified):
         return "failed", _exposed_message(inputs_rel, "stopped being ignored by git during the step")
     # A step message carries agent text in two cases only (ADR-0073 § 2): the question of a
     # `needs-input` step, and the excerpt that says why a step ended without its result.
@@ -2082,9 +2135,23 @@ def _drift_message(paths, what, after_bind=False):
     return message
 
 
-def _inputs_exposed(seams, data, root):
-    """True when the run started with the client's files ignored and git no longer ignores them."""
-    return data.get("inputs_ignored") is True and seams.inputs.still_ignored(root) is False
+def _inputs_exposed(seams, data, root, inputs_rel, emit, unverified):
+    """True when the run started with the client's files ignored and git no longer ignores them.
+
+    A repository git cannot answer for (refused, broken, or no git at all) is warned about once a
+    step: nothing shows the files are kept out of it.
+    """
+    baseline = data.get("inputs_ignored")
+    if baseline is False:
+        return False
+    now = seams.inputs.still_ignored(root)
+    if (now is None and not unverified and (Path(root) / inputs_rel).is_dir()
+            and paths.has_git_entry(root, git_ceiling(root))):
+        unverified.append(True)
+        emit({"event": "activity", "level": "warn",
+              "message": "Git could not verify that the client's files ({}/) are ignored. Check this before "
+                         "any commit.".format(inputs_rel)})
+    return baseline is True and now is False
 
 
 def _exposed_message(inputs_rel, what):
@@ -2109,35 +2176,107 @@ def _artifact_path(root, artifact):
     return rel.rstrip("/")
 
 
-def _newest_mtime(path):
-    newest = os.lstat(path).st_mtime
+#: The waits of one step's whole artifact check on a file another program holds: 1.5 seconds on Windows.
+_HELD_FILE_ATTEMPTS = 61
+
+
+def _check_readable(path):
+    """``PermissionError`` when this account may not list the folder, or open the file, at ``path``.
+
+    A ``stat`` alone does not tell: on Windows it can succeed, through the parent's listing, on a
+    file that cannot be opened.
+    """
+    mode = os.stat(path).st_mode
+    if stat.S_ISDIR(mode):
+        os.scandir(path).close()
+    elif stat.S_ISREG(mode):
+        open(path, "rb").close()
+
+
+def _raise_denied(exc):
+    if isinstance(exc, PermissionError):
+        raise exc
+
+
+def _newest_mtime(path, retry):
+    """The newest modification time at or under ``path``; ``PermissionError`` when part of it cannot be read.
+
+    A junction at ``path`` itself is walked, a symlink there is not. Nothing found inside is entered
+    or opened through a symlink or a junction.
+    """
+    info = os.lstat(path)
+    newest = info.st_mtime
     if os.path.isdir(path) and not os.path.islink(path):
-        for folder, dirs, files in os.walk(path, followlinks=False):
+        for folder, dirs, files in os.walk(path, onerror=_raise_denied, followlinks=False):
+            elsewhere = set()
             for name in files + dirs:
+                entry = os.path.join(folder, name)
                 try:
-                    newest = max(newest, os.lstat(os.path.join(folder, name)).st_mtime)
+                    info = os.lstat(entry)
+                except PermissionError:
+                    raise
                 except OSError:
                     continue
+                newest = max(newest, info.st_mtime)
+                if paths.redirects(info):
+                    elsewhere.add(name)
+                elif stat.S_ISREG(info.st_mode):
+                    try:
+                        retry(lambda: _check_readable(entry))
+                    except PermissionError:
+                        raise
+                    except OSError:
+                        continue
+            # ``os.walk`` follows a junction: it is not a symlink to it.
+            dirs[:] = [name for name in dirs if name not in elsewhere]
     return newest
 
 
+def _denied_above(root, full):
+    """Whether the nearest existing folder above the absent ``full``, up to ``root``, refuses to be listed.
+
+    Windows can answer "not found" for a name inside a folder this account may not list.
+    """
+    for parent in full.parents:
+        try:
+            os.scandir(str(parent)).close()
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            if parent == Path(root):
+                break
+    return False
+
+
 def _artifact_problems(root, step, started_at):
-    """A sentence when a declared artifact is missing or was not written since the step started."""
-    missing, stale = [], []
+    """A sentence when a declared artifact cannot be read, is missing or was not written since the step started."""
+    denied, missing, stale = [], [], []
+    retry = jsonio.SharingRetry(_HELD_FILE_ATTEMPTS)
     for artifact in step.get("artifacts") or []:
         rel = _artifact_path(root, artifact)
         if not rel:
             continue
         full = Path(root) / rel
-        if not full.exists():
-            missing.append(rel)
-        elif int(_newest_mtime(str(full))) < int(started_at):
-            stale.append(rel)
-    if missing:
-        return "The step finished without writing {}.".format(", ".join(missing))
-    if stale:
-        return "{} was not written by this run.".format(", ".join(stale))
-    return None
+        # Not ``Path.exists``: by Python version it raises on a denial or reports the file absent.
+        try:
+            retry(lambda: _check_readable(str(full)))
+            if int(_newest_mtime(str(full), retry)) < int(started_at):
+                stale.append(rel)
+        except PermissionError:
+            denied.append(rel)
+        except OSError:
+            (denied if _denied_above(root, full) else missing).append(rel)
+    without = "The step finished without writing {}.".format(", ".join(missing)) if missing else None
+    old = "{} was not written by this run.".format(", ".join(stale)) if stale else None
+    if not denied:
+        return without or old
+    unread = ("Could not open {}: access is denied, or another program is using it. The files may be there, "
+              "but the step's result could not be checked.".format(", ".join(denied)))
+    # A run folder made by an earlier version keeps an access list that no resume changes.
+    if _is_windows() and is_workspace(root):
+        unread += " If this run was started with an earlier version, start a new run: resuming cannot repair its folder."
+    return " ".join(part for part in (unread, without, old) if part)
 
 
 def _commit_step(seams, ctx, root, step, emit, inputs_rel):

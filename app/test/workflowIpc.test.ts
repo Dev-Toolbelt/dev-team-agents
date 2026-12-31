@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,10 +38,33 @@ vi.mock('../src/cli/launch.js', async (importOriginal) => {
   };
 });
 
+// Stands for a permission the account lacks: `realpath`, `stat` and `lstat` of a listed path fail with that code, on every OS.
+// `passes` lets that many calls on a path through first, to reach a later check of the same path.
+const { refused } = vi.hoisted(() => ({
+  refused: { realpath: new Map<string, string>(), stat: new Map<string, string>(), lstat: new Map<string, string>(), passes: new Map<string, number>() },
+}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof FsModule>();
+  const guard = <A extends unknown[], R>(codes: Map<string, string>, call: (...args: A) => Promise<R>) => (...args: A): Promise<R> => {
+    const path = String(args[0]);
+    const code = codes.get(path);
+    const left = refused.passes.get(path) ?? 0;
+    if (code === undefined) return call(...args);
+    if (left > 0) {
+      refused.passes.set(path, left - 1);
+      return call(...args);
+    }
+    return Promise.reject(Object.assign(new Error(code), { code }));
+  };
+  return { ...original, realpath: guard(refused.realpath, original.realpath), stat: guard(refused.stat, original.stat), lstat: guard(refused.lstat, original.lstat) };
+});
+
+import type * as FsModule from 'node:fs/promises';
 import type * as LaunchModule from '../src/cli/launch.js';
 import type { CliContext } from '../src/cli/operations.js';
 import { CHANNELS, WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
+  artifactFileProblem,
   artifactPathProblem,
   createWorkflowHandlers,
   parseToolRequest,
@@ -89,6 +112,10 @@ beforeEach(async () => {
   if (process.platform !== 'win32') await symlink(join(root, 'outside.md'), join(project, 'docs', 'kit', 'escape.png'));
 });
 afterEach(async () => {
+  refused.realpath.clear();
+  refused.stat.clear();
+  refused.lstat.clear();
+  refused.passes.clear();
   // A fake CLI a test left running writes into `root`; stop and drain every one before the tree goes.
   // anyRunning() turns false when the run's end event is applied, not when the child exits: safe today
   // because the fake CLI writes nothing after its end line.
@@ -893,6 +920,126 @@ describe.skipIf(skip)('kit images and saves', () => {
   });
 });
 
+describe('a tool start on a project that is not ready (ADR-0092)', () => {
+  const unbound = (ids: readonly string[]) =>
+    JSON.stringify({
+      ready: false,
+      checks: [
+        { id: 'folder', ok: false, reason: 'unbound', message: '/p/site is not a project bound on this machine', fix: 'Bind it first: `devteam bind /p/site`' },
+        ...ids.map((id) => ({ id, ok: false, reason: 'no-git', message: '/p/site is not a git work tree.', fix: 'Run `git init` in the project folder.' })),
+      ],
+    });
+
+  it.each([{}, { queueIfBusy: true }])('refuses with what to do, asks preflight once and starts no run (%j)', async (extra) => {
+    const { handlers, argvs } = harness({ env: { FAKE_WORKFLOW_TOOL_PREFLIGHT: unbound(['git']) } });
+    await handlers.chooseWorkflowFolder();
+
+    const answer = await handlers.toolStart(toolRequest(extra));
+
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining(`is not set up with devteam on this computer. The folder is not a git repository: run git init in it first.`) });
+    expect(answer).toMatchObject({ message: expect.stringContaining(`devteam bind "${project}"`) });
+    const calls = await argvs();
+    expect(calls.filter((argv) => argv[1] === 'preflight')).toHaveLength(1);
+    expect(calls.some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('starts after one preflight when every check passes', async () => {
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'), { timeout: 5000 });
+    expect((await argvs()).filter((argv) => argv[1] === 'preflight')).toHaveLength(1);
+  });
+});
+
+describe('the downloadable log', () => {
+  it('refuses a run it does not know, a folder it never offered and a check it did not run, asking nowhere', async () => {
+    const { handlers, calls } = harness({ saveTo: join(root, 'log.txt') });
+    expect(await handlers.saveRunLog(project)).toMatchObject({ saved: false, cancelled: false });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.saveRunLog(project)).toEqual({ saved: false, cancelled: false, message: 'There is no log of that run to save.' });
+    expect(await handlers.saveRunLog(project, 'logo-kit', 'fedcba9876543210')).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveRunLog(project, 'logo-kit', '../x')).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveCheckLog('nope')).toMatchObject({ saved: false, cancelled: false });
+    expect(calls.saves).toHaveLength(0);
+  });
+
+  it('writes the run it supervised to the chosen file', async () => {
+    const target = join(root, 'log.txt');
+    const { handlers, calls, supervisor } = harness({ mode: 'complete', saveTo: target, env: { FAKE_WORKFLOW_TOOL_RUN_ID: '0123456789abcdef' } });
+    await handlers.chooseWorkflowFolder();
+    await handlers.toolStart(toolRequest());
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    const runId = supervisor.snapshot(project)?.run_id ?? undefined;
+    expect(await handlers.saveRunLog(project, 'logo-kit', runId)).toEqual({ saved: true });
+    expect(calls.saves[0]?.defaultName).toMatch(/^devteam-log-logo-kit-\d{8}-\d{6}\.txt$/);
+    const log = await readFile(target, 'utf8');
+    expect(log).toContain('devteam run log');
+    expect(log).toContain('Workflow: logo-kit');
+  });
+
+  it('writes a run it only knows from the stored record', async () => {
+    const target = join(root, 'log.txt');
+    const { handlers } = harness({ record: true, saveTo: target, env: { FAKE_WORKFLOW_RECORD_RUN_ID: '0123456789abcdef' } });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.saveRunLog(project, 'static-site', '0123456789abcdef')).toEqual({ saved: true });
+    expect(await readFile(target, 'utf8')).toContain('Run id: 0123456789abcdef');
+  });
+});
+
+describe('a resumed tool run and a start that dies, checked in main', () => {
+  const CURRENT = '0123456789abcdef';
+  const failing = (...ids: readonly string[]) => JSON.stringify({ ready: false, checks: ids.map((id) => ({ id, ok: false, message: `${id} is not right`, fix: null })) });
+
+  async function resume(preflight: string) {
+    const h = harness({ record: true, mode: 'complete', env: { FAKE_WORKFLOW_RECORD_RUN_ID: CURRENT, FAKE_WORKFLOW_TOOL_PREFLIGHT: preflight } });
+    await h.handlers.chooseWorkflowFolder();
+    const answer = await h.handlers.workflowResume(project, 'logo-kit', CURRENT);
+    return { ...h, answer };
+  }
+
+  it('refuses when the destination is not ready, leaving the snapshot as it was', async () => {
+    const { answer, supervisor, argvs } = await resume(failing('input:logo-reference', 'provider-auth'));
+    expect(answer).toEqual({ started: false, message: 'provider-auth is not right' });
+    expect(supervisor.snapshot(project)).toBeNull();
+    expect((await argvs()).some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('does not ask again for the files the run already holds', async () => {
+    const { answer, supervisor } = await resume(failing('input:logo-reference'));
+    expect(answer).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+  });
+
+  it('refuses a standalone start on a failing check before spawning a run', async () => {
+    const h = harness({ env: { FAKE_WORKFLOW_TOOL_PREFLIGHT: failing('provider-auth') } });
+    expect(await h.handlers.toolStart(toolRequest({ destination: 'standalone' }))).toEqual({ started: false, message: 'provider-auth is not right' });
+    expect((await h.argvs()).some((argv) => argv[1] === 'run')).toBe(false);
+  });
+
+  it('keeps the log of a standalone run that died before naming itself, with its exit code', async () => {
+    const target = join(root, 'start.txt');
+    const h = harness({ mode: 'refuse', saveTo: target });
+    const answer = await h.handlers.toolStart(toolRequest({ destination: 'standalone' }), 1);
+    const logId = !answer.started && answer.queued !== true ? answer.logId : undefined;
+    expect(logId).toBeDefined();
+    expect(await h.handlers.saveCheckLog(logId, 2)).toMatchObject({ saved: false });
+    await vi.waitFor(async () => {
+      expect(await h.handlers.saveCheckLog(logId, 1)).toEqual({ saved: true });
+      expect(await readFile(target, 'utf8')).toContain('Exit code: 2');
+    });
+    expect(await readFile(target, 'utf8')).toContain('did not start');
+  });
+
+  it('opens one save dialog at a time', async () => {
+    const h = harness({ mode: 'refuse' });
+    const answer = await h.handlers.toolStart(toolRequest({ destination: 'standalone' }), 1);
+    const logId = !answer.started && answer.queued !== true ? answer.logId : undefined;
+    await Promise.all([h.handlers.saveCheckLog(logId, 1), h.handlers.saveCheckLog(logId, 1)]);
+    expect(h.calls.saves).toHaveLength(1);
+  });
+});
+
 describe('resume by workflow name', () => {
   const CURRENT = '0123456789abcdef';
   const OLDER = 'fedcba9876543210';
@@ -911,6 +1058,12 @@ describe('resume by workflow name', () => {
     const { answer, run } = await resumed(name, CURRENT);
     expect(answer).toMatchObject({ started: true });
     expect(run).toContain('--resume');
+  });
+
+  // Resume stays offered for it: a snapshot with no run id reads as a run that never started.
+  it.each(['static-site', 'logo-kit'])('names the resumed run of %s on the snapshot before the CLI does', async (name) => {
+    const { answer } = await resumed(name, CURRENT);
+    expect(answer).toMatchObject({ started: true, snapshot: { run_id: CURRENT, workflow: name } });
   });
 
   it.each(['static-site', 'logo-kit'])('refuses an older run of %s that a newer one replaced, before starting anything', async (name) => {
@@ -1002,6 +1155,135 @@ describe('artifactPathProblem', () => {
       ok: false,
       message: expect.stringContaining('outside'),
     });
+  });
+});
+
+describe('a path the account may not open', () => {
+  it.each(['EPERM', 'EACCES'])('says access was denied, not that it is missing (%s)', async (code) => {
+    const brief = join(project, 'docs', 'brief.md');
+    const denied = { ok: false, message: expect.stringContaining('denied') };
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(brief, code);
+      expect(await artifactPathProblem(project, brief)).toEqual(denied);
+      expect(await artifactPathProblem(project, 'docs/brief.md')).toEqual(denied);
+      expect(await artifactFileProblem(project, brief)).toEqual(denied);
+      codes.clear();
+    }
+    refused.realpath.set(project, code);
+    expect(await artifactPathProblem(project, brief)).toEqual(denied);
+  });
+
+  it('still says a missing document was not found', async () => {
+    const gone = join(project, 'docs', 'gone.md');
+    const notFound = { ok: false, message: expect.stringContaining('could not be found') };
+    expect(await artifactPathProblem(project, gone)).toEqual(notFound);
+    refused.realpath.set(gone, 'ENOENT');
+    expect(await artifactPathProblem(project, gone)).toEqual(notFound);
+  });
+
+  it('says so for a listed output too, and reveals nothing', async () => {
+    const item = { step: 'brief', key: 'brief', title: 'brief', path: 'docs/brief.md', type: 'file', kind: 'markdown', exists: true };
+    const listing = JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [item] }], count: 1 });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const denied = { ok: false, message: expect.stringContaining('denied') };
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(join(project, 'docs', 'brief.md'), 'EPERM');
+      expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toEqual(denied);
+      expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it.skipIf(skip)('says nothing about a refusal behind a link that leads out', async () => {
+    const link = join(project, 'docs', 'link.md');
+    await symlink(join(root, 'outside.md'), link);
+    refused.realpath.set(link, 'EACCES');
+    expect(await artifactPathProblem(project, link)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+  });
+
+  it('judges the very path that was refused when the project is opened through a link', async () => {
+    await mkdir(join(root, 'links'));
+    const linked = join(root, 'links', 'proj');
+    await symlink(project, linked, 'junction');
+    const target = '../site/docs/brief.md';
+    refused.realpath.set(resolve(linked, target), 'EPERM');
+    expect(await artifactPathProblem(linked, target)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+  });
+
+  it('says nothing about a refusal behind a folder link that leads out, or under a parent it cannot read', async () => {
+    const notFound = { ok: false, message: expect.stringContaining('could not be found') };
+    await mkdir(join(root, 'elsewhere'));
+    await symlink(join(root, 'elsewhere'), join(project, 'docs', 'out'), 'junction');
+    const through = join(project, 'docs', 'out', 'x.md');
+    refused.realpath.set(through, 'EACCES');
+    expect(await artifactPathProblem(project, through)).toEqual(notFound);
+    const brief = join(project, 'docs', 'brief.md');
+    refused.realpath.set(brief, 'EACCES');
+    refused.lstat.set(join(project, 'docs'), 'EACCES');
+    expect(await artifactPathProblem(project, brief)).toEqual(notFound);
+  });
+
+  const denied = { ok: false, message: expect.stringContaining('denied') };
+
+  it('says so for a chosen input file', async () => {
+    const brief = join(root, 'chosen.md');
+    await writeFile(brief, 'notes');
+    const { handlers, calls } = harness({ picks: [[brief]] });
+    const answer = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(brief, 'EPERM');
+      expect(await handlers.openWorkflowInput(answer.files[0]?.id, 'system')).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.handedToSystem).toEqual([]);
+  });
+
+  it('says so when a registered output is opened', async () => {
+    const item = { step: 'brief', key: 'logo', title: 'logo', path: 'docs/logo.png', type: 'file', kind: 'image', exists: true };
+    const listing = JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [item] }], count: 1 });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    if (!file.ok) throw new Error('not registered');
+    refused.stat.set(join(project, 'docs', 'logo.png'), 'EPERM');
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toEqual(denied);
+    expect(calls.previewed).toEqual([]);
+  });
+
+  it('says so for a tool run folder', async () => {
+    const runFolder = join(root, 'tool-outputs', 'logo-kit', '20261205-100000-ab12');
+    await mkdir(runFolder, { recursive: true });
+    const { handlers, calls } = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await handlers.toolStart(toolRequest({ destination: 'standalone' }))).toMatchObject({ started: true });
+    for (const codes of [refused.realpath, refused.stat]) {
+      codes.set(runFolder, 'EACCES');
+      expect(await handlers.revealToolFolder(runFolder)).toEqual(denied);
+      codes.clear();
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('says so for an artifact preview, on the document and on its folder', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    refused.realpath.set(join(project, 'docs', 'page.html'), 'EPERM');
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'page')).toEqual(denied);
+    refused.realpath.clear();
+    // The document check resolves the folder first; the refusal is for the resolve that follows it.
+    refused.realpath.set(project, 'EPERM');
+    refused.passes.set(project, 1);
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'page')).toEqual({ ok: false, message: expect.stringContaining('Access to the project folder was denied') });
+    expect(calls.opened).toEqual([]);
+  });
+
+  it('gives a path outside the project the same answer as a missing one', async () => {
+    const outside = join(root, 'outside.md');
+    refused.realpath.set(outside, 'EPERM');
+    for (const target of [outside, '../outside.md']) {
+      expect(await artifactPathProblem(project, target)).toEqual({ ok: false, message: expect.stringContaining('could not be found') });
+    }
   });
 });
 
@@ -1871,6 +2153,18 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
     expect(await readdir(answersDir)).toEqual([]);
   });
 
+  it('keeps what a check said for its downloadable log, for the renderer that ran it', async () => {
+    const target = join(root, 'check.txt');
+    const { handlers } = harness({ answersDir: join(root, 'clarify-answers'), env: checkEnv('questions'), saveTo: target });
+    await handlers.toolClarify(asked(FIRST, { answers: answers() }), 1);
+    expect(await handlers.saveCheckLog(FIRST, 2)).toMatchObject({ saved: false, cancelled: false });
+    expect(await handlers.saveCheckLog(FIRST, 1)).toEqual({ saved: true });
+    const log = await readFile(target, 'utf8');
+    expect(log).toContain('devteam pre-run check log');
+    expect(log).toContain('Status: questions');
+    expect(log).toContain('Q: Which blue?');
+  });
+
   // [spec:app-tools#S22]
   it('S22 a check starts no run: no run folder is recorded and the supervisor holds nothing', async () => {
     // Arrange
@@ -1975,7 +2269,7 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
   });
 
   // [spec:app-tools#S26] [spec:app-tools#S30]
-  it('S26 a check the compatibility gate withholds fails with a message that points at running without checking, and spawns nothing', async () => {
+  it('S26 a check the compatibility gate withholds fails with a message that says to check again, and spawns nothing', async () => {
     // Arrange
     const answersDir = join(root, 'clarify-answers');
     const { handlers, argvs, gated } = harness({ answersDir, env: checkEnv('questions') });
@@ -1986,7 +2280,7 @@ describe.skipIf(skip)('the pre-run check handlers (ADR-0120)', () => {
 
     // Assert
     expect(gated).toHaveBeenCalledWith('workflow clarify');
-    expect(outcome).toMatchObject({ status: 'failed', signin: null, message: expect.stringMatching(/withheld.*without checking/) });
+    expect(outcome).toMatchObject({ status: 'failed', signin: null, message: expect.stringMatching(/withheld.*check again/) });
     expect(await spawnedChecks(argvs)).toBe(0);
     expect(existsSync(answersDir) ? await readdir(answersDir) : []).toEqual([]);
   });

@@ -12,7 +12,7 @@ Nobody can answer in this session, and the command's real work is not done now. 
 
 | Point | Rule |
 |---|---|
-| **Writes** | None. No project file, no output document, no `.devteam-tmp/` draft, no commit, no session summary, no follow-up command. The working folder is a throwaway copy of the inputs, and the launch is read-only |
+| **Writes** | None. No project file, no output document, no `.devteam-tmp/` draft, no commit, no session summary, no follow-up command. The working folder is a throwaway copy of the inputs, and the launch is read-only. That folder is not a git repository: `.dev-team-agents/skills/shared/current-context/SKILL.md` § Steps says what that skips |
 | **Plan** | Do not present a Plan Gate and do not wait for approval: the check asks, it does not execute. A command that spawns agents spawns none |
 | **What to ask** | Only what the command's `## Pre-run check` table names, plus anything the command would return as an Open Decision. Never a question the inputs already answer, a preference with a safe default, or a question about how the command works |
 | **Recommended answer** | The one the command's table gives, or the one the session would pick itself and can defend from the inputs. `null` when there is none: never invent one so a field is not empty |

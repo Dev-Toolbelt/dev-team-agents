@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { CircleAlert, Download, FolderSearch, Hand, Library, Loader2, OctagonX, PanelBottomClose, Play, RotateCcw, Square } from 'lucide-react';
+import { CircleAlert, Download, FileDown, FolderSearch, Hand, Library, Loader2, OctagonX, PanelBottomClose, Play, RotateCcw, Square } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +17,7 @@ import { ProducedFiles } from '../runs/ProducedFiles.js';
 import { STATUS_TONES } from '../runs/runTones.js';
 import { StopRunDialog } from '../runs/StopRunDialog.js';
 import { clockTime } from '../runs/runsText.js';
+import { saveRunLog } from '../runs/saveLog.js';
 import { endToneOf } from '../runs/runsModel.js';
 import { toastAnswer, toastInfo, toastRefusal } from '../toasts.js';
 import { RepairAccess } from '../RepairAccess.js';
@@ -86,7 +87,6 @@ export function RunScreen({
   folderGone = false,
   provider,
   onMinimize,
-  onBack,
   onResumed,
   onRunAgain,
   onResume,
@@ -108,8 +108,6 @@ export function RunScreen({
   provider: string | null;
   /** A live run only: back to the screen the user came from, the run keeps going. */
   onMinimize: (() => void) | undefined;
-  /** Back to the Execuções list. */
-  onBack: () => void;
   onResumed: (snapshot: WorkflowSnapshot) => void;
   /** A tool run starts over from an intake filled in with the same files; a Static site run resumes instead. */
   onRunAgain?: (() => void) | undefined;
@@ -161,13 +159,16 @@ export function RunScreen({
   const totalSeconds = kind === null ? (startedAt === null ? null : now - startedAt) : endedAt !== null && startedAt !== null ? endedAt - startedAt : runSeconds(snapshot.steps, (id) => isApprovalStep(definition, id));
   // The Etapas total is working time: the steps' own times, never the wait for an approval. The header Duração above is wall clock.
   const workingSeconds = runSeconds(snapshot.steps, (id) => isApprovalStep(definition, id));
-  const names = inputNames(record);
-  const aiTool = record?.provider ?? past?.entry?.provider ?? provider;
+  // The CLI ended before it named a run or a step: there is nothing to resume, and the record kept for this folder, if any, is an earlier run's.
+  const neverStarted = past === null && kind !== null && snapshot.run_id === null && snapshot.steps.length === 0;
+  const kept = neverStarted ? null : record;
+  const names = inputNames(kept);
+  const aiTool = kept?.provider ?? past?.entry?.provider ?? provider;
   const written = snapshot.end?.written?.length ?? past?.entry?.written_count ?? 0;
   const filesLoading = agentSteps.some((step) => step.status === 'done' && (artifacts[step.id] === undefined || artifacts[step.id]?.phase === 'loading'));
   const stepArtifacts = agentSteps.map((step) => ({ stepId: step.id, stepTitle: step.title, state: artifacts[step.id] }));
   const producedCount = stepArtifacts.reduce((sum, step) => sum + (step.state?.phase === 'done' ? step.state.artifacts.length : 0), 0);
-  const resumable = !isTool && kind !== null && kind !== 'completed' && (record?.resumable ?? past?.entry?.resumable ?? true);
+  const resumable = !neverStarted && !isTool && kind !== null && kind !== 'completed' && (kept?.resumable ?? past?.entry?.resumable ?? true);
   const showActivity = activityOpen ?? (kind !== null && kind !== 'completed');
   const activityId = scopedId('run-activity-body');
 
@@ -227,13 +228,13 @@ export function RunScreen({
       </Button>
     ) : null;
   const waitingResume =
-    readOnly && !standalone && kind === 'needs-input' && onResume !== undefined && (record?.resumable ?? past?.entry?.resumable ?? false) ? (
+    readOnly && !standalone && kind === 'needs-input' && onResume !== undefined && (kept?.resumable ?? past?.entry?.resumable ?? false) ? (
       <Button type="button" size="sm" onClick={onResume}>
         <Play aria-hidden="true" />
         {t('runs.detail.resume')}
       </Button>
     ) : null;
-  const waitingTool = isTool && waitingResume === null && (standalone || !(record?.resumable ?? past?.entry?.resumable ?? false));
+  const waitingTool = isTool && waitingResume === null && (standalone || !(kept?.resumable ?? past?.entry?.resumable ?? false));
 
   // A run that is going or waiting on this computer is minimized rather than left by an arrow.
   const running = live || (!readOnly && kind === 'needs-input');
@@ -257,7 +258,6 @@ export function RunScreen({
   return (
     <RunRefContext.Provider value={past?.runId}>
       <PageLayout
-        back={running ? undefined : { to: t('runs.detail.back'), onBack }}
         trail={[{ label: title }]}
         headingRef={headingRef}
         stickyHeader={live}
@@ -283,9 +283,6 @@ export function RunScreen({
                     </Button>
                   </Hint>
                 )}
-                <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-                  {t('runs.detail.back')}
-                </Button>
               </>
             ) : null}
             {live ? (
@@ -296,7 +293,7 @@ export function RunScreen({
             ) : null}
             {primary}
             {waitingResume}
-            {!standalone && projectId !== null && onOpenLibrary !== undefined && kind !== null ? (
+            {!neverStarted && !standalone && projectId !== null && onOpenLibrary !== undefined && kind !== null ? (
               <Button type="button" variant="outline" size="sm" onClick={() => onOpenLibrary(projectId)}>
                 <Library aria-hidden="true" />
                 {t('runs.detail.library')}
@@ -319,7 +316,7 @@ export function RunScreen({
         headerExtra={
           <>
             <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-              <Fact label={t('runs.detail.facts.tool')}>{toolTitle}</Fact>
+              {toolTitle === '' ? null : <Fact label={t('runs.detail.facts.tool')}>{toolTitle}</Fact>}
               <Fact label={t('runs.detail.facts.project')}>
                 {standalone ? (
                   <span title={snapshot.projectPath}>{t('runs.noProject')}</span>
@@ -400,7 +397,9 @@ export function RunScreen({
                 <AlertTitle>
                   {failedStep !== undefined
                     ? t('runs.detail.failedTitle', { step: failedIndex + 1, title: failedStep.title })
-                    : // A resumed run that fails again while preparing has finished steps: "before its first step" would be false.
+                    : neverStarted
+                      ? t('runs.detail.neverStarted')
+                      : // A resumed run that fails again while preparing has finished steps: "before its first step" would be false.
                       t(snapshot.steps.some((step) => step.status === 'done') ? 'runs.detail.failedPlain' : 'runs.detail.failedGeneric')}
                 </AlertTitle>
                 <AlertDescription>
@@ -452,14 +451,14 @@ export function RunScreen({
               </section>
             ) : null}
 
-            <section aria-labelledby={scopedId('run-done-heading')} className="space-y-2">
+            {neverStarted ? null : <section aria-labelledby={scopedId('run-done-heading')} className="space-y-2">
               <h3 id={scopedId('run-done-heading')} className="text-sm font-semibold">
                 {t('runs.detail.done')}
               </h3>
               <p className="text-sm">{summary}</p>
-            </section>
+            </section>}
 
-            {kind !== null || producedCount > 0 ? (
+            {!neverStarted && (kind !== null || producedCount > 0) ? (
               <section aria-labelledby={scopedId('run-files-heading')} className="space-y-2">
                 <h3 id={scopedId('run-files-heading')} className="text-sm font-semibold">
                   {producedCount > 0 ? t('runs.detail.filesCount', { count: producedCount }) : t('runs.detail.files')}
@@ -474,10 +473,19 @@ export function RunScreen({
                 <h3 id={scopedId('run-activity-heading')} className="text-sm font-semibold">
                   {t('runs.detail.activity')}
                 </h3>
-                <Button type="button" variant="ghost" size="xs" aria-expanded={showActivity} aria-controls={activityId} onClick={() => setActivityOpen(!showActivity)}>
-                  {showActivity ? t('runs.detail.hideDetails') : t('runs.detail.showDetails')}
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="ghost" size="xs" onClick={() => void saveRunLog(t, snapshot.projectPath, snapshot.workflow ?? undefined, snapshot.run_id ?? past?.runId ?? undefined)}>
+                    <FileDown aria-hidden="true" />
+                    {t('runs.log.download')}
+                  </Button>
+                  {neverStarted ? null : (
+                    <Button type="button" variant="ghost" size="xs" aria-expanded={showActivity} aria-controls={activityId} onClick={() => setActivityOpen(!showActivity)}>
+                      {showActivity ? t('runs.detail.hideDetails') : t('runs.detail.showDetails')}
+                    </Button>
+                  )}
+                </div>
               </div>
+              <p className="text-xs text-muted-foreground">{t('runs.log.privacy')}</p>
               <ol id={activityId} hidden={!showActivity} className="space-y-2">
                 {/* Mounted only while unfolded: a folded gallery would ask for the same thumbnails a second time. */}
                 {(showActivity ? snapshot.steps : []).map((step, index) => (
@@ -499,10 +507,10 @@ export function RunScreen({
               </ol>
             </section>
 
-            {isTool && hasPreRunAnswers(record?.clarification) ? <PreRunAnswers clarification={record.clarification} /> : null}
+            {isTool && hasPreRunAnswers(kept?.clarification) ? <PreRunAnswers clarification={kept.clarification} /> : null}
           </div>
 
-          <aside className="mt-5 space-y-5 lg:mt-0">
+          {neverStarted ? null : <aside className="mt-5 space-y-5 lg:mt-0">
             <section aria-labelledby={scopedId('run-steps-heading')} className="space-y-2 rounded-lg border bg-card p-4">
               <h3 id={scopedId('run-steps-heading')} className="text-sm font-semibold">
                 {t('runs.detail.steps')}
@@ -566,7 +574,7 @@ export function RunScreen({
                 ) : null}
               </dl>
             </section>
-          </aside>
+          </aside>}
         </div>
 
         <StopRunDialog open={confirmStop} onOpenChange={setConfirmStop} tool={isTool} onConfirm={() => void stop()} />

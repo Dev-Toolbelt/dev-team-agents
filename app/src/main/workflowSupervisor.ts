@@ -30,6 +30,7 @@ import { WORKFLOW_FINDING_LIMIT, reduceWorkflowEvent } from '../shared/workflowR
 import type { NativeNotice } from './notifications.js';
 import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
 import type { Translate } from '../shared/i18n/index.js';
+import { journalLine, newJournal, type LogLaunch, type RunJournal } from './runLog.js';
 
 /** Activity lines a snapshot keeps; the oldest are dropped past it. */
 export const WORKFLOW_ACTIVITY_LIMIT = 200;
@@ -53,6 +54,11 @@ export interface WorkflowSupervisorDeps {
 /** What the app knows of a run before the CLI's `run` line says it: its label, and that the app started it. */
 export interface WorkflowStartMeta {
   readonly label?: string;
+  /** Set when an existing run is resumed: the snapshot names it before the CLI's `run` line does. */
+  readonly runId?: string;
+  readonly workflow?: string;
+  /** What the run was started with, for its downloadable log. */
+  readonly launch?: LogLaunch;
 }
 
 /** A run the app supervises that still holds its project: running, or paused on an approval (ADR-0094 section 12). */
@@ -67,11 +73,14 @@ export interface WorkflowLiveRun {
 /** What a standalone start came to: the run, held under the folder the CLI named, or why there is none. */
 export type StandaloneStartAnswer =
   | { readonly ok: true; readonly snapshot: WorkflowSnapshot }
-  | { readonly ok: false; readonly message: string };
+  /** `journal` is what main heard of a start that never named a run, for its downloadable log. */
+  | { readonly ok: false; readonly message: string; readonly journal: RunJournal };
 
 interface Run {
   /** Replaced, never changed in place: the shared reducer is pure. */
   snapshot: WorkflowSnapshot;
+  /** Every line main heard, past the snapshot's cap, and how the child ended. */
+  readonly journal: RunJournal;
   handle: StreamHandle | null;
   stopRequested: boolean;
   /** The line main wrote on stdin before closing it; the end carries it when the CLI did not say one. */
@@ -88,8 +97,8 @@ export function workflowRunKey(projectPath: string): string {
 function emptySnapshot(projectPath: string, meta?: WorkflowStartMeta): WorkflowSnapshot {
   return {
     projectPath,
-    workflow: null,
-    run_id: null,
+    workflow: meta?.workflow ?? null,
+    run_id: meta?.runId ?? null,
     ...(meta?.label !== undefined ? { label: meta.label } : {}),
     origin: 'app',
     state: 'starting',
@@ -102,7 +111,7 @@ function emptySnapshot(projectPath: string, meta?: WorkflowStartMeta): WorkflowS
 }
 
 function newRun(meta?: WorkflowStartMeta, projectPath = ''): Run {
-  return { snapshot: emptySnapshot(projectPath, meta), handle: null, stopRequested: false, stopCause: null, ended: false, seq: 0 };
+  return { snapshot: emptySnapshot(projectPath, meta), journal: newJournal(Date.now(), meta?.launch ?? null), handle: null, stopRequested: false, stopCause: null, ended: false, seq: 0 };
 }
 
 /** Whether a snapshot is a run paused on an approval: it ended `needs-input` and still shows its decision. */
@@ -148,6 +157,15 @@ function describeEnd(end: StreamEnd, t: Translate): string {
       return tail === '' ? t('dialog.workflow.endCode', { code }) : t('dialog.workflow.endCodeTail', { code, tail });
     }
   }
+}
+
+function journalActivity(journal: RunJournal, event: Extract<WorkflowEvent, { event: 'activity' }>): void {
+  journalLine(journal, { at: Date.now(), level: event.level, step: event.step, message: event.message, ...(event.detail !== undefined ? { detail: event.detail } : {}) });
+}
+
+/** The child's exit code and stderr, for the log. */
+export function keepExit(journal: RunJournal, end: StreamEnd): void {
+  journal.exit = end.kind === 'exited' ? { code: end.code, signal: end.signal, stderr: end.stderr } : { code: null, signal: null, stderr: end.detail };
 }
 
 const NOTICE_BODY_KEY: Record<Exclude<WorkflowEndReason, 'stdin-closed'>, 'dialog.workflow.noticeCompleted' | 'dialog.workflow.noticeFailed' | 'dialog.workflow.noticeInput'> = {
@@ -219,6 +237,11 @@ export class WorkflowSupervisor {
     return run === undefined ? null : copySnapshot(run.snapshot);
   }
 
+  /** Everything main heard from this folder's latest run: more lines than the snapshot keeps, with their times. */
+  journal(projectPath: string): RunJournal | null {
+    return this.runs.get(workflowRunKey(projectPath))?.journal ?? null;
+  }
+
   /**
    * Start a run for a folder. One run per folder: a second `start` while one is live is
    * refused, and a finished run's snapshot is replaced.
@@ -236,7 +259,7 @@ export class WorkflowSupervisor {
     this.runs.set(key, run);
     const handlers: WorkflowStreamHandlers = {
       onEvent: (event) => this.apply(run, event),
-      onInvalid: (detail) => this.deps.log?.(`workflow event ignored: ${detail}`),
+      onInvalid: (detail) => this.ignored(run, detail),
       onEnd: (end) => this.finish(run, end),
     };
     let started: StreamHandle | string;
@@ -276,13 +299,18 @@ export class WorkflowSupervisor {
       if (timer !== null) clearTimeout(timer);
       this.unnamed.delete(run);
       run.ended = true;
-      settle({ ok: false, message });
+      run.journal.endedAt = Date.now();
+      journalLine(run.journal, { at: run.journal.endedAt, level: 'error', step: null, message });
+      settle({ ok: false, message, journal: run.journal });
     };
     const handlers: WorkflowStreamHandlers = {
       onEvent: (event) => {
         if (named) return this.apply(run, event);
         // Nothing before the `run` line names a folder, so nothing before it is kept.
-        if (event.event !== 'run') return;
+        if (event.event !== 'run') {
+          if (event.event === 'activity') journalActivity(run.journal, event);
+          return;
+        }
         if (!isRunFolderOf(event, expected.workflow)) {
           run.handle?.stop();
           giveUp(currentMainTranslator()('dialog.workflow.runLineMismatch'));
@@ -303,8 +331,9 @@ export class WorkflowSupervisor {
         this.prune();
         settle({ ok: true, snapshot: copySnapshot(run.snapshot) });
       },
-      onInvalid: (detail) => this.deps.log?.(`workflow event ignored: ${detail}`),
+      onInvalid: (detail) => this.ignored(run, detail),
       onEnd: (end) => {
+        keepExit(run.journal, end);
         if (named) return this.finish(run, end);
         giveUp(describeEnd(end, currentMainTranslator()));
       },
@@ -369,8 +398,16 @@ export class WorkflowSupervisor {
     this.deps.emit({ projectPath: run.snapshot.projectPath, event });
   }
 
+  private ignored(run: Run, detail: string): void {
+    this.deps.log?.(`workflow event ignored: ${detail}`);
+    // The log file's labels are fixed English, whatever the app's language.
+    // eslint-disable-next-line i18n/no-untranslated-text
+    journalLine(run.journal, { at: Date.now(), level: 'warn', step: null, message: `workflow event ignored: ${detail}` });
+  }
+
   private apply(run: Run, event: WorkflowEvent): void {
     if (run.ended) return;
+    if (event.event === 'activity') journalActivity(run.journal, event);
     // A CLI that predates the stop line says nothing about it; what main wrote is what the end then carries.
     const given = event.event === 'end' && event.stop_cause === undefined && run.stopCause !== null ? { ...event, stop_cause: run.stopCause } : event;
     const applied = applyWorkflowEvent(run.snapshot, given, () => ++run.seq);
@@ -380,6 +417,8 @@ export class WorkflowSupervisor {
   }
 
   private finish(run: Run, end: StreamEnd): void {
+    // Before the early return: a run that wrote its own `end` still has an exit code and stderr to keep.
+    keepExit(run.journal, end);
     if (run.ended) return;
     const failedStep = run.snapshot.steps.find((step) => step.status === 'running')?.id ?? null;
     const reason: WorkflowEndReason = run.stopRequested ? 'stdin-closed' : 'failed';
@@ -396,6 +435,7 @@ export class WorkflowSupervisor {
   private conclude(run: Run): void {
     if (run.ended) return;
     run.ended = true;
+    run.journal.endedAt = Date.now();
     const reason = run.snapshot.end?.reason;
     if (reason !== undefined && reason !== 'stdin-closed') {
       const t = currentMainTranslator();

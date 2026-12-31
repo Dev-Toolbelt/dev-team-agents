@@ -57,6 +57,12 @@ export interface ProjectPickerProps {
   /** The project to mark and start on; `null` is All projects, `undefined` marks nothing. */
   readonly currentProjectId?: string | null;
   readonly onPick: (projectId: string) => void;
+  /** The projects to list, in this order, instead of every bound project of the directory. */
+  readonly entries?: readonly ProjectEntry[];
+  /** No paths shown, and the search matches the shown name alone, ignoring case and accents. */
+  readonly namesOnly?: boolean;
+  /** Said when there is no project to list. */
+  readonly emptyText?: string;
   /** Adds the All projects entry. */
   readonly onPickAll?: () => void;
   readonly onNewProject?: () => void;
@@ -135,29 +141,61 @@ export function ProjectPicker({
 
 type Option = { readonly kind: 'all' } | { readonly kind: 'project'; readonly entry: ProjectEntry };
 
-function PickerBody({
+type BodyProps = Omit<ProjectPickerProps, 'trigger' | 'hint' | 'hintSide' | 'side' | 'align' | 'open' | 'onOpenChange' | 'onCloseFocus'> & {
+  close: (then?: () => void) => void;
+};
+
+/** Where the list stands, when it comes from the directory. */
+interface ListState {
+  readonly loading: boolean;
+  readonly failure: string | null;
+  readonly refreshing: boolean;
+  readonly reload: () => void;
+}
+
+const GIVEN: ListState = { loading: false, failure: null, refreshing: false, reload: () => undefined };
+
+/** A list given by the caller needs no directory above it. */
+function PickerBody({ entries, ...props }: BodyProps) {
+  return entries === undefined ? <DirectoryBody {...props} /> : <ListBody {...props} entries={entries} state={GIVEN} />;
+}
+
+function DirectoryBody(props: Omit<BodyProps, 'entries'>) {
+  const { list, reload, refreshing } = useProjectsDirectory();
+  const entries = useProjectEntries();
+  const failure = list.phase === 'done' && !list.result.ok ? list.result.message : null;
+  return <ListBody {...props} entries={entries} state={{ loading: list.phase !== 'done', failure, refreshing, reload }} />;
+}
+
+/** `text` as a name-only search compares it: without case or accents. */
+const folded = (text: string): string => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
+
+function ListBody({
   currentProjectId,
   onPick,
   onPickAll,
   onNewProject,
   onBindProject,
   close,
-}: Omit<ProjectPickerProps, 'trigger' | 'hint' | 'hintSide' | 'side' | 'align' | 'open' | 'onOpenChange' | 'onCloseFocus'> & { close: (then?: () => void) => void }) {
+  entries,
+  namesOnly = false,
+  emptyText,
+  state: { loading, failure, refreshing, reload },
+}: Omit<BodyProps, 'entries'> & { entries: readonly ProjectEntry[]; state: ListState }) {
   const t = useT();
-  const { list, reload, refreshing } = useProjectsDirectory();
-  const entries = useProjectEntries();
   const baseId = useId();
   const listId = `${baseId}-list`;
   const [query, setQuery] = useState('');
   // `null` until the person moves: the start follows the current project, even when the list is late.
   const [moved, setMoved] = useState<number | null>(null);
 
-  const needle = query.trim().toLocaleLowerCase();
+  const fold = namesOnly ? folded : (text: string) => text.toLocaleLowerCase();
+  const needle = fold(query.trim());
   const allLabel = t('nav.allProjects');
   const options: Option[] = [
-    ...(onPickAll !== undefined && allLabel.toLocaleLowerCase().includes(needle) ? [{ kind: 'all' } as const] : []),
+    ...(onPickAll !== undefined && fold(allLabel).includes(needle) ? [{ kind: 'all' } as const] : []),
     ...entries
-      .filter((entry) => entry.name.toLocaleLowerCase().includes(needle) || entry.path.toLocaleLowerCase().includes(needle))
+      .filter((entry) => fold(entry.name).includes(needle) || (!namesOnly && fold(entry.path).includes(needle)))
       .map((entry) => ({ kind: 'project', entry }) as const),
   ];
   const isCurrent = (option: Option) => (option.kind === 'all' ? currentProjectId === null : option.entry.id === currentProjectId);
@@ -189,16 +227,15 @@ function PickerBody({
     }
   }
 
-  const failure = list.phase === 'done' && !list.result.ok ? list.result.message : null;
   const status =
-    list.phase !== 'done'
+    loading
       ? t('nav.picker.loading')
       : failure !== null
         ? null
         : needle !== '' && options.length === 0
           ? t('nav.picker.none')
           : entries.length === 0
-            ? t('nav.picker.empty')
+            ? (emptyText ?? t('nav.picker.empty'))
             : null;
 
   return (
@@ -229,7 +266,7 @@ function PickerBody({
             role="option"
             aria-selected={index === active}
             aria-current={isCurrent(option) ? 'true' : undefined}
-            title={option.kind === 'all' ? undefined : option.entry.path}
+            title={option.kind === 'all' || namesOnly ? undefined : option.entry.path}
             onMouseMove={() => setMoved(index)}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => choose(option)}
@@ -245,7 +282,7 @@ function PickerBody({
             )}
             <span className="min-w-0 flex-1">
               <span className="block truncate">{option.kind === 'all' ? allLabel : option.entry.name}</span>
-              {option.kind === 'project' && option.entry.shared ? (
+              {option.kind === 'project' && option.entry.shared && !namesOnly ? (
                 <span className="block truncate text-xs text-muted-foreground">{option.entry.path}</span>
               ) : null}
             </span>

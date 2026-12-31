@@ -116,6 +116,8 @@ Accepted cost: the answer may quote a client document, and unlike `activity` it 
 record, which is machine-local. Redaction matches the shape of a secret and can miss one. The field
 and the event shapes are unchanged; a message's wording is not part of the contract (ADR-0014).
 
+**Amended 2026-12-30.** A declared artifact that is present but cannot be read (access denied, or held by another program past a short wait) also leaves the step without its result, with a message that says so instead of calling it unwritten.
+
 **Amended 2026-11-29.** The first version composed every line from the kind of tool call alone, so a
 run read as a column of "Ran a shell command" and nobody could tell what a step was doing. A line
 may now carry the short text the agent gave the call: a shell command's description (or the start of
@@ -141,6 +143,8 @@ before the first step that runs, one `step` line per step an earlier run left `d
 status, times and message. A client that rebuilds its view from `run` showed those steps without a
 time; the replay is a line of an existing kind, so a client that knows the stream needs no change. A
 `done` line on resume is a replay, not a new completion, and nothing is written to the record for it.
+
+**Amended 2026-12-30.** Kept `activity`, `substep` and `finding` events carry `at` (epoch seconds), and the `activity` line for a failed shell command carries `exit_code`. Only the number is taken from the tool's output, never its text. Activity lines are kept in the run record up to the per-step cap (ADR-0086 § 4); the sentence above that says they never are no longer holds.
 
 ### 3. The run record is machine-local and resumable
 
@@ -277,6 +281,8 @@ any checkout. A shared file that becomes a link, stops being one or changes its 
 Accepted without a content check, so a change made to them by something else while the bind runs is not
 seen: the generated `.codex/agents/*.toml`, `.codex/skills/devteam-*/SKILL.md` and `.opencode/agents/*.md`,
 and the `devteam:*` commands in `.opencode/opencode.json`.
+
+**Amended 2026-12-30.** The record gains `environment` (`devteam_cli`, `devteam_core`, `os`, `provider_version`), written at every start and resume; it holds no path or user setting.
 
 ### 4. Step 1 is built in and uses no provider
 
@@ -601,6 +607,10 @@ warning, when git tracks anything under it, since it is then the project's own c
 `/.devteam-tmp/` in the managed `.gitignore` block. Working files live for one step: nothing there is
 passed to the next. Before this, the logo kit step left a `.logo-kit-tmp/` of 81 MB in a client
 project.
+
+**Amended 2026-12-30.** The contract also says that a folder outside git is normal and its git steps are skipped, and lists the project-relative paths the engine checks the step at; those win over a script's answer (`interaction-patterns` § Unattended Run). Paths under `.git`, `.claude`, `.codex`, `.opencode` and `.dev-team-agents` are left out of the list.
+
+**Amended 2026-12-30.** On Windows the clearing is retried for up to 3.5 seconds, the containment check repeated each time, and the warning names the first path left and why.
 
 ## Consequences
 

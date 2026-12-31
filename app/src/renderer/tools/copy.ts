@@ -66,7 +66,6 @@ export function buildToolsCopy(t: Translate) {
         counter: (count: number, max: number) => k('intake.clarify.counter', { count, max }),
         answerMarker: k('intake.clarify.answerMarker'),
         checkAgain: k('intake.clarify.checkAgain'),
-        runWithoutChecking: k('intake.clarify.runWithoutChecking'),
         runAnyway: k('intake.clarify.runAnyway'),
         cancel: k('intake.clarify.cancel'),
         capReached: (cap: number) => k('intake.clarify.capReached', { cap }),
