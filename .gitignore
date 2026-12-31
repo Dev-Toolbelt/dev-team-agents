@@ -37,10 +37,18 @@ infra/.temp/
 # The links `devteam sync` makes under .claude/skills/ in this repository's vendored bind.
 # Vendored mode expects them committed, but this repository does not track them (the Windows
 # installer build refuses a tree with symlinks), so they are ignored here by one rule instead
-# of a hand-kept list. The two contributor skills below are real directories and stay tracked.
+# of a hand-kept list. The contributor skills below are real directories and stay tracked.
 # Outside the managed block, which sync rewrites.
 /.claude/skills/*
 !/.claude/skills/agent-creator
 !/.claude/skills/repo-release-prep
+!/.claude/skills/design-reference
 # The opencode skills link of the same bind, ignored for the same reason.
 /.opencode/skills/dev-team-agents
+
+# Reference library: third-party thumbnails and raw collected data stay local
+skills/design/visual-reference-library/**/miniaturas/
+skills/design/visual-reference-library/_coleta/
+# The library's former folder, so files left there on a contributor's machine stay ignored.
+acervo-referencias/**/miniaturas/
+acervo-referencias/_coleta/

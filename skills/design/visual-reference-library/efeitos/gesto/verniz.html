@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verniz</title>
+<script type="application/json" id="ficha">
+{
+  "id": "verniz",
+  "nome": "Verniz",
+  "familia": "gesto",
+  "segmentos": ["oficinas de pintura", "estética automotiva", "revendas de veículos"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "ponteiro, toque",
+  "resumo": "Um reflexo corre pela pintura e segue o ponteiro, como a luz da oficina na lataria.",
+  "objetivo": ["mostrar brilho e acabamento", "dar resposta ao gesto"],
+  "quando_usar": "Em uma peça de destaque ou no botão principal da página.",
+  "quando_evitar": "Em todos os botões ou sobre fotos que já têm reflexos.",
+  "parametros": {
+    "rapidez": "quanto o reflexo acompanha o ponteiro, 5 a 14",
+    "repouso": "posição do reflexo parado, 0 a 1",
+    "--largura": "largura do desenho, usada para mover a luz"
+  },
+  "acessibilidade": "O reflexo é decorativo; toque e foco do teclado fazem uma passada completa.",
+  "custo": "baixo",
+  "custo_motivo": "Um laço curto que para assim que a luz chega ao lugar.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a luz não sai da pintura, o texto do botão continua legível e nada roda com o ponteiro parado."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.verniz-cena,.verniz-cena *{box-sizing:border-box}
+.verniz-cena{background:#d9d6cd;color:#22242a}
+.verniz-cena:has([value=noite]:checked){--pintura:#1d4478}
+.verniz-cena:has([value=mata]:checked){--pintura:#1f5f45}
+.verniz-cena:has([value=creme]:checked){--pintura:#c9b27c}
+.verniz-carro{display:block;width:100%;height:auto;touch-action:pan-y}
+.verniz-pintura{fill:var(--pintura,#a81c22);transition:fill .3s}
+.verniz-luz{transform:translateX(calc(var(--luz,.32)*var(--largura,880px)));pointer-events:none}
+.verniz-painel{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px 28px;padding:20px 26px 24px;background:#f4f2ec}
+.verniz-painel fieldset{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;border:0}
+.verniz-painel legend{margin-bottom:6px;padding:0;font-weight:700}
+.verniz-painel label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+.verniz-painel input{width:20px;height:20px;margin:0;accent-color:#22242a}
+.verniz-painel i{width:26px;height:14px;border:1px solid #22242a55;background:var(--cor)}
+.verniz-botao{position:relative;isolation:isolate;overflow:hidden;display:inline-block;padding:15px 30px;background:linear-gradient(#a51b21,#861318);color:#fff;font-weight:700;text-decoration:none;border-radius:3px;touch-action:manipulation}
+.verniz-botao:focus-visible{outline:3px solid #22242a;outline-offset:3px}
+.verniz-botao::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(105deg,#0000 32%,#fff2 40%,#ffffff42 49%,#ffffff42 52%,#0000 53%,#0000 56%,#fff3 57%,#0000 61%);transform:translateX(calc((var(--luz,.32) - .5)*100%))}
+@media (max-width:480px){.verniz-painel{padding:18px 16px 20px}.verniz-botao{width:100%;text-align:center}}
+@media (prefers-reduced-motion:reduce){.verniz-pintura{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Verniz</h1><p>Um reflexo corre pela pintura e segue o ponteiro, como a luz da oficina na lataria.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="verniz-cena">
+  <svg class="verniz-carro" data-teste viewBox="0 0 880 440" role="img" aria-label="Carro clássico visto de frente, com o capô polido">
+    <defs>
+      <clipPath id="verniz-lata"><path d="M262 172Q276 62 340 50H540Q604 62 618 172L660 182Q716 194 734 236L752 262Q764 300 750 352L742 366H138L130 352Q116 300 128 262L146 236Q164 194 220 182Z"/></clipPath>
+      <linearGradient id="verniz-faixa"><stop offset=".08" stop-color="#fff" stop-opacity="0"/><stop offset=".4" stop-color="#fff" stop-opacity=".5"/><stop offset=".56" stop-color="#fff" stop-opacity=".62"/><stop offset=".58" stop-color="#fff" stop-opacity="0"/><stop offset=".66" stop-color="#fff" stop-opacity="0"/><stop offset=".67" stop-color="#fff" stop-opacity=".42"/><stop offset=".74" stop-color="#fff" stop-opacity=".1"/><stop offset=".76" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="verniz-volume" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+    </defs>
+    <path fill="#c3c0b5" d="M0 0h880v330H0z"/><path fill="#b1ada1" d="M0 60h880v4H0zM0 128h880v4H0zM0 196h880v4H0zM0 264h880v4H0z"/>
+    <path fill="#8d897e" d="M0 330h880v110H0z"/><ellipse cx="440" cy="408" rx="350" ry="20" fill="#5c594f"/>
+    <path fill="#1c1d20" d="M150 330h92v66q0 14-14 14h-64q-14 0-14-14zM638 330h92v66q0 14-14 14h-64q-14 0-14-14z"/>
+    <g clip-path="url(#verniz-lata)">
+      <path class="verniz-pintura" d="M100 30h680v350H100z"/><path fill="url(#verniz-volume)" d="M100 40h680v330H100z"/>
+      <path fill="none" stroke="#000" stroke-opacity=".38" stroke-width="3" d="M262 172Q440 148 618 172M236 186Q252 236 272 272Q440 246 608 272Q628 236 644 186"/>
+      <path fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2" d="M264 176Q440 152 616 176M330 176Q340 220 346 256M550 176Q540 220 534 256"/>
+      <g class="verniz-luz"><path fill="url(#verniz-faixa)" transform="skewX(-14)" d="M-90 30h300v350h-300z"/></g>
+    </g>
+    <path fill="#1f2a33" d="M286 160Q298 82 350 72H530Q582 82 594 160Q440 142 286 160z"/><path fill="#fff" fill-opacity=".16" d="M330 153 372 72h52l-36 74zM408 145l34-73h16l-34 72z"/>
+    <path fill="none" stroke="#111" stroke-width="4" d="M352 146 430 128M528 146 450 128"/>
+    <path class="verniz-pintura" d="M204 128h42q8 0 8 10v18l-34 4q-24 0-24-18 0-14 8-14zM676 128h-42q-8 0-8 10v18l34 4q24 0 24-18 0-14-8-14z"/>
+    <path fill="#15171a" d="M290 284Q440 264 590 284L578 330H302z"/><path fill="none" stroke="#c8ccd0" stroke-width="4" d="M290 284Q440 264 590 284L578 330H302zM298 300Q440 282 582 300M301 315H579"/>
+    <g stroke="#c8ccd0" stroke-width="6"><circle cx="212" cy="276" r="37" fill="#f3f1e4"/><circle cx="668" cy="276" r="37" fill="#f3f1e4"/></g>
+    <path fill="none" stroke="#b9b7a6" stroke-width="2" d="M212 246v60M196 250v52M228 250v52M668 246v60M652 250v52M684 250v52"/>
+    <path fill="#e98a1e" d="M262 306h22v14h-22zM596 306h22v14h-22z"/>
+    <path fill="#d5d8da" d="M120 340h640q8 0 8 12t-8 14H120q-8 0-8-14t8-12z"/><path fill="#8b9094" d="M116 356h648q-1 10-6 10H122q-5 0-6-10z"/>
+    <path fill="#fff" stroke="#33363a" stroke-width="2" d="M384 336h112v34H384z"/><text x="440" y="360" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" font-weight="700" fill="#22242a">EXEMPLO</text>
+  </svg>
+  <div class="verniz-painel">
+    <fieldset><legend>Cor da pintura</legend>
+      <label><input type="radio" name="verniz-cor" value="rubi" checked><i style="--cor:#a81c22"></i>Rubi</label>
+      <label><input type="radio" name="verniz-cor" value="noite"><i style="--cor:#1d4478"></i>Noite</label>
+      <label><input type="radio" name="verniz-cor" value="mata"><i style="--cor:#1f5f45"></i>Mata</label>
+      <label><input type="radio" name="verniz-cor" value="creme"><i style="--cor:#c9b27c"></i>Creme</label>
+    </fieldset>
+    <a class="verniz-botao" id="verniz-orcamento" href="#verniz-orcamento">Pedir orçamento</a>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function envernizar(peca, { rapidez = 9, repouso = 0.32 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Object.assign(() => {}, { passar() {} });
+  const DURACAO = 1.1, FORA = 1.35, VOLTA = 1.7;
+  let luz = repouso, alvo = repouso, passada = null, id = 0, anterior = 0;
+  const mover = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    id = 0;
+    if (passada) {
+      passada.t = Math.min(1, passada.t + dt / DURACAO);
+      const suave = passada.t * passada.t * (3 - 2 * passada.t);
+      luz = passada.inicio + passada.percurso * suave;
+      if (luz > FORA) luz -= VOLTA; /* Sai pela direita e volta pela esquerda, fora da peça. */
+      if (passada.t === 1) passada = null;
+    } else {
+      luz += (alvo - luz) * (1 - Math.exp(-rapidez * dt));
+      if (Math.abs(alvo - luz) < 0.001) luz = alvo;
+    }
+    peca.style.setProperty('--luz', luz.toFixed(4));
+    if (passada || luz !== alvo) id = requestAnimationFrame(mover);
+  };
+  const acordar = () => {
+    if (id) return;
+    anterior = performance.now();
+    id = requestAnimationFrame(mover);
+  };
+  const passar = () => {
+    if (passada) return;
+    alvo = repouso;
+    passada = { t: 0, inicio: luz, percurso: VOLTA + repouso - luz };
+    acordar();
+  };
+  const seguir = (e) => {
+    if (e.pointerType === 'touch') return;
+    const caixa = peca.getBoundingClientRect();
+    passada = null;
+    alvo = (e.clientX - caixa.left) / caixa.width;
+    acordar();
+  };
+  const soltar = (e) => { if (e.pointerType !== 'touch') { alvo = repouso; acordar(); } };
+  const tocar = (e) => { if (e.pointerType === 'touch') passar(); };
+  const focar = () => { if (peca.matches(':focus-visible')) passar(); };
+  const ouvintes = { pointermove: seguir, pointerleave: soltar, pointerdown: tocar };
+  /* Ouvir foco em um SVG o tornaria focável no Chrome. */
+  if (peca instanceof HTMLElement) ouvintes.focus = focar;
+  for (const [tipo, f] of Object.entries(ouvintes)) peca.addEventListener(tipo, f);
+  const parar = () => {
+    for (const [tipo, f] of Object.entries(ouvintes)) peca.removeEventListener(tipo, f);
+    cancelAnimationFrame(id);
+    peca.style.removeProperty('--luz');
+  };
+  return Object.assign(parar, { passar });
+}
+</script>
+<script id="uso">
+{
+  const carro = envernizar(document.querySelector('.verniz-carro'));
+  const botao = envernizar(document.querySelector('.verniz-botao'));
+  const cores = document.querySelector('.verniz-painel fieldset');
+  cores.addEventListener('change', carro.passar);
+  window.parar = () => {
+    carro();
+    botao();
+    cores.removeEventListener('change', carro.passar);
+  };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gotas no vidro</title>
+<script type="application/json" id="ficha">
+{
+  "id": "vidro",
+  "nome": "Gotas no vidro",
+  "familia": "ambiente",
+  "segmentos": ["climatização", "carros", "vidraçarias"],
+  "tecnologia": "JavaScript",
+  "gatilho": "contínuo",
+  "resumo": "Gotas crescem, se juntam e escorrem, abrindo caminhos limpos no vidro embaçado.",
+  "objetivo": ["criar o conforto de quem está do lado de dentro", "mostrar o problema que o serviço resolve"],
+  "quando_usar": "Na abertura de páginas de ar-condicionado, desembaçador, vidros ou carros.",
+  "quando_evitar": "Com textos direto sobre o vidro ou em páginas já pesadas.",
+  "parametros": {
+    "limite": "máximo de gotas, 60 a 180; padrão 130",
+    "chuva": "gotas novas por segundo, 4 a 20; padrão 11"
+  },
+  "acessibilidade": "Cena decorativa escondida do leitor de tela; o texto fica em placa opaca. Há botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "alto",
+  "custo_motivo": "Junta três desenhos do tamanho da cena por quadro, com até 130 gotas.",
+  "compatibilidade": "Navegadores atuais; o desfoque não usa filtros, então funciona igual no Safari.",
+  "aceite": "gotas grandes escorrem e deixam rastro que volta a embaçar, sem acumular gotas sem fim."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.vidro,.vidro *{box-sizing:border-box}
+.vidro [hidden]{display:none!important}
+.vidro{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;min-height:540px;padding:clamp(16px,4vw,38px);background:linear-gradient(#7f8fa3,#b9a9a3 60%,#6d6a72);color:#1d2836;font:17px/1.5 "Trebuchet MS","Segoe UI",sans-serif}
+.vidro canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.vidro-placa{max-width:390px;padding:22px 24px 24px;background:#f5efe6;border-left:7px solid #c8562c}
+.vidro h2{margin:0;font-size:clamp(1.6rem,5vw,2.2rem);line-height:1.12}
+.vidro p{margin:10px 0 0}
+.vidro button{position:absolute;right:16px;top:16px;min-height:44px;padding:0 16px;border:0;background:#1d2836;color:#fff;font:inherit;font-size:.92rem;cursor:pointer}
+.vidro button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Gotas no vidro</h1><p>Gotas crescem, se juntam e escorrem, abrindo caminhos limpos no vidro embaçado.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="vidro" aria-labelledby="vidro-titulo" data-teste>
+  <canvas aria-hidden="true"></canvas>
+  <div class="vidro-placa">
+    <h2 id="vidro-titulo">Lá fora chove. Aqui, 23 graus.</h2>
+    <p>Revisão do ar-condicionado antes do frio, com hora marcada.</p>
+  </div>
+  <button type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function molharVidro(raiz, { limite = 130, chuva = 11 } = {}) {
+  const botao = raiz.querySelector('button');
+  let ctx, w = 0, h = 0, gotas = [], espera = 0, secagem = 0, semente = 11;
+  let cidade, embacado, rastro, janela;
+  const sorte = (a = 0, b = 1) => { semente = (semente * 16807) % 2147483647; return a + (b - a) * (semente / 2147483647); };
+  const folha = (l, a) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(l)); c.height = Math.max(1, Math.round(a)); return c; };
+
+  const pintarCidade = () => {
+    const tela = folha(w, h), c = tela.getContext('2d');
+    const ceu = c.createLinearGradient(0, 0, 0, h);
+    ceu.addColorStop(0, '#4d617c'); ceu.addColorStop(0.45, '#a08f98'); ceu.addColorStop(0.68, '#e2a27a'); ceu.addColorStop(1, '#5a4d56');
+    c.fillStyle = ceu;
+    c.fillRect(0, 0, w, h);
+    [['#77788c', 0.34, 0.5], ['#4f566d', 0.46, 0.65], ['#2b3448', 0.6, 0.8]].forEach(([cor, alto, baixo], fila) => {
+      for (let x = -20; x < w;) {
+        const l = sorte(38, 92), topo = h * sorte(alto, baixo);
+        c.fillStyle = cor;
+        c.fillRect(x, topo, l + 1, h);
+        if (fila) for (let y = topo + 12; y < h * 0.88; y += 17) for (let k = x + 8; k < x + l - 10; k += 15) if (sorte() < 0.34) {
+          c.fillStyle = sorte() < 0.8 ? '#ffd58a' : '#cfe6f2';
+          c.fillRect(k, y, 8, 9);
+        }
+        x += l + sorte(0, 14);
+      }
+    });
+    /* Faróis e postes viram discos de luz quando desfocados. */
+    for (let i = 0; i < 26; i++) {
+      c.globalAlpha = sorte(0.45, 0.9);
+      c.fillStyle = ['#ffcf73', '#ff8a5c', '#f5f0dd', '#e2513a', '#8fd0c4'][Math.floor(sorte(0, 5))];
+      c.beginPath();
+      c.arc(sorte(0, w), h * sorte(0.76, 0.96), sorte(5, 13), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    return tela;
+  };
+  /* Reduzir em etapas e ampliar de volta desfoca sem usar filtro. */
+  const desfocar = (origem, fator) => {
+    let atual = origem;
+    for (let f = 2; f <= fator; f *= 2) {
+      const menor = folha(w / f, h / f);
+      menor.getContext('2d').drawImage(atual, 0, 0, menor.width, menor.height);
+      atual = menor;
+    }
+    const final = folha(w, h), c = final.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(atual, 0, 0, w, h);
+    return final;
+  };
+
+  const novaGota = (x, y, r) => ({ x, y, r, v: 0, cresce: sorte(0.15, 0.7), peso: sorte(8, 13.5), proxima: sorte(14, 40), torta: sorte(0.92, 1.12), fase: sorte(0, 6) });
+  const passar = (dt) => {
+    espera += dt * chuva;
+    while (espera > 1) {
+      espera--;
+      if (gotas.length < limite) gotas.push(novaGota(sorte(0, w), sorte(-10, h * 0.95), sorte(1.4, 3.8)));
+    }
+    const marca = rastro.getContext('2d');
+    const filhas = [];
+    for (const g of gotas) {
+      if (g.r < g.peso && !g.v) { g.r += g.cresce * dt; continue; }
+      /* Escorre aos trancos, como água que segura e solta. */
+      const alvo = g.r * (6 + 7 * Math.max(0, Math.sin(g.y * 0.045 + g.fase)));
+      g.v += (alvo - g.v) * Math.min(1, dt * 4);
+      const antes = [g.x, g.y];
+      g.y += g.v * dt;
+      g.x += Math.sin(g.y * 0.03 + g.fase) * g.v * 0.1 * dt;
+      marca.lineCap = 'round';
+      marca.lineWidth = g.r * 1.25;
+      marca.beginPath(); marca.moveTo(...antes); marca.lineTo(g.x, g.y); marca.stroke();
+      g.proxima -= g.y - antes[1];
+      if (g.proxima < 0) {
+        const r = sorte(1.1, 2.6);
+        g.proxima = sorte(14, 46);
+        filhas.push(novaGota(g.x + sorte(-1.5, 1.5), g.y - g.r * 1.7, r));
+        g.r = Math.max(4.5, g.r - r * 0.09);
+      }
+    }
+    for (const g of gotas) {
+      if (!g.r) continue;
+      for (const o of gotas) {
+        if (o === g || !o.r || o.r > g.r) continue;
+        const dx = o.x - g.x, dy = o.y - g.y, soma = (g.r + o.r) * 0.86;
+        if (dx * dx + dy * dy > soma * soma) continue;
+        g.x += dx * ((o.r * o.r) / (g.r * g.r + o.r * o.r));
+        g.r = Math.min(17, Math.cbrt(g.r ** 3 + o.r ** 3));
+        o.r = 0;
+      }
+    }
+    gotas = gotas.concat(filhas).filter((g) => g.r && g.y - g.r * 2 < h);
+    secagem += dt;
+    if (secagem > 0.4) {
+      secagem = 0;
+      marca.globalCompositeOperation = 'destination-out';
+      marca.fillStyle = 'rgb(0 0 0/.15)';
+      marca.fillRect(0, 0, w, h);
+      marca.globalCompositeOperation = 'source-over';
+    }
+  };
+
+  const desenharGota = (g) => {
+    const { x, y, r } = g, alta = r * g.torta + Math.min(r * 0.7, g.v * 0.05);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, alta, 0, 0, Math.PI * 2);
+    if (r < 3) {
+      ctx.fillStyle = 'rgb(238 240 240/.6)';
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    ctx.clip();
+    /* Dentro da gota, a cidade aparece menor e de cabeça para baixo. */
+    const l = r * 9, sx = Math.min(Math.max(0, x - l), Math.max(0, w - 2 * l)), sy = Math.min(Math.max(0, y - l), Math.max(0, h - 2 * l));
+    ctx.translate(x, y);
+    ctx.scale(1, -1);
+    ctx.drawImage(cidade, sx, sy, Math.min(2 * l, w), Math.min(2 * l, h), -r, -alta, 2 * r, 2 * alta);
+    ctx.scale(1, -1);
+    ctx.strokeStyle = 'rgb(20 28 44/.5)';
+    ctx.lineWidth = r * 0.34;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, alta, 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+    ctx.fillStyle = 'rgb(255 255 255/.85)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.32, -alta * 0.38, r * 0.17, r * 0.24, 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgb(255 255 255/.28)';
+    ctx.beginPath();
+    ctx.ellipse(r * 0.1, alta * 0.62, r * 0.5, r * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  const desenhar = () => {
+    ctx.drawImage(embacado, 0, 0, w, h);
+    const j = janela.getContext('2d');
+    j.globalCompositeOperation = 'copy';
+    j.drawImage(rastro, 0, 0);
+    j.globalCompositeOperation = 'source-in';
+    j.drawImage(cidade, 0, 0, janela.width, janela.height);
+    ctx.drawImage(janela, 0, 0, w, h);
+    gotas.forEach(desenharGota);
+  };
+  const montar = () => {
+    semente = 11;
+    const nitida = pintarCidade();
+    cidade = desfocar(nitida, 4);
+    embacado = desfocar(nitida, 16);
+    const c = embacado.getContext('2d');
+    c.fillStyle = 'rgb(214 222 228/.3)';
+    c.fillRect(0, 0, w, h);
+    /* Metade do tamanho: custa menos e deixa a borda do rastro macia. */
+    rastro = folha(w / 2, h / 2);
+    rastro.getContext('2d').scale(0.5, 0.5);
+    janela = folha(w / 2, h / 2);
+    gotas = Array.from({ length: Math.round(limite * 0.8) }, () => novaGota(sorte(0, w), sorte(0, h), sorte(1.5, 9)));
+    for (let i = 0; i < 240; i++) passar(1 / 30); /* A cena já nasce molhada. */
+  };
+
+  const pararTela = prepararTela(raiz.querySelector('canvas'), (c, largura, altura) => {
+    ctx = c; w = largura; h = altura;
+    montar();
+    desenhar();
+  });
+  botao.hidden = false;
+  const pararCiclo = criarCiclo(raiz, (dt) => { if (dt) passar(dt); desenhar(); }, botao);
+  return () => {
+    pararCiclo();
+    pararTela();
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+window.parar = molharVidro(document.querySelector('.vidro'));
+</script>
+</body>
+</html>

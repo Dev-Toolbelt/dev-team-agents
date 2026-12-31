@@ -13,23 +13,33 @@
     },
     "break-ui": {
       "repo": "emilkowalski/skills",
-      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "commit": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "path": "skills/break-ui",
       "license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "sha256": "7048b2a633703cc05c0253c5c42c30b8e7aeb14d04157a63b3f581ade546788c"
+      "sha256": "1158c2b89e9fbbb78b0df049e07d45a3dd746f84bb8e6d743816e733bcffd3aa"
+    },
+    "choreograph": {
+      "repo": "emilkowalski/skills",
+      "commit": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
+      "path": "skills/choreograph",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "e069be1be589b66f283d74d8d58b3c92c825d983d287ccd6ab74044df781973d"
     },
     "emil-design-eng": {
       "repo": "emilkowalski/skills",
-      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "commit": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "path": "skills/emil-design-eng",
       "license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "sha256": "0942487031dd628f0297cb8963bd3eb55b2132461c2c8edb5c567e83d1454b02"
+      "sha256": "b67a084c028d1ff6dc763ef0d6f6526b9c0690408f3e69fda44457fe641fce6b"
     },
     "impeccable": {
       "repo": "pbakaus/impeccable",
@@ -45,15 +55,25 @@
       ],
       "sha256": "ee49fd5455606f49f2f162277e904da6e0eec2b661c674ed2fa0c9358badbfe7"
     },
+    "improve-animations": {
+      "repo": "emilkowalski/skills",
+      "commit": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
+      "path": "skills/improve-animations",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "6e678c1922198f905c3fc4d0bba6c51ee18aeea4a78ab7f03a67d72b31f8cb78"
+    },
     "mobile-native": {
       "repo": "emilkowalski/skills",
-      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "commit": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "path": "skills/mobile-native",
       "license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "sha256": "4e180ba772081ba4b00d65ac3aa50f8cf5c3e6732e6b765f9b65ebe8c2e04d94"
+      "sha256": "3c86a90b60925af3716a2a40b3cd2a37965f77cd4546d92787ad73f191b0375c"
     },
     "modern-web-guidance": {
       "repo": "GoogleChrome/modern-web-guidance",

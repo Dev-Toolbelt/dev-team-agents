@@ -97,6 +97,22 @@ Tests, linters, and static analysis are independent of each other — none depen
 **Verified line.** `Verified:` separates what was handed over from what ran in this pass (`review-result` § Clean Verdict Evidence).
 
 **Commit.** `/devteam:commit` does not reuse the table: the staged content can differ from the hashed tree.
+
+---
+
+## Proof of Behavior
+
+Before reporting a change as working, show that it works. A project with `TESTS_REQUIRED=no` skips writing tests, never this check.
+
+- **Each scenario in `**Covers**:`, each acceptance criterion and each fixed bug has a check that ran on the finished code.** The check is a test that asserts it, or the real thing used the way a user or caller would use it: the request sent, the command run, the screen operated, the stored value read back. Compiling, lint and reading the code are not proof.
+- **A bug is reproduced before the fix**, and the same steps are repeated after it. When it cannot be reproduced, say what was tried and which evidence points to the cause.
+- **Report one line per item**, or one line for several that the same check covers: `Proof: <S<n>, criterion or bug> → <check> → <what was observed>`. The economy closing line never cuts these lines.
+- **What could not be run is `not verified`, with the reason and how to check it.** It is never reported as passed.
+- Never write a secret, a token, a session value or a real person's data in a proof line or a report. Name what was checked and replace the value with `[redacted]`. Drop credentials and query values from addresses.
+- Use a local or test environment and test data, never production. Reuse a run that already covers the item; do not run it twice for the report.
+
+A proof line is the implementer's claim. `qa-specialist` runs its own check.
+
 ---
 
 ## Coverage Runs

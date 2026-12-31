@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curvas de nível</title>
+<script type="application/json" id="ficha">
+{
+  "id": "curvas-de-nivel",
+  "nome": "Curvas de nível",
+  "familia": "ambiente",
+  "segmentos": ["topografia", "arquitetura", "engenharia"],
+  "tecnologia": "JavaScript",
+  "gatilho": "contínuo",
+  "resumo": "As linhas de altitude de um terreno mudam devagar, com as cotas escritas sobre elas.",
+  "objetivo": ["mostrar domínio técnico do terreno", "dar textura de mapa à página"],
+  "quando_usar": "Na abertura de sites de topografia, arquitetura ou turismo de montanha.",
+  "quando_evitar": "Junto de um mapa verdadeiro: a pessoa pode confundir o desenho com dado real.",
+  "parametros": {
+    "intervalo": "diferença de altitude entre linhas em metros, 5 a 20; padrão 10",
+    "malha": "lado de cada célula em px, 6 a 14; padrão 9"
+  },
+  "acessibilidade": "Terreno fictício e decorativo, escondido do leitor de tela. Há botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "médio",
+  "custo_motivo": "Refaz as linhas 20 vezes por segundo; a malha limita o cálculo.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "as linhas nunca se cruzam nem se quebram e as cotas acompanham as linhas mestras."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.curvas,.curvas *{box-sizing:border-box}
+.curvas [hidden]{display:none!important}
+.curvas{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;min-height:520px;padding:clamp(14px,3vw,26px);background:#f3efdf;color:#33261a;font:16px/1.5 "Lucida Sans Unicode","Lucida Grande",Verdana,sans-serif}
+.curvas canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.curvas-legenda{width:min(400px,100%);background:#f3efdf;border:2px solid #33261a;outline:1px solid #33261a;outline-offset:3px}
+.curvas h2{margin:0;padding:16px 18px 12px;font:italic 400 clamp(1.5rem,4.6vw,2rem)/1.15 Georgia,serif}
+.curvas-legenda p{margin:0;padding:0 18px 16px}
+.curvas dl{display:grid;grid-template-columns:repeat(3,1fr);margin:0;border-top:1px solid #33261a}
+.curvas dl div{padding:8px 10px}
+.curvas dl div+div{border-left:1px solid #33261a}
+.curvas dt{font-size:.75rem;color:#6a5138}
+.curvas dd{margin:0;font-size:.92rem}
+.curvas button{position:absolute;left:clamp(14px,3vw,26px);top:clamp(14px,3vw,26px);min-height:44px;padding:0 14px;border:1px solid #33261a;background:#f3efdf;color:inherit;font:inherit;font-size:.88rem;cursor:pointer}
+.curvas button:focus-visible{outline:3px solid #14506b;outline-offset:3px}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Curvas de nível</h1><p>As linhas de altitude de um terreno mudam devagar, com as cotas escritas sobre elas.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="curvas" aria-labelledby="curvas-titulo" data-teste>
+  <canvas aria-hidden="true"></canvas>
+  <button type="button" hidden>Pausar movimento</button>
+  <div class="curvas-legenda">
+    <h2 id="curvas-titulo">Antes da obra, o terreno</h2>
+    <p>Medimos cada metro para o projeto nascer no lugar certo.</p>
+    <dl><div><dt>Folha</dt><dd>Exemplo</dd></div><div><dt>Escala</dt><dd>1:2.000</dd></div><div><dt>Intervalo</dt><dd>10 m</dd></div></dl>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function levantarCurvas(raiz, { intervalo = 10, malha = 9 } = {}) {
+  const botao = raiz.querySelector('button');
+  const base = 620, relevo = 230, mestra = intervalo * 5;
+  let ctx, w = 0, h = 0, colunas = 0, linhas = 0, alturas = null, hora = 0, folga = 0, cotas = new Map(), tampas = [];
+
+  const acaso = (x, y, z = 0) => {
+    let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483629)) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const suave = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const misto = (a, b, t) => a + (b - a) * t;
+  /* Cada nó da grade tem uma ladeira sorteada que gira com o tempo; misturá-las dá morros sem quinas. */
+  const ruido = (x, y, z) => {
+    const X = Math.floor(x), Y = Math.floor(y), fx = x - X, fy = y - Y, u = suave(fx), v = suave(fy);
+    const ladeira = (i, j) => {
+      const giro = (acaso(X + i, Y + j) + z * (acaso(X + i, Y + j, 5) - 0.5)) * Math.PI * 2;
+      return Math.cos(giro) * (fx - i) + Math.sin(giro) * (fy - j);
+    };
+    return 0.5 + 0.8 * misto(misto(ladeira(0, 0), ladeira(1, 0), u), misto(ladeira(0, 1), ladeira(1, 1), u), v);
+  };
+  const altitude = (x, y) => {
+    const a = x / 230 + 3, b = y / 230 + 8, z = hora * 0.05;
+    return base + relevo * (ruido(a, b, z) * 0.78 + ruido(a * 2.1 + 9, b * 2.1, z * 1.3 + 4) * 0.22);
+  };
+
+  /* Quadrados marchantes: em cada célula, liga os lados que a cota atravessa. */
+  const LADOS = [[], [[3, 2]], [[2, 1]], [[3, 1]], [[0, 1]], [[0, 3], [2, 1]], [[0, 2]], [[0, 3]], [[0, 3]], [[0, 2]], [[0, 1], [3, 2]], [[0, 1]], [[3, 1]], [[2, 1]], [[3, 2]], []];
+  const tracar = (nivel) => {
+    const segmentos = [];
+    for (let j = 0; j < linhas - 1; j++) for (let i = 0; i < colunas - 1; i++) {
+      const n = j * colunas + i, a = alturas[n], b = alturas[n + 1], c = alturas[n + colunas + 1], d = alturas[n + colunas];
+      const caso = (a > nivel ? 8 : 0) | (b > nivel ? 4 : 0) | (c > nivel ? 2 : 0) | (d > nivel ? 1 : 0);
+      if (!caso || caso === 15) continue;
+      const x = i * malha, y = j * malha, f = (p, q) => ((nivel - p) / (q - p)) * malha;
+      const ponto = (lado) => (lado === 0 ? [x + f(a, b), y] : lado === 1 ? [x + malha, y + f(b, c)] : lado === 2 ? [x + f(d, c), y + malha] : [x, y + f(a, d)]);
+      for (const [p, q] of LADOS[caso]) segmentos.push([...ponto(p), ...ponto(q)]);
+    }
+    return segmentos;
+  };
+  const riscar = (segmentos) => {
+    ctx.beginPath();
+    for (const [a, b, c, d] of segmentos) { ctx.moveTo(a, b); ctx.lineTo(c, d); }
+    ctx.stroke();
+  };
+  /* Cada cota segue o ponto mais próximo da sua linha; se a linha foge, ela some e renasce em outro lugar. */
+  const posicionar = (nivel, segmentos, dt) => {
+    const cota = cotas.get(nivel) ?? { x: w * (0.18 + ((nivel / mestra) * 0.31) % 0.7), y: h * 0.32, alfa: 0, angulo: null };
+    cotas.set(nivel, cota);
+    let melhor = null, menor = Infinity;
+    for (const s of segmentos) {
+      const x = (s[0] + s[2]) / 2, y = (s[1] + s[3]) / 2;
+      if (x < 34 || x > w - 34 || y < 16 || y > h - 16) continue;
+      if (tampas.some((t) => x > t.x - 26 && x < t.x + t.l + 26 && y > t.y - 26 && y < t.y + t.a + 26)) continue;
+      const d = Math.hypot(x - cota.x, y - cota.y);
+      if (d < menor) { menor = d; melhor = { x, y, s }; }
+    }
+    const perto = melhor && (menor < 16 || cota.alfa === 0);
+    if (perto) {
+      const novo = cota.alfa === 0;
+      cota.x = novo ? melhor.x : misto(cota.x, melhor.x, 0.25);
+      cota.y = novo ? melhor.y : misto(cota.y, melhor.y, 0.25);
+      let angulo = Math.atan2(melhor.s[3] - melhor.s[1], melhor.s[2] - melhor.s[0]);
+      if (angulo > Math.PI / 2) angulo -= Math.PI;
+      if (angulo < -Math.PI / 2) angulo += Math.PI;
+      const giro = Math.atan2(Math.sin(2 * (angulo - cota.angulo)), Math.cos(2 * (angulo - cota.angulo))) / 2;
+      cota.angulo = novo || cota.angulo === null ? angulo : cota.angulo + giro * 0.15;
+    }
+    cota.alfa = dt ? Math.min(1, Math.max(0, cota.alfa + (perto ? 1.5 : -2.5) * dt)) : perto ? 1 : 0;
+    if (!segmentos.length) cotas.delete(nivel);
+    return cota;
+  };
+
+  const desenhar = (dt = 0) => {
+    for (let j = 0; j < linhas; j++) for (let i = 0; i < colunas; i++) alturas[j * colunas + i] = altitude(i * malha, j * malha);
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+    const rotulos = [];
+    for (let nivel = Math.ceil(base / intervalo) * intervalo; nivel <= base + relevo; nivel += intervalo) {
+      const ehMestra = nivel % mestra === 0, segmentos = tracar(nivel);
+      ctx.strokeStyle = ehMestra ? '#98592a' : '#cda679';
+      ctx.lineWidth = ehMestra ? 2 : 1;
+      riscar(segmentos);
+      if (ehMestra) rotulos.push([nivel, posicionar(nivel, segmentos, dt)]);
+    }
+    ctx.font = '13px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const [nivel, { x, y, angulo, alfa }] of rotulos) {
+      if (!alfa) continue;
+      ctx.save();
+      ctx.globalAlpha = alfa;
+      ctx.translate(x, y);
+      ctx.rotate(angulo);
+      ctx.fillStyle = '#f3efdf';
+      ctx.fillRect(-19, -8, 38, 16);
+      ctx.fillStyle = '#7a4218';
+      ctx.fillText(`${nivel} m`, 0, 1);
+      ctx.restore();
+    }
+  };
+  const passo = (dt) => {
+    hora += dt;
+    folga += dt;
+    if (dt && folga < 0.048) return;
+    desenhar(folga);
+    folga = 0;
+  };
+
+  botao.hidden = false;
+  const pararTela = prepararTela(raiz.querySelector('canvas'), (c, largura, altura) => {
+    ctx = c; w = largura; h = altura;
+    colunas = Math.ceil(w / malha) + 1;
+    linhas = Math.ceil(h / malha) + 1;
+    alturas = new Float32Array(colunas * linhas);
+    cotas = new Map();
+    /* As cotas não nascem embaixo da legenda nem do botão. */
+    tampas = [raiz.querySelector('.curvas-legenda'), botao].map((el) => ({ x: el.offsetLeft, y: el.offsetTop, l: el.offsetWidth, a: el.offsetHeight }));
+    desenhar();
+  });
+  const pararCiclo = criarCiclo(raiz, passo, botao);
+  return () => {
+    pararCiclo();
+    pararTela();
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+window.parar = levantarCurvas(document.querySelector('.curvas'));
+</script>
+</body>
+</html>

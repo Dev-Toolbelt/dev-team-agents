@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persiana</title>
+<script type="application/json" id="ficha">
+{
+  "id": "persiana",
+  "nome": "Persiana",
+  "familia": "chegada",
+  "segmentos": ["arquitetura e interiores", "imobiliárias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Lâminas giram e deixam ver o ambiente, como quem abre a janela da sala.",
+  "objetivo": ["apresentar um ambiente", "criar expectativa curta"],
+  "quando_usar": "Na foto principal de um projeto ou imóvel, uma vez por página.",
+  "quando_evitar": "Em fotos pequenas ou em sequência: as lâminas viram ruído.",
+  "parametros": {
+    "laminas": "5 a 9; padrão 7",
+    "--giro": "tempo de cada lâmina, 500 a 900ms",
+    "--intervalo": "atraso entre lâminas, 40 a 90ms"
+  },
+  "acessibilidade": "As lâminas são decorativas e só existem com JavaScript; a imagem mantém o texto alternativo.",
+  "custo": "baixo",
+  "custo_motivo": "Poucas lâminas, só com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "as lâminas abrem uma vez, somem do HTML no fim e a foto não muda de tamanho."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.persiana{position:relative;margin:0;overflow:hidden;border-radius:4px;perspective:900px}
+.persiana>svg,.persiana>img{display:block;width:100%;height:auto}
+.persiana-laminas{position:absolute;inset:0;display:flex;flex-direction:column;pointer-events:none}
+.persiana-laminas i{flex:1;background:linear-gradient(#f7f5ee,#d9d5c6);border-bottom:1px solid #b9b4a2;transform:rotateX(90deg);transition:transform var(--giro,.7s) cubic-bezier(.5,0,.3,1) calc(var(--ordem)*var(--intervalo,60ms))}
+.persiana[data-espera] .persiana-laminas i{transform:none;transition:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Persiana</h1><p>Lâminas giram e deixam ver o ambiente, como quem abre a janela da sala.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<figure class="persiana">
+  <svg viewBox="0 0 880 460" role="img" aria-label="Sala com sofá verde, luminária de piso e janela para o jardim">
+    <path fill="#e7ddcb" d="M0 0h880v360H0z"/><path fill="#b98d62" d="M0 360h880v100H0z"/>
+    <path fill="#a9d3c4" d="M90 60h250v220H90z"/><path fill="#5c9a78" d="M90 230q60-70 120-20t130-30v100H90z"/>
+    <path fill="none" stroke="#fff" stroke-width="10" d="M90 60h250v220H90zM215 60v220"/>
+    <path fill="#0b6e4f" d="M430 230q0-20 20-20h290q20 0 20 20v80H430z"/><path fill="#095a41" d="M405 270h45v95h290v-95h45v120H405z"/>
+    <path fill="none" stroke="#14231d" stroke-width="6" d="M820 395V150M790 395h60"/><path fill="#e8a33d" d="M785 95h70l18 60H767z"/>
+  </svg>
+</figure>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function abrirPersiana(figura, { laminas = 7 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const grade = document.createElement('div');
+  grade.className = 'persiana-laminas';
+  grade.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < laminas; i++) {
+    const lamina = document.createElement('i');
+    lamina.style.setProperty('--ordem', i);
+    grade.append(lamina);
+  }
+  const aoFim = (e) => { if (e.target === grade.lastChild) grade.remove(); };
+  grade.addEventListener('transitionend', aoFim);
+  figura.append(grade);
+  const parar = observarEntrada([figura]);
+  return () => { parar(); grade.remove(); };
+}
+</script>
+<script id="uso">
+window.parar = abrirPersiana(document.querySelector('.persiana'));
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquete em camadas</title>
+<script type="application/json" id="ficha">
+{
+  "id": "maquete",
+  "nome": "Maquete em camadas",
+  "familia": "gesto",
+  "segmentos": ["construtoras", "imobiliárias", "arquitetura e interiores"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "ponteiro, toque",
+  "resumo": "O prédio é montado em quatro planos que giram de leve com o ponteiro.",
+  "objetivo": ["dar profundidade a uma ilustração", "apresentar um lançamento"],
+  "quando_usar": "Na abertura da página de um empreendimento, com desenho em camadas.",
+  "quando_evitar": "Com uma foto única: sem planos separados o giro só entorta a imagem.",
+  "parametros": {
+    "giro": "ângulo máximo para os lados, 5 a 12 graus",
+    "--z": "profundidade de cada plano, -30 a 13cqw",
+    "--calma": "tempo para acompanhar o ponteiro, 300 a 700ms"
+  },
+  "acessibilidade": "Três botões mostram as vistas sem usar o ponteiro; a cena tem uma descrição única.",
+  "custo": "médio",
+  "custo_motivo": "Quatro camadas grandes giram juntas, só com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "nenhum giro mostra a borda de um plano, e a cena volta à vista escolhida quando o ponteiro sai."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.maquete,.maquete *{box-sizing:border-box}
+.maquete{background:#fff;color:#2a2b33}
+.maquete-cena{position:relative;aspect-ratio:16/9;overflow:hidden;background:#f3c9a5;container-type:inline-size;touch-action:pan-y}
+.maquete-base{position:absolute;inset:0;--fuga:perspective(115cqw);transform-style:preserve-3d;transform:var(--fuga) rotateX(var(--gira-x,0deg)) rotateY(var(--gira-y,0deg));transition:transform var(--calma,.45s) cubic-bezier(.2,.7,.3,1)}
+/* A escala compensa a distância: de frente, todos os planos têm o tamanho do desenho. */
+.maquete-plano{position:absolute;inset:-14% -12% -7%;width:124%;height:121%;transform:translateZ(var(--z)) scale(var(--escala));pointer-events:none}
+.maquete-plano:nth-child(1){--z:-30cqw;--escala:1.36}
+.maquete-plano:nth-child(2){--z:-15cqw;--escala:1.13}
+.maquete-plano:nth-child(3){--z:0px;--escala:1}
+.maquete-plano:nth-child(4){--z:13cqw;--escala:.93}
+.maquete-dados{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 28px;padding:20px 24px 24px;border-top:6px solid #c4532d}
+.maquete-dados h2{margin:0;font:700 1.45rem/1.2 Georgia,serif}
+.maquete-dados p{margin:3px 0 0}
+.maquete-vistas{display:flex;border:2px solid #2a2b33}
+.maquete-vistas[hidden]{display:none}
+.maquete-vistas button{padding:10px 17px;border:0;background:#fff;color:#2a2b33;font:inherit;font-weight:600;cursor:pointer}
+.maquete-vistas button+button{border-left:2px solid #2a2b33}
+.maquete-vistas button:hover{background:#f6e4d6}
+.maquete-vistas button[aria-pressed=true]{background:#2a2b33;color:#fff}
+.maquete-vistas button:focus-visible{outline:3px solid #c4532d;outline-offset:3px;position:relative;z-index:1}
+@media (max-width:560px){.maquete-cena{aspect-ratio:5/4}.maquete-dados{padding:18px 16px 20px}.maquete-vistas{width:100%}.maquete-vistas button{flex:1;padding-inline:8px}}
+@media (prefers-reduced-motion:reduce){.maquete-base{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Maquete em camadas</h1><p>O prédio é montado em quatro planos que giram de leve com o ponteiro.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="maquete">
+  <div class="maquete-cena" role="img" aria-label="Prédio de seis andares com varandas e plantas, praça com árvores à frente e a cidade ao fundo">
+    <div class="maquete-base">
+      <svg class="maquete-plano" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path fill="#f3c9a5" d="M0 0h1000v560H0z"/><circle cx="700" cy="170" r="58" fill="#fbe6c4"/>
+        <path fill="#e2a783" d="M0 340h40v-60h60v30h50v-84h44v84h40v-40h64v70h70v-96h52v60h56v-30h46v66h60v-104h48v70h66v-40h54v74h60v-92h44v56h56v-30h48v52h42v220H0z"/>
+        <path fill="#d08f6e" d="M0 400h70v-46h64v46h70v-66h50v66h330v-52h70v52h90v-70h52v70h80v-40h60v40h64v160H0z"/>
+      </svg>
+      <svg class="maquete-plano" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <g fill="#a9644c"><path d="M250 210h120v300H250zM640 170h130v340H640z"/></g><path fill="#8d4f3b" d="M240 200h140v12H240zM630 160h150v12H630zM690 128h34v34h-34z"/>
+        <path stroke="#e9b48f" stroke-width="16" stroke-dasharray="15 17" d="M276 232v230M308 232v230M340 232v230M668 194v270M702 194v270M736 194v270"/>
+        <path fill="#6f8a63" d="M-20 470q60-50 130-20 60-44 130 0h520q60-46 130-4 70-36 140 14v110H-20z"/>
+      </svg>
+      <svg class="maquete-plano" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path fill="#5c3a30" fill-opacity=".35" d="M330 476h420l40 24H320z"/>
+        <path fill="#e8dccb" d="M612 122h46v366h-46z"/><path fill="#fbf4e8" d="M360 104h252v384H360z"/><path fill="#c4532d" d="M350 92h272v14H350zM360 104h34v384h-34z"/><path fill="#d8cab5" d="M612 106h50v16h-50z"/>
+        <path stroke="#4c6b78" stroke-width="34" stroke-dasharray="36 22" d="M432 122v348M572 122v290"/><path stroke="#6d8d99" stroke-width="62" stroke-dasharray="36 22" d="M502 122v290"/>
+        <path stroke="#2a2b33" stroke-width="3" d="M502 122v290"/>
+        <path stroke="#c9baa3" stroke-width="7" d="M404 161h208M404 219h208M404 277h208M404 335h208M404 393h208"/>
+        <path fill="none" stroke="#2a2b33" stroke-width="2" d="M462 142h80v18M462 142v18M462 200h80v18M462 200v18M462 258h80v18M462 258v18M462 316h80v18M462 316v18M462 374h80v18M462 374v18"/>
+        <path fill="#5d8050" d="M464 158q6-14 14-2 6-12 14 2zM516 216q6-14 14-2 6-12 12 2zM464 274q6-16 14-2 8-14 16 2zM512 332q8-16 14-2 8-12 16 2zM464 390q6-14 14-2 6-12 14 2z"/>
+        <path fill="#2a2b33" d="M470 420h94v68h-94z"/><path fill="#f4c56d" d="M478 428h37v60h-37zM519 428h37v60h-37z"/><path fill="#c4532d" d="M456 408h122v12H456z"/>
+        <path fill="#c9b79e" d="M-20 486h1040v90H-20z"/>
+      </svg>
+      <svg class="maquete-plano" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <g transform="translate(0 -18)">
+        <path fill="#4f6f4a" d="M-40 534q240-34 520-22t560-10v80H-40z"/>
+        <path stroke="#5c3a30" stroke-width="11" d="M268 520V412M742 516V420"/>
+        <path fill="#3f6b4c" d="M268 312q40 0 46 44 26 16 8 48-14 26-54 24-42 2-54-24-16-32 8-48 6-44 46-44z"/><path fill="#558561" d="M742 332q34 0 40 38 22 14 8 42-12 22-48 20-38 2-48-20-14-28 8-42 6-38 40-38z"/>
+        <path fill="none" stroke="#2e5139" stroke-width="4" stroke-linecap="round" d="M268 428v-62m0 30 18-16m-18 30-16-16"/><path fill="none" stroke="#3f6b4c" stroke-width="4" stroke-linecap="round" d="M742 432v-56m0 30-16-16"/>
+        <g stroke="#2a2b33" stroke-width="5" stroke-linecap="round"><path d="M600 494h62M608 494v22M654 494v22M600 480h62"/></g>
+        <g><circle cx="398" cy="462" r="8" fill="#5c3a30"/><path fill="#c4532d" d="M388 474h20l4 28h-28z"/><path stroke="#2a2b33" stroke-width="5" d="M393 502v18M403 502v18"/><circle cx="424" cy="484" r="6" fill="#5c3a30"/><path fill="#e0a02f" d="M417 492h14l2 16h-18z"/><path stroke="#2a2b33" stroke-width="4" d="M421 508v12M428 508v12"/></g>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="maquete-dados">
+    <div><h2>Edifício Quintal</h2><p>12 apartamentos de 74 m², projeto fictício</p></div>
+    <div class="maquete-vistas" role="group" aria-label="Vista da maquete" hidden>
+      <button type="button" data-vista="1" aria-pressed="false" data-teste>Esquerda</button>
+      <button type="button" data-vista="0" aria-pressed="true">Frente</button>
+      <button type="button" data-vista="-1" aria-pressed="false">Direita</button>
+    </div>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function girarMaquete(maquete, { giro = 9 } = {}) {
+  const cena = maquete.querySelector('.maquete-cena'), base = maquete.querySelector('.maquete-base');
+  const grupo = maquete.querySelector('.maquete-vistas'), botoes = [...grupo.querySelectorAll('button')];
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let vista = 0;
+  const apontar = (lado, altura = 0) => {
+    base.style.setProperty('--gira-y', `${(lado * giro).toFixed(2)}deg`);
+    base.style.setProperty('--gira-x', `${(altura * giro * 0.35).toFixed(2)}deg`);
+  };
+  const mostrar = (nova) => {
+    vista = nova;
+    botoes.forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.vista) === vista));
+    apontar(vista);
+  };
+  const seguir = (e) => {
+    const caixa = cena.getBoundingClientRect();
+    const lado = (e.clientX - caixa.left) / caixa.width * 2 - 1, altura = (e.clientY - caixa.top) / caixa.height * 2 - 1;
+    /* O ponteiro à esquerda mostra a vista da esquerda. */
+    apontar(-Math.max(-1, Math.min(1, lado)), -Math.max(-1, Math.min(1, altura)));
+  };
+  const voltar = () => apontar(vista);
+  const escolher = (e) => { const b = e.target.closest('button'); if (b) mostrar(Number(b.dataset.vista)); };
+  grupo.hidden = false;
+  grupo.addEventListener('click', escolher);
+  if (!calmo) {
+    cena.addEventListener('pointermove', seguir);
+    cena.addEventListener('pointerleave', voltar);
+    cena.addEventListener('pointercancel', voltar);
+  }
+  return () => {
+    grupo.removeEventListener('click', escolher);
+    cena.removeEventListener('pointermove', seguir);
+    cena.removeEventListener('pointerleave', voltar);
+    cena.removeEventListener('pointercancel', voltar);
+    grupo.hidden = true;
+    mostrar(0);
+  };
+}
+</script>
+<script id="uso">
+window.parar = girarMaquete(document.querySelector('.maquete'));
+</script>
+</body>
+</html>

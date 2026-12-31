@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-15
 **Status:** Accepted
+**Amended 2026-12-30:** the reference file holds the current rungs and never-cut list; the default stays off.
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `skills/shared/reuse-guidelines/SKILL.md`, `skills/shared/reuse-guidelines/references/smallest-complete-change.md`, `tests/test_change_ladder_default.py`
 

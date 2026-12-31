@@ -128,11 +128,11 @@ An optional header line naming the paths a decision governs, so a later change t
 
 ## When to Write an ADR
 
-Write an ADR when the decision:
-- Is hard to reverse (database engine, auth strategy, monolith vs microservices)
-- Affects multiple components or teams
-- Has non-obvious reasoning that future developers will question
-- Involves a significant tradeoff
+Write an ADR when both are true:
+- The decision is hard to reverse (database engine, auth strategy, public API) **or** settles a real trade-off between workable options.
+- Its reasoning is not obvious from the result, so someone would later question it. When in doubt, it is not obvious.
+
+Affecting several components is not enough on its own. A decision below this threshold that others must follow is still written down, in the document that owns the topic (`project-context` § Memory Layers).
 
 Skip ADRs for: library versions, code style rules, trivial configuration.
 

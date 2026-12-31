@@ -12,7 +12,7 @@ Committed, short, the durable record. It holds no markup or CSS: the pages live 
 | 2 | Source map | One row per file in the folder and per project doc used: name, role, how it was used |
 | 3 | Directions | One row per direction: id, label, thesis, theme, navigation pattern, what sets it apart, folder |
 | 4 | Assumptions | What the client must confirm, each as a checkbox; derived tokens, derived section ids and unverified font packages included |
-| 5 | Research | Sources actually opened, one line each; sources not reached |
+| 5 | Research | Library entries used, one line each: file and entry number, the principle taken, the direction it informed, whether the link was opened (or why no entry was used). Then external sources actually opened, one line each; sources not reached |
 | 6 | Approval | `Pending` until an answer exists. Then: chosen direction (id and label), notes as written by the client, date, and who recorded it (this command, or `/devteam:prototype` from the workflow's approval) |
 | 7 | Pages | The Artifact link when published, else the path of `layouts/index.html`; the archived versions are the `layout-proposals-v<N>` / `layouts-v<N>` / `layout-directions-v<N>.json` siblings |
 

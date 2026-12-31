@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planta que se monta</title>
+<script type="application/json" id="ficha">
+{
+  "id": "planta-baixa",
+  "nome": "Planta que se monta",
+  "familia": "chegada",
+  "segmentos": ["arquitetura e interiores", "construtoras", "imobiliárias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "As paredes se traçam, as portas giram e os cômodos ganham nome e área.",
+  "objetivo": ["explicar a divisão de um imóvel", "mostrar cuidado de projeto"],
+  "quando_usar": "Na página de um projeto ou imóvel, com uma planta simples.",
+  "quando_evitar": "Com plantas técnicas cheias de cotas: ofereça o arquivo completo.",
+  "parametros": {
+    "--traco": "tempo de cada parede, 500 a 900ms",
+    "--ordem": "posição de cada peça na sequência, em cada elemento",
+    "--parede": "cor das paredes"
+  },
+  "acessibilidade": "A planta tem descrição e a lista ao lado repete cômodos e áreas em texto.",
+  "custo": "baixo",
+  "custo_motivo": "Poucos traços em SVG, uma única vez.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a ordem é parede, porta e nome; no fim todas as paredes se encontram e as áreas somam o total."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.planta,.planta *{box-sizing:border-box}
+.planta{display:grid;grid-template-columns:minmax(0,1fr) 230px;background:#f6f3ea;border:1px solid #cfc8b5;color:#22303a}
+.planta-desenho{display:block;width:100%;height:auto;background:repeating-linear-gradient(#0000 0 19px,#22303a0d 19px 20px),repeating-linear-gradient(90deg,#0000 0 19px,#22303a0d 19px 20px)}
+.planta-desenho path{fill:none}
+.planta-paredes{stroke:var(--parede,#22303a);stroke-width:9}
+.planta-paredes path{stroke-dasharray:1 1.2;transition:stroke-dashoffset var(--traco,.7s) cubic-bezier(.5,0,.3,1) calc(var(--ordem)*130ms)}
+.planta-portas{stroke:#b4431f;stroke-width:3.5}
+.planta-portas path{transition:transform .6s cubic-bezier(.3,0,.2,1) calc(1.75s + var(--ordem)*110ms),opacity .2s calc(1.7s + var(--ordem)*110ms)}
+.planta-portas .planta-arco{stroke-width:1.2;stroke-dasharray:1 1.2;transition:stroke-dashoffset .6s cubic-bezier(.3,0,.2,1) calc(1.75s + var(--ordem)*110ms)}
+.planta-moveis{stroke:#8b8f86;stroke-width:1.6;transition:opacity .5s 2.5s}
+.planta-nomes{fill:#22303a;font:600 15px "Segoe UI",system-ui,sans-serif;text-anchor:middle}
+.planta-nomes g{transition:opacity .4s calc(2.6s + var(--ordem)*110ms),transform .4s calc(2.6s + var(--ordem)*110ms)}
+.planta-nomes text+text{font-weight:400;font-size:14px}
+.planta-lista{padding:24px 22px;border-left:1px solid #cfc8b5;background:#fffdf7}
+.planta-lista h2{margin:0 0 12px;font:600 1.25rem/1.25 Georgia,serif}
+.planta-lista dl{display:grid;grid-template-columns:1fr auto;margin:0;font-variant-numeric:tabular-nums}
+.planta-lista :is(dt,dd){margin:0;padding:7px 0;border-bottom:1px solid #e4decd}
+.planta-lista dd{text-align:right}
+.planta-lista :is(dt,dd):nth-last-child(-n+2){border:0;font-weight:700}
+.planta-desenho[data-espera] *{transition:none}
+.planta-desenho[data-espera] :is(.planta-paredes path,.planta-arco){stroke-dashoffset:1.1}
+.planta-desenho[data-espera] :is(.planta-moveis,.planta-nomes g,.planta-folha){opacity:0}
+.planta-desenho[data-espera] .planta-folha{transform:rotate(var(--fechada))}
+.planta-desenho[data-espera] .planta-nomes g{transform:translateY(8px)}
+@media (max-width:680px){.planta{display:block}.planta-lista{border-left:0;border-top:1px solid #cfc8b5}.planta-nomes{font-size:18px}.planta-nomes text+text{font-size:17px}}
+@media (prefers-reduced-motion:reduce){.planta-desenho *{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Planta que se monta</h1><p>As paredes se traçam, as portas giram e os cômodos ganham nome e área.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="planta">
+  <svg class="planta-desenho" viewBox="0 0 480 400" role="img" aria-label="Planta de casa térrea: sala e cozinha à esquerda; suíte, circulação, banho e quarto à direita">
+    <g class="planta-moveis">
+      <path d="M62 70h30v100H62zM62 88h30M62 152h30M112 96h44v48h-44zM60 330h130v20H60zM100 334h22v12h-22zM150 340m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0"/>
+      <path d="M362 54h68v44h-68zM410 54v44M414 60h12v14h-12zM414 78h12v14h-12zM352 316h76v34h-76zM352 332h76M392 182h24v8h-24zM396 190v7a8 8 0 0 0 16 0v-7"/>
+    </g>
+    <g class="planta-paredes">
+      <path pathLength="1" style="--ordem:0" d="M40 180V40H110"/><path pathLength="1" style="--ordem:1" d="M190 40H315"/><path pathLength="1" style="--ordem:2" d="M385 40H440V185"/>
+      <path pathLength="1" style="--ordem:3" d="M440 215V360H385"/><path pathLength="1" style="--ordem:4" d="M315 360H190"/><path pathLength="1" style="--ordem:5" d="M110 360H40V212"/>
+      <path pathLength="1" style="--ordem:4" d="M260 40V184"/><path pathLength="1" style="--ordem:5" d="M260 232V360"/><path pathLength="1" style="--ordem:5" d="M36 240H110"/><path pathLength="1" style="--ordem:6" d="M190 240H264"/>
+      <path pathLength="1" style="--ordem:6" d="M302 176H444"/><path pathLength="1" style="--ordem:6" d="M256 176H270"/><path pathLength="1" style="--ordem:7" d="M302 256H444"/><path pathLength="1" style="--ordem:7" d="M256 256H270"/>
+      <path pathLength="1" style="--ordem:7" d="M340 172V196"/><path pathLength="1" style="--ordem:7" d="M340 228V260"/>
+    </g>
+    <g class="planta-moveis"><path d="M110 37h80m0 6h-80M315 37h70m0 6h-70M437 185v30m6 0v-30M385 357h-70m0 6h70M190 357h-80m0 6h80"/></g>
+    <g class="planta-portas">
+      <path class="planta-arco" pathLength="1" style="--ordem:0" d="M40 180A32 32 0 0 1 72 212"/><path class="planta-folha" style="--ordem:0;--fechada:-90deg;transform-origin:40px 212px" d="M40 212h32"/>
+      <path class="planta-arco" pathLength="1" style="--ordem:1" d="M302 176A32 32 0 0 0 270 144"/><path class="planta-folha" style="--ordem:1;--fechada:90deg;transform-origin:270px 176px" d="M270 176v-32"/>
+      <path class="planta-arco" pathLength="1" style="--ordem:2" d="M340 196A32 32 0 0 1 372 228"/><path class="planta-folha" style="--ordem:2;--fechada:-90deg;transform-origin:340px 228px" d="M340 228h32"/>
+      <path class="planta-arco" pathLength="1" style="--ordem:3" d="M302 256A32 32 0 0 1 270 288"/><path class="planta-folha" style="--ordem:3;--fechada:-90deg;transform-origin:270px 256px" d="M270 256v32"/>
+    </g>
+    <g class="planta-nomes">
+      <g style="--ordem:0"><text x="196" y="160">Sala</text><text x="196" y="178">27,5 m²</text></g>
+      <g style="--ordem:1"><text x="150" y="284">Cozinha</text><text x="150" y="302">16,5 m²</text></g>
+      <g style="--ordem:2"><text x="356" y="124">Suíte</text><text x="356" y="142">15,3 m²</text></g>
+      <g style="--ordem:3"><text x="301" y="212">Circ.</text><text x="301" y="230">4,0 m²</text></g>
+      <g style="--ordem:4"><text x="405" y="227">Banho</text><text x="405" y="244">5,0 m²</text></g>
+      <g style="--ordem:5"><text x="356" y="286">Quarto</text><text x="356" y="304">11,7 m²</text></g>
+    </g>
+  </svg>
+  <div class="planta-lista">
+    <h2>Casa Modelo 80</h2>
+    <dl><dt>Sala</dt><dd>27,5 m²</dd><dt>Cozinha</dt><dd>16,5 m²</dd><dt>Suíte</dt><dd>15,3 m²</dd><dt>Quarto</dt><dd>11,7 m²</dd><dt>Banho</dt><dd>5,0 m²</dd><dt>Circulação</dt><dd>4,0 m²</dd><dt>Total</dt><dd>80,0 m²</dd></dl>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function montarPlanta(desenho) {
+  return observarEntrada([desenho]);
+}
+</script>
+<script id="uso">
+window.parar = montarPlanta(document.querySelector('.planta-desenho'));
+</script>
+</body>
+</html>

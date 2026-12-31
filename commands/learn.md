@@ -40,7 +40,7 @@ Analyze the evidence collected in Step 1. Map each finding to one or more update
 |--------|---------|--------|
 | **Doc patch** | Architecture changed, new layer/module added, stack updated, standards detected or changed | `docs/development/*.md` or `docs/project.md`; in the gated layout the owner doc the map resolves (`bash .dev-team-agents/scripts/doc-path.sh <key>`), plus one line in its Amendment Log (doc-flow § Amendment Log) |
 | **Wiki entry** | Non-obvious flow discovered, gotcha hit, behavior that differs from what the name implies, cross-layer invariant | `docs/wiki/<domain>/` |
-| **ADR candidate** | Decision is hard to reverse, affects multiple components, has non-obvious reasoning | `docs/development/adrs/` |
+| **ADR candidate** | Decision is hard to reverse or settles a real trade-off, and its reasoning is not obvious | `docs/development/adrs/` |
 | **Reuse rule candidate** | Session standardized on a reusable component/helper, a file-location convention, or a design rule that must hold going forward | `docs/development/reuse-guidelines.md` |
 | **Session summary** | Summary missing for today OR decisions were made that aren't captured yet | `.dev-team-agents/user-data/session-summary.md` |
 | **Nothing to update** | Everything already documented, no decisions, trivial session | — |

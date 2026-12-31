@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botão que confirma</title>
+<script type="application/json" id="ficha">
+{
+  "id": "confirma",
+  "nome": "Botão que confirma",
+  "familia": "espera",
+  "segmentos": ["formulários", "serviços"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "O próprio botão conta o que aconteceu: enviando, enviado com um visto desenhado, ou tente de novo.",
+  "objetivo": ["dar certeza de que o envio funcionou", "evitar envio repetido"],
+  "quando_usar": "No botão principal de formulários de contato, orçamento e agendamento.",
+  "quando_evitar": "Quando a próxima tela já confirma o pedido: duas confirmações confundem.",
+  "parametros": {
+    "enviar": "função que recebe FormData e devolve uma promessa; rejeitar mostra o erro",
+    "minimo": "tempo mínimo em 'enviando', 500 a 900ms; padrão 700",
+    "--confirma-cor": "cor do botão"
+  },
+  "acessibilidade": "O resultado é anunciado em role=status e o foco fica no botão. Com movimento reduzido, rótulo e ícone trocam na hora.",
+  "custo": "baixo",
+  "custo_motivo": "Um botão; a largura anima por 260ms a cada mudança.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "clique duplo envia uma vez só, o erro permite tentar de novo e editar um campo libera novo envio."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.confirma{--confirma-cor:#1f4fa3;box-sizing:border-box;max-width:560px;margin:0 auto;padding:clamp(20px,5vw,38px);background:#fff;color:#1b2435;border:1px solid #b9c3d6;border-top:8px solid var(--confirma-cor)}
+.confirma *{box-sizing:border-box}
+.confirma h2{margin:0 0 4px;font-size:1.5rem;line-height:1.25}
+.confirma p{margin:0;line-height:1.5}
+.confirma-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:18px 24px;margin:22px 0 26px}
+.confirma-campos label{display:grid;gap:4px;font-weight:600}
+.confirma-campos input{width:100%;min-height:46px;padding:8px 2px;border:0;border-bottom:2px solid #5b6883;border-radius:0;background:none;color:inherit;font:inherit;font-weight:400}
+.confirma-campos input:focus-visible{outline:3px solid #e08a00;outline-offset:2px}
+.confirma-botao{display:inline-flex;align-items:center;justify-content:center;gap:10px;max-width:100%;min-height:52px;padding:10px 24px;overflow:hidden;border:0;border-radius:26px;background:var(--confirma-cor);color:#fff;font:inherit;font-size:1.05rem;font-weight:650;white-space:nowrap;cursor:pointer;transition:background-color .25s}
+.confirma-botao:hover{filter:brightness(.9)}
+.confirma-botao:focus-visible{outline:3px solid #e08a00;outline-offset:3px}
+.confirma-botao[hidden]{display:none}
+.confirma-botao[data-estado=enviando]{background:#4c5872;cursor:progress}
+.confirma-botao[data-estado=enviado]{background:#1d7345;cursor:default}
+.confirma-botao[data-estado=erro]{background:#a8321d}
+.confirma-icone{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.confirma-icone path{display:none}
+[data-estado=enviar] .confirma-seta,[data-estado=enviando] .confirma-volta,[data-estado=enviado] .confirma-visto,[data-estado=erro] .confirma-falha{display:inline}
+.confirma-volta{transform-origin:12px 12px;animation:confirma-girar .9s linear infinite}
+.confirma-visto{stroke-dasharray:1 2;animation:confirma-tracar .45s ease-out .12s backwards}
+.confirma-aviso{min-height:calc(3em + 14px);padding-top:14px;color:#3c4860}
+@keyframes confirma-girar{to{transform:rotate(1turn)}}
+@keyframes confirma-tracar{from{stroke-dashoffset:1.05}}
+@media (prefers-reduced-motion:reduce){.confirma-volta,.confirma-visto{animation:none}.confirma-botao{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Botão que confirma</h1><p>O próprio botão conta o que aconteceu: enviando, enviado com um visto desenhado, ou tente de novo.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<!-- No site real, use action com o endereço de envio junto com method="post": um formulário sem method manda nome e
+     telefone na URL. method="dialog" só evita que esta demonstração recarregue. Com um action de verdade, tire também o hidden do botão: assim o envio funciona sem JavaScript. -->
+<form class="confirma" method="dialog">
+  <h2>Peça uma visita técnica</h2>
+  <p>Se preferir, ligue: (00) 0000-0000, em horário comercial.</p>
+  <div class="confirma-campos">
+    <label>Nome <input name="nome" autocomplete="name" required value="Ana Exemplo"></label>
+    <label>Telefone <input name="telefone" type="tel" autocomplete="tel" required value="(00) 90000-0000"></label>
+  </div>
+  <button class="confirma-botao" type="submit" data-estado="enviar" hidden>
+    <svg class="confirma-icone" viewBox="0 0 24 24" aria-hidden="true">
+      <path class="confirma-seta" d="M4 12h15M13 6l6 6-6 6"/><path class="confirma-volta" d="M12 3a9 9 0 1 1-8.500 6"/>
+      <path class="confirma-visto" pathLength="1" d="M4 13l5.500 5.500L20 6.500"/><path class="confirma-falha" d="M12 4v10M12 19.500v.1"/>
+    </svg>
+    <span class="confirma-rotulo">Pedir visita</span>
+  </button>
+  <p class="confirma-aviso" role="status"></p>
+</form>
+<!-- /efeito:html -->
+<div style="max-width:560px;margin:18px auto 0"><label hidden data-simular><input type="checkbox"> <span data-texto="Simular falha no próximo envio"></span></label></div>
+</main>
+<script id="efeito-js">
+function confirmarEnvio(formulario, { enviar, minimo = 700, sucesso = 'Recebemos seu pedido.' }) {
+  const botao = formulario.querySelector('.confirma-botao');
+  const rotulo = botao.querySelector('.confirma-rotulo');
+  const aviso = formulario.querySelector('.confirma-aviso');
+  const inicial = rotulo.textContent;
+  const rotulos = { enviar: inicial, enviando: 'Enviando', enviado: 'Enviado', erro: 'Tentar de novo' };
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let ativo = true, largura;
+
+  const mudar = (estado, mensagem = '') => {
+    const antes = botao.offsetWidth;
+    largura?.cancel();
+    botao.dataset.estado = estado;
+    rotulo.textContent = rotulos[estado];
+    aviso.textContent = mensagem;
+    const ocupado = estado === 'enviando' || estado === 'enviado';
+    if (ocupado) botao.setAttribute('aria-disabled', 'true');
+    else botao.removeAttribute('aria-disabled');
+    const depois = botao.offsetWidth;
+    if (!reduzido && antes && antes !== depois) {
+      largura = botao.animate([{ width: `${antes}px` }, { width: `${depois}px` }], { duration: 260, easing: 'cubic-bezier(.3,0,.2,1)' });
+    }
+  };
+  const aoEnviar = async (e) => {
+    e.preventDefault();
+    if (botao.hasAttribute('aria-disabled')) return;
+    mudar('enviando', 'Enviando seu pedido…');
+    /* O tempo mínimo evita que "enviando" apenas pisque em conexões rápidas. */
+    const [resposta] = await Promise.allSettled([
+      Promise.resolve(new FormData(formulario)).then(enviar),
+      new Promise((ok) => { setTimeout(ok, minimo); }),
+    ]);
+    if (!ativo) return;
+    if (resposta.status === 'fulfilled') mudar('enviado', sucesso);
+    else mudar('erro', 'O pedido não foi enviado. Confira a conexão e tente de novo.');
+  };
+  const aoEditar = () => { if (['enviado', 'erro'].includes(botao.dataset.estado)) mudar('enviar'); };
+
+  botao.hidden = false;
+  formulario.addEventListener('submit', aoEnviar);
+  formulario.addEventListener('input', aoEditar);
+  return () => {
+    ativo = false;
+    formulario.removeEventListener('submit', aoEnviar);
+    formulario.removeEventListener('input', aoEditar);
+    mudar('enviar');
+    largura?.cancel();
+    botao.hidden = true;
+  };
+}
+</script>
+<script id="uso">
+{
+  const simular = document.querySelector('[data-simular]');
+  const falhar = simular.querySelector('input');
+  const textoSimular = simular.querySelector('[data-texto]');
+  textoSimular.textContent = textoSimular.dataset.texto;
+  simular.hidden = false;
+  /* No site real: enviar: (dados) => fetch(endereco, { method: 'POST', body: dados }).then((r) => { if (!r.ok) throw r; }) */
+  const enviar = () => new Promise((ok, erro) => {
+    const falha = falhar.checked;
+    falhar.checked = false;
+    setTimeout(falha ? erro : ok, 1200);
+  });
+  window.parar = confirmarEnvio(document.querySelector('.confirma'), {
+    enviar, sucesso: 'Pedido enviado. Ligamos em até um dia útil para combinar o horário.',
+  });
+}
+</script>
+</body>
+</html>

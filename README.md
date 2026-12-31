@@ -344,12 +344,12 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:relayout` | Redesign an existing screen to match visual references — ui-ux-designer + frontend-developer, mandatory reference/target-screen gate, isolated worktree, automatic post-execution review |
 | `/devteam:seo` | SEO quality gate — seo-specialist (technical, on-page, Core Web Vitals, structured data, AI search (AEO/GEO)) |
 | `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, share (Open Graph) text tags, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
-| `/devteam:fix` | Bug fix — relevant developer(s) → test-specialist |
+| `/devteam:fix` | Bug fix — the bug is reproduced first; relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
 | `/devteam:architect` | Architecture decisions and ADRs — software-architect; after you approve the plan it continues on autopilot (`--attended` opts out) |
 | `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged into your base branch, deployed or published, and it pushes only when you chose that before leaving. Its next steps are offered as questions; the typed commands still work |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; on a PR/MR, drafts a comment for its owner — or approves it when nothing blocks — after you confirm. When you apply the findings, it re-reviews the fixes for up to 3 rounds and stops early when a round comes back clean or stops making progress |
-| `/devteam:qa` | Quality assurance — qa-specialist |
+| `/devteam:qa` | Quality assurance — qa-specialist; one result per scenario, and screens are checked in a browser with screenshots, and video when needed |
 | `/devteam:release-qa` | End-to-end QA of every feature in a release (local, staging or production) — qa-specialist |
 | `/devteam:audit` | Deep module/area analysis — backend-developer + frontend-developer + security-specialist + devops-specialist; saves report to `docs/audit/` |
 | `/devteam:security` | Security audit — security-specialist + software-architect |
@@ -434,7 +434,7 @@ Agents answer in plain language: the answer comes first, with common words and n
 | `code-reviewer` | Entry-point reviewer — routes to the backend/frontend reviewers and synthesizes a single verdict |
 | `backend-reviewer` | Deep structural review of backend changes |
 | `frontend-reviewer` | Deep structural review of frontend changes |
-| `qa-specialist` | Validates product behavior, user flows, and regression risk; for an iOS or Android release, audits the app against App Store and Google Play review rules before submission |
+| `qa-specialist` | Validates product behavior, user flows, and regression risk; checks screens in a browser with screenshots, and video when needed; for an iOS or Android release, audits the app against App Store and Google Play review rules before submission |
 | `security-specialist` | Security audits, vulnerability analysis, OWASP concerns |
 | `backend-test-specialist` | Writes and maintains backend tests |
 | `frontend-test-specialist` | Writes and maintains frontend tests |
@@ -503,7 +503,7 @@ Agents start each session with no memory of previous ones. Five layers minimize 
 | Structural | `docs/project.md`, `docs/development/` | Stack, architecture, standards | Rewritten — always describes now |
 | Episodic | `<memory-dir>/session-summary.md` (pointer in `.dev-team-agents/memory-dir`) | What happened, in order; interactive compactions add bounded six-field checkpoints; Codex remote-v2 uses one isolated public-only model call and records an incomplete occurrence if it fails | Decays after ~30 days; legacy entries remain readable |
 | Semantic | `docs/wiki/` | What isn't derivable from the code | Permanent; superseded, never deleted |
-| Decisional | `docs/development/adrs/` | Why a hard-to-reverse choice was made | Permanent and immutable |
+| Decisional | `docs/development/adrs/` | Why a hard-to-reverse or trade-off choice was made | Permanent and immutable |
 | Mechanical | `.codegraph/` (CodeGraph plugin) | Where things are in the code | Regenerated |
 
 **One question decides where something goes: is it derivable by reading the code?** If yes, it isn't written down at all — that rule is what keeps the memory from becoming a second, aging source of truth that contradicts the repository.
@@ -582,11 +582,13 @@ Community skills vendored for the design, frontend, writing and security agents,
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Visual direction, palettes, font pairings, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Design critique, audit and polish of existing screens (instructions only) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel |
-| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Strict review of animation and motion code |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animation, interactions and component feel when building UI; motion review goes to `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Reviewing, speeding up, finding and removing motion; its `interrupt` mode fixes how motion behaves when the user interrupts it |
+| `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Several elements moving together: sequence, overlap, interruption and timeline |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Deprecated in 2.63.0: use `improve-animations` (`review` / `performance`). Still shipped unchanged; removed in 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Stress-testing UI with realistic worst-case data |
 | `mobile-native` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Making a web app feel native on a phone |
-| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animations that drop frames |
+| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Deprecated in 2.63.0: use `improve-animations` (`review` / `performance`). Still shipped unchanged; removed in 2.64.0 |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT | Removing AI writing patterns from PR descriptions, review comments, release notes and READMEs |
 | `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | Source-first vulnerability review and full codebase security audits |
 | `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | Web platform guides: native components, CSS, forms, performance, client-side security (guides only) |
@@ -669,6 +671,10 @@ Full details in [PRIVACY.md](PRIVACY.md).
 4. Open a PR with a clear description of what changed and why
 
 ---
+
+## Visual Reference Library
+
+An 800-reference library of websites for 20 business segments and 60 animation effects, shipped as the `visual-reference-library` skill to every bound project on every provider. The effects are in the skill's `efeitos/` folder; the effect tools and demo page stay in the repository. `ui-ux-designer` and `frontend-developer` use it for public sites that have no visual direction yet, and it ranks below the client's own facts. The notes are in pt-BR. The repository's MIT license covers our own text and effects; it does not cover the third-party works the references link to, which stay with their authors.
 
 ## License
 

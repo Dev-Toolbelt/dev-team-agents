@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pegadas no toque</title>
+<script type="application/json" id="ficha">
+{
+  "id": "pegadas",
+  "nome": "Pegadas no toque",
+  "familia": "gesto",
+  "segmentos": ["veterinárias", "pet shops"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "Ao clicar, patinhas saem do ponto tocado e caminham até a borda do botão.",
+  "objetivo": ["confirmar o clique", "dar um toque de humor à marca"],
+  "quando_usar": "No botão de agendar ou de enviar de um negócio ligado a animais.",
+  "quando_evitar": "Em avisos de emergência ou em botões usados muitas vezes seguidas.",
+  "parametros": {
+    "passo": "distância entre patinhas, 18 a 34px",
+    "ritmo": "atraso entre patinhas, 60 a 120ms",
+    "--pata": "cor das patinhas"
+  },
+  "acessibilidade": "As patinhas são decorativas; com o teclado a trilha sai do começo do botão.",
+  "custo": "baixo",
+  "custo_motivo": "Até doze desenhos pequenos, removidos em menos de dois segundos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a trilha vai para o lado com mais espaço, fica atrás do texto e nada sobra no HTML depois."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.pegadas{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pegadas-pata{position:absolute;z-index:-1;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;fill:var(--pata,#f7b267);pointer-events:none;opacity:0}
+.pegadas-clinica,.pegadas-clinica *{box-sizing:border-box}
+.pegadas-clinica{max-width:720px;margin:0 auto;background:#fff4e3;color:#33261d}
+.pegadas-clinica>svg{display:block;width:100%;height:auto}
+.pegadas-texto{padding:22px clamp(18px,5vw,40px) 34px}
+.pegadas-texto h2{margin:0 0 6px;font:700 clamp(1.5rem,4vw,2rem)/1.15 "Trebuchet MS","Segoe UI",sans-serif}
+.pegadas-texto p{margin:0 0 20px;max-width:34em}
+.pegadas-acoes{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}
+.pegadas-acoes a{display:flex;align-items:center;justify-content:center;min-height:68px;padding:12px 20px;border-radius:34px;font-weight:700;font-size:1.1rem;text-align:center;text-decoration:none}
+.pegadas-agendar{background:#7c3a1d;color:#fff;--pata:#a8623d}
+.pegadas-agendar:hover{background:#6b3017}
+.pegadas-vacina{background:#fff;color:#7c3a1d;box-shadow:inset 0 0 0 3px #7c3a1d;--pata:#f3cfa8}
+.pegadas-acoes a:focus-visible{outline:3px solid #33261d;outline-offset:4px}
+@media (max-width:540px){.pegadas-acoes{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Pegadas no toque</h1><p>Ao clicar, patinhas saem do ponto tocado e caminham até a borda do botão.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="pegadas-clinica">
+  <svg viewBox="0 0 720 230" aria-hidden="true">
+    <path fill="#f9d9a8" d="M0 0h720v230H0z"/><circle cx="590" cy="72" r="34" fill="#fff4e3"/>
+    <path fill="#e9b872" d="M0 168q180-46 370-14t350-18v94H0z"/><path fill="#8aa06a" d="M0 200q200-22 380-6t340-8v44H0z"/>
+    <g fill="#7c3a1d">
+      <path d="M196 134q-34-20-26-58" fill="none" stroke="#7c3a1d" stroke-width="13" stroke-linecap="round"/>
+      <path d="M188 128q4-22 34-22h84q18 0 26-12l18-34q8-14 26-14h20q12 0 18 10l6 10 24 4q9 2 8 11-2 17-22 18l-24 1q-6 30-26 42v62h-18v-48q-40 10-82 2l-8 46h-18l-2-52-16 14 2 38h-18l-6-50q-28-6-26-26z"/>
+    </g>
+    <path fill="#54240f" d="M366 50q-18 2-20 30-1 20 10 22 14 0 18-24 2-18-8-28z"/>
+    <circle cx="403" cy="68" r="4.5" fill="#fff4e3"/><circle cx="448" cy="73" r="6" fill="#33261d"/>
+    <path fill="#c5402a" d="M334 92l44 20-5 11-46-20z"/><circle cx="351" cy="117" r="7" fill="#fff4e3"/>
+    <path d="M520 210v-22q0-26 22-32l-4-26 14 9h16l14-9-3 28q14 10 14 30l1 22z" fill="#4b4440"/><path d="M594 206q26-2 22-30-2-14 10-14" fill="none" stroke="#4b4440" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="553" cy="150" r="3" fill="#f9d9a8"/><circle cx="568" cy="150" r="3" fill="#f9d9a8"/>
+  </svg>
+  <div class="pegadas-texto" id="pegadas-horarios">
+    <h2>Consulta sem susto</h2>
+    <p>Sala separada para cães e gatos e petisco liberado no fim. Clínica de exemplo.</p>
+    <div class="pegadas-acoes">
+      <a class="pegadas pegadas-agendar" href="#pegadas-horarios" data-teste>Agendar consulta</a>
+      <a class="pegadas pegadas-vacina" href="#pegadas-horarios">Ver vacinas</a>
+    </div>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function deixarPegadas(botao, { passo = 25, ritmo = 85 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const SVG = 'http://www.w3.org/2000/svg';
+  const PATA = 'M12 11q6 0 7 6 0 4-4 4-3-1-6 0-4 0-4-4 1-6 7-6zM4 8a2.300 3 0 1 1 0 6 2.3 3 0 1 1 0-6zM20 8a2.300 3 0 1 1 0 6 2.3 3 0 1 1 0-6zM8.500 2a2.400 3.3 0 1 1 0 6.6 2.4 3.3 0 1 1 0-6.600zM15.500 2a2.400 3.3 0 1 1 0 6.6 2.4 3.3 0 1 1 0-6.600z';
+  const vivas = new Map();
+  const pisar = (x, y, angulo, atraso) => {
+    const pata = document.createElementNS(SVG, 'svg'), desenho = document.createElementNS(SVG, 'path');
+    pata.setAttribute('viewBox', '0 0 24 24');
+    pata.setAttribute('class', 'pegadas-pata');
+    pata.setAttribute('aria-hidden', 'true');
+    desenho.setAttribute('d', PATA);
+    pata.append(desenho);
+    botao.append(pata);
+    const lugar = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${angulo.toFixed(1)}deg)`;
+    const animacao = pata.animate([
+      { opacity: 0, transform: `${lugar} scale(1.5)` },
+      { opacity: 1, transform: `${lugar} scale(1)`, offset: 0.14 },
+      { opacity: 1, transform: `${lugar} scale(1)`, offset: 0.55 },
+      { opacity: 0, transform: `${lugar} scale(1)` },
+    ], { duration: 900, delay: atraso, easing: 'ease-out' });
+    vivas.set(pata, animacao);
+    animacao.onfinish = () => { pata.remove(); vivas.delete(pata); };
+  };
+  const limpar = () => { vivas.forEach((animacao, pata) => { animacao.cancel(); pata.remove(); }); vivas.clear(); };
+  const andar = (e) => {
+    limpar();
+    const caixa = botao.getBoundingClientRect();
+    /* Clique vindo do teclado não tem posição: a trilha começa perto da borda esquerda. */
+    const teclado = e.detail === 0;
+    const x = teclado ? 18 : e.clientX - caixa.left, y = teclado ? caixa.height / 2 : e.clientY - caixa.top;
+    const lado = x < caixa.width / 2 ? 1 : -1;
+    const distancia = lado > 0 ? caixa.width - x : x;
+    const passadas = Math.min(12, Math.ceil(distancia / passo) + 1), avanco = distancia / (passadas - 1);
+    const desvio = caixa.height / 2 - y;
+    for (let i = 0; i < passadas; i++) {
+      const parte = i / (passadas - 1);
+      const inclinacao = Math.atan2(desvio * 0.8 / distancia, lado) * 180 / Math.PI + 90;
+      pisar(x + lado * avanco * i, y + desvio * 0.8 * parte + (i % 2 ? 9 : -9), inclinacao, i * ritmo);
+    }
+  };
+  botao.addEventListener('click', andar);
+  return () => { botao.removeEventListener('click', andar); limpar(); };
+}
+</script>
+<script id="uso">
+{
+  const paradas = [...document.querySelectorAll('.pegadas')].map((botao) => deixarPegadas(botao));
+  window.parar = () => paradas.forEach((parar) => parar());
+}
+</script>
+</body>
+</html>

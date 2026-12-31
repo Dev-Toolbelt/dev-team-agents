@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trocar o acabamento</title>
+<script type="application/json" id="ficha">
+{
+  "id": "acabamento",
+  "nome": "Trocar o acabamento",
+  "familia": "arrumacao",
+  "segmentos": ["marcenaria", "móveis planejados"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "controle",
+  "resumo": "A amostra escolhida se espalha pelo móvel a partir do lado em que ela está.",
+  "objetivo": ["experimentar acabamentos no mesmo móvel", "ajudar a decidir sem trocar de página"],
+  "quando_usar": "Com 3 a 6 acabamentos e um desenho ou foto recortada do móvel.",
+  "quando_evitar": "Quando a diferença entre os tons é sutil demais para a tela: envie amostras reais.",
+  "parametros": {
+    "duracao": "tempo do espalhamento em ms, 500 a 900; padrão 700",
+    "--madeira": "cor de cada acabamento",
+    "--veio": "cor das fibras; transparente na laca"
+  },
+  "acessibilidade": "Botões de opção nativos com o nome do acabamento escrito; a escolha é anunciada em texto.",
+  "custo": "baixo",
+  "custo_motivo": "Uma cópia temporária do desenho, recortada com clip-path.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "escolhas rápidas se sobrepõem sem salto e no fim sobra um único móvel, na última cor escolhida."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.acabamento,.acabamento *{box-sizing:border-box}
+.acabamento{display:grid;grid-template-columns:minmax(0,1fr) 210px;background:#e9e2d6;color:#2a241d;font:16px/1.45 Optima,Candara,"Segoe UI",sans-serif}
+.acabamento-movel{position:relative;margin:0;overflow:hidden;background:linear-gradient(#ded4c3 0 74%,#b9a88f 74%)}
+.acabamento-movel svg{display:block;width:100%;height:auto}
+.acabamento-movel svg+svg{position:absolute;inset:0}
+.acabamento-corpo{fill:var(--madeira)}
+.acabamento-porta{fill:var(--madeira);stroke:rgb(20 12 5/.45);stroke-width:2}
+.acabamento-veios{fill:none;stroke:var(--veio);stroke-width:1.6}
+.acabamento,.acabamento [data-tom=nogueira]{--madeira:#7b4d2f;--veio:#54311b}
+.acabamento:has([value=carvalho]:checked),.acabamento [data-tom=carvalho]{--madeira:#d3ab75;--veio:#a77b45}
+.acabamento:has([value=freijo]:checked),.acabamento [data-tom=freijo]{--madeira:#a9793f;--veio:#7a5222}
+.acabamento:has([value=musgo]:checked),.acabamento [data-tom=musgo]{--madeira:#56694f;--veio:transparent}
+.acabamento:has([value=barro]:checked),.acabamento [data-tom=barro]{--madeira:#b8603f;--veio:transparent}
+.acabamento-escolha{display:flex;flex-direction:column;gap:4px;min-width:0;margin:0;padding:20px 18px;border:0;background:#f7f2e9}
+.acabamento-escolha :is(h2,h3){margin:0 0 6px;font-size:1.25rem;line-height:1.2}
+.acabamento-escolha label{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;cursor:pointer}
+.acabamento-escolha input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.acabamento-escolha svg{flex:none;width:54px;height:40px;outline:1px solid rgb(20 12 5/.4)}
+.acabamento-escolha span{position:relative}
+.acabamento-escolha :checked~svg{outline:3px solid #2a241d;outline-offset:3px}
+.acabamento-escolha :checked~span{font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.acabamento-escolha label:has(:focus-visible){outline:3px solid #155e75;outline-offset:2px}
+.acabamento-leitor{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:680px){
+  .acabamento{grid-template-columns:minmax(0,1fr)}
+  .acabamento-escolha{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+  .acabamento-escolha label{gap:10px}
+  .acabamento-escolha svg{width:40px;height:30px}
+  .acabamento-escolha :is(h2,h3){grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Trocar o acabamento</h1><p>A amostra escolhida se espalha pelo móvel a partir do lado em que ela está.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="acabamento" aria-labelledby="acabamento-titulo">
+  <figure class="acabamento-movel">
+    <svg viewBox="0 0 640 430" role="img" aria-label="Aparador com duas portas e três gavetas">
+      <ellipse cx="320" cy="372" rx="272" ry="13" fill="#2a1c0f" opacity=".22"/>
+      <path fill="#2f2a24" d="M104 322h13l-8 48h-9zM523 322h13l4 48h-9z"/>
+      <path class="acabamento-corpo" d="M64 176h512v150H64z"/><path fill="#000" opacity=".28" d="M64 176h512v150H64z"/>
+      <path class="acabamento-porta" d="M74 186h150v130H74zM234 186h172v38H234zM234 232h172v38H234zM234 278h172v38H234zM416 186h150v130H416z"/>
+      <g class="acabamento-veios"><path d="M88 188q8 60 0 126M104 188q-9 40 2 76t-3 50M124 188q12 30 6 58t4 68M150 188q-6 50 4 74t-2 52M174 188q8 60 0 126M200 188q-10 66 4 126M432 188q-8 60 2 126M454 188q10 44 2 72t4 54M480 188q-12 40-2 66t-2 60M506 188q8 60 0 126M532 188q-9 50 2 126M550 188q6 60-2 126"/><path d="M238 196q80 8 164 0M238 210q60-8 90 0t74 2M238 242q70 8 164-2M238 258q90-8 164 2M238 290q50 8 86-1t78 3M238 304q90 6 164-2"/></g>
+      <path class="acabamento-corpo" d="M52 160h536v18H52z"/><path fill="#fff" opacity=".2" d="M52 160h536v5H52z"/><path fill="#000" opacity=".25" d="M64 178h512v5H64z"/>
+      <path fill="#c9a45a" d="M208 236h6v34h-6zM426 236h6v34h-6zM304 203h32v5h-32zM304 249h32v5h-32zM304 295h32v5h-32z"/>
+      <path fill="#f4efe6" d="M112 104h42q12 34-4 56h-34q-16-22-4-56z"/><path fill="none" stroke="#5f7a57" stroke-width="5" stroke-linecap="round" d="M132 104q-6-34-30-52M134 104q0-40 14-66M136 104q8-26 32-34"/>
+      <path fill="#2f5562" d="M424 148h110v12H424z"/><path fill="#d8cbb4" d="M432 136h96v12h-96z"/><path fill="#a54b35" d="M428 125h104v11H428z"/><path fill="#d9a441" d="M464 101h34q0 24-17 24t-17-24z"/>
+    </svg>
+  </figure>
+  <fieldset class="acabamento-escolha" aria-labelledby="acabamento-titulo">
+    <h2 id="acabamento-titulo">Um aparador, cinco acabamentos</h2>
+    <label><input type="radio" name="acabamento" value="nogueira" checked><svg viewBox="0 0 54 40" data-tom="nogueira" aria-hidden="true"><path class="acabamento-corpo" d="M0 0h54v40H0z"/><path class="acabamento-veios" d="M0 8q28 6 54 0M0 19q18-6 32 1t22 0M0 31q28-6 54 2"/></svg><span>Nogueira</span></label>
+    <label><input type="radio" name="acabamento" value="carvalho"><svg viewBox="0 0 54 40" data-tom="carvalho" aria-hidden="true"><path class="acabamento-corpo" d="M0 0h54v40H0z"/><path class="acabamento-veios" d="M0 8q28 6 54 0M0 19q18-6 32 1t22 0M0 31q28-6 54 2"/></svg><span>Carvalho claro</span></label>
+    <label><input type="radio" name="acabamento" value="freijo"><svg viewBox="0 0 54 40" data-tom="freijo" aria-hidden="true"><path class="acabamento-corpo" d="M0 0h54v40H0z"/><path class="acabamento-veios" d="M0 8q28 6 54 0M0 19q18-6 32 1t22 0M0 31q28-6 54 2"/></svg><span>Freijó</span></label>
+    <label data-teste><input type="radio" name="acabamento" value="musgo"><svg viewBox="0 0 54 40" data-tom="musgo" aria-hidden="true"><path class="acabamento-corpo" d="M0 0h54v40H0z"/></svg><span>Laca verde-musgo</span></label>
+    <label><input type="radio" name="acabamento" value="barro"><svg viewBox="0 0 54 40" data-tom="barro" aria-hidden="true"><path class="acabamento-corpo" d="M0 0h54v40H0z"/></svg><span>Laca cor de barro</span></label>
+  </fieldset>
+  <p class="acabamento-leitor" role="status"></p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function trocarAcabamento(raiz, { duracao = 700 } = {}) {
+  const quadro = raiz.querySelector('.acabamento-movel');
+  const movel = quadro.querySelector('svg');
+  const aviso = raiz.querySelector('[role=status]');
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  let camadas = [];
+
+  const espalhar = ({ target }) => {
+    aviso.textContent = `Acabamento: ${target.closest('label').textContent.trim()}`;
+    if (reduzido.matches) { movel.dataset.tom = target.value; return; }
+    const q = quadro.getBoundingClientRect(), a = target.getBoundingClientRect();
+    const x = Math.min(q.width, Math.max(0, a.x + a.width / 2 - q.x)), y = Math.min(q.height, Math.max(0, a.y + a.height / 2 - q.y));
+    const raio = Math.hypot(Math.max(x, q.width - x), Math.max(y, q.height - y));
+    const camada = movel.cloneNode(true);
+    camada.removeAttribute('role');
+    camada.removeAttribute('aria-label');
+    camada.setAttribute('aria-hidden', 'true');
+    camada.dataset.tom = target.value;
+    quadro.append(camada);
+    camadas.push(camada);
+    camada.animate(
+      [{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${raio + 2}px at ${x}px ${y}px)` }],
+      { duration: duracao, easing: 'cubic-bezier(.45,0,.3,1)', fill: 'both' },
+    ).onfinish = () => {
+      /* Esta camada já cobre tudo: as de baixo podem sair. */
+      const i = camadas.indexOf(camada);
+      movel.dataset.tom = camada.dataset.tom;
+      camadas.splice(0, i + 1).forEach((c) => c.remove());
+    };
+  };
+
+  movel.dataset.tom = raiz.querySelector('input:checked').value;
+  raiz.addEventListener('change', espalhar);
+  return () => {
+    raiz.removeEventListener('change', espalhar);
+    camadas.forEach((c) => { c.getAnimations().forEach((a) => a.cancel()); c.remove(); });
+    camadas = [];
+    delete movel.dataset.tom;
+    aviso.textContent = '';
+  };
+}
+</script>
+<script id="uso">
+window.parar = trocarAcabamento(document.querySelector('.acabamento'));
+</script>
+</body>
+</html>

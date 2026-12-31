@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marca-texto</title>
+<script type="application/json" id="ficha">
+{
+  "id": "marca-texto",
+  "nome": "Marca-texto",
+  "familia": "percurso",
+  "segmentos": ["advocacia", "consultorias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "Os trechos que importam ganham risco de marca-texto na ordem em que a leitura passa por eles.",
+  "objetivo": ["ajudar a ler um texto denso", "destacar o que o cliente precisa saber"],
+  "quando_usar": "Em explicações de contrato, política ou proposta, com até dois trechos por parágrafo.",
+  "quando_evitar": "Em textos curtos ou com muitos destaques: marcar tudo é não marcar nada.",
+  "parametros": {
+    "leitura": "altura da linha de leitura na tela, 0.5 a 0.75; padrão 0.62",
+    "trecho": "distância de rolagem para completar um risco, 0.1 a 0.3 da tela; padrão 0.18",
+    "--tinta-marcador": "cor do marcador, sempre clara"
+  },
+  "acessibilidade": "Os destaques usam o elemento mark e o texto é legível antes, durante e depois do risco. A caneta é decorativa.",
+  "custo": "baixo",
+  "custo_motivo": "Poucos trechos, com tamanho de fundo ajustado na rolagem.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o risco segue as quebras de linha, na ordem da leitura, e todos ficam completos no fim da página."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.marcatexto,.marcatexto *{box-sizing:border-box}
+.marcatexto{--tinta-marcador:#ffe04a;position:relative;max-width:700px;margin:0 auto;padding:clamp(30px,7vw,70px) clamp(20px,8vw,84px) clamp(36px,7vw,70px) clamp(46px,11vw,100px);background:#fffefa;border:1px solid #d5d2c6;box-shadow:0 14px 30px -18px #2228;color:#23262b;font:400 clamp(1.06rem,2.6vw,1.2rem)/1.85 Georgia,"Times New Roman",serif}
+.marcatexto::before{content:"";position:absolute;inset:0 auto 0 clamp(34px,8vw,72px);border-left:1px solid #d99a8f}
+.marcatexto h2{margin:0 0 4px;font-size:clamp(1.5rem,5vw,2.1rem);line-height:1.2;font-weight:400;text-wrap:balance}
+.marcatexto h3{margin:46px 0 6px;font:600 .95rem/1.4 "Segoe UI",system-ui,sans-serif;color:#7b2d1f}
+.marcatexto p{margin:0 0 18px}
+.marcatexto mark{color:inherit;border-radius:.25em .1em .3em .15em;background:linear-gradient(177deg,#0000 14%,var(--tinta-marcador) 20% 84%,#0000 90%) no-repeat 0 0/100% 100%}
+.marcatexto[data-ativo] mark{background-size:var(--risco,0%) 100%}
+.marcatexto-caneta{position:absolute;left:0;top:0;width:clamp(30px,7vw,54px);transition:transform .25s ease-out;pointer-events:none}
+@media (forced-colors:active){.marcatexto mark{background:Mark;color:MarkText}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Marca-texto</h1><p>Os trechos que importam ganham risco de marca-texto na ordem em que a leitura passa por eles.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<article class="marcatexto">
+  <h2>Seu contrato de honorários, sem letra miúda</h2>
+  <p>Este é um modelo fictício. Ele mostra como explicamos cada cláusula antes da assinatura.</p>
+  <h3>Cláusula 1: o que está incluído</h3>
+  <p>O escritório cuida do caso do primeiro atendimento até a decisão final. Isso inclui reuniões, petições e audiências. <mark>Recursos a tribunais superiores são combinados à parte</mark>, sempre com proposta por escrito.</p>
+  <h3>Cláusula 2: quanto custa</h3>
+  <p>O valor é fechado no início e dividido em parcelas. <mark>Nenhuma cobrança extra acontece sem a sua autorização.</mark> Taxas e cópias aparecem em uma lista separada, com os comprovantes.</p>
+  <h3>Cláusula 3: prazos de resposta</h3>
+  <p>Mensagens enviadas em dias úteis têm retorno em até 24 horas. Quando o assunto é urgente, <mark>o telefone do advogado responsável fica com você</mark>, e não só o número da recepção.</p>
+  <h3>Cláusula 4: se você quiser sair</h3>
+  <p>O contrato pode ser encerrado por qualquer uma das partes. <mark>Basta um aviso por escrito com 30 dias de antecedência</mark>, e você paga apenas pelo trabalho já feito. A pasta completa do caso é entregue no mesmo dia.</p>
+  <h3>Cláusula 5: sigilo</h3>
+  <p>Tudo o que você contar fica entre nós, <mark>mesmo depois do fim do contrato</mark>. Documentos digitais são apagados ou devolvidos, como você preferir.</p>
+</article>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+function passarMarcaTexto(texto, { leitura = 0.62, trecho = 0.18 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const marcas = [...texto.querySelectorAll('mark')];
+  const svg = (nome, atributos) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', nome);
+    for (const [chave, valor] of Object.entries(atributos)) el.setAttribute(chave, valor);
+    return el;
+  };
+  const caneta = svg('svg', { class: 'marcatexto-caneta', viewBox: '0 0 54 24', 'aria-hidden': 'true' });
+  caneta.append(
+    svg('path', { fill: '#2d3440', d: 'M0 3h27l7 4v10l-7 4H0z' }),
+    svg('path', { fill: 'var(--tinta-marcador)', stroke: '#b89a10', d: 'M6 3h6v18H6zM34 8l12 1v6l-12 1zM46 9l7 1-2 5h-5z' }),
+  );
+  texto.append(caneta);
+  texto.setAttribute('data-ativo', '');
+  const parar = progressoDaRolagem(texto, () => {
+    /* No fim da página a linha de leitura desce, para o último trecho também ser marcado. */
+    const resta = document.documentElement.scrollHeight - innerHeight - scrollY;
+    const linha = innerHeight * leitura + Math.max(0, innerHeight * (1 - leitura) - resta);
+    const caixa = texto.getBoundingClientRect();
+    let altura = marcas[0].getClientRects()[0].top - caixa.top;
+    for (const marca of marcas) {
+      const linhas = marca.getClientRects();
+      const lido = Math.min(1, Math.max(0, (linha - linhas[0].top) / (innerHeight * trecho)));
+      marca.style.setProperty('--risco', `${(lido * 100).toFixed(1)}%`);
+      if (!lido) continue;
+      const atual = linhas[Math.min(linhas.length - 1, Math.floor(lido * linhas.length))];
+      altura = atual.top + atual.height / 2 - caixa.top;
+    }
+    caneta.style.transform = `translateY(${Math.round(altura - caneta.clientHeight / 2)}px)`;
+  });
+  return () => {
+    parar();
+    caneta.remove();
+    texto.removeAttribute('data-ativo');
+    marcas.forEach((marca) => marca.style.removeProperty('--risco'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = passarMarcaTexto(document.querySelector('.marcatexto'));
+</script>
+</body>
+</html>

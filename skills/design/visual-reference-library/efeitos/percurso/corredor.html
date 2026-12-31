@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corredor de ambientes</title>
+<script type="application/json" id="ficha">
+{
+  "id": "corredor",
+  "nome": "Corredor de ambientes",
+  "familia": "percurso",
+  "segmentos": ["móveis planejados", "arquitetura e interiores"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "rolagem",
+  "resumo": "A rolagem leva o visitante de um ambiente a outro, passando pelos batentes das portas.",
+  "objetivo": ["mostrar vários ambientes em sequência", "dar sensação de visita guiada"],
+  "quando_usar": "Para três a cinco ambientes com imagem forte e texto curto.",
+  "quando_evitar": "Quando o visitante precisa comparar os ambientes lado a lado.",
+  "parametros": {
+    "--passo": "rolagem gasta em cada ambiente, 60 a 110vh",
+    "--batente": "largura do batente, 28 a 60px",
+    "--fundo": "quanto a cena desliza ao fundo, 0 a 8%"
+  },
+  "acessibilidade": "Os links seguem a ordem dos ambientes e, ao receber foco pelo teclado, trazem o ambiente para a tela. Com movimento reduzido ou sem JavaScript, os ambientes viram uma grade.",
+  "custo": "baixo",
+  "custo_motivo": "Um transform na faixa e um em cada cena, só durante a rolagem.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari 16 ou mais novo)",
+  "aceite": "o último ambiente para inteiro na tela antes de a página seguir, e nenhum link fica fora de alcance."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.corredor,.corredor *{box-sizing:border-box}
+.corredor{--passo:85vh;--batente:44px;--fundo:6%;color:#2e2620;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.corredor-faixa{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.corredor-batente{display:none}
+.corredor-sala{display:flex;flex-direction:column;background:#fbf7f0;border-bottom:5px solid #8b5e3c}
+.corredor-cena{position:relative;height:240px;overflow:hidden}
+.corredor-cena svg{position:absolute;left:-7%;width:114%;height:100%;transform:translateX(calc(var(--desvio,0)*var(--fundo)))}
+.corredor-texto{padding:18px clamp(18px,4vw,36px) 22px}
+.corredor-texto h2{margin:0;font:400 clamp(1.5rem,5vw,2.1rem)/1.15 Georgia,"Times New Roman",serif}
+.corredor-texto p{margin:5px 0 12px;max-width:52ch}
+.corredor-texto a{display:inline-block;padding:8px 0;color:#7a3b1d;font-weight:600;text-underline-offset:5px}
+.corredor-texto a:focus-visible{outline:3px solid #7a3b1d;outline-offset:3px}
+.corredor[data-ativo]{height:calc(100vh + (var(--salas) - 1)*var(--passo))}
+.corredor[data-ativo] .corredor-janela{position:sticky;top:0;height:100vh;padding:14px 0;overflow:clip}
+.corredor[data-ativo] .corredor-faixa{display:flex;gap:0;height:100%;max-height:660px;width:max-content;will-change:transform}
+.corredor[data-ativo] .corredor-sala{width:var(--largura);border:0;border-block:10px solid #6f4a30}
+.corredor[data-ativo] .corredor-cena{flex:1;height:auto;min-height:120px;box-shadow:inset 0 0 0 1px #0002}
+.corredor[data-ativo] .corredor-cena::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#2b1a0e66,#0000 34px calc(100% - 34px),#2b1a0e66)}
+.corredor[data-ativo] .corredor-batente{display:block;flex:none;width:var(--batente);background:linear-gradient(90deg,#55361f 0 9%,#a97750 9% 17%,#8b5e3c 17% 44%,#4a2e1a 44% 49%,#8f623f 49% 82%,#b98960 82% 91%,#55361f 91%)}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Corredor de ambientes</h1><p>A rolagem leva o visitante de um ambiente a outro, passando pelos batentes das portas.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<div class="corredor" style="--salas:4">
+  <div class="corredor-janela">
+    <div class="corredor-faixa">
+      <section class="corredor-sala">
+        <div class="corredor-cena"><svg viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Sala com estante de madeira, sofá e luminária">
+          <path fill="#dfd2bd" d="M0 0h1000v430H0z"/><path fill="#a87950" d="M0 430h1000v130H0z"/><path stroke="#97693f" stroke-width="3" d="M0 470h1000M0 515h1000"/>
+          <path fill="#7b5233" d="M250 70h500v190H250z"/><path fill="#c79a6c" d="M262 82h150v78H262zM424 82h152v78H424zM588 82h150v78H588zM262 172h150v76H262zM424 172h152v76H424zM588 172h150v76H588z"/>
+          <path fill="#8d3f28" d="M275 104h16v56h-16zM312 112h14v48h-14z"/><path fill="#355e57" d="M293 98h17v62h-17zM628 188h18v60h-18z"/><path fill="#e9dfc9" d="M328 100h20v60h-20zM648 196h16v52h-16zM460 210h70v38h-70z"/><circle cx="500" cy="130" r="28" fill="#b5532f"/><path fill="#4d7a59" d="M640 160q-26-50 14-62 40 14 10 62z"/>
+          <ellipse cx="500" cy="490" rx="360" ry="42" fill="#efe5d2"/><path fill="#355e57" d="M300 320q0-28 28-28h344q28 0 28 28v90H300z"/><path fill="#2a4c46" d="M268 366q0-20 24-20t24 20v44h368v-44q0-20 24-20t24 20v94H268z"/><path fill="#d9a441" d="M340 336l58-10 10 58-58 10z"/><path fill="#2e2620" d="M290 460h12v22h-12zM698 460h12v22h-12zM828 210h8v262h-8zM800 468h64v10h-64z"/><path fill="#f3c969" d="M796 150h72l22 66H774z"/>
+        </svg></div>
+        <div class="corredor-texto"><h2>Sala</h2><p>Estante até o teto, com fundo mais escuro para destacar os livros.</p><a href="#sala">Ver móveis para sala</a></div>
+      </section>
+      <i class="corredor-batente" aria-hidden="true"></i>
+      <section class="corredor-sala">
+        <div class="corredor-cena"><svg viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Cozinha com armários verdes, bancada clara e três luminárias">
+          <path fill="#e9e4d6" d="M0 0h1000v440H0z"/><path fill="#c9b79d" d="M0 440h1000v120H0z"/><path stroke="#b7a489" stroke-width="3" d="M0 500h1000M200 440l-60 120M400 440l-20 120M600 440l20 120M800 440l60 120"/>
+          <path fill="#fff" d="M130 190h740v110H130z"/><path stroke="#d8d1c0" stroke-width="2" d="M130 226h740M130 262h740M190 190v110M250 190v110M310 190v110M370 190v110M430 190v110M490 190v110M550 190v110M610 190v110M670 190v110M730 190v110M790 190v110"/>
+          <path fill="#5f7d62" d="M130 60h220v130H130zM650 60h220v130H650z"/><path fill="none" stroke="#486149" stroke-width="4" d="M240 60v130M760 60v130"/><path fill="#8b5e3c" d="M370 130h260v12H370z"/><path fill="#b5532f" d="M400 98h34v32h-34zM446 106h26v24h-26z"/><path fill="#4d7a59" d="M560 130q-34-44 8-58 38 18 14 58z"/>
+          <path fill="#5f7d62" d="M130 318h740v130H130z"/><path fill="none" stroke="#486149" stroke-width="4" d="M278 318v130M426 318v130M574 318v130M722 318v130"/><path stroke="#e8c583" stroke-width="7" stroke-linecap="round" d="M250 345v30M306 345v30M546 345v30M602 345v30"/><path fill="#f7f3ea" d="M118 300h764v20H118z"/><path fill="#4a4f52" d="M560 276h90v24h-90z"/><path fill="none" stroke="#7c8488" stroke-width="8" d="M350 300v-44q0-20 20-20t20 20"/>
+          <path stroke="#2e2620" stroke-width="3" d="M400 0v40M500 0v40M600 0v40"/><path fill="#d08a35" d="M380 40h40l14 30h-68zM480 40h40l14 30h-68zM580 40h40l14 30h-68z"/>
+        </svg></div>
+        <div class="corredor-texto"><h2>Cozinha</h2><p>Gavetas largas embaixo e pouca coisa no alto: tudo à mão.</p><a href="#cozinha">Ver móveis para cozinha</a></div>
+      </section>
+      <i class="corredor-batente" aria-hidden="true"></i>
+      <section class="corredor-sala">
+        <div class="corredor-cena"><svg viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Quarto com cama de casal, cabeceira ripada e janela com cortina">
+          <path fill="#c9d0cf" d="M0 0h1000v440H0z"/><path fill="#a87950" d="M0 440h1000v120H0z"/><path fill="#8b5e3c" d="M240 170h520v180H240z"/><path stroke="#6f4a30" stroke-width="4" d="M270 170v180M300 170v180M330 170v180M360 170v180M390 170v180M420 170v180M450 170v180M480 170v180M510 170v180M540 170v180M570 170v180M600 170v180M630 170v180M660 170v180M690 170v180M720 170v180"/>
+          <path fill="#f7f3ea" d="M310 320h380v120H310z"/><path fill="#fff" d="M330 288q0-14 14-14h118q14 0 14 14v44H330zM524 288q0-14 14-14h118q14 0 14 14v44H524z"/><path fill="#a4553a" d="M302 366q198-26 396 0v96H302z"/><path fill="none" stroke="#8a4129" stroke-width="4" d="M302 392q198-26 396 0"/><path fill="#6f4a30" d="M292 458h416v18H292zM304 476h14v18h-14zM682 476h14v18h-14z"/>
+          <path fill="#7b5233" d="M200 372h78v88h-78zM722 372h78v88h-78z"/><path fill="#f3c969" d="M214 318h50l10 34h-70zM736 318h50l10 34h-70z"/><path stroke="#2e2620" stroke-width="4" d="M239 352v20M761 352v20"/>
+          <path fill="#eaf4f4" d="M820 90h140v220H820z"/><path fill="#f7f3ea" d="M800 70h50q-14 160 0 300h-50zM930 70h50v300h-50q14-150 0-300z"/><path fill="#fff" d="M440 60h120v78H440z"/><path fill="#5f7d62" d="M452 126q46-60 96 0z"/>
+        </svg></div>
+        <div class="corredor-texto"><h2>Quarto</h2><p>Cabeceira ripada de parede a parede, com criados suspensos.</p><a href="#quarto">Ver móveis para quarto</a></div>
+      </section>
+      <i class="corredor-batente" aria-hidden="true"></i>
+      <section class="corredor-sala">
+        <div class="corredor-cena"><svg viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Escritório com mesa, cadeira, prateleiras e quadro de recados">
+          <path fill="#33504c" d="M0 0h1000v440H0z"/><path fill="#b98d62" d="M0 440h1000v120H0z"/><path fill="#c79a6c" d="M260 110h230v14H260zM260 200h230v14H260z"/><path fill="#e9dfc9" d="M280 60h18v50h-18zM322 66h16v44h-16zM400 158h56v42h-56z"/><path fill="#d08a35" d="M300 54h20v56h-20zM290 152h20v48h-20z"/><path fill="#b5532f" d="M312 160h18v40h-18z"/><path fill="#7fa37d" d="M430 110q-28-38 6-52 34 16 12 52z"/>
+          <path fill="#d9b98a" d="M540 70h210v150H540z"/><path fill="none" stroke="#8b5e3c" stroke-width="8" d="M540 70h210v150H540z"/><path fill="#fff" d="M562 92h52v48h-52zM640 100h70v36h-70z"/><path fill="#f3c969" d="M576 156h46v44h-46z"/><path fill="#cfe0dc" d="M652 154h58v48h-58z"/>
+          <path fill="#c79a6c" d="M250 330h500v18H250z"/><path fill="#8b5e3c" d="M270 348h130v112H270zM716 348h14v116h-14z"/><path stroke="#6f4a30" stroke-width="4" d="M270 386h130M270 424h130"/><path fill="#22292b" d="M440 246h150v76H440zM506 322h18v8h-18z"/><path fill="#a9c7c4" d="M448 254h134v60H448z"/><path fill="none" stroke="#f3c969" stroke-width="7" d="M690 330v-60l-40-30"/><path fill="#f3c969" d="M622 232l36-18 14 28-36 18z"/>
+          <path fill="#a4553a" d="M470 350q0-18 18-18h64q18 0 18 18v66H470z"/><path fill="#2e2620" d="M462 416h116v14H462zM514 430h12v42h-12zM476 472h88v8h-88z"/>
+        </svg></div>
+        <div class="corredor-texto"><h2>Escritório</h2><p>Mesa rasa, luz lateral e prateleira na altura dos olhos.</p><a href="#escritorio">Ver móveis para escritório</a></div>
+      </section>
+    </div>
+  </div>
+</div>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar progressoDaRolagem */
+/* Avisa o progresso (0 a 1) da página ao longo de um trilho mais alto que a tela. */
+function progressoDaRolagem(trilho, aoMudar) {
+  let pedido = 0;
+  const medir = () => {
+    pedido = 0;
+    const caixa = trilho.getBoundingClientRect();
+    const percurso = caixa.height - innerHeight;
+    aoMudar(percurso > 0 ? Math.min(1, Math.max(0, -caixa.top / percurso)) : 1);
+  };
+  const pedir = () => { pedido ||= requestAnimationFrame(medir); };
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir);
+  medir();
+  return () => {
+    removeEventListener('scroll', pedir);
+    removeEventListener('resize', pedir);
+    cancelAnimationFrame(pedido);
+  };
+}
+/* @fim */
+
+function percorrerCorredor(raiz) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const janela = raiz.querySelector('.corredor-janela');
+  const faixa = raiz.querySelector('.corredor-faixa');
+  const salas = [...raiz.querySelectorAll('.corredor-sala')];
+  raiz.setAttribute('data-ativo', '');
+  const parar = progressoDaRolagem(raiz, (p) => {
+    raiz.style.setProperty('--largura', `${janela.clientWidth}px`);
+    faixa.style.transform = `translateX(${-p * (faixa.offsetWidth - janela.clientWidth)}px)`;
+    salas.forEach((sala, i) => sala.style.setProperty('--desvio', Math.max(-1, Math.min(1, p * (salas.length - 1) - i)).toFixed(3)));
+  });
+  /* A faixa anda com a página: levar o foco a um ambiente é rolar até ele. */
+  const aoFocar = (e) => {
+    const i = salas.findIndex((sala) => sala.contains(e.target));
+    if (i < 0 || !e.target.matches(':focus-visible')) return;
+    const topo = raiz.getBoundingClientRect().top + scrollY;
+    scrollTo({ top: topo + (i / (salas.length - 1)) * (raiz.offsetHeight - innerHeight), behavior: 'smooth' });
+  };
+  raiz.addEventListener('focusin', aoFocar);
+  return () => {
+    parar();
+    raiz.removeEventListener('focusin', aoFocar);
+    raiz.removeAttribute('data-ativo');
+    raiz.style.removeProperty('--largura');
+    faixa.style.transform = '';
+    salas.forEach((sala) => sala.style.removeProperty('--desvio'));
+  };
+}
+</script>
+<script id="uso">
+window.parar = percorrerCorredor(document.querySelector('.corredor'));
+</script>
+</body>
+</html>

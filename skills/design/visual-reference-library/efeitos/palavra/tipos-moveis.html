@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tipos móveis</title>
+<script type="application/json" id="ficha">
+{
+  "id": "tipos-moveis",
+  "nome": "Tipos móveis",
+  "familia": "palavra",
+  "segmentos": ["gráficas", "papelarias"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "Cada letra é um bloco de madeira que sobe ou desce até alinhar na régua do tipógrafo.",
+  "objetivo": ["mostrar ofício e precisão", "dar peso a um título curto"],
+  "quando_usar": "Em um título de duas ou três linhas curtas, com até 11 letras cada.",
+  "quando_evitar": "Em frases longas ou textos que mudam: os blocos ficam pequenos demais.",
+  "parametros": {
+    "--salto": "distância de cada bloco até a régua, em em",
+    "--tempo": "duração do ajuste, 600 a 1100ms",
+    "--ordem": "atraso de cada bloco"
+  },
+  "acessibilidade": "O título é lido inteiro uma vez; os blocos são decorativos. Com movimento reduzido, já nasce alinhado.",
+  "custo": "baixo",
+  "custo_motivo": "Cerca de 25 blocos, só com transform, uma vez.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "todas as letras terminam na mesma linha e o título não muda de altura."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.tipos{box-sizing:border-box;container-type:inline-size;overflow:hidden;padding:clamp(20px,5vw,44px);background:#efe6d2;border:1px solid #cdbd97}
+.tipos *{box-sizing:border-box}
+.tipos-titulo{margin:0;font:800 min(12cqi,5rem)/1.3 Rockwell,"Roboto Slab",Georgia,serif;color:#241a10}
+.tipos-linha{position:relative;display:flex;align-items:flex-end;width:max-content;max-width:100%;padding:0 .3em .34em;margin-bottom:.42em}
+.tipos-linha::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:.34em;background:repeating-linear-gradient(90deg,#3d4448 0 1px,#0000 1px 9px) 0 0/100% 45% no-repeat,linear-gradient(#c3c9cc,#878f94)}
+.tipos-linha::after{content:"";position:absolute;z-index:1;inset:auto auto 0 0;width:.2em;height:1.1em;background:linear-gradient(90deg,#c3c9cc,#878f94)}
+.tipos-bloco{flex:none;min-width:.5em;padding:0 .055em;text-align:center;background:linear-gradient(#f0c78d,#d9a562);box-shadow:inset 1px 0 #f8dcb0,inset -1px 0 #9b6a31,inset 0 -3px #b98346;transition:transform var(--tempo,.85s) cubic-bezier(.3,1.35,.5,1) var(--ordem,0ms)}
+.tipos-bloco:nth-child(3n){background:linear-gradient(#e6b577,#cc9551)}
+.tipos-bloco:nth-child(5n+2){background:linear-gradient(#f4d3a2,#e0b176)}
+.tipos-bloco.tipos-espaco{align-self:flex-end;width:.34em;min-width:0;height:.62em;padding:0;background:#a3abaf;box-shadow:inset 1px 0 #cfd5d8,inset -1px 0 #717a7f}
+.tipos-linha:last-of-type .tipos-bloco{color:#8c1f14}
+.tipos[data-espera] .tipos-bloco{transform:translateY(var(--salto));transition:none}
+.tipos-texto{margin:.6em 0 0;max-width:44ch;font-size:1.05rem;line-height:1.55;color:#4a3a28}
+.tipos-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Tipos móveis</h1><p>Cada letra é um bloco de madeira que sobe ou desce até alinhar na régua do tipógrafo.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="tipos">
+  <h2 class="tipos-titulo"><span class="tipos-linha">Papel bom,</span> <span class="tipos-linha">tinta firme,</span> <span class="tipos-linha">prazo certo</span></h2>
+  <p class="tipos-texto">Cartões, convites e cartazes compostos com calma, da prova ao corte.</p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function alinharTipos(secao) {
+  const titulo = secao.querySelector('.tipos-titulo');
+  const linhas = [...titulo.querySelectorAll('.tipos-linha')];
+  const textos = linhas.map((linha) => linha.textContent);
+  const leitor = document.createElement('span');
+  leitor.className = 'tipos-leitor';
+  leitor.textContent = textos.join(' ');
+  titulo.prepend(leitor);
+  linhas.forEach((linha, l) => {
+    linha.setAttribute('aria-hidden', 'true');
+    linha.replaceChildren(...[...textos[l]].map((letra, i) => {
+      const bloco = document.createElement('span');
+      const acaso = (i * 7 + l * 5) % 11;
+      bloco.className = letra === ' ' ? 'tipos-bloco tipos-espaco' : 'tipos-bloco';
+      bloco.textContent = letra;
+      bloco.style.setProperty('--salto', `${((i + l) % 2 ? 1 : -1) * (0.3 + acaso * 0.07)}em`);
+      bloco.style.setProperty('--ordem', `${acaso * 55 + l * 120}ms`);
+      return bloco;
+    }));
+  });
+  const parar = observarEntrada([secao]);
+  return () => {
+    parar();
+    leitor.remove();
+    linhas.forEach((linha, l) => { linha.textContent = textos[l]; linha.removeAttribute('aria-hidden'); });
+  };
+}
+</script>
+<script id="uso">
+window.parar = alinharTipos(document.querySelector('.tipos'));
+</script>
+</body>
+</html>

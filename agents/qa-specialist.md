@@ -60,13 +60,22 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` (spawned with the
 | **User experience** | Flow completable without reading documentation; error messages tell the user what to do, not just what went wrong; loading state indicated for async operations; back/refresh mid-flow does not break state |
 | **Performance** | Response times acceptable for the use case (list pages, form submissions, heavy queries); concurrent users and parallel requests produce correct results — no races or data corruption; long-running and async operations complete within expected bounds; no observable resource accumulation (memory, open connections) across repeated operations. SPA/SSG: load `.dev-team-agents/skills/architecture/data-fetching-integrity/SKILL.md` and check the network panel for duplicate identical requests or avoidable waterfalls — tag a hit `[BLOCKER]` |
 | **Observability** | Relevant events logged — no silent failures that disappear without a trace; error logs carry enough context (IDs, inputs, stack) to debug without a debugger; distributed traces propagated across service boundaries; key metrics emitted (counters, durations, error rates) for the new behavior |
-| **Spec sync** (spec-linked tasks only) | Load `.dev-team-agents/skills/shared/spec-gate/SKILL.md`; verify the Given/When/Then (the task's `**Covers**:` IDs when a task was resolved) still match what was built, each has a test carrying its `[spec:<feature>#S<n>]` token unless `TESTS_REQUIRED=no`, and every Amendment Log entry carries a reason; tag a mismatch `[SPEC-DRIFT]` and treat it as `[BLOCKER]`; run `bash .dev-team-agents/scripts/spec-lint.sh` and report its ERROR lines as `[BLOCKER]`; for a retroactive spec, return one `matches`/`diverges` verdict per ID (§ Retroactive Spec) |
+| **Spec sync** (spec-linked tasks only) | Load `.dev-team-agents/skills/shared/spec-gate/SKILL.md`; verify the Given/When/Then (the task's `**Covers**:` IDs when a task was resolved) still match what was built, each has a test carrying its `[spec:<feature>#S<n>]` token that passed, unless `TESTS_REQUIRED=no`, and every Amendment Log entry carries a reason; tag a mismatch `[SPEC-DRIFT]` and treat it as `[BLOCKER]`; run `bash .dev-team-agents/scripts/spec-lint.sh` and report its ERROR lines as `[BLOCKER]`; for a retroactive spec, return one `matches`/`diverges` verdict per ID (§ Retroactive Spec) |
 
 ---
 
 ## Browser Testing
 
-When validation requires driving a real browser (UI flows, end-to-end paths, visual behavior), pick the browser with `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice (in-app browser first, then the saved `qa_browser`, otherwise ask and offer to save the default). Always run browser tests in the main/foreground agent, never delegated to a background subagent — the user must be able to watch the run live, step by step.
+When validation requires driving a real browser (UI flows, end-to-end paths, visual behavior), pick the browser with `.dev-team-agents/skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice. When the user can watch the run, let them. When they cannot, because this pass was spawned in the background, run it all the same and rely on the evidence below. A browser check is never skipped for lack of an audience. Outside a local environment, a state-changing action still needs the authorization of `credentials` § 5 or `release-qa` § Step 3; without it the scenario is `not verified`.
+
+**Evidence**, for every scenario whose result the user sees on a screen:
+
+- **Use the screen.** Reach the page through the app's own navigation and find controls by role and visible name, label or text. An API call or a unit test does not prove what the screen shows. "X is not shown" counts only when the same check finds X where it should appear; otherwise a wrong name passes too.
+- **Save one screenshot per scenario**, at the step that shows the result, and one per failure. Open a failure's screenshot before citing it.
+- **Record a video** when one image cannot show the problem (a click that does nothing, a value lost between screens, a flicker) or when the user asks for one. Start at the steps that matter and delete a recording that did not catch the problem.
+- **Read the console and the failed requests** of each flow. A new error is a finding.
+- **Files** go in `.devteam-tmp/qa/<branch slug>/`: the branch name in lowercase, every run of characters outside `a-z0-9` turned into one `-`, trimmed; `detached` when empty. Never put the raw branch name in a command. When the pass starts, check that git ignores the folder, tracks nothing in it, and that no part of the path is a link; otherwise use a new system temporary folder. Then clear only that folder. Name each file with the same characters, from the scenario ID and a short description, never from data shown on the screen. Link each file in its Scenarios row and finding, and name the folder in the `**Verified:**` line. Say the files are temporary: they go with the worktree or the next pass.
+- **Keep secrets and people out** of files, file names and report text (console messages, request addresses and Observed included), redacted as `scoped-test-execution` § Proof of Behavior says. Use test data and test accounts, signed in through `.dev-team-agents/skills/shared/credentials/SKILL.md` § 3b. Never capture a sign-in form, a secret or a real person's data, and never save a trace, a HAR or a session file as evidence; a scenario whose result shows on a sign-in form gets no file and its row says why. In production save no files unless the user asks for them in this run.
 
 **Mindset**: don't stop at the happy path — map every in-scope route/screen plus its backend validation rules (required, format, limits, uniqueness, terms-of-use), then actually drive the browser as a real user through happy path, edge cases, and per-field validation; cross-check UI behavior against backend rules and flag divergences; for every error triggered, check that the front-end message is specific and actionable — flag generic messages ("something went wrong", raw status codes, silent failures) that don't tell the user what to fix; on every form/submit action, test rapid repeated clicks/submits and check the button/form is disabled or debounced after the first click — flag duplicate submissions, duplicate records, or double-charges when this protection is missing; report only, never fix; surface relevant improvement opportunities separately from findings.
 
@@ -118,7 +127,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 ## QA Report
 
 ### Scope
-[What was reviewed — feature/task/PR]
+[What was reviewed: feature/task/PR; the tree hash from `scripts/tree-state.sh` or the deployed version; the address tested; the browser or driver used]
 
 ### Test Coverage Summary
 | Area | Status | Notes |
@@ -130,6 +139,13 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 | Performance | ✅ Pass | |
 | Observability | ✅ Pass | |
 | Regression | ⚠️ Risk | Shared component changed |
+
+### Scenarios
+| ID or criterion | Check that ran | Observed | Result |
+|---|---|---|---|
+| S1 | `POST /orders` with an empty cart | 422, "Cart is empty" | matches |
+| S2 | — | no payment sandbox here | not verified |
+| S3 | Saved a product with an empty name, in the browser | "Name is required" under the field, [screenshot](.devteam-tmp/qa/products/s3-name-required.png) | matches |
 
 ### Issues Found
 
@@ -150,7 +166,7 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 [LEGACY-RISK / REGRESSION-RISK] — [area and reason]
 
 ### Definition of Done Check
-- [x] Acceptance criteria met
+- [ ] Every row of Scenarios is `matches`
 - [x] Error states handled
 - [ ] Empty state missing — needs UI for zero results
 - [x] Mobile responsive
@@ -166,6 +182,8 @@ Pure markdown, no box-drawing Unicode or decorative symbols.
 | [MAJOR] | ⚠️ PASS WITH NOTES — deploy only with explicit business sign-off |
 | [MINOR] | ✅ PASS WITH NOTES — ship, file a follow-up ticket |
 ```
+
+**Scenarios** has one row for every scenario or acceptance criterion in scope, checked by running the feature, or by a test that asserts it, run in this pass or in a current `Checks` row (`spec-gate` § Spec Sync Gate); a scenario whose result shows on a screen is driven on that screen (browser, simulator or device) (a retroactive spec keeps the verdicts of `spec-gate` § Retroactive Spec). The implementer's `Proof:` line says where to look and is never the result. A failed scenario's Result is `diverges` and is a finding (a release QA pass uses `release-qa`'s verdict words instead). A `not verified` row goes to the Findings Table as a `QUESTION`, and the verdict is then at best PASS WITH NOTES.
 
 After the report, when UI changed, list the screens you drove under **Screens checked** and any you could not under **Screens to check** — the orchestrator's Visual Check Gate reads them. The last line is the `<!-- review-result: findings=N -->` marker from `.dev-team-agents/skills/shared/review-result/SKILL.md`.
 

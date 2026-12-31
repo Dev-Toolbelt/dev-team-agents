@@ -74,7 +74,7 @@ devteam qa auth <pointer> --json
 | `ok`, `{path, expires_at, source}` | Pass `path` to the qa-specialist as `STORAGE_STATE` |
 | `details.reason: "no-credentials"` | Ask **Sign in now in a browser (Recommended)** → rerun with `--interactive` / **Store a password** → point the user to the app's Credentials tab / **Skip authenticated scenarios** |
 | `details.reason: "plaintext-in-production"` | Stop; tell the user to run `devteam cred local secure --apply` or the app's *Secure now* |
-| `details.reason: "playwright-missing"` | Stop; offer `/devteam:install` |
+| `details.reason: "playwright-missing"` | Stop; say that the project needs Playwright as its own development dependency, plus `npx playwright install chromium`, and offer to plan that change |
 | `details.reason: "login-failed"` | Ask **Sign in now in a browser (Recommended)** → rerun with `--interactive` / **Stop**; the recipe or the stored password is wrong |
 | `details.reason: "invalid-login-url"` | Stop; the recipe's `url` must be `https:` (loopback may use `http:`, never in production) on the group's own host |
 | `details.reason: "tracked-file"` or `"tracked-file-unknown"` | Stop; `credentials.local.json` is committed to git, or git could not tell, and resolves nothing until that is settled |
@@ -102,7 +102,7 @@ When the release ships an iOS or Android app, add to that prompt: "Run `.dev-tea
 
 | Section | Content |
 |---------|---------|
-| Verdict table | Feature · scenario · `passed` / `failed` / `blocked` / `not run (<reason>)` |
+| Verdict table | Feature · scenario · `passed` / `failed` / `blocked` / `not run (<reason>)` · evidence file, when one was saved |
 | Regression | Cross-feature findings |
 | Records created | Production and staging only; nothing is deleted by the run — deletion is a separate action the user confirms |
 | Build | Environment, ref or integration branch, deployed version read |

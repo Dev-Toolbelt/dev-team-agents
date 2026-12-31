@@ -25,6 +25,18 @@ This applies to:
 
 ---
 
+## Question Rounds
+
+When planning needs answers from the user:
+
+- **Look up facts, ask for decisions.** Find in the code or the docs whatever they can answer. Ask when the answer changes what gets built, what a user sees, or a business rule. When unsure whether it does, ask.
+- **When the goal itself is unclear, settle it first**: purpose, constraints and what success looks like.
+- **Then one round holds every open question that does not depend on another open question.** A question that depends on an unanswered one waits for the next round. This saves the user from answering one message at a time, and from answering something an earlier answer would have removed.
+- Put blocking decisions first. Give each question options and a recommended default. Use as many question calls as the round needs; never drop a question to fit one call.
+- **Stop after three rounds**, and write each open point that is not blocking as a stated assumption. A blocking decision is never assumed: the document stays a draft until the user answers it or delegates it.
+
+---
+
 ## Documented Answer First
 
 During approved work, a question the project's documents already answer is a defect of the flow. Before a question reaches the user, or an `## Open Decisions` block leaves a sub-agent, look for the answer.
@@ -433,7 +445,9 @@ The single browser-selection rule — `qa-specialist` Browser Testing follows it
 2. `preferences.json → qa_browser` holds a saved choice → use it, no question.
 3. Otherwise → ask with `AskUserQuestion`: the drivers available in the environment (Playwright, Puppeteer, the system browser, a driver the project already uses) plus Other, and a follow-up option to save the choice as the default. On opt-in write it to `qa_browser`. Never pick a non-in-app browser silently.
 
-One exception: a scenario that needs a signed-in session from `devteam qa auth` runs in Playwright with its `storageState`, which the in-app browser cannot load (`.dev-team-agents/skills/shared/release-qa/SKILL.md` § Step 4).
+Two exceptions. First, a scenario that needs a signed-in session from `devteam qa auth` runs in Playwright with its `storageState`, which the in-app browser cannot load (`.dev-team-agents/skills/shared/release-qa/SKILL.md` § Step 4).
+
+Second, a `qa-specialist` pass that keeps evidence uses the browser driver the project already has installed (Playwright, for example), because the in-app browser shows its screenshots in the conversation and does not save them to a file. With no such driver, use the order above, describe what was seen and say that no file was saved. A spawned agent cannot ask step 3's question: with no browser that opens (a sandbox that blocks it counts) it reports the scenarios `not verified`, even when the server's reply looks right, and lists the screens under **Screens to check**. Never install a driver to get evidence.
 
 ### Options
 

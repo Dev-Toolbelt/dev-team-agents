@@ -118,6 +118,7 @@ Write naturally testable code: pure functions where possible, side effects isola
 - [ ] Read relevant existing code to match project patterns exactly
 - [ ] If `software-architect` flagged `[ARCH-DEVIATION]` for this change this session, it's resolved before declaring done
 - [ ] When the spawn prompt names you the last writer: lint, type check and scoped tests run once, and the `Checks` table is reported (`scoped-test-execution` § Checks Handoff)
+- [ ] Every scenario, criterion or bug has its `Proof:` line, or is reported `not verified` (`.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` § Proof of Behavior)
 - [ ] No dead code, no debug artifacts (var_dump, console.log, dd())
 - [ ] Migrations (if any) apply and reverse cleanly
 - [ ] No secrets hardcoded

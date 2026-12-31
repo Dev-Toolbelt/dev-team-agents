@@ -151,6 +151,7 @@
   },
   "effort": {
     "_comment": "Per-tier per-provider effort/variant value injected into the provider's native effort field. An omitted provider key means that tier does not set effort for that provider.",
+    "_opencode_note": "opencode 2.x fails the turn when the model does not offer the variant, so a level other than `default` needs a model that has it. opencode/hy4-flash-free offers only none and high. `reasoning` keeps high because its first two models offer it; a machine that falls back to one that does not, such as opencode/big-pickle, fails the turn.",
     "_claude_note": "Claude Code DOES support a per-subagent `effort:` frontmatter key (low/medium/high/xhigh/max). It is set deliberately for `repetitive` only so other tiers inherit the session effort.",
     "reasoning": {
       "codex": "high",
@@ -167,17 +168,17 @@
     "repetitive": {
       "claude": "low",
       "codex": "low",
-      "opencode": "low"
+      "opencode": "default"
     }
   },
   "agent_effort": {
     "_comment": "Per-agent effort override, keyed by agent name then provider. Takes precedence over the tier-level `effort` map above.",
     "_why_not_security_specialist": "security-specialist is deliberately absent because exploration is the deliverable.",
     "_why_qa_specialist": "qa-specialist validates observable behavior against written acceptance criteria, so low effort is safe.",
-    "backend-test-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
-    "frontend-test-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
-    "database-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
-    "devops-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
-    "qa-specialist": { "claude": "low", "codex": "low", "opencode": "low" }
+    "backend-test-specialist": { "claude": "low", "codex": "low" },
+    "frontend-test-specialist": { "claude": "low", "codex": "low" },
+    "database-specialist": { "claude": "low", "codex": "low" },
+    "devops-specialist": { "claude": "low", "codex": "low" },
+    "qa-specialist": { "claude": "low", "codex": "low" }
   }
 }

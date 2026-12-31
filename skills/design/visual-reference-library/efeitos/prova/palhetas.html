@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Placar de palhetas</title>
+<script type="application/json" id="ficha">
+{
+  "id": "palhetas",
+  "nome": "Placar de palhetas",
+  "familia": "prova",
+  "segmentos": ["eventos", "esportes", "turismo"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, controle",
+  "resumo": "Os dígitos viram como as placas de uma estação antiga, passando pelos números do caminho.",
+  "objetivo": ["valorizar um total", "mostrar números por dia ou categoria"],
+  "quando_usar": "Para um número principal que muda por escolha da pessoa ou por atualização rara.",
+  "quando_evitar": "Para números que mudam a cada segundo ou para vários totais ao mesmo tempo.",
+  "parametros": {
+    "virada": "tempo de cada placa, 110 a 220ms; padrão 150",
+    "data-valor": "número de cada botão",
+    "casas": "quantidade de dígitos, 3 a 6; padrão 4"
+  },
+  "acessibilidade": "O placar é decorativo; o total é anunciado uma vez em uma região de status. Os botões informam qual está ativo. Com movimento reduzido o número troca na hora.",
+  "custo": "baixo",
+  "custo_motivo": "Quatro dígitos com rotação curta, sem laço contínuo.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "cada dígito para no valor certo mesmo quando a pessoa troca de dia no meio da virada."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.palhetas,.palhetas *{box-sizing:border-box}
+.palhetas{--alto:clamp(92px,27vw,196px);max-width:760px;margin:0 auto;padding:clamp(16px,4vw,34px);background:#e9b626;color:#211d14;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.palhetas h2{margin:0;font:700 clamp(1.3rem,5vw,2rem)/1.15 "Bahnschrift","Arial Narrow",system-ui,sans-serif}
+.palhetas-total{margin:14px 0 0;font-size:1.05rem}
+.palhetas:not([data-ativo]) .palhetas-total{font:700 clamp(2.4rem,11vw,5rem)/1.1 "Bahnschrift","Arial Narrow",system-ui,sans-serif}
+.palhetas-placar{display:flex;align-items:flex-end;gap:clamp(4px,1.2vw,9px);margin-top:18px;padding:clamp(10px,2.4vw,20px);background:#211d14}
+.palhetas-placar>span{margin-bottom:calc(var(--alto)*.2);color:#f7f1e1;font:700 calc(var(--alto)*.5)/.6 Arial,sans-serif}
+.palhetas-casa{position:relative;flex:1;height:var(--alto);perspective:600px;font:700 calc(var(--alto)*.86)/1 "Bahnschrift","Arial Narrow",Arial,sans-serif}
+.palhetas-casa i{position:absolute;left:0;right:0;height:50%;overflow:hidden;background:#38332a;color:#f7f1e1;font-style:normal;text-align:center;backface-visibility:hidden}
+.palhetas-casa i::before{content:attr(data-digito);position:absolute;inset-inline:0;height:var(--alto);line-height:calc(var(--alto)*1.06)}
+.palhetas-casa .palhetas-cima{top:0;border-radius:5px 5px 0 0;border-bottom:1px solid #14110b;transform-origin:50% 100%}
+.palhetas-casa .palhetas-baixo{bottom:0;border-radius:0 0 5px 5px;border-top:1px solid #14110b;background:#2f2b23;transform-origin:50% 0}
+.palhetas-casa .palhetas-baixo::before{bottom:0}
+.palhetas-casa .palhetas-folha{visibility:hidden}
+.palhetas-casa::after{content:"";position:absolute;left:0;right:0;top:calc(50% - 1px);height:2px;background:#14110b}
+.palhetas-dias{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.palhetas-dias[hidden]{display:none}
+.palhetas-dias button{flex:1 1 68px;min-height:46px;padding:8px 4px;border:2px solid #211d14;border-radius:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.palhetas-dias button:hover{background:#f6cd55}
+.palhetas-dias button[aria-pressed=true]{background:#211d14;color:#fff}
+.palhetas-dias button:focus-visible{outline:3px solid #211d14;outline-offset:3px}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Placar de palhetas</h1><p>Os dígitos viram como as placas de uma estação antiga, passando pelos números do caminho.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="palhetas">
+  <h2>Público da Feira do Livro (exemplo)</h2>
+  <p class="palhetas-total" role="status">1.284 pessoas na sexta</p>
+  <div class="palhetas-dias" role="group" aria-label="Escolha o dia" hidden>
+    <button type="button" data-valor="1284" data-texto="na sexta" aria-pressed="true">Sexta</button>
+    <button type="button" data-valor="3506" data-texto="no sábado" aria-pressed="false" data-teste>Sábado</button>
+    <button type="button" data-valor="2719" data-texto="no domingo" aria-pressed="false">Domingo</button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function montarPlacar(raiz, { virada = 150, casas = 4 } = {}) {
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const total = raiz.querySelector('.palhetas-total'), dias = raiz.querySelector('.palhetas-dias');
+  const botoes = [...dias.querySelectorAll('button')], formato = new Intl.NumberFormat('pt-BR');
+  const placar = document.createElement('div');
+  placar.className = 'palhetas-placar';
+  placar.setAttribute('aria-hidden', 'true');
+  let parado = false, numero = Number(botoes[0].dataset.valor);
+
+  const criarCasa = (posicao) => {
+    const casa = document.createElement('div');
+    casa.className = 'palhetas-casa';
+    const [cima, baixo, folhaCima, folhaBaixo] = ['cima', 'baixo', 'cima palhetas-folha', 'baixo palhetas-folha'].map((nome) => {
+      const placa = document.createElement('i');
+      placa.className = `palhetas-${nome}`;
+      casa.append(placa);
+      return placa;
+    });
+    if (posicao && (casas - posicao) % 3 === 0) {
+      const ponto = document.createElement('span');
+      ponto.textContent = '.';
+      placar.append(ponto);
+    }
+    placar.append(casa);
+    let atual = 0, alvo = 0, virando = false;
+    const mostrar = (placa, digito) => { placa.dataset.digito = digito; };
+    const fixar = (digito) => { atual = digito; mostrar(cima, digito); mostrar(baixo, digito); };
+    const girar = async (folha, de, ate, easing) => {
+      folha.style.visibility = 'visible';
+      await folha.animate({ transform: [`rotateX(${de}deg)`, `rotateX(${ate}deg)`] }, { duration: virada / 2, easing }).finished.catch(() => {});
+      folha.style.visibility = '';
+    };
+    const irAte = async (digito) => {
+      alvo = digito;
+      if (calmo) return fixar(alvo);
+      if (virando) return;
+      virando = true;
+      while (atual !== alvo && !parado) {
+        const proximo = (atual + 1) % 10;
+        mostrar(folhaCima, atual);
+        mostrar(folhaBaixo, proximo);
+        mostrar(cima, proximo);
+        await girar(folhaCima, 0, -90, 'ease-in');
+        await girar(folhaBaixo, 90, 0, 'ease-out');
+        fixar(proximo);
+      }
+      virando = false;
+    };
+    fixar(0);
+    return irAte;
+  };
+  const digitos = Array.from({ length: casas }, (_, i) => criarCasa(i));
+  const mostrarNumero = () => [...String(numero).padStart(casas, '0')].forEach((d, i) => digitos[i](Number(d)));
+  const aoEscolher = (e) => {
+    const botao = e.target.closest('button');
+    if (!botao) return;
+    numero = Number(botao.dataset.valor);
+    botoes.forEach((b) => b.setAttribute('aria-pressed', b === botao));
+    total.textContent = `${formato.format(numero)} pessoas ${botao.dataset.texto}`;
+    mostrarNumero();
+  };
+  dias.before(placar);
+  dias.hidden = false;
+  raiz.setAttribute('data-ativo', '');
+  dias.addEventListener('click', aoEscolher);
+  const pararEntrada = observarEntrada([placar], mostrarNumero);
+  return () => {
+    parado = true;
+    pararEntrada();
+    dias.removeEventListener('click', aoEscolher);
+    placar.remove();
+    dias.hidden = true;
+    raiz.removeAttribute('data-ativo');
+  };
+}
+</script>
+<script id="uso">
+window.parar = montarPlacar(document.querySelector('.palhetas'));
+</script>
+</body>
+</html>

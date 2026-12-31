@@ -73,7 +73,7 @@ Every agent and command declares one of four tiers. Each tier maps to an **order
 | `reasoning` | architecture, planning, big refactors (Plan Mode) | `opus` (effort: none) | `opencode/deepseek-v4.1-flash-free` (effort: high) | `openai/gpt-6.2-sol` (effort: high) |
 | `backend-exec` | backend implementation, review, database, devops, qa, mobile, backend tests (Build Mode) | `sonnet` (effort: none) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
 | `frontend` | frontend implementation, review, design, frontend tests (Build Mode) | `sonnet` (effort: none) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
-| `repetitive` | docs, changelogs, release notes, high-volume low-judgment | `haiku` (effort: low) | `opencode/hy4-flash-free` (effort: low) | `openai/gpt-6-luna` (effort: low) |
+| `repetitive` | docs, changelogs, release notes, high-volume low-judgment | `haiku` (effort: low) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6-luna` (effort: low) |
 
 `resolve_model()` walks the list and picks the **first model the provider's local catalog reports as available**. A single string stays valid and means a one-item list.
 
@@ -91,12 +91,12 @@ Two levels resolve it, most specific first:
 
 | Source | Key | Today |
 |---|---|---|
-| `agent_effort` | agent name → provider | `low` on `backend-test-specialist`, `frontend-test-specialist`, `database-specialist`, `devops-specialist`, `qa-specialist` — on all three providers |
-| `effort` | tier → provider | `low` on `repetitive`; the other three tiers set none for claude |
+| `agent_effort` | agent name → provider | `low` on `backend-test-specialist`, `frontend-test-specialist`, `database-specialist`, `devops-specialist`, `qa-specialist` — on claude and codex |
+| `effort` | tier → provider | `low` on `repetitive` for claude and codex (`default` on opencode); the other three tiers set none for claude |
 
 A provider omitted from an `agent_effort` entry falls back to its tier level, so the map can be rolled out one provider at a time.
 
-The per-agent level exists because effort tracks how much a role needs to *reason*, which does not always follow the tier that picks its model: the five agents above carry detailed instructions and work largely to spec, so the extra exploration a higher level buys does not pay for itself. Concretely, `qa-specialist` renders `variant: low` on opencode and `model_reasoning_effort = "low"` on Codex, against its tier defaults of `default` and `medium`.
+The per-agent level exists because effort tracks how much a role needs to *reason*, which does not always follow the tier that picks its model: the five agents above carry detailed instructions and work largely to spec, so the extra exploration a higher level buys does not pay for itself. Concretely, `qa-specialist` renders `model_reasoning_effort = "low"` on Codex, against its tier default of `medium`. opencode has no override: it fails a turn whose `variant` the model does not offer, and `opencode/hy4-flash-free` offers only `none` and `high`.
 
 `security-specialist` is deliberately excluded and keeps its `reasoning` tier level — `high` on both opencode and Codex. See the note in `tiers.json` for why.
 
@@ -420,7 +420,7 @@ session instead.
 
 - **opencode agents now run in the primary session** ([ADR-0033](development/adrs/0033-structured-user-choices-on-delegated-providers.md)). opencode agents render with `mode: all` (instead of the older `mode: subagent`), so commands run in the primary session and can use `AskUserQuestion`. This means opencode agents appear in the agent switcher and can ask questions in your conversation. The renderer accepts both `all` and `subagent` for backward compatibility with older renders. Permissions are now a canonical set: `task: allow`, `question: allow`, `bash: ask` — no longer derived from the removed `tools:` frontmatter key.
 
-- **opencode `variant` maps to model effort.** The renderer injects `variant: <effort>` into each agent's frontmatter and each command snippet's inline config. opencode passes `variant` to the model provider, which maps it to reasoning effort (e.g., `high`, `default`, `low`). The tier map's effort column is now enforced via the `variant` field.
+- **opencode `variant` maps to model effort.** The renderer injects `variant: <effort>` into each agent's frontmatter and each command snippet's inline config. opencode passes `variant` to the model provider, which maps it to reasoning effort (e.g., `high`, `default`). A variant the model does not offer fails the turn. The tier map's effort column is now enforced via the `variant` field.
 - **Skill-loading idiom differs per provider.** Agent bodies were authored for Claude Code (e.g., `Load skills/shared/plan-mode/SKILL.md`). In opencode, the model should invoke the `skill` tool with the skill's folder name (e.g., `skill({ name: 'plan-mode' })`). In Codex, the model reads the file at `.codex/skills/dev-team-agents/<category>/<name>/SKILL.md`, the project's linked (or, in a vendored bind, vendored) skill tree. The renderer prepends a per-provider preamble that explains this to each provider's agent — no body rewrite occurs.
 - **Codex UX divergence.** Claude Code and opencode preserve the canonical `/devteam:<name>` UX, but Codex's project-local path is `$devteam-<name>`.
 - **Codex standardizes on skills.** The Codex port treats generated `.codex/skills/devteam-*/SKILL.md` entrypoints as the official command path.

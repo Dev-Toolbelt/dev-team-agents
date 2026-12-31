@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ditado</title>
+<script type="application/json" id="ficha">
+{
+  "id": "ditado",
+  "nome": "Ditado",
+  "familia": "palavra",
+  "segmentos": ["psicologia", "consultórios"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "A frase surge no ritmo de quem fala, com barrinhas de voz que se aquietam no fim.",
+  "objetivo": ["dar voz a uma frase de acolhimento", "marcar um tom calmo"],
+  "quando_usar": "Numa única frase curta de apresentação, de até 25 palavras.",
+  "quando_evitar": "Em textos longos ou informações urgentes: ninguém quer esperar para ler.",
+  "parametros": {
+    "porLetra": "tempo de fala por letra, 20 a 34ms; padrão 26",
+    "--ditado-cor": "cor das barras e da poltrona"
+  },
+  "acessibilidade": "O leitor de tela recebe a frase inteira desde o início; as barras são decorativas. Com movimento reduzido, a frase já aparece pronta.",
+  "custo": "baixo",
+  "custo_motivo": "Só transform e opacity, por menos de 5 segundos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a frase termina inteira e parada, sem mudar as quebras de linha."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.ditado{box-sizing:border-box;margin:0;padding:clamp(22px,5vw,48px);background:#f4e8dc;color:#3b2730;border-left:10px solid var(--ditado-cor,#8a4458);display:grid;gap:26px}
+.ditado-voz{display:flex;align-items:center;gap:clamp(4px,1vw,8px);height:52px}
+.ditado-voz i{width:5px;height:100%;background:var(--ditado-cor,#8a4458);transform:scaleY(.1)}
+.ditado-fala{margin:0;font:clamp(1.45rem,4.6vw,2.35rem)/1.35 Georgia,"Times New Roman",serif;max-width:24em}
+.ditado-frase{margin:0}
+.ditado-palavra{display:inline-block}
+.ditado[data-espera] .ditado-palavra{opacity:0}
+.ditado-pe{display:flex;align-items:end;justify-content:space-between;gap:20px;flex-wrap:wrap;font-size:1rem;color:#5f4450}
+.ditado-pe svg{width:min(230px,60vw);height:auto;margin-bottom:calc(-1*clamp(22px,5vw,48px));margin-left:auto}
+.ditado-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Ditado</h1><p>A frase surge no ritmo de quem fala, com barrinhas de voz que se aquietam no fim.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<figure class="ditado">
+  <div class="ditado-voz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <blockquote class="ditado-fala"><p class="ditado-frase">Você não precisa chegar com tudo explicado. Comece pelo que pesa hoje, no seu tempo, e a gente organiza junto.</p></blockquote>
+  <figcaption class="ditado-pe">
+    <span>Sobre a primeira conversa,<br>no consultório de psicologia</span>
+    <svg viewBox="0 0 230 130" aria-hidden="true">
+      <path fill="#e3cdb9" d="M10 122h210v8H10z"/>
+      <path fill="#8a4458" d="M34 50q0-22 22-22h40q22 0 22 22v40H34z"/><path fill="#6d3345" d="M22 70q0-10 10-10t10 10v18h68V70q0-10 10-10t10 10v42H22z"/><path fill="#a65f72" d="M42 82h68v12H42z"/>
+      <path stroke="#3b2730" stroke-width="5" d="M34 112v10M118 112v10M186 46v76"/>
+      <path fill="#d99a4e" d="M170 14h32l12 34h-56z"/><path fill="#3b2730" d="M168 118h36v5h-36z"/>
+    </svg>
+  </figcaption>
+</figure>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function ditarFrase(figura, { porLetra = 26 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const frase = figura.querySelector('.ditado-frase');
+  const barras = [...figura.querySelectorAll('.ditado-voz i')];
+  const texto = frase.textContent.trim().replace(/\s+/g, ' ');
+  const leitor = document.createElement('span'), visual = document.createElement('span');
+  leitor.className = 'ditado-leitor';
+  leitor.textContent = texto;
+  visual.setAttribute('aria-hidden', 'true');
+  const palavras = texto.split(' ').map((palavra) => {
+    const el = document.createElement('span');
+    el.className = 'ditado-palavra';
+    el.textContent = palavra;
+    visual.append(el, ' ');
+    return el;
+  });
+  frase.replaceChildren(leitor, visual);
+
+  let animacoes = [];
+  const animar = (el, quadros, opcoes) => {
+    const animacao = el.animate(quadros, { fill: 'backwards', ...opcoes });
+    animacoes.push(animacao);
+    return animacao;
+  };
+  const restaurar = () => {
+    animacoes.forEach((a) => a.cancel());
+    animacoes = [];
+    frase.textContent = texto;
+  };
+
+  const falar = () => {
+    /* Fala em blocos de até três palavras, com respiro na pontuação. */
+    const blocos = [];
+    let grupo = [], tempo = 150;
+    palavras.forEach((el, i) => {
+      grupo.push(el);
+      const palavra = el.textContent;
+      const respiro = /[.!?]$/.test(palavra) ? 380 : /[,;:]$/.test(palavra) ? 230 : 0;
+      if (!respiro && grupo.length < 3 && i < palavras.length - 1) return;
+      const letras = grupo.reduce((soma, p) => soma + p.textContent.length, 0);
+      const fim = tempo + letras * porLetra;
+      blocos.push({ grupo, inicio: tempo, fim });
+      tempo = fim + respiro;
+      grupo = [];
+    });
+    for (const { grupo: ditas, inicio } of blocos) {
+      ditas.forEach((el, i) => animar(el, [{ opacity: 0, transform: 'translateY(.3em)' }, { opacity: 1, transform: 'none' }],
+        { duration: 280, delay: inicio + i * 50, easing: 'ease-out' }));
+    }
+    const amostras = Math.ceil(tempo / 90), meio = (barras.length - 1) / 2;
+    barras.forEach((barra, b) => {
+      const altura = 1 - Math.abs(b - meio) / (meio + 3);
+      const quadros = Array.from({ length: amostras + 1 }, (_, k) => {
+        const falando = k && k < amostras && blocos.some(({ inicio, fim }) => k * 90 >= inicio && k * 90 < fim);
+        return { transform: `scaleY(${falando ? 0.15 + 0.85 * altura * Math.abs(Math.sin(b * 1.9 + k * 1.3)) : 0.1})` };
+      });
+      const animacao = animar(barra, quadros, { duration: tempo });
+      if (!b) animacao.onfinish = restaurar;
+    });
+  };
+  const parar = observarEntrada([figura], falar);
+  return () => { parar(); restaurar(); };
+}
+</script>
+<script id="uso">
+window.parar = ditarFrase(document.querySelector('.ditado'));
+</script>
+</body>
+</html>

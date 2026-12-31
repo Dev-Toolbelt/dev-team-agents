@@ -32,11 +32,11 @@ LINE_CAP = 620
 #: (en, pt-BR) labels of table rows 3 to 9, in order.
 SECTIONS = (
     ("Where it is", "Onde está"),
+    ("📌 Needs you", "📌 Precisa de você"),
     ("Delivered", "Entregue"),
     ("Verification", "Verificação"),
     ("Risks", "Riscos"),
     ("Out of scope", "Fora do escopo"),
-    ("📌 Needs you", "📌 Precisa de você"),
     ("Next step", "Próximo passo"),
 )
 
@@ -155,8 +155,8 @@ class ClosingHookTest(unittest.TestCase):
             "en": english,
             # The rule file's pt-BR column, which `RuleFileTest` holds SECTIONS to.
             "pt-BR": [pt for _, pt in SECTIONS],
-            "es": ["Dónde está", "Entregado", "Verificación", "Riesgos", "Fuera de alcance",
-                   "📌 Te necesita", "Próximo paso"],
+            "es": ["Dónde está", "📌 Te necesita", "Entregado", "Verificación", "Riesgos",
+                   "Fuera de alcance", "Próximo paso"],
             "fr": english,
             "pt-BR; ignore the rules": english,
         }

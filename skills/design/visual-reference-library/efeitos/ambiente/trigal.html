@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trigal</title>
+<script type="application/json" id="ficha">
+{
+  "id": "trigal",
+  "nome": "Trigal",
+  "familia": "ambiente",
+  "segmentos": ["agro", "padarias", "alimentos"],
+  "tecnologia": "JavaScript",
+  "gatilho": "contínuo, ponteiro",
+  "resumo": "Hastes de trigo ondulam com o vento e abrem caminho para o ponteiro.",
+  "objetivo": ["ligar o produto à origem no campo", "dar vida à abertura da página"],
+  "quando_usar": "No topo da página, com título curto sobre o céu e o trigo embaixo.",
+  "quando_evitar": "Em páginas com outros fundos animados ou texto por cima das espigas.",
+  "parametros": {
+    "densidade": "hastes por 100px de largura em cada fileira, 6 a 14; padrão 10",
+    "vento": "força do vento, 0.4 a 1.6; padrão 1"
+  },
+  "acessibilidade": "Desenho decorativo escondido do leitor de tela, com botão de pausa e quadro parado no movimento reduzido.",
+  "custo": "médio",
+  "custo_motivo": "Cerca de 270 hastes por quadro; as espigas são carimbos prontos.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a onda de vento cruza o campo e as hastes perto do ponteiro se afastam e voltam sem tremer."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.trigal,.trigal *{box-sizing:border-box}
+.trigal [hidden]{display:none!important}
+.trigal{position:relative;isolation:isolate;min-height:540px;padding:clamp(24px,5vw,48px);padding-bottom:280px;background:linear-gradient(#f4e3c1,#f7cf8e 62%,#c9862c 78%);color:#40260c;font:17px/1.5 Rockwell,"Roboto Slab","Bookman Old Style",Georgia,serif;overflow:hidden}
+.trigal canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.trigal h2{max-width:15ch;margin:0;font-size:clamp(1.9rem,6.4vw,3.3rem);font-weight:700;line-height:1.06}
+.trigal h2+p{max-width:38ch;margin:14px 0 0}
+.trigal button{position:absolute;right:16px;bottom:16px;min-height:44px;padding:0 16px;border:0;background:#40260c;color:#fdebc8;font:inherit;font-size:.92rem;cursor:pointer}
+.trigal button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Trigal</h1><p>Hastes de trigo ondulam com o vento e abrem caminho para o ponteiro.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="trigal" aria-labelledby="trigal-titulo" data-teste>
+  <canvas aria-hidden="true"></canvas>
+  <h2 id="trigal-titulo">Do nosso campo para o seu pão</h2>
+  <p>Trigo colhido em outubro, moído na semana e assado de madrugada.</p>
+  <button type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+/* @auxiliar prepararTela */
+/* Mantém o canvas nítido (até 2x) e avisa quando o tamanho muda. */
+function prepararTela(canvas, aoMudar) {
+  const ctx = canvas.getContext('2d');
+  const ajustar = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; /* Escondido (aba, sanfona): espera aparecer. */
+    const escala = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(w * escala));
+    canvas.height = Math.max(1, Math.round(h * escala));
+    ctx.setTransform(escala, 0, 0, escala, 0, 0);
+    aoMudar(ctx, w, h);
+  };
+  const observador = new ResizeObserver(ajustar);
+  observador.observe(canvas);
+  ajustar();
+  return () => observador.disconnect();
+}
+/* @fim */
+
+function soprarTrigal(raiz, { densidade = 10, vento = 1 } = {}) {
+  const botao = raiz.querySelector('button');
+  const fileiras = [
+    { altura: 200, haste: '#b97a24', espiga: '#cf9336', escala: 0.72 },
+    { altura: 172, haste: '#a5661a', espiga: '#e0a73f', escala: 0.88 },
+    { altura: 138, haste: '#7f4a10', espiga: '#f2c35a', escala: 1.05 },
+  ];
+  let ctx, w = 0, h = 0, hastes = [], hora = 0, semente = 7;
+  const mao = { x: 0, y: 0, forca: 0, dentro: false };
+  const sorte = () => { semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
+
+  /* A espiga é desenhada uma vez por cor e depois só carimbada. */
+  const carimbar = (cor, escala) => {
+    const folha = document.createElement('canvas');
+    const nitidez = 2 * escala;
+    folha.width = 40 * nitidez;
+    folha.height = 74 * nitidez;
+    const c = folha.getContext('2d');
+    c.scale(nitidez, nitidez);
+    c.translate(20, 72);
+    c.strokeStyle = cor;
+    c.lineWidth = 0.8;
+    c.beginPath();
+    for (let i = 0; i < 6; i++) for (const lado of [-1, 1]) { c.moveTo(lado * 3, -10 - i * 6); c.lineTo(lado * (9 + i * 0.6), -32 - i * 7); }
+    c.stroke();
+    for (let i = 0; i < 7; i++) for (const lado of [-1, 1]) {
+      c.beginPath();
+      c.ellipse(lado * (4.4 - i * 0.35), -6 - i * 6, 2.9, 5.6, lado * 0.42, 0, Math.PI * 2);
+      c.fillStyle = cor;
+      c.fill();
+      c.strokeStyle = 'rgb(80 40 0/.35)';
+      c.stroke();
+    }
+    return folha;
+  };
+  const carimbos = fileiras.map((f) => carimbar(f.espiga, f.escala));
+
+  const plantar = () => {
+    semente = 7;
+    hastes = fileiras.flatMap((f, fila) => Array.from({ length: Math.ceil(((w + 60) / 100) * densidade) }, (_, i) => ({
+      fila, x: -30 + ((i + sorte() * 0.9) * 100) / densidade, altura: f.altura * (0.82 + sorte() * 0.3), solto: 0.8 + sorte() * 0.5, curva: 0, v: 0,
+    })));
+  };
+  const alvo = (p) => {
+    const onda = Math.sin(hora * 1.1 - p.x * 0.011 + p.fila * 0.7) * 0.6 + Math.sin(hora * 2.3 - p.x * 0.027 + p.solto * 9) * 0.22;
+    let destino = (9 + onda * 24) * vento * p.solto;
+    if (mao.forca > 0.01) {
+      const d = p.x - mao.x, perto = Math.exp(-(d * d) / 5200) * (mao.y > h - p.altura * 1.5 ? 1 : 0);
+      destino += (d < 0 ? -1 : 1) * 62 * perto * mao.forca;
+    }
+    return destino;
+  };
+  const desenhar = () => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+    for (const p of hastes) {
+      const f = fileiras[p.fila], topo = h - p.altura + Math.abs(p.curva) * 0.28, x = p.x + p.curva;
+      ctx.strokeStyle = f.haste;
+      ctx.lineWidth = 1.6 * f.escala + 0.4;
+      ctx.beginPath();
+      ctx.moveTo(p.x, h + 4);
+      ctx.quadraticCurveTo(p.x, h - p.altura * 0.55, x, topo);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(x, topo);
+      ctx.rotate(Math.atan2(p.curva, p.altura * 0.45));
+      ctx.drawImage(carimbos[p.fila], -20 * f.escala, -72 * f.escala, 40 * f.escala, 74 * f.escala);
+      ctx.restore();
+    }
+  };
+  const passo = (dt) => {
+    hora += dt;
+    mao.forca += ((mao.dentro ? 1 : 0) - mao.forca) * Math.min(1, dt * 5);
+    for (const p of hastes) {
+      p.v += ((alvo(p) - p.curva) * 34 - p.v * 8) * dt;
+      p.curva += p.v * dt;
+    }
+    desenhar();
+  };
+
+  const seguir = (e) => {
+    const r = raiz.getBoundingClientRect();
+    Object.assign(mao, { x: e.clientX - r.x, y: e.clientY - r.y, dentro: true });
+  };
+  const largar = () => { mao.dentro = false; };
+  raiz.addEventListener('pointermove', seguir);
+  raiz.addEventListener('pointerleave', largar);
+  raiz.addEventListener('pointercancel', largar);
+  const pararTela = prepararTela(raiz.querySelector('canvas'), (c, largura, altura) => {
+    ctx = c; w = largura; h = altura;
+    plantar();
+    hastes.forEach((p) => { p.curva = alvo(p); });
+    desenhar();
+  });
+  botao.hidden = false;
+  const pararCiclo = criarCiclo(raiz, passo, botao);
+  return () => {
+    pararCiclo();
+    pararTela();
+    raiz.removeEventListener('pointermove', seguir);
+    raiz.removeEventListener('pointerleave', largar);
+    raiz.removeEventListener('pointercancel', largar);
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+window.parar = soprarTrigal(document.querySelector('.trigal'));
+</script>
+</body>
+</html>

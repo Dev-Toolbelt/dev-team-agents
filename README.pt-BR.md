@@ -348,13 +348,13 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:relayout` | Refazer o layout de uma tela existente para corresponder a referências visuais — ui-ux-designer + frontend-developer, gate obrigatório de referência/tela alvo, worktree isolada, review automática pós-execução |
 | `/devteam:seo` | Quality gate de SEO — seo-specialist (técnico, on-page, Core Web Vitals, dados estruturados, busca por IA (AEO/GEO)) |
 | `/devteam:seo-guide` | Guia de SEO para um site ainda não construído, escrito a partir do briefing do cliente: intenções de busca e hipóteses de palavras-chave, arquitetura do site, orientação por página, tags de compartilhamento (Open Graph) em texto, dados estruturados, respostas de IA (AEO/GEO), medição e itens em aberto (seo-specialist) |
-| `/devteam:fix` | Correção de bug — desenvolvedor(es) relevante(s) → test-specialist |
+| `/devteam:fix` | Correção de bug — o bug é reproduzido antes; desenvolvedor(es) relevante(s) → test-specialist |
 | `/devteam:refactor` | Refatoração — software-architect planeja, desenvolvedor(es) executam |
 | `/devteam:architect` | Decisões de arquitetura e ADRs — software-architect; depois que você aprova o plano, continua em autopilot (`--attended` desativa) |
 | `/devteam:autopilot` | Executa um plano aprovado enquanto você está fora: `start`, `resume`, `review`, `stop`. As perguntas são decididas ou estacionadas em um log que você revisa de manhã; nada é mesclado na sua branch base, implantado nem publicado, e só faz push quando você escolheu isso antes de sair. Os próximos passos são oferecidos como perguntas; os comandos digitados continuam funcionando |
 | `/devteam:audit` | Análise profunda de módulo/área — backend-developer + frontend-developer + security-specialist + devops-specialist; salva relatório em `docs/audit/` |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; em uma PR/MR, rascunha um comentário para o responsável — ou aprova quando nada bloqueia — após sua confirmação. Quando você aplica os achados, revisa as correções por até 3 rodadas e para antes se uma rodada voltar limpa ou parar de progredir |
-| `/devteam:qa` | Garantia de qualidade — qa-specialist |
+| `/devteam:qa` | Garantia de qualidade — qa-specialist; um resultado por cenário, e as telas são verificadas no navegador com capturas de tela, e vídeo quando necessário |
 | `/devteam:release-qa` | QA de ponta a ponta de todas as features de uma release (local, staging ou produção) — qa-specialist |
 | `/devteam:security` | Auditoria de segurança — security-specialist + software-architect |
 | `/devteam:dba` | Trabalho de banco de dados — database-specialist + software-architect |
@@ -438,7 +438,7 @@ Os agentes respondem em linguagem simples: a resposta vem primeiro, com palavras
 | `code-reviewer` | Revisor de entrada — roteia para os revisores de backend/frontend e sintetiza um único veredito |
 | `backend-reviewer` | Revisão estrutural profunda de mudanças no backend |
 | `frontend-reviewer` | Revisão estrutural profunda de mudanças no frontend |
-| `qa-specialist` | Valida comportamento do produto, fluxos de usuário e risco de regressão; numa release iOS ou Android, audita o app contra as regras de revisão da App Store e do Google Play antes do envio |
+| `qa-specialist` | Valida comportamento do produto, fluxos de usuário e risco de regressão; verifica telas no navegador com capturas de tela, e vídeo quando necessário; numa release iOS ou Android, audita o app contra as regras de revisão da App Store e do Google Play antes do envio |
 | `security-specialist` | Auditorias de segurança, análise de vulnerabilidades, questões OWASP |
 | `backend-test-specialist` | Escreve e mantém testes de backend |
 | `frontend-test-specialist` | Escreve e mantém testes de frontend |
@@ -507,7 +507,7 @@ Agentes iniciam cada sessão sem memória das anteriores. Cinco camadas minimiza
 | Estrutural | `docs/project.md`, `docs/development/` | Stack, arquitetura, padrões | Reescrita — sempre descreve o agora |
 | Episódica | `<memory-dir>/session-summary.md` (pointer em `.dev-team-agents/memory-dir`) | O que aconteceu, em ordem; compactações interativas acrescentam checkpoints limitados de seis campos; Codex remote-v2 usa uma chamada isolada somente com conteúdo público e registra uma ocorrência incompleta se ela falhar | Expira em ~30 dias; entradas legadas continuam legíveis |
 | Semântica | `docs/wiki/` | O que não dá para deduzir do código | Permanente; substituída, nunca apagada |
-| Decisional | `docs/development/adrs/` | Por que uma escolha difícil de reverter foi feita | Permanente e imutável |
+| Decisional | `docs/development/adrs/` | Por que uma escolha difícil de reverter ou com trade-off foi feita | Permanente e imutável |
 | Mecânica | `.codegraph/` (plugin CodeGraph) | Onde as coisas estão no código | Regenerada |
 
 **Uma pergunta decide onde algo vai: dá para deduzir isso lendo o código?** Se sim, não é escrito em lugar nenhum — essa regra é o que impede a memória de virar uma segunda fonte de verdade que envelhece e passa a contradizer o repositório.
@@ -588,11 +588,13 @@ Skills da comunidade vendorizadas para os agentes de design, de frontend, de esc
 |---|---|---|---|
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | Direção visual, paletas, pares de fontes, design systems |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Crítica, auditoria e polimento de telas existentes (só instruções) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes |
-| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisão rigorosa de animação e motion |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animação, interações e sensação dos componentes ao construir UI; a revisão de motion vai para o `improve-animations` |
+| `improve-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Revisar, acelerar, encontrar e remover motion; o modo `interrupt` corrige como o motion se comporta quando o usuário o interrompe |
+| `choreograph` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Vários elementos em movimento juntos: sequência, sobreposição, interrupção e timeline |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Descontinuada na 2.63.0: use o `improve-animations` (`review` / `performance`). Continua entregue sem alterações; removida na 2.64.0 |
 | `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Teste da UI com dados extremos realistas |
 | `mobile-native` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Web app com cara de nativo no celular |
-| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Animações que perdem frames |
+| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Descontinuada na 2.63.0: use o `improve-animations` (`review` / `performance`). Continua entregue sem alterações; removida na 2.64.0 |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT | Remover padrões de escrita de IA de descrições de PR, comentários de review, release notes e READMEs |
 | `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | Revisão de vulnerabilidades a partir do código-fonte e auditorias de segurança completas da base de código |
 | `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | Guias da plataforma web: componentes nativos, CSS, formulários, performance, segurança no cliente (só os guias) |
@@ -675,6 +677,10 @@ Detalhes completos em [PRIVACY.md](PRIVACY.md).
 4. Abra um PR com uma descrição clara do que mudou e por quê
 
 ---
+
+## Biblioteca de Referências Visuais
+
+Uma biblioteca de 800 referências de sites para 20 segmentos de negócio e 60 efeitos de animação, entregue como a skill `visual-reference-library` a todo projeto vinculado, em todo provider. Os efeitos ficam na pasta `efeitos/` da skill; as ferramentas de efeito e a página de demonstração ficam no repositório. `ui-ux-designer` e `frontend-developer` a usam em sites públicos que ainda não têm direção visual, e ela vale menos que os fatos do próprio cliente. As notas estão em pt-BR. A licença MIT do repositório cobre nosso texto e nossos efeitos; ela não cobre os trabalhos de terceiros linkados nas referências, que continuam com seus autores.
 
 ## Licença
 

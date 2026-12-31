@@ -3,7 +3,7 @@
 **Date:** 2026-10-25  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
-**Applies to:** `skills/third-party/**`, `helpers/third-party-skills.py`, `skills/design/third-party-design-skills/SKILL.md`, `skills/shared/third-party-writing-skills/SKILL.md`, `skills/security/third-party-security-skills/SKILL.md`, `skills/architecture/third-party-web-skills/SKILL.md`, `scripts/hooks/pre-tool-use/03c-modern-web-guidance-guard.sh`, `tests/test_third_party_skills.py`  
+**Applies to:** `skills/third-party/**`, `helpers/third-party-skills.py`, `skills/design/third-party-design-skills/SKILL.md`, `skills/shared/third-party-writing-skills/SKILL.md`, `skills/security/third-party-security-skills/SKILL.md`, `skills/architecture/third-party-web-skills/SKILL.md`, `scripts/hooks/pre-tool-use/03c-modern-web-guidance-guard.sh`, `.claude/skills/design-reference/SKILL.md`, `tests/test_third_party_skills.py`  
 **Relates to:** [ADR-0020](0020-the-cli-manages-the-providers-global-skill-directories.md) (user-level skills), [ADR-0040](0040-provenance-and-content-hash-for-skills-installed-into-the-providers-global-skill-directories.md) (content hash)
 
 ## Context
@@ -120,3 +120,45 @@ The design and writing agents should be able to use well-known community skills 
 > is fetched as `@latest`, so what it sends can change between versions. Guides also show remote
 > scripts loaded unpinned from a CDN; the routing skill treats each as a new dependency that needs
 > the user's approval, an exact version and an integrity hash.
+>
+> **Amendment (2026-12-29) — deprecating and removing a vendored skill.**
+> A vendored folder is never edited, so it carries no deprecation notice. The notice lives in the
+> category's routing skill, `skills/third-party/README.md`, both root READMEs and the changelog.
+> Known limit: someone who invokes the skill directly by name does not see it.
+>
+> A vendored skill whose replacement already ships may be removed in a minor, marked BREAKING, one
+> minor after its deprecation. The Neutral consequence above sets the warning period and still
+> holds; it does not name the version bump. `CLAUDE-md/versioning.md` does: removing a skill is a
+> major. This amendment is an exception to that row for this one case. Removing a framework skill or
+> an agent, or a vendored skill with no shipped replacement, is still a major.
+>
+> First case: `review-animations` and `animation-performance`, deprecated in 2.63.0 in favor of
+> `improve-animations` (modes `review` and `performance`), are removed in 2.64.0.
+>
+> `improve-animations` has modes that edit code, and the model can start it from its description
+> alone. The per-role limits in the routing skill are guidance, not a technical block, consistent
+> with the third Negative consequence.
+>
+> In the same change, GSAP and rendered-motion (video and GIF) knowledge was adapted under the
+> 2026-11-04 amendment instead of vendored, into
+> `skills/architecture/frontend-patterns/references/gsap.md` and `rendered-motion.md`.
+>
+> **Amendment (2026-12-29) — outside design references are rewritten, never vendored.**
+> A contributor-only command, `/design-reference` (`.claude/skills/design-reference/SKILL.md`),
+> evaluates any outside reference (for example a video, link, image, repository, PDF or folder) for
+> design and frontend work. In that flow no third-party skill is vendored, whatever its license, permissive ones included. Useful
+> facts and ideas are rewritten as original text in the framework's own skills, improving an existing
+> skill before creating a new one. An agent that did not write the text then compares it with the
+> source.
+>
+> The maintainer wants full rights over the content he ships. The framework's own skills stay the
+> source of truth when a reference conflicts with them.
+>
+> This goes further than the 2026-11-04 amendment, which adapts a skill only when its knowledge
+> conflicts with the framework's rules. In this flow, adaptation is the rule even without a conflict.
+>
+> Cost: upstream fixes to adapted content no longer arrive by a pin bump; someone has to notice them
+> and rewrite again. Original wording lowers copyright risk but is not legal clearance.
+>
+> Skills already vendored stay as they are, and Decisions 1-3 still govern their pins. Vendoring
+> outside this flow remains possible only as a separate, explicit decision by the user.

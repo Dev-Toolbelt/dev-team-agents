@@ -638,6 +638,8 @@ for name, entry in lib.get("commands", {}).items():
         continue
     print(name + "\t" + entry.get("tier", "") + "\t" + entry.get("agent", ""))
 ' "$COMMANDS_JSON" 2>/dev/null || true)
+  # python3 ends lines with CRLF on Windows; the CR would stay in the last field.
+  rows="${rows//$'\r'/}"
 
   if [ -z "$rows" ]; then
     ERRORS+=("  · scripts/lib/commands.json: present but no command rows could be read (command tier check skipped)")

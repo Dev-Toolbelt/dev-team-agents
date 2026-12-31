@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portas de correr</title>
+<script type="application/json" id="ficha">
+{
+  "id": "portas",
+  "nome": "Portas de correr",
+  "familia": "arrumacao",
+  "segmentos": ["móveis planejados", "interiores"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "Escolher um ambiente corre as outras portas no trilho e deixa só ele à mostra.",
+  "objetivo": ["comparar 3 a 5 ambientes no mesmo espaço", "lembrar o produto pelo movimento"],
+  "quando_usar": "Para apresentar linhas ou ambientes com uma imagem e um texto curto cada.",
+  "quando_evitar": "Com mais de 5 painéis ou textos longos: as faixas ficam estreitas e o painel, alto demais.",
+  "parametros": {
+    "--faixa": "largura visível da porta fechada, 48 a 76px; padrão 64px",
+    "--tempo": "duração do deslize, 450 a 800ms; padrão 620ms"
+  },
+  "acessibilidade": "Cada porta tem um botão que informa se está aberta; o conteúdo coberto sai do teclado e do leitor de tela.",
+  "custo": "baixo",
+  "custo_motivo": "As portas só mudam de transform; a caixa não muda de tamanho.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "sempre há uma porta aberta e inteira, na horizontal ou na vertical, e a altura total não muda na troca."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.portas,.portas *{box-sizing:border-box}
+.portas{--faixa:64px;--tempo:620ms;color:#27201a;font:16px/1.5 "Century Gothic",Futura,"Trebuchet MS",sans-serif}
+.portas>h2{margin:0 0 16px;font-size:clamp(1.4rem,4.5vw,2.1rem);font-weight:400;line-height:1.15;letter-spacing:-.02em}
+.portas-trilho{display:grid;gap:14px;border:solid #6d6459;border-width:9px 0}
+.portas-folha{padding:18px;background:var(--porta)}
+.portas-folha h3{margin:0 0 12px;font-size:1.05rem;font-weight:700}
+.portas-folha svg{display:block;width:100%;height:auto}
+.portas-folha p{margin:12px 0 0;max-width:52ch}
+.portas-folha a{color:inherit;font-weight:700;text-underline-offset:4px}
+.portas[data-ativo] .portas-trilho{gap:0;overflow:clip;padding-right:calc((var(--total) - 1)*var(--faixa))}
+.portas[data-ativo] .portas-folha{grid-area:1/1;position:relative;display:grid;grid-template-columns:var(--faixa) minmax(0,1fr);padding:0;transform:translateX(calc(var(--i)*var(--faixa)));box-shadow:-3px 0 7px rgb(35 22 10/.32)}
+/* A folha tem a largura da parte aberta, então 100% leva a porta até o outro lado do trilho. */
+.portas[data-ativo] .portas-folha[data-corrida]{transform:translateX(calc(100% + (var(--i) - 1)*var(--faixa)))}
+.portas[data-ativo] h3{position:relative;margin:0}
+.portas h3 button{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;gap:14px;width:100%;height:100%;margin:0;padding:18px 0;border:0;background:none;color:inherit;font:inherit;writing-mode:vertical-rl;transform:rotate(180deg);cursor:pointer}
+.portas h3 button::before{content:"";flex:none;order:1;width:8px;height:58px;border-radius:5px;background:#27201a;opacity:.55}
+.portas h3 button:hover::before,.portas h3 button[aria-expanded=true]::before{opacity:1}
+.portas h3 button:focus-visible{outline:3px solid #0d5672;outline-offset:-6px}
+.portas[data-ativo] .portas-dentro{padding:20px 22px 24px 4px}
+.portas[data-ativo] .portas-folha:not([data-aberta]) .portas-dentro{visibility:hidden}
+@media (max-width:680px){
+  .portas{--faixa:52px}
+  .portas[data-ativo] .portas-trilho{padding:0 0 calc((var(--total) - 1)*var(--faixa))}
+  .portas[data-ativo] .portas-folha{grid-template:var(--faixa) 1fr/minmax(0,1fr);transform:translateY(calc(var(--i)*var(--faixa)));box-shadow:0 -3px 7px rgb(35 22 10/.32)}
+  .portas[data-ativo] .portas-folha[data-corrida]{transform:translateY(calc(100% + (var(--i) - 1)*var(--faixa)))}
+  .portas h3 button{writing-mode:horizontal-tb;transform:none;justify-content:flex-start;padding:0 16px}
+  .portas h3 button::before{order:0;width:42px;height:7px}
+  .portas[data-ativo] .portas-dentro{padding:2px 16px 20px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .portas[data-pronta] .portas-folha{transition:transform var(--tempo) cubic-bezier(.5,0,.15,1)}
+  .portas[data-pronta] .portas-folha:not([data-aberta]) .portas-dentro{transition:visibility 0s var(--tempo)}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Portas de correr</h1><p>Escolher um ambiente corre as outras portas no trilho e deixa só ele à mostra.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="portas" aria-labelledby="portas-titulo">
+  <h2 id="portas-titulo">Um móvel sob medida para cada canto</h2>
+  <div class="portas-trilho">
+    <article class="portas-folha" style="--porta:#dcb98c"><h3>Quarto</h3><div class="portas-dentro">
+      <svg viewBox="0 0 600 340" role="img" aria-label="Guarda-roupa com cabides, gavetas e prateleiras"><path fill="#f3e5d0" d="M0 0h600v340H0z"/><path fill="#8a5a34" d="M60 24h480v292H60z"/><path fill="#5f3b20" d="M72 36h220v268H72zM304 36h108v268H304zM424 36h104v268H424z"/><path stroke="#cfc6b8" stroke-width="5" d="M72 62h220"/><path fill="#c8553d" d="M96 70h34l8 120H88z"/><path fill="#e9dcc3" d="M146 70h30l6 142h-42z"/><path fill="#3f6b69" d="M192 70h32l8 104h-48z"/><path fill="#d9a441" d="M240 70h28l8 132h-44z"/><path fill="#b57d4c" d="M72 236h220v30H72zM72 271h220v33H72zM304 118h108v8H304zM304 200h108v8H304zM424 160h104v8H424z"/><path fill="#f0e6d5" d="M164 248h36v5h-36zM164 285h36v5h-36zM316 96h70v22h-70zM322 78h58v18h-58z"/><path fill="#c8553d" d="M320 172h42v28h-42zM440 128h30v32h-30z"/><path fill="#3f6b69" d="M368 160h26v40h-26zM440 262h72v42h-72z"/><path fill="#d9a441" d="M480 116h28v44h-28z"/></svg>
+      <p>Cabides na altura de quem usa, gavetas com freio e um nicho para as malas. <a href="#portas-titulo">Ver quartos prontos</a></p></div></article>
+    <article class="portas-folha" style="--porta:#b9c6b0"><h3>Cozinha</h3><div class="portas-dentro">
+      <svg viewBox="0 0 600 340" role="img" aria-label="Cozinha com armários verdes, bancada clara e prateleira de louças"><path fill="#eef0e2" d="M0 0h600v340H0z"/><path fill="#5c7a62" d="M30 24h200v96H30zM30 206h540v112H30z"/><path fill="#e2cda6" d="M20 192h560v16H20zM262 104h300v9H262z"/><path stroke="#eef0e2" stroke-width="4" d="M130 24v96M165 208v110M300 208v110M435 208v110"/><path fill="#d6a64a" d="M118 66h6v18h-6zM136 66h6v18h-6zM90 228h22v5H90zM222 228h22v5h-22zM357 228h22v5h-22zM492 228h22v5h-22z"/><path fill="#c8553d" d="M284 78h44q-3 26-22 26t-22-26z"/><path fill="#fff" d="M344 86h50v18h-50zM350 72h38v14h-38z"/><path fill="#34574f" d="M414 60h26v44h-26zM448 74h22v30h-22z"/><path fill="#caa05a" d="M490 68h52v36h-52z"/><path fill="#59605a" d="M388 184h120v8H388zM404 150h70v34h-70zM474 158h20v6h-20z"/><path fill="none" stroke="#59605a" stroke-width="7" d="M196 192v-36q0-16 16-16t16 16v8"/></svg>
+      <p>Bancada contínua, portas sem puxador saliente e lugar certo para o que se usa todo dia. <a href="#portas-titulo">Ver cozinhas prontas</a></p></div></article>
+    <article class="portas-folha" style="--porta:#d9a08a"><h3>Escritório</h3><div class="portas-dentro">
+      <svg viewBox="0 0 600 340" role="img" aria-label="Escrivaninha com gaveteiro, luminária e estante de livros"><path fill="#f6e4da" d="M0 0h600v340H0z"/><path fill="#6b3b2c" d="M70 196h330v14H70zM78 210h12v108H78zM290 210h110v108H290z"/><path fill="#a4604a" d="M298 218h94v28h-94zM298 251h94v28h-94zM298 284h94v28h-94z"/><path fill="#f6e4da" d="M332 230h26v4h-26zM332 263h26v4h-26zM332 296h26v4h-26z"/><path fill="#2f3e46" d="M160 108h120v74H160zM206 182h28v14h-28z"/><path fill="#a9c2c4" d="M167 115h106v60H167z"/><path fill="none" stroke="#c78a2c" stroke-width="6" d="M106 196v-66l36-34"/><path fill="#c78a2c" d="m128 92 24-20 20 26-26 16z"/><path fill="#6b3b2c" d="M440 30h120v288H440z"/><path fill="#f0d2c2" d="M450 40h100v58H450zM450 106h100v58H450zM450 172h100v58H450zM450 238h100v70H450z"/><path fill="#34574f" d="M458 52h12v46h-12zM486 120h12v44h-12zM458 262h40v46h-40z"/><path fill="#c8553d" d="M472 46h10v52h-10zM460 116h11v48h-11zM500 186h34v44h-34z"/><path fill="#d9a441" d="M484 56h12v42h-12zM473 126h11v38h-11zM462 196h28v34h-28z"/></svg>
+      <p>Tampo largo, fios escondidos e estante até o teto, em 2 metros de parede. <a href="#portas-titulo">Ver escritórios prontos</a></p></div></article>
+    <article class="portas-folha" style="--porta:#c9c0b3"><h3>Sala</h3><div class="portas-dentro">
+      <svg viewBox="0 0 600 340" role="img" aria-label="Painel de sala com aparador, televisão e planta"><path fill="#efeae2" d="M0 0h600v340H0z"/><path fill="#a98864" d="M90 22h420v236H90z"/><path stroke="#8b6c4b" stroke-width="3" d="M130 22v236M170 22v236M210 22v236M250 22v236M290 22v236M330 22v236M370 22v236M410 22v236M450 22v236M490 22v236"/><path fill="#22282b" d="M190 56h220v126H190z"/><path fill="#3d4a50" d="M198 64h204v110H198z"/><path fill="#5b4632" d="M60 244h480v58H60zM90 302h10v18H90zM500 302h10v18h-10z"/><path stroke="#d8c7ae" stroke-width="3" d="M220 244v58M380 244v58"/><path fill="#c8553d" d="M108 218h34v26h-34z"/><path fill="none" stroke="#4c7050" stroke-width="7" stroke-linecap="round" d="M125 218q-4-42-24-60M125 218q2-50 6-76M125 218q8-34 30-48"/><path fill="#d9a441" d="M440 214h20v30h-20zM466 204h14v40h-14z"/></svg>
+      <p>Painel ripado, aparador suspenso e nenhuma tomada aparente. <a href="#portas-titulo">Ver salas prontas</a></p></div></article>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function correrPortas(raiz, { inicial = 0 } = {}) {
+  const folhas = [...raiz.querySelectorAll('.portas-folha')];
+  const abrir = (escolhida) => folhas.forEach((folha, i) => {
+    folha.toggleAttribute('data-aberta', i === escolhida);
+    folha.toggleAttribute('data-corrida', i > escolhida);
+    folha.querySelector('h3 button').setAttribute('aria-expanded', i === escolhida);
+  });
+  const aoClicar = (e) => {
+    const botao = e.target.closest('h3 button');
+    if (botao) abrir(folhas.indexOf(botao.closest('.portas-folha')));
+  };
+  folhas.forEach((folha, i) => {
+    const titulo = folha.querySelector('h3');
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.textContent = titulo.textContent;
+    if (i === 1) botao.setAttribute('data-teste', '');
+    titulo.replaceChildren(botao);
+    folha.style.setProperty('--i', i);
+  });
+  raiz.style.setProperty('--total', folhas.length);
+  raiz.setAttribute('data-ativo', '');
+  abrir(inicial);
+  void raiz.offsetWidth; /* As portas nascem no lugar; só a próxima troca anima. */
+  raiz.setAttribute('data-pronta', '');
+  raiz.addEventListener('click', aoClicar);
+  return () => {
+    raiz.removeEventListener('click', aoClicar);
+    raiz.removeAttribute('data-ativo');
+    raiz.removeAttribute('data-pronta');
+    raiz.style.removeProperty('--total');
+    folhas.forEach((folha) => {
+      folha.removeAttribute('data-aberta');
+      folha.removeAttribute('data-corrida');
+      folha.style.removeProperty('--i');
+      const titulo = folha.querySelector('h3');
+      titulo.textContent = titulo.textContent;
+    });
+  };
+}
+</script>
+<script id="uso">
+window.parar = correrPortas(document.querySelector('.portas'));
+</script>
+</body>
+</html>

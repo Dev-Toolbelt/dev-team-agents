@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estrelas que se completam</title>
+<script type="application/json" id="ficha">
+{
+  "id": "estrelas",
+  "nome": "Estrelas que se completam",
+  "familia": "prova",
+  "segmentos": ["serviços locais", "restaurantes", "clínicas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada",
+  "resumo": "A nota média pinta as estrelas até a fração exata, e a quantidade de cada nota aparece ao lado.",
+  "objetivo": ["gerar confiança", "mostrar avaliações com transparência"],
+  "quando_usar": "Com avaliações reais, dizendo de onde vieram e quantas são.",
+  "quando_evitar": "Com poucas avaliações: três notas não formam uma média confiável.",
+  "parametros": {
+    "data-notas": "quantidade de avaliações de 5 a 1 estrela, separadas por vírgula",
+    "--pintura": "tempo da pintura, 900 a 1800ms; padrão 1.3s"
+  },
+  "acessibilidade": "A média e as quantidades são texto. As estrelas e barras são decorativas e já aparecem completas sem JavaScript.",
+  "custo": "baixo",
+  "custo_motivo": "Um clip-path e cinco barras com transform, uma vez só.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a parte pintada da quinta estrela corresponde à média calculada, e as quantidades somam o total."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.estrelas,.estrelas *{box-sizing:border-box}
+.estrelas{--pintura:1.3s;display:grid;gap:26px;margin:0;padding:clamp(22px,5vw,44px);background:#17435a;color:#fff;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.estrelas h2{margin:0 0 10px;font-size:1.1rem;font-weight:600}
+.estrelas-media{margin:0;font:700 clamp(3.6rem,17vw,6.4rem)/.95 "Bahnschrift","Arial Narrow",system-ui,sans-serif}
+.estrelas-media small{font-size:1.1rem;font-weight:400;margin-left:8px}
+.estrelas-fila{position:relative;max-width:340px;margin:14px 0 10px}
+.estrelas-fila svg{display:block;width:100%;height:auto}
+.estrelas-fila .estrelas-tinta{position:absolute;inset:0;fill:#ffc93c;clip-path:inset(0 calc(100% - var(--nota)*20%) 0 0);transition:clip-path var(--pintura) cubic-bezier(.35,0,.25,1)}
+.estrelas-vazias{fill:#2f6480;stroke:#7fa9bd;stroke-width:1}
+.estrelas-tinta use{transform-box:view-box;transform-origin:calc(var(--i)*50px + 25px) 26px;animation:estrelas-salto .5s calc(var(--pintura)*(var(--i)*.13 + .16)) both}
+.estrelas-fonte{margin:0;color:#d3e4ec}
+.estrelas dl{align-self:center;margin:0}
+.estrelas dl div{display:grid;grid-template-columns:5.6em 1fr 3em;align-items:center;gap:12px;padding:7px 0}
+.estrelas dt{white-space:nowrap}
+.estrelas dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.estrelas-barra{height:16px;background:#2f6480}
+.estrelas-barra::before{content:"";display:block;height:100%;background:#ffc93c;transform:scaleX(var(--parte));transform-origin:0 50%;transition:transform .8s calc(var(--linha)*90ms + 250ms) cubic-bezier(.2,.7,.2,1)}
+.estrelas[data-espera] .estrelas-tinta{clip-path:inset(0 100% 0 0);transition:none}
+.estrelas[data-espera] .estrelas-tinta use{animation:none}
+.estrelas[data-espera] .estrelas-barra::before{transform:scaleX(0);transition:none}
+@keyframes estrelas-salto{40%{transform:scale(.78) rotate(-9deg)}}
+@media (min-width:720px){.estrelas{grid-template-columns:1fr 1.1fr;gap:56px}}
+@media (prefers-reduced-motion:reduce){.estrelas-fila .estrelas-tinta,.estrelas-barra::before{transition:none}.estrelas-tinta use{animation:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Estrelas que se completam</h1><p>A nota média pinta as estrelas até a fração exata, e a quantidade de cada nota aparece ao lado.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="estrelas" data-notas="96,20,5,2,1" style="--nota:4.677">
+  <div>
+    <h2>O que dizem do chaveiro da esquina</h2>
+    <p class="estrelas-media">4,7 <small>de 5</small></p>
+    <div class="estrelas-fila" aria-hidden="true">
+      <svg viewBox="0 0 250 50" class="estrelas-vazias"><defs><path id="estrelas-forma" d="M25 2.5l6.9 14.6 16 2-11.8 11 3 15.9L25 38.3 10.9 46l3-15.9-11.8-11 16-2z"/></defs><use href="#estrelas-forma"/><use href="#estrelas-forma" x="50"/><use href="#estrelas-forma" x="100"/><use href="#estrelas-forma" x="150"/><use href="#estrelas-forma" x="200"/></svg>
+      <svg viewBox="0 0 250 50" class="estrelas-tinta"><use href="#estrelas-forma" style="--i:0"/><use href="#estrelas-forma" x="50" style="--i:1"/><use href="#estrelas-forma" x="100" style="--i:2"/><use href="#estrelas-forma" x="150" style="--i:3"/><use href="#estrelas-forma" x="200" style="--i:4"/></svg>
+    </div>
+    <p class="estrelas-fonte">124 avaliações fictícias, só para este exemplo.</p>
+  </div>
+  <dl>
+    <div><dt>5 estrelas</dt><dd class="estrelas-barra" aria-hidden="true" style="--parte:.774;--linha:0"></dd><dd>96</dd></div>
+    <div><dt>4 estrelas</dt><dd class="estrelas-barra" aria-hidden="true" style="--parte:.161;--linha:1"></dd><dd>20</dd></div>
+    <div><dt>3 estrelas</dt><dd class="estrelas-barra" aria-hidden="true" style="--parte:.04;--linha:2"></dd><dd>5</dd></div>
+    <div><dt>2 estrelas</dt><dd class="estrelas-barra" aria-hidden="true" style="--parte:.016;--linha:3"></dd><dd>2</dd></div>
+    <div><dt>1 estrela</dt><dd class="estrelas-barra" aria-hidden="true" style="--parte:.008;--linha:4"></dd><dd>1</dd></div>
+  </dl>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+/* Recalcula média, total e barras a partir de data-notas, para o desenho nunca contradizer os dados. */
+function completarEstrelas(raiz) {
+  const notas = raiz.dataset.notas.split(',').map(Number);
+  const total = notas.reduce((a, b) => a + b, 0);
+  const media = notas.reduce((soma, vezes, i) => soma + vezes * (5 - i), 0) / total;
+  const formato = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  raiz.style.setProperty('--nota', media.toFixed(3));
+  raiz.querySelector('.estrelas-media').firstChild.data = `${formato.format(media)} `;
+  raiz.querySelectorAll('.estrelas-barra').forEach((barra, i) => {
+    barra.style.setProperty('--parte', (notas[i] / total).toFixed(3));
+    barra.nextElementSibling.textContent = new Intl.NumberFormat('pt-BR').format(notas[i]);
+  });
+  return observarEntrada([raiz]);
+}
+</script>
+<script id="uso">
+window.parar = completarEstrelas(document.querySelector('.estrelas'));
+</script>
+</body>
+</html>

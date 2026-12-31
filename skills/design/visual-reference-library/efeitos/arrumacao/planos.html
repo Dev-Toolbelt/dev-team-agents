@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planos que se ajustam</title>
+<script type="application/json" id="ficha">
+{
+  "id": "planos",
+  "nome": "Planos que se ajustam",
+  "familia": "arrumacao",
+  "segmentos": ["academias", "assinaturas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "controle",
+  "resumo": "Trocar entre mensal e anual gira só os números que mudam e mostra quanto se economiza.",
+  "objetivo": ["comparar formas de pagamento", "deixar a economia evidente"],
+  "quando_usar": "Em 2 a 4 planos com o mesmo serviço e dois modos de cobrança.",
+  "quando_evitar": "Quando os planos anual e mensal têm serviços diferentes: mostre os dois.",
+  "parametros": {
+    "duracao": "tempo do giro em ms, 250 a 500; padrão 360",
+    "data-mensal": "preço por mês no plano mensal",
+    "data-anual": "preço por mês no plano anual"
+  },
+  "acessibilidade": "Botões de opção nativos; o preço é lido inteiro e uma frase anuncia a troca.",
+  "custo": "baixo",
+  "custo_motivo": "Poucos algarismos animados com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "trocar depressa sempre termina no preço certo, e a economia é a conta exata dos dois preços."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.planos,.planos *{box-sizing:border-box}
+.planos{--forte:var(--marca-planos,#ffd21f);position:relative;padding:clamp(20px,4vw,38px);background:#33413f;color:#f5f4ee;font:16px/1.45 "Arial Narrow","Roboto Condensed",Arial,sans-serif}
+.planos>h2{margin:0 0 20px;font:900 clamp(1.8rem,7vw,3.2rem)/.98 Impact,"Arial Black","Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;letter-spacing:.01em}
+.planos-troca{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;margin:0 0 24px;padding:0;border:2px solid var(--forte)}
+.planos-troca::before{content:"";position:absolute;inset:0 50% 0 0;background:var(--forte)}
+.planos-troca:has(label:last-child :checked)::before{transform:translateX(100%)}
+.planos-troca label{position:relative;display:grid;place-items:center;min-height:46px;padding:0 24px;cursor:pointer}
+.planos-troca input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.planos-troca span{pointer-events:none;font-size:1.1rem;font-weight:700}
+.planos-troca :checked+span{color:#1f2927}
+.planos-troca:has(:focus-visible){outline:3px solid #fff;outline-offset:3px}
+.planos-lista{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;padding:0;list-style:none;border-top:6px solid #f5f4ee}
+.planos-lista li{padding:18px 20px 22px 0}
+.planos-lista li+li{padding-left:20px;border-left:1px solid #71807d}
+.planos-lista svg{display:block;width:100%;max-width:150px;height:44px}
+.planos-lista h3{margin:10px 0 0;font-size:1.3rem;line-height:1.2}
+.planos-lista h3+p{margin:2px 0 0;color:#d3dad6}
+.planos-valor{margin:12px 0 0;font-size:1.05rem}
+.planos-preco{display:inline-flex;height:1.05em;overflow:clip;vertical-align:-.12em;font:400 clamp(3rem,9vw,4.2rem)/1.05 Impact,"Arial Black","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--forte)}
+.planos-coluna{display:block}
+.planos-coluna i{display:block;font-style:normal}
+.planos-nota{min-height:2.9em;margin:8px 0 0;color:#d3dad6}
+.planos-nota[data-economia]{color:#fff;font-weight:700;text-decoration:underline;text-decoration-color:var(--forte);text-decoration-thickness:3px;text-underline-offset:5px}
+.planos-leitor{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:640px){
+  .planos-lista{grid-template-columns:minmax(0,1fr)}
+  .planos-lista li,.planos-lista li+li{padding:16px 0 18px;border-left:0}
+  .planos-lista li+li{border-top:1px solid #71807d}
+  .planos-nota{min-height:0}
+}
+@media (prefers-reduced-motion:no-preference){
+  .planos-troca::before{transition:transform .32s cubic-bezier(.4,0,.1,1)}
+  .planos-troca span{transition:color .2s}
+}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Planos que se ajustam</h1><p>Trocar entre mensal e anual gira só os números que mudam e mostra quanto se economiza.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="planos" aria-labelledby="planos-titulo">
+  <h2 id="planos-titulo">Treine no seu ritmo</h2>
+  <template><fieldset class="planos-troca" aria-label="Forma de pagamento">
+    <label><input type="radio" name="planos-modo" value="mensal" checked><span>Mensal</span></label>
+    <label data-teste><input type="radio" name="planos-modo" value="anual"><span>Anual</span></label>
+  </fieldset></template>
+  <ul class="planos-lista">
+    <li><svg viewBox="0 0 150 44" aria-hidden="true"><path fill="#c7cfcb" d="M0 19h150v6H0z"/><path fill="#ffd21f" d="M28 4h10v36H28zM112 4h10v36h-10z"/><path fill="#f5f4ee" d="M22 13h4v18h-4zM124 13h4v18h-4z"/></svg>
+      <h3>Manhã livre</h3><p>Das 6h às 11h, dias úteis</p>
+      <p class="planos-valor">R$ <span class="planos-preco" data-mensal="89" data-anual="74">89</span> por mês</p><p class="planos-nota">No plano anual, R$ 74 por mês.</p></li>
+    <li><svg viewBox="0 0 150 44" aria-hidden="true"><path fill="#c7cfcb" d="M0 19h150v6H0z"/><path fill="#ffd21f" d="M30 0h10v44H30zM110 0h10v44h-10z"/><path fill="#e8623a" d="M18 5h10v34H18zM122 5h10v34h-10z"/><path fill="#f5f4ee" d="M12 13h4v18h-4zM134 13h4v18h-4z"/></svg>
+      <h3>Dia inteiro</h3><p>Todos os horários e aulas</p>
+      <p class="planos-valor">R$ <span class="planos-preco" data-mensal="129" data-anual="109">129</span> por mês</p><p class="planos-nota">No plano anual, R$ 109 por mês.</p></li>
+    <li><svg viewBox="0 0 150 44" aria-hidden="true"><path fill="#c7cfcb" d="M0 19h150v6H0z"/><path fill="#ffd21f" d="M36 0h10v44H36zM104 0h10v44h-10z"/><path fill="#e8623a" d="M24 0h10v44H24zM116 0h10v44h-10z"/><path fill="#6fc0b0" d="M12 7h10v30H12zM128 7h10v30h-10z"/><path fill="#f5f4ee" d="M6 13h4v18H6zM140 13h4v18h-4z"/></svg>
+      <h3>Com acompanhamento</h3><p>Treino revisto todo mês</p>
+      <p class="planos-valor">R$ <span class="planos-preco" data-mensal="219" data-anual="189">219</span> por mês</p><p class="planos-nota">No plano anual, R$ 189 por mês.</p></li>
+  </ul>
+  <p class="planos-leitor" role="status"></p>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function ajustarPlanos(raiz, { duracao = 360 } = {}) {
+  const troca = raiz.querySelector('template').content.firstElementChild.cloneNode(true);
+  const aviso = raiz.querySelector('[role=status]');
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)');
+  const real = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', trailingZeroDisplay: 'stripIfInteger' });
+  const planos = [...raiz.querySelectorAll('.planos-lista li')].map((li) => {
+    const preco = li.querySelector('.planos-preco'), nota = li.querySelector('.planos-nota');
+    const mensal = +preco.dataset.mensal, anual = +preco.dataset.anual;
+    /* Se um dos preços tem centavos, os dois mostram. */
+    const casas = Number.isInteger(mensal) && Number.isInteger(anual) ? 0 : 2;
+    const formato = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    return { preco, nota, original: nota.textContent, inicial: preco.textContent, mensal, anual, escrever: (v) => formato.format(v) };
+  });
+  let limpezas = [];
+  const assentar = () => { limpezas.forEach((f) => f()); limpezas = []; };
+
+  /* Cada algarismo diferente vira uma coluna de dois andares que desce ou sobe um degrau. */
+  const girar = (el, a, b, sobe) => {
+    const colunas = [...b.padStart(a.length, '\u00a0')].map((novo, i) => {
+      const velho = a.padStart(b.length, '\u00a0')[i];
+      const coluna = document.createElement('span');
+      coluna.className = 'planos-coluna';
+      const andares = novo === velho ? [novo] : sobe ? [velho, novo] : [novo, velho];
+      coluna.append(...andares.map((n) => Object.assign(document.createElement('i'), { textContent: n })));
+      if (novo !== velho) {
+        const quadros = [{ transform: 'none' }, { transform: 'translateY(-50%)' }];
+        coluna.animate(sobe ? quadros : quadros.reverse(), { duration: duracao, delay: i * 50, fill: 'both', easing: 'cubic-bezier(.4,0,.1,1)' });
+      }
+      return coluna;
+    });
+    const texto = Object.assign(document.createElement('span'), { className: 'planos-leitor', textContent: b });
+    colunas.forEach((c) => c.setAttribute('aria-hidden', 'true'));
+    el.replaceChildren(texto, ...colunas);
+    const relogio = setTimeout(() => { el.textContent = b; }, duracao + colunas.length * 50 + 60);
+    limpezas.push(() => { clearTimeout(relogio); el.textContent = b; });
+  };
+  const trocar = ({ target }) => {
+    const anual = target.value === 'anual';
+    assentar();
+    planos.forEach(({ preco, nota, original, mensal, anual: valorAnual, escrever }) => {
+      const [de, para] = anual ? [mensal, valorAnual] : [valorAnual, mensal];
+      if (reduzido.matches) preco.textContent = escrever(para); else girar(preco, escrever(de), escrever(para), para > de);
+      nota.textContent = anual ? `Economia de ${real.format((mensal - valorAnual) * 12)} por ano` : original;
+      nota.toggleAttribute('data-economia', anual);
+    });
+    aviso.textContent = anual ? 'Preços do plano anual, com a economia de cada plano.' : 'Preços do plano mensal.';
+  };
+
+  raiz.querySelector('.planos-lista').before(troca);
+  troca.addEventListener('change', trocar);
+  return () => {
+    troca.removeEventListener('change', trocar);
+    troca.remove();
+    assentar();
+    planos.forEach((p) => { p.preco.textContent = p.inicial; p.nota.textContent = p.original; p.nota.removeAttribute('data-economia'); });
+    aviso.textContent = '';
+  };
+}
+</script>
+<script id="uso">
+window.parar = ajustarPlanos(document.querySelector('.planos'));
+</script>
+</body>
+</html>

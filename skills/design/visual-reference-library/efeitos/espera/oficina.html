@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acompanhar o serviço</title>
+<script type="application/json" id="ficha">
+{
+  "id": "oficina",
+  "nome": "Acompanhar o serviço",
+  "familia": "espera",
+  "segmentos": ["oficinas", "assistência técnica"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "toque",
+  "resumo": "O carro anda pela oficina e para na estação em que o serviço está agora.",
+  "objetivo": ["responder 'como está meu carro?' sem telefonema", "deixar o próximo passo claro"],
+  "quando_usar": "Em serviços com três a cinco etapas conhecidas.",
+  "quando_evitar": "Quando as etapas mudam de ordem ou voltam com frequência: use um histórico com datas.",
+  "parametros": {
+    "aria-current": "marca no HTML a etapa inicial",
+    "data-detalhe": "frase de cada etapa",
+    "--viagem": "tempo entre estações, 700 a 1400ms"
+  },
+  "acessibilidade": "As etapas são uma lista ordenada com aria-current, e cada mudança é anunciada em texto. Com movimento reduzido, o carro troca de lugar sem andar.",
+  "custo": "baixo",
+  "custo_motivo": "Um desenho e duas rodas movidos com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "o carro para no centro de cada estação em qualquer largura e o texto acompanha cliques rápidos."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.oficina{box-sizing:border-box;background:#e9ecee;color:#22282d;border-top:10px solid #f2b705}
+.oficina *{box-sizing:border-box}
+.oficina-topo{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px;padding:18px clamp(14px,3vw,28px);background:#22282d;color:#fff}
+.oficina-topo h2{margin:0;font-size:1.3rem;line-height:1.3}
+.oficina-topo p{margin:0;color:#d3d9dd}
+.oficina-cena{position:relative;overflow:hidden;height:clamp(150px,30vw,230px);background:linear-gradient(#0000 78%,#9aa3a9 78% 80%,#6f797f 80%),repeating-linear-gradient(90deg,#d5dade 0 2px,#e2e6e9 2px 40px)}
+.oficina-cena::after{content:"";position:absolute;inset:auto 0 7%;height:4px;background:repeating-linear-gradient(90deg,#f2b705 0 22px,#0000 22px 40px)}
+.oficina-portais{display:grid;grid-template-columns:repeat(4,1fr);height:80%}
+.oficina-portais svg{width:100%;height:100%;overflow:visible}
+.oficina-carro{position:absolute;inset:auto 0 11%;z-index:1;transform:translateX(calc(var(--etapa)*25%));transition:transform var(--viagem,1.1s) cubic-bezier(.45,0,.25,1)}
+.oficina-carro svg{display:block;width:min(23%,190px);margin-left:12.5%;translate:-50%;overflow:visible}
+.oficina-roda{transform-box:fill-box;transform-origin:center;rotate:calc(var(--etapa)*540deg);transition:rotate var(--viagem,1.1s) cubic-bezier(.45,0,.25,1)}
+.oficina-etapas{display:grid;grid-template-columns:repeat(4,1fr);margin:0;padding:0;list-style:none;background:#fff}
+.oficina-etapas li{padding:12px 4px;border-top:6px solid #c3cace;font-size:clamp(.84rem,2.6vw,1rem);line-height:1.3;text-align:center;color:#4d575d}
+.oficina-etapas li[data-feita]{border-color:#3b7a57}
+.oficina-etapas li[aria-current]{border-color:#f2b705;background:#fff6d6;color:#22282d;font-weight:700}
+.oficina-pe{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;padding:18px clamp(14px,3vw,28px) 22px;background:#fff}
+.oficina-estado{flex:1 1 260px;min-height:3em;margin:0;line-height:1.5}
+.oficina-botao{min-height:46px;padding:10px 20px;border:0;background:#22282d;color:#fff;font:inherit;font-weight:650;cursor:pointer}
+.oficina-botao:hover{background:#3b454c}
+.oficina-botao:focus-visible{outline:3px solid #b07f00;outline-offset:3px}
+.oficina-botao[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.oficina-carro,.oficina-roda{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Acompanhar o serviço</h1><p>O carro anda pela oficina e para na estação em que o serviço está agora.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="oficina" style="--etapa:0" aria-labelledby="oficina-titulo">
+  <div class="oficina-topo"><h2 id="oficina-titulo">Seu carro na oficina</h2><p>Ordem de exemplo 0000</p></div>
+  <div class="oficina-cena" aria-hidden="true">
+    <div class="oficina-portais">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax"><path fill="none" stroke="#7d878d" stroke-width="3" d="M8 100V26h84v74"/><path fill="#2f6690" d="M30 12h40v28H30z"/><path fill="none" stroke="#fff" stroke-width="3" d="M40 20h20M40 26h20M40 32h12"/></svg>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax"><path fill="none" stroke="#7d878d" stroke-width="3" d="M8 100V26h84v74"/><path fill="#a3472b" d="M30 12h40v28H30z"/><path fill="none" stroke="#fff" stroke-width="3" d="M54 30l7 6M41 25a7 7 0 1 0 14 0 7 7 0 1 0-14 0"/></svg>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax"><path fill="none" stroke="#7d878d" stroke-width="3" d="M8 100V26h84v74"/><path fill="#6b4a86" d="M30 12h40v28H30z"/><path fill="none" stroke="#fff" stroke-width="4" d="M42 34l11-11M52 17a6 6 0 0 0 7 8"/></svg>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax"><path fill="none" stroke="#7d878d" stroke-width="3" d="M8 100V26h84v74"/><path fill="#3b7a57" d="M30 12h40v28H30z"/><path fill="none" stroke="#fff" stroke-width="4" d="M41 26l6 6 12-12"/></svg>
+    </div>
+    <div class="oficina-carro">
+      <svg viewBox="0 0 190 78">
+        <path fill="#c8321f" d="M6 60V42q0-8 9-10l25-4 22-20q6-5 14-5h46q10 0 17 7l19 19 20 5q8 2 8 11v15z"/>
+        <path fill="#cfe3ec" d="M52 29l18-16q3-3 8-3h16v19zM101 10h20q6 0 10 4l14 15h-44z"/>
+        <path fill="#8f1f12" d="M6 52h180v8H6z"/><path fill="#f7d774" d="M176 38h10v8h-10z"/><path fill="#fff" d="M6 38h7v8H6z"/><path fill="#22282d" d="M106 36h12v3h-12z"/>
+        <g class="oficina-roda"><circle cx="46" cy="60" r="17" fill="#22282d"/><circle cx="46" cy="60" r="9" fill="#c3cace"/><path stroke="#22282d" stroke-width="3" d="M46 51v18M37 60h18"/></g>
+        <g class="oficina-roda"><circle cx="146" cy="60" r="17" fill="#22282d"/><circle cx="146" cy="60" r="9" fill="#c3cace"/><path stroke="#22282d" stroke-width="3" d="M146 51v18M137 60h18"/></g>
+      </svg>
+    </div>
+  </div>
+  <ol class="oficina-etapas">
+    <li aria-current="step" data-detalhe="o carro entrou e já tem lugar na fila.">Recebido</li>
+    <li data-detalhe="estamos procurando a causa do barulho no freio.">Em análise</li>
+    <li data-detalhe="você aprovou o orçamento e a troca começou.">Em serviço</li>
+    <li data-detalhe="testado na rua. Pode buscar até as 18h.">Pronto</li>
+  </ol>
+  <div class="oficina-pe">
+    <p class="oficina-estado" role="status"><strong>Recebido:</strong> o carro entrou e já tem lugar na fila.</p>
+    <button class="oficina-botao" type="button" hidden>Avançar etapa</button>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+function acompanharServico(secao) {
+  const etapas = [...secao.querySelectorAll('.oficina-etapas li')];
+  const estado = secao.querySelector('.oficina-estado');
+  const botao = secao.querySelector('.oficina-botao');
+  let atual = Math.max(0, etapas.findIndex((li) => li.hasAttribute('aria-current')));
+  const ir = (n) => {
+    atual = n;
+    secao.style.setProperty('--etapa', n);
+    etapas.forEach((li, i) => {
+      li.toggleAttribute('data-feita', i < n);
+      if (i === n) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+    });
+    const nome = document.createElement('strong');
+    nome.textContent = `${etapas[n].textContent}:`;
+    estado.replaceChildren(nome, ` ${etapas[n].dataset.detalhe}`);
+    botao.textContent = n === etapas.length - 1 ? 'Ver desde o início' : 'Avançar etapa';
+  };
+  const avancar = () => ir((atual + 1) % etapas.length);
+  ir(atual);
+  botao.hidden = false;
+  botao.addEventListener('click', avancar);
+  return () => { botao.removeEventListener('click', avancar); botao.hidden = true; };
+}
+</script>
+<script id="uso">
+window.parar = acompanharServico(document.querySelector('.oficina'));
+</script>
+</body>
+</html>

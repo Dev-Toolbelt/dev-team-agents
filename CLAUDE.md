@@ -36,6 +36,8 @@ This applies to:
 - Template files
 - README.md, CLAUDE.md
 
+**Exception:** the entries, effects, guides and prompts under `skills/design/visual-reference-library/` (including `efeitos/`) and the tools in `helpers/efeitos/` are in Brazilian Portuguese, with titles and authors as the source shows them; the folder's `SKILL.md`, plans, commits and any agent, skill or command that uses them stay in English (ADR-0138).
+
 ### README Sync Rule
 
 `README.pt-BR.md` is the Portuguese translation of `README.md`. **Any change made to `README.md` must also be reflected in `README.pt-BR.md`** in the same commit or PR. These two files must always be kept in sync. If you update one, update the other.
@@ -104,6 +106,7 @@ Skills that users trigger directly via slash command must be registered here. Ta
 | `skill-creator` | `skills/skill-creator/SKILL.md` | `/skill-creator` or "create/update a skill" |
 | `agent-creator` | `.claude/skills/agent-creator/SKILL.md` — contributor-only, stripped from the package | `/agent-creator` or "create/update an agent" |
 | `repo-release-prep` | `.claude/skills/repo-release-prep/SKILL.md` — contributor-only; named apart from the shipped `release-prep` | `/repo-release-prep` |
+| `design-reference` | `.claude/skills/design-reference/SKILL.md` — contributor-only, stripped from the package | `/design-reference <references>` |
 | `review` | `agents/code-reviewer.md` | `/review`, `/review backend`, `/review frontend`, `/review both` |
 
 **Command-level skills** — loaded by `commands/*.md` files rather than by agents directly:
@@ -213,10 +216,7 @@ Three mechanisms work together to minimize context loss between sessions. All th
 
 ### ADR Trigger Rule
 
-Write an ADR when a decision is:
-- Hard to reverse (database engine, auth strategy, API design)
-- Affects multiple components or agents
-- Has non-obvious reasoning that future agents would question
+Write an ADR when a decision is hard to reverse or settles a real trade-off, and its reasoning is not obvious from the result. The full threshold is `skills/shared/adr/SKILL.md` § When to Write an ADR.
 
 **Create an ADR by running:**
 

@@ -74,6 +74,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 | Codex | The devteam hooks are trusted in `/hooks`; the approval policy is `never` | Tell the user what to change |
 | opencode | The permission config allows edits and the plan's commands. A stopped turn continues only through the plugin's re-prompt; without it the run stays active with no turn running until the user is back: say so before the close | Tell the user what to change |
 | Every provider | The test, lint and build commands the plan needs are allowed | List them, so the user can allow them before leaving |
+| Every provider | How much of the plan's usage is left, when a tool in this session reports it | Say the percentage used and the reset time. From 80% used, ask: wait for the reset, run fewer steps, or go on. When nothing reports it, say so and name the provider's own usage screen. Never estimate it |
 | Every provider | The local environment the plan needs is up before the run: during it, a start that needs a provider prompt is denied and logged | Offer `/devteam:up` now |
 | Every provider | Docker is up when the plan needs containers; the machine stays awake for the budget | Rows of one Command Run Plan (interaction-patterns § Command Run Plan), approved now |
 | Every provider, before a push label | The remote has branch protection on the base branch, refuses force-pushes, and the token the run pushes with is scoped to the repository. The guard is best-effort (§ Remote Actions); these server-side controls are what hold against an agent running as the same OS account | Recommend confirming them, or choosing `Autopilot — local commits only`; autopilot does not verify them |
@@ -193,6 +194,7 @@ A refusal's `details.reason` decides the next action:
 | Approval prompt denied | Never retry the action through another tool or command shape. Needed for the step → class C | `permission` |
 | Failing tests | A fix loop of at most 3 attempts inside the step's scope. Never weaken, skip or delete a test or loosen an assertion. At the cap, park the step. Each attempt reruns only the checks its fix touches; the rest of the `Checks` table carries over (`scoped-test-execution` § Checks Handoff) | `test-failure` |
 | Blocked tool or sandbox refusal | Never retry with another escalation (another shell form, `sudo`, another tool). Park | `blocked-tool` |
+| Usage or rate limit | Orchestration § Spawn Integrity check 5. Park the step; when nothing else can run before the reset, end the run with `blocked` | `blocked-tool` |
 | Tracker write refused by the guard (its entry's question starts `Tracker write deferred:`) | Already logged as a class B entry, which is the deferred write. Do the local part (the sprint file) and continue. Do not `defer`, `note` or park it; the next attended `/devteam:sprint` Step 2 offers it (`.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` § Consent) | `action` |
 | Remote action denied by the guard | `note` the logged entry. Never retry it in another shape: use the § Remote Actions command when the run grants it, otherwise park | `blocked-tool` |
 | Stop-hook block (agent lint, ADR gap, session summary) | Address it when the fix is inside the run's scope (a lint fix, the session-summary entry); otherwise log it and continue | `hook` |
@@ -204,6 +206,7 @@ A refusal's `details.reason` decides the next action:
 | Review Next-Step Gate | Not asked: the review runs as under `review_gate_mode=auto` | — |
 | Visual Check Gate | Not asked: the changed screens go under **Screens to check** in the morning report | — |
 | Layout Preview Gate | Not asked: no preview; the screens go under a "not previewed" note in the morning report | — |
+| A QA `not verified` row | Not a decision: do not park for it. List it in the morning report with how to check it, and continue | — |
 
 ---
 
@@ -264,7 +267,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 | The run ends | Order |
 |---|---|
-| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id` or a `parent_run_id`) |
+| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the session parts below, then `devteam autopilot end --reason <reason>`, then question 3 or 4 of § Next-step Questions (not with an `orchestration_id` or a `parent_run_id`) |
 | By hand (a typed stop) | `end --reason stopped` first (§ Budget and End), then the report, the session parts and question 3 or 4 |
 | Already ended (the Stop hook on budget, hard max or stall; a stop from another session) | The report and the session parts; `end` is skipped. The hook's closing turn asks question 5; another session's end asks question 3 or 4 |
 
@@ -277,6 +280,7 @@ The report renders from the record, not the session, so it can come after `end`.
 | Deferred tracker writes (`action` entries, `Tracker write deferred: …`), for the next `/devteam:sprint` Step 2 batch | Record: under Decisions |
 | Budget used | Record |
 | Test status (last scoped run per step) | Session |
+| **Not verified** | Session: QA's `not verified` rows, each with how to check it |
 | **Screens to check** | Session: sub-agents' lists |
 | **Not previewed** | Session: layout-shaped screens built without a preview (interaction-patterns § Layout Preview Gate) |
 | Next step | The question of § Next-step Questions, asked after the report; never a command |

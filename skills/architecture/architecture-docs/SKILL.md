@@ -49,7 +49,7 @@ The ADR directory is always whatever `new-adr.sh --dir` prints (`.dev-team-agent
 | Key | Must contain |
 |-----|--------------|
 | `trd` | Index of the technical documents only — one link per doc with a one-line purpose. No rule-level detail. |
-| `architecture` | System design, layers, component boundaries, integration patterns, and the layer depth chosen **per domain area**. Links to `data-model` and `api-contracts`; never repeats them. Every significant decision also gets an ADR. |
+| `architecture` | System design, layers, component boundaries, integration patterns, and the layer depth chosen **per domain area**. Links to `data-model` and `api-contracts`; never repeats them. Every decision that meets the `adr` skill's threshold also gets an ADR. |
 | `tech-stack` | Chosen technologies with rationale, including what was considered and **rejected**. |
 | `code-standards` | Patterns, naming conventions, linting rules, and design patterns — specific to this project's stack, not generic advice. |
 | `data-model` | **Data Model Specification**: database choice, logical overview, one Mermaid `erDiagram` per domain area, data dictionary (table, column, type, constraint, meaning), PII tags per column, migration approach, indexing guidelines. Template: `.dev-team-agents/templates/data-model-template.md`. Finalize only after `database-specialist` review. |

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Régua sob o link</title>
+<script type="application/json" id="ficha">
+{
+  "id": "regua",
+  "nome": "Régua sob o link",
+  "familia": "gesto",
+  "segmentos": ["arquitetura e interiores", "engenharia", "marcenarias"],
+  "tecnologia": "CSS",
+  "gatilho": "ponteiro, toque",
+  "resumo": "Uma régua com marcas de medida se estende sob o link, na direção da leitura.",
+  "objetivo": ["dar resposta ao passar pelo link", "levar o tema do projeto para um detalhe"],
+  "quando_usar": "Em listas de projetos e links de texto de tamanho médio ou grande.",
+  "quando_evitar": "Em textos miúdos ou menus muito apertados, sem altura para as marcas.",
+  "parametros": {
+    "--entre": "distância entre as marcas pequenas, 5 a 10px",
+    "--tempo": "tempo para estender, 350 a 700ms",
+    "--grafite": "cor da régua"
+  },
+  "acessibilidade": "O link tem sublinhado o tempo todo e a régua também aparece com o foco do teclado.",
+  "custo": "baixo",
+  "custo_motivo": "Só o fundo de um link por vez é redesenhado.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "em link de duas linhas a régua segue de uma linha para a outra, e as marcas não esticam."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.regua{--fio:var(--grafite,#b23a12);--passo:var(--entre,7px);
+  color:inherit;text-decoration:none;padding-bottom:15px;
+  background-image:linear-gradient(var(--fio),var(--fio)),repeating-linear-gradient(90deg,var(--fio) 0 1px,#0000 1px var(--passo)),repeating-linear-gradient(90deg,var(--fio) 0 2px,#0000 2px calc(var(--passo)*5)),linear-gradient(currentColor,currentColor);
+  background-repeat:no-repeat;
+  background-position:0 calc(100% - 11px),0 calc(100% - 6px),0 100%,0 calc(100% - 12px);
+  background-size:0 2px,0 6px,0 12px,100% 1px;
+  transition:background-size var(--tempo,.5s) cubic-bezier(.3,.1,.2,1)}
+.regua:is(:hover,:focus-visible,:active){background-size:100% 2px,100% 6px,100% 12px,100% 1px}
+.regua:dir(rtl){background-position:100% calc(100% - 11px),100% calc(100% - 6px),100% 100%,100% calc(100% - 12px)}
+.regua:focus-visible{outline:3px solid var(--fio);outline-offset:4px}
+.regua-quadro,.regua-quadro *{box-sizing:border-box}
+.regua-quadro{padding:clamp(22px,5vw,48px);background:#fbfaf5;border:1px solid #cdc9bb;color:#23282b}
+.regua-quadro h2{margin:0 0 8px;font-size:1rem;font-weight:600;color:#5b6163}
+.regua-quadro ul{margin:0 0 34px;padding:0;list-style:none}
+.regua-quadro li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:9px 24px;padding:16px 0 18px;border-bottom:1px solid #dedacd}
+.regua-quadro li a{font:400 clamp(1.45rem,4.4vw,2.3rem)/1.3 Georgia,serif}
+.regua-quadro li span{color:#5b6163;font-variant-numeric:tabular-nums}
+.regua-quadro p{max-width:33em;margin:0;font-size:1.15rem;line-height:2.15}
+@media (prefers-reduced-motion:reduce){.regua{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Régua sob o link</h1><p>Uma régua com marcas de medida se estende sob o link, na direção da leitura.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="regua-quadro">
+  <h2>Projetos recentes</h2>
+  <ul>
+    <li><a class="regua" id="projeto-varanda" href="#projeto-varanda" data-teste>Casa da varanda longa</a><span>18,40 m de frente</span></li>
+    <li><a class="regua" id="projeto-ponte" href="#projeto-ponte">Escritório Ponte Baixa</a><span>12,75 m de frente</span></li>
+    <li><a class="regua" id="projeto-oficina" href="#projeto-oficina">Oficina de cerâmica</a><span>7,20 m de frente</span></li>
+  </ul>
+  <p>Quer começar do zero? Leia <a class="regua" id="projeto-guia" href="#projeto-guia">como preparar o terreno e as medidas antes da primeira conversa</a> e traga suas dúvidas.</p>
+</section>
+<!-- /efeito:html -->
+</main>
+</body>
+</html>

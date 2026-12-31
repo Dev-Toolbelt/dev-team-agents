@@ -26,8 +26,6 @@ Pick by model *class*, not by product name — every supported provider offers a
 2. **Balanced** — all implementation, debugging, and routine work
 3. **High-reasoning** — return only for deep architectural questions
 
-Savings: ~50% token cost vs. running the whole session on the high-reasoning model.
-
 ---
 
 ## Core Optimization Rules
@@ -79,7 +77,7 @@ Extract specific fields: `jq '.metadata'`, `jq 'keys'`. Don't read entire JSON f
 Get an overview first (find, grep for classes/functions), read structure only, then read only the relevant sections.
 
 ### 12. Use Subagents for Broad Exploration
-Spawn an Explore subagent for broad codebase searches. Saves 70–80% tokens vs. direct multi-file exploration.
+Spawn an Explore subagent when the answer means reading many files. When two or three files answer the question, read them yourself.
 
 ### 13. Keep Every Blocking Wait Under About 270 Seconds
 A sub-agent's prompt cache expires after 5 minutes without a request, and the next request then re-writes the whole context at the cache-write price instead of reading it at a tenth of the input price. The cap is per call, not per task:
@@ -106,18 +104,6 @@ Before any file operation, ask:
 7. **Can I check metadata first?** (line count, file size) → Do it
 8. **Can I filter before reading?** (grep, head, tail) → Do it
 9. **Can I summarize instead of showing raw output?** → Do it
-
----
-
-## Cost Impact
-
-| Approach | Tokens/Week | Notes |
-|----------|-------------|-------|
-| **Wasteful** — Read/Edit/Write everything | 500K | Reading files unnecessarily |
-| **Moderate** — filtered reads only | 200K | Grep/head/tail usage |
-| **Efficient** — bash commands + filters | 30–50K | cp/sed/awk instead of Read |
-
-Applying these rules reduces costs by **90–95% on average**.
 
 ---
 

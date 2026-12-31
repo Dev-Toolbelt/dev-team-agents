@@ -114,14 +114,8 @@ A plan's steps are not only ones the agent drafts on its own: when the user hand
 Format (per-step update):
 
 ```
-✅ Step {step_number}/{step_total} done: {step title/description from the plan}
-⏱️ Time spent: {duration for this step, e.g. "3m 42s"}
-
-Pending {done_total}/{steps_total}:
-  [x] {completed step title} ({its time spent})
-  [x] {completed step title} ({its time spent})
-  [] {not-yet-done step title}
-  [] {not-yet-done step title}
+✅ Step {step_number}/{step_total} done: {step title}. {what came out of it, in one sentence} ({time spent})
+Next: {next step title}
 ```
 
 Closing message (after the last step): the single closing format in `.dev-team-agents/skills/shared/output-format/references/closing-message.md`. Its summary line states the plan's total time: `Total time: {sum of every step's time spent}`.
@@ -129,7 +123,8 @@ Closing message (after the last step): the single closing format in `.dev-team-a
 Rules:
 
 - Track each step's start time when execution begins and compute the duration when it finishes — do not guess or omit it.
-- The checklist under `Pending {done_total}/{steps_total}` always lists **every** step in plan order, not just what remains: `[x]` with its elapsed time for steps already done, `[]` for steps not yet done. `done_total` is the count of `[x]` lines; `steps_total` equals `step_total`.
+- The native task list (§ Task List Mirroring) shows every step. Print the full checklist, with `[x]` and the time of each finished step, only when the provider has no such list or the user asks for it.
+- Anything in the step that failed, was skipped or was not verified gets its own line, in that same message.
 - Send this update immediately after each step completes, before starting the next one. Do not batch multiple steps into a single update.
 - When the last step finishes, send the closing message instead of the per-step format — never a checklist on the closing message.
 - In multi-agent execution, this reporting duty belongs to the orchestrating (main) agent, not each subagent — a subagent's own completion is one input to the main agent's update, not a separate message to the user. This is independent of, and does not replace, the periodic check-in on background subagents defined in `.dev-team-agents/skills/shared/work-feedback/SKILL.md`.

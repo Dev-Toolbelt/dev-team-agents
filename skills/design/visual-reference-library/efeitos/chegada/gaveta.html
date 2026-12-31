@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaveta</title>
+<script type="application/json" id="ficha">
+{
+  "id": "gaveta",
+  "nome": "Gaveta",
+  "familia": "chegada",
+  "segmentos": ["móveis planejados", "arquitetura e interiores"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "entrada, toque",
+  "resumo": "Um painel sai de dentro do móvel com o conteúdo, e o puxador vem junto.",
+  "objetivo": ["apresentar detalhes de um produto", "ligar a informação ao móvel"],
+  "quando_usar": "Para mostrar acabamento, medidas ou ferragens de um móvel.",
+  "quando_evitar": "Para esconder preço ou contato: isso deve ficar sempre à vista.",
+  "parametros": {
+    "--correr": "tempo para abrir, 700 a 1200ms",
+    "--frente": "altura da frente da gaveta, 72 a 110px",
+    "--madeira": "cor do móvel"
+  },
+  "acessibilidade": "O botão informa aberto ou fechado com aria-expanded, e o conteúdo fechado sai da ordem de foco.",
+  "custo": "baixo",
+  "custo_motivo": "Um só bloco se move, com transform.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a gaveta fechada encaixa na frente do móvel e o espaço da página não muda ao abrir."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.gaveta,.gaveta *{box-sizing:border-box}
+.gaveta{--veio:repeating-linear-gradient(91deg,#0000 0 17px,#3f1f0a12 17px 18px,#0000 18px 41px,#3f1f0a1a 41px 42px);max-width:676px;margin:0 auto;padding:0 8px;color:#3b2413}
+.gaveta-tampo{height:22px;margin:0 -8px;background:#8a552d;border-bottom:5px solid #633a1b;border-radius:3px 3px 0 0}
+.gaveta-corpo{padding:12px 12px 14px;background:var(--veio),var(--madeira,#a66a3a)}
+.gaveta-vao{position:relative;overflow:hidden;background:#3a200f}
+.gaveta-outras{position:absolute;inset:calc(var(--frente,88px) + 8px) 0 0;display:flex;flex-direction:column;gap:8px}
+.gaveta-outras i{flex:1;background:linear-gradient(#5c3516,#5c3516) 50% 22px/110px 9px no-repeat,var(--veio),#bb7d49}
+.gaveta-corre{position:relative;transition:transform var(--correr,.95s) cubic-bezier(.3,.75,.25,1)}
+.gaveta-dentro{padding:30px 22px 26px;border:solid #d3a676;border-width:0 14px;background:linear-gradient(#2a160a99,#0000 34px),#f3e2c8;transition:visibility 0s}
+.gaveta-dentro h2{margin:0 0 16px;font:600 1.5rem/1.2 Georgia,serif}
+.gaveta-dentro ul{display:grid;grid-template-columns:repeat(3,1fr);margin:0;padding:0;list-style:none}
+.gaveta-dentro li{padding:2px 16px;border-left:5px solid #d3a676}
+.gaveta-dentro li:first-child{padding-left:0;border:0}
+.gaveta-dentro svg{display:block;height:58px;margin-bottom:10px}
+.gaveta-dentro h3{margin:0 0 3px;font-size:1rem}
+.gaveta-dentro p{margin:0;font-size:.95rem;line-height:1.45}
+.gaveta-frente{position:relative;height:var(--frente,88px);background:var(--veio),linear-gradient(#cf9159,#bd7e48);border-top:4px solid #dfae7c;box-shadow:inset 0 -4px 0 #8a552d}
+.gaveta-frente::before{content:"";position:absolute;left:50%;top:18px;width:150px;height:11px;border-radius:6px;background:linear-gradient(#5b5650,#2b2825);box-shadow:0 6px 5px -2px #3a200f88;transform:translateX(-50%)}
+.gaveta-abrir{position:absolute;inset:0;width:100%;padding:34px 0 0;border:0;background:none;color:#2c1708;font:inherit;font-weight:600;line-height:1.2;cursor:pointer}
+.gaveta-abrir:focus-visible{outline:3px solid #2c1708;outline-offset:-7px}
+.gaveta:is([data-espera],[data-fechada]) .gaveta-corre{transform:translateY(calc(var(--frente,88px) - 100%))}
+.gaveta:is([data-espera],[data-fechada]) .gaveta-dentro{visibility:hidden;transition-delay:var(--correr,.95s)}
+.gaveta[data-espera] .gaveta-corre{transition:none}
+@media (max-width:560px){
+  .gaveta-dentro{padding-inline:16px}
+  .gaveta-dentro ul{display:block}
+  .gaveta-dentro li,.gaveta-dentro li:first-child{padding:12px 0;border:0;border-top:4px solid #d3a676}
+  .gaveta-dentro svg{float:left;width:64px;height:46px;margin:0 14px 0 0}
+}
+@media (prefers-reduced-motion:reduce){.gaveta .gaveta-corre,.gaveta .gaveta-dentro{transition:none}}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Gaveta</h1><p>Um painel sai de dentro do móvel com o conteúdo, e o puxador vem junto.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="gaveta">
+  <div class="gaveta-tampo"></div>
+  <div class="gaveta-corpo">
+    <div class="gaveta-vao">
+      <div class="gaveta-outras" aria-hidden="true"><i></i><i></i></div>
+      <div class="gaveta-corre">
+        <div class="gaveta-dentro" id="gaveta-dentro">
+          <h2>Cômoda Jatobá por dentro</h2>
+          <ul>
+            <li><svg viewBox="0 0 80 58" aria-hidden="true"><path fill="#fff8ea" stroke="#7a4a22" stroke-width="3" d="M4 8h72v42H4z"/><path fill="none" stroke="#7a4a22" stroke-width="3" d="M28 8v42M52 8v42M28 29h24"/></svg>
+              <h3>Divisórias</h3><p>Três vãos que mudam de lugar sem ferramenta.</p></li>
+            <li><svg viewBox="0 0 80 58" aria-hidden="true"><path fill="#8d9599" d="M4 16h72v9H4zM18 33h58v9H18z"/><path fill="#d5dadc" d="M4 25h72v8H4z"/><g fill="#4b5256"><circle cx="16" cy="29" r="3"/><circle cx="34" cy="29" r="3"/><circle cx="52" cy="29" r="3"/></g></svg>
+              <h3>Corrediça</h3><p>Abertura total e fim de curso macio, até 30 kg.</p></li>
+            <li><svg viewBox="0 0 80 58" aria-hidden="true"><path fill="#7a4a22" d="M4 8h22v42H4z"/><path fill="#b98048" d="M29 8h22v42H29z"/><path fill="#e6cba2" d="M54 8h22v42H54z"/></svg>
+              <h3>Acabamento</h3><p>Escuro, natural ou claro, com verniz fosco.</p></li>
+          </ul>
+        </div>
+        <div class="gaveta-frente"><button class="gaveta-abrir" type="button" aria-expanded="true" aria-controls="gaveta-dentro" hidden data-teste>Fechar a gaveta</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar observarEntrada */
+/* Marca os alvos com data-espera e solta cada um quando um quarto dele, ou da tela, aparece.
+   Sem JavaScript ou com movimento reduzido, o conteúdo nunca fica escondido. */
+function observarEntrada(alvos, aoEntrar) {
+  const lista = [...alvos];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lista.forEach((el) => aoEntrar?.(el));
+    return () => {};
+  }
+  const observador = new IntersectionObserver((itens) => {
+    for (const item of itens) {
+      if (item.intersectionRatio < 0.25 && item.intersectionRect.height < innerHeight * 0.25) continue;
+      observador.unobserve(item.target);
+      item.target.removeAttribute('data-espera');
+      aoEntrar?.(item.target);
+    }
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  lista.forEach((el) => el.setAttribute('data-espera', ''));
+  lista.forEach((el) => { void el.offsetWidth; observador.observe(el); });
+  return () => {
+    observador.disconnect();
+    /* Quem ainda esperava vai direto ao estado final, sem transição. */
+    for (const el of lista) {
+      if (!el.hasAttribute('data-espera')) continue;
+      el.removeAttribute('data-espera');
+      el.getAnimations({ subtree: true }).forEach((a) => { if (a instanceof CSSTransition) a.finish(); });
+    }
+  };
+}
+/* @fim */
+
+function abrirGaveta(movel) {
+  const botao = movel.querySelector('.gaveta-abrir');
+  const mostrar = (aberta) => {
+    movel.toggleAttribute('data-fechada', !aberta);
+    botao.setAttribute('aria-expanded', aberta);
+    botao.textContent = aberta ? 'Fechar a gaveta' : 'Abrir a gaveta';
+  };
+  const alternar = () => mostrar(movel.hasAttribute('data-fechada'));
+  botao.hidden = false;
+  botao.addEventListener('click', alternar);
+  const parar = observarEntrada([movel]);
+  return () => {
+    parar();
+    mostrar(true);
+    botao.hidden = true;
+    botao.removeEventListener('click', alternar);
+  };
+}
+</script>
+<script id="uso">
+window.parar = abrirGaveta(document.querySelector('.gaveta'));
+</script>
+</body>
+</html>

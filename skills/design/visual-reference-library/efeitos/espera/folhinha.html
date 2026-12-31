@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folhinha do evento</title>
+<script type="application/json" id="ficha">
+{
+  "id": "folhinha",
+  "nome": "Folhinha do evento",
+  "familia": "espera",
+  "segmentos": ["eventos", "festas"],
+  "tecnologia": "CSS + JavaScript",
+  "gatilho": "contínuo",
+  "resumo": "A contagem até a festa vive num calendário de parede, e cada folha vencida se destaca e cai.",
+  "objetivo": ["criar expectativa para uma data", "lembrar o prazo de inscrição"],
+  "quando_usar": "Para uma data real e única, na página do evento.",
+  "quando_evitar": "Para pressionar a compra com prazo falso ou que recomeça.",
+  "parametros": {
+    "datetime": "data e hora do evento no elemento time, com fuso",
+    "aoChegar": "frase mostrada quando a hora chega",
+    "--folhinha-cor": "cor do topo das folhas"
+  },
+  "acessibilidade": "O leitor de tela encontra a data e um resumo em dias e horas, sem anúncio a cada segundo. Há botão de pausa. Com movimento reduzido, os números trocam sem animação.",
+  "custo": "baixo",
+  "custo_motivo": "Um quadro leve por vez, só com a contagem visível; uma folha cai por segundo.",
+  "compatibilidade": "Navegadores atuais (Chrome, Edge, Firefox e Safari)",
+  "aceite": "a contagem continua certa depois de trocar de aba e termina com a frase de chegada."
+}
+</script>
+<link rel="stylesheet" href="../_demo/demo.css">
+<style id="efeito-css">
+.folhinha{--folhinha-cor:#b4281e;box-sizing:border-box;position:relative;padding:92px clamp(12px,4vw,40px) 34px;overflow:hidden;background:#fbeed0;color:#33201a;text-align:center;border:4px solid #33201a}
+.folhinha *{box-sizing:border-box}
+.folhinha-varal{position:absolute;inset:0 0 auto;width:100%;height:74px}
+.folhinha h2{margin:0;font:700 clamp(1.7rem,6.5vw,2.7rem)/1.15 Georgia,"Times New Roman",serif}
+.folhinha-data{margin:8px 0 0;font-size:1.1rem;line-height:1.5}
+.folhinha-contagem{display:grid;grid-template-columns:repeat(4,minmax(0,116px));justify-content:center;gap:clamp(7px,2vw,18px);margin:26px 0 0}
+.folhinha-bloco{position:relative}
+.folhinha-bloco::before{content:"";position:absolute;z-index:2;inset:-7px 22% auto;height:14px;border:solid #6d7478;border-width:0 5px}
+.folhinha-pilha{position:relative;box-shadow:0 4px 0 #e4d5b2,0 5px 0 #8b7a5c,0 9px 0 #f3e6c6,0 10px 0 #8b7a5c}
+.folhinha-folha{display:block;padding:clamp(20px,5vw,28px) 0 clamp(8px,2vw,14px);background:linear-gradient(var(--folhinha-cor) 0 16px,#fffdf7 16px);border:1px solid #8b7a5c;font:700 clamp(1.5rem,7vw,3rem)/1.1 Georgia,"Times New Roman",serif;font-variant-numeric:lining-nums tabular-nums}
+.folhinha-folha[data-solta]{position:absolute;z-index:3;inset:0;transform-origin:0 0;pointer-events:none}
+.folhinha-unidade{display:block;margin-top:18px;font-size:clamp(.86rem,2.8vw,1rem);font-weight:600}
+.folhinha-botao{margin-top:22px;min-height:44px;padding:8px 18px;border:2px solid #33201a;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.folhinha-botao:hover{background:#33201a;color:#fbeed0}
+.folhinha-botao:focus-visible{outline:3px solid #1f5fa8;outline-offset:3px}
+.folhinha [hidden]{display:none}
+.folhinha-chegada{margin:20px 0 0;font:700 1.5rem/1.3 Georgia,"Times New Roman",serif;color:#8f1c14}
+.folhinha-chegada:empty{display:none}
+.folhinha-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<header class="demo-topo"><h1>Folhinha do evento</h1><p>A contagem até a festa vive num calendário de parede, e cada folha vencida se destaca e cai.</p></header>
+<main class="demo-palco">
+<!-- efeito:html -->
+<section class="folhinha" aria-labelledby="folhinha-titulo">
+  <svg class="folhinha-varal" viewBox="0 0 800 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+    <path fill="none" stroke="#33201a" stroke-width="2" d="M0 6q400 40 800 0"/>
+    <path fill="#b4281e" d="M22 8l44 4-2 40-20-14-24 10zM382 26h44v40l-22-14-22 14zM734 12l44-4 2 40-24-10-20 14z"/>
+    <path fill="#1f5fa8" d="M94 14l44 4-2 40-20-14-24 10zM310 25l44 1v40l-22-14-23 13zM662 18l44-4 2 40-24-10-20 14z"/>
+    <path fill="#dd9417" d="M166 19l44 3-2 40-20-14-24 11zM454 26l44-1 1 40-23-13-22 14zM590 22l44-3 2 40-24-11-20 14z"/>
+    <path fill="#2f7a45" d="M238 23l44 2-1 40-21-14-23 12zM526 25l44-2 1 40-23-12-21 14z"/>
+  </svg>
+  <h2 id="folhinha-titulo">Arraial do Quintal</h2>
+  <p class="folhinha-data"><time datetime="2027-06-12T18:00:00-03:00">12 de junho, às 18h</time><br>Fogueira, quadrilha e milho no pátio</p>
+  <button class="folhinha-botao" type="button" hidden>Pausar movimento</button>
+</section>
+<!-- /efeito:html -->
+</main>
+<script id="efeito-js">
+/* @auxiliar criarCiclo */
+/* Chama quadro(dt, tempo) em segundos, só com o alvo visível. O botão, se houver, pausa e retoma.
+   Com movimento reduzido, desenha um único quadro e esconde o botão. */
+function criarCiclo(alvo, quadro, botao) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (botao) botao.hidden = true;
+    quadro(0, 0);
+    return () => {};
+  }
+  let id = 0, anterior = 0, tempo = 0, visivel = false, pausado = false;
+  const passo = (agora) => {
+    const dt = Math.min(Math.max(agora - anterior, 0) / 1000, 0.05);
+    anterior = agora;
+    tempo += dt;
+    id = requestAnimationFrame(passo);
+    quadro(dt, tempo);
+  };
+  const decidir = () => {
+    const rodar = visivel && !pausado;
+    if (rodar && !id) { anterior = performance.now(); id = requestAnimationFrame(passo); }
+    if (!rodar) { cancelAnimationFrame(id); id = 0; }
+  };
+  const alternar = () => {
+    pausado = !pausado;
+    botao.textContent = pausado ? 'Retomar movimento' : 'Pausar movimento';
+    decidir();
+  };
+  const observador = new IntersectionObserver((itens) => { visivel = itens.at(-1).isIntersecting; decidir(); });
+  observador.observe(alvo);
+  botao?.addEventListener('click', alternar);
+  return () => {
+    observador.disconnect();
+    botao?.removeEventListener('click', alternar);
+    cancelAnimationFrame(id);
+    id = 0;
+  };
+}
+/* @fim */
+
+function contarFolhas(secao, { data = secao.querySelector('time').dateTime, aoChegar = 'A festa começou. Pode entrar!' } = {}) {
+  const alvo = new Date(data).getTime();
+  const botao = secao.querySelector('.folhinha-botao');
+  const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const numero = new Intl.NumberFormat('pt-BR', { minimumIntegerDigits: 2 });
+  const criar = (classe, etiqueta = 'div') => Object.assign(document.createElement(etiqueta), { className: classe });
+
+  const contagem = criar('folhinha-contagem'), resumo = criar('folhinha-leitor', 'p'), chegada = criar('folhinha-chegada', 'p');
+  contagem.setAttribute('aria-hidden', 'true');
+  contagem.dataset.conteudoVivo = '';
+  chegada.setAttribute('role', 'status');
+  const blocos = ['dias', 'horas', 'minutos', 'segundos'].map((unidade) => {
+    const bloco = criar('folhinha-bloco'), pilha = criar('folhinha-pilha'), folha = criar('folhinha-folha', 'span'), nome = criar('folhinha-unidade', 'span');
+    nome.textContent = unidade;
+    pilha.append(folha);
+    bloco.append(pilha, nome);
+    contagem.append(bloco);
+    return { pilha, folha };
+  });
+  secao.querySelector('.folhinha-data').after(contagem, resumo, chegada);
+
+  const trocar = ({ pilha, folha }, valor) => {
+    const texto = numero.format(valor);
+    if (folha.textContent === texto) return;
+    const solta = folha.textContent && !reduzido && folha.cloneNode(true);
+    folha.textContent = texto;
+    if (!solta) return;
+    pilha.querySelector('[data-solta]')?.remove();
+    solta.dataset.solta = '';
+    pilha.append(solta);
+    solta.animate([
+      { transform: 'none', opacity: 1 }, { transform: 'rotate(9deg)', opacity: 1, offset: 0.3 }, { transform: 'translate(12%,95%) rotate(24deg)', opacity: 0 },
+    ], { duration: 620, easing: 'ease-in', fill: 'forwards' }).onfinish = () => solta.remove();
+  };
+  let ultimo = -1, encerrar = () => {};
+  /* A diferença vem sempre do relógio: aba parada ou pausa não atrasam a conta. */
+  const restante = () => Math.max(0, Math.ceil((alvo - Date.now()) / 1000));
+  const dividir = (total) => [Math.floor(total / 86400), Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60];
+  const plural = (n, nome) => `${n} ${nome}${n === 1 ? '' : 's'}`;
+  /* O resumo e a chegada não dependem da animação, que pode estar pausada. */
+  const resumir = () => {
+    const total = restante(), [dias, horas, minutos] = dividir(total);
+    const partes = dias ? [[dias, 'dia'], [horas, 'hora']] : [[horas, 'hora'], [minutos, 'minuto']];
+    const frase = `Contagem: ${partes.filter(([n]) => n).map(([n, nome]) => plural(n, nome)).join(' e ') || 'menos de um minuto'}.`;
+    if (resumo.textContent !== frase) resumo.textContent = frase;
+    if (total) return;
+    contagem.hidden = resumo.hidden = botao.hidden = true;
+    chegada.textContent = aoChegar;
+    encerrar();
+  };
+  const quadro = () => {
+    const total = restante();
+    if (total === ultimo) return;
+    ultimo = total;
+    dividir(total).forEach((parte, i) => trocar(blocos[i], parte));
+    resumir();
+  };
+  botao.hidden = reduzido;
+  const relogio = setInterval(reduzido ? quadro : resumir, 1000);
+  const pararCiclo = reduzido ? () => {} : criarCiclo(contagem, quadro, botao);
+  encerrar = () => { clearInterval(relogio); pararCiclo(); };
+  quadro();
+  return () => {
+    encerrar();
+    contagem.remove();
+    resumo.remove();
+    chegada.remove();
+    botao.hidden = true;
+    botao.textContent = 'Pausar movimento';
+  };
+}
+</script>
+<script id="uso">
+{
+  /* A demonstração usa sempre o próximo 12 de junho. No site real, basta o datetime do HTML. */
+  const ano = new Date().getFullYear();
+  const data = [ano, ano + 1].map((a) => `${a}-06-12T18:00:00-03:00`).find((d) => new Date(d) > new Date());
+  window.parar = contarFolhas(document.querySelector('.folhinha'), { data });
+}
+</script>
+</body>
+</html>
