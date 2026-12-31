@@ -498,19 +498,19 @@ class RunTest(StoreTestCase):
         busy = PermissionError(13, "in use by another process", str(scratch / "shot.png"))
         waits, problem = [], []
         with mock.patch.object(workflow, "_is_windows", return_value=True), \
-                mock.patch.object(workflow.time, "sleep", waits.append), \
+                mock.patch.object(workflow, "time", mock.Mock(wraps=time, sleep=waits.append)), \
                 mock.patch.object(workflow.shutil, "rmtree", side_effect=busy):
             self.assertEqual(workflow.clear_scratch(self.root, problem), "failed")
         self.assertEqual(waits, list(workflow.SCRATCH_RETRY_DELAYS))
         self.assertEqual(problem, [".devteam-tmp/shot.png: in use by another process"])
         with mock.patch.object(workflow, "_is_windows", return_value=True), \
-                mock.patch.object(workflow.time, "sleep"), \
+                mock.patch.object(workflow, "time", mock.Mock(wraps=time, sleep=mock.Mock())), \
                 mock.patch.object(workflow.shutil, "rmtree", side_effect=[busy, None]):
             self.assertEqual(workflow.clear_scratch(self.root), "cleared")
         # A run told to stop does not sit through the waits, and still says what was left.
         waits, problem = [], []
         with mock.patch.object(workflow, "_is_windows", return_value=True), \
-                mock.patch.object(workflow.time, "sleep", waits.append), \
+                mock.patch.object(workflow, "time", mock.Mock(wraps=time, sleep=waits.append)), \
                 mock.patch.object(workflow.shutil, "rmtree", side_effect=busy):
             self.assertEqual(workflow.clear_scratch(self.root, problem, lambda: True), "failed")
         self.assertEqual(waits, [])
