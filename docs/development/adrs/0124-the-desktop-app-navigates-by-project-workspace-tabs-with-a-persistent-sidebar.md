@@ -126,6 +126,9 @@ holds the run detail" of the first 2026-12-24 amendment.
   before filling it again.
 - A run's tab shows the run's label, the tool's icon and a status icon, with the status also in the
   accessible name.
+- Known limits, accepted for now: **Run again** is dropped without a message when another question is
+  open, and at the tab limit (50) it is dropped with only the limit message; a run folder from an
+  older run is not repaired, so a new run is the way out.
 
 ## Alternatives Considered
 
