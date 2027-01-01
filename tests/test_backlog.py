@@ -735,7 +735,9 @@ class StatusTest(BoundCase):
                 self.assert_long_number_is_listed_and_never_suggested(stem)
 
     def test_a_long_but_legal_file_name_is_listed_and_never_suggested(self):
-        stem = "auth-sprint-" + "9" * 200
+        # 100 digits still exceeds STATUS_MAX_NUMBER_DIGITS (9) and the 80-char name cell limit
+        # while staying under Windows' default 260-char MAX_PATH inside a user temp directory.
+        stem = "auth-sprint-" + "9" * 100
         write_sprint(self.root, text=ALL_DONE, index=INDEX.replace("In progress", "Done"))
         write_sprint(self.root, stem, headed(numbered_tasks(100, " ")))
         out = self.assert_long_number_is_listed_and_never_suggested(stem)
